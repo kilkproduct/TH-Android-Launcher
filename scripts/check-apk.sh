@@ -9,8 +9,8 @@ libs=$(zipinfo -1 "$apk" | grep '^lib/arm64-v8a/.*\.so$' || true)
 if zipinfo -1 "$apk" | grep -E '^lib/.+[.]so$' | grep -qv '^lib/arm64-v8a/'; then
   echo 'Unexpected non-arm64 native library in APK' >&2; exit 1
 fi
-if zipinfo -1 "$apk" | grep -qiE '\.(dat|ecl|anm|std|end|rpy|ogg|wav|mid|midi)$'; then
-  echo 'APK contains a game-data/archive/audio file; user-owned data must not be bundled' >&2; exit 1
+if zipinfo -1 "$apk" | grep -qiE '\.(dat|ecl|anm|std|end|rpy|ogg|wav|mid|midi|ttc|ttf|otf)$'; then
+  echo 'APK contains a game-data/archive/audio/font file; user-owned data must not be bundled' >&2; exit 1
 fi
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT

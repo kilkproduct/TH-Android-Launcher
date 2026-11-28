@@ -20,8 +20,22 @@ android {
             cmake { cppFlags '-std=c++17 -Wall -Wextra -Werror' }
         }
     }
+    signingConfigs {
+        release {
+            def signingFile = System.getenv('ANDROID_KEYSTORE_FILE')
+            if (signingFile != null) {
+                storeFile file(signingFile)
+                storePassword System.getenv('ANDROID_STORE_PASSWORD')
+                keyAlias System.getenv('ANDROID_KEY_ALIAS')
+                keyPassword System.getenv('ANDROID_KEY_PASSWORD')
+            }
+        }
+    }
     buildTypes {
-        release { minifyEnabled false }
+        release {
+            minifyEnabled false
+            if (System.getenv('ANDROID_KEYSTORE_FILE') != null) signingConfig signingConfigs.release
+        }
     }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = '17' }

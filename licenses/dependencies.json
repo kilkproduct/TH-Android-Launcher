@@ -1,34 +1,177 @@
 {
   "schema_version": 1,
-  "status_note": "Foundation dependencies only. TH06 engine and SDL dependencies are not integrated. Do not interpret source review as redistributed code.",
+  "status_note": "TH07 reallyportable is pinned as a native runtime git submodule. CMake builds SDL3, SDL3_image, SDL3_ttf, FreeType and upstream game sources for arm64-v8a; original game data remains user-imported only. Android/device runtime acceptance remains unverified.",
   "application": {
     "language": "Kotlin",
     "license": "not declared in this repository",
-    "scope": "Android Activity, SAF and JNI coordination"
+    "scope": "Existing shared launcher, SAF import, lifecycle/audio-focus Activity coordination; gameplay remains native."
   },
   "native": {
     "language": "C++17",
     "license": "not declared in this repository",
-    "scope": "PBG3 import preflight only; not gameplay"
+    "scope": "TH06 PBG3 and TH07 PBG4 import preflight plus pinned native TH07 gameplay engine, GLES renderer, SDL input and miniaudio; app-private Android filesystem/audio-focus adapters."
   },
   "dependencies": [
-    {"name":"Android SDK Platform","version":"36","license":"Apache-2.0","status":"CI toolchain pin"},
-    {"name":"Android Build Tools","version":"36.0.0","license":"Apache-2.0","status":"CI toolchain pin"},
-    {"name":"Android NDK","version":"28.2.13676358","license":"Apache-2.0","status":"CI toolchain pin"},
-    {"name":"CMake","version":"3.22.1","license":"BSD-3-Clause","status":"CI toolchain pin"},
-    {"name":"Gradle","version":"8.13","license":"Apache-2.0","status":"CI toolchain pin"},
-    {"name":"Android Gradle Plugin","version":"8.13.2","license":"Apache-2.0","status":"build plugin"},
-    {"name":"Kotlin Gradle Plugin","version":"2.2.20","license":"Apache-2.0","status":"build plugin"},
-    {"name":"Eclipse Temurin JDK","version":"17.0.16+8","license":"GPL-2.0-with-classpath-exception","status":"CI only"},
-    {"name":"JUnit","version":"4.13.2","license":"EPL-1.0 OR GPL-2.0-with-classpath-exception","status":"test dependency; not packaged"},
-    {"name":"actions/checkout","version":"11d5960a326750d5838078e36cf38b85af677262","license":"MIT","status":"GitHub Actions workflow pin"},
-    {"name":"actions/setup-java","version":"cf277c60eb25467037889841efdb72551f06f6c3","license":"MIT","status":"GitHub Actions workflow pin"},
-    {"name":"gradle/actions/setup-gradle","version":"0b6dd653ba04f4f93bf581ec31e66cbd7dcb644d","license":"Apache-2.0","status":"GitHub Actions workflow pin"},
-    {"name":"android-actions/setup-android","version":"be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd","license":"MIT","status":"GitHub Actions workflow pin"},
-    {"name":"actions/upload-artifact","version":"ea165f8d65b6e75b540449e92b4886f43607fa02","license":"MIT","status":"GitHub Actions workflow pin"},
-    {"name":"CNTianQi233/th06-sdl2","version":"01642ba2690a6ab559e29268f5e1c1ed322e9e82","license":"CC0-1.0","status":"reviewed reference only; no source copied"},
-    {"name":"GensokyoClub/th06","version":"52ee51b5fdefdbbcd1710cdcc0bc14178bdcc7b8","license":"CC0-1.0","status":"reviewed reference only; no source copied"},
-    {"name":"SDL2 / SDL2_image / SDL2_mixer","version":null,"license":null,"status":"not integrated; exact version and license review blocked on reproducible engine port"}
+    {
+      "name": "Android SDK Platform",
+      "version": "36",
+      "license": "Apache-2.0",
+      "status": "CI toolchain pin"
+    },
+    {
+      "name": "Android Build Tools",
+      "version": "36.0.0",
+      "license": "Apache-2.0",
+      "status": "CI toolchain pin"
+    },
+    {
+      "name": "Android NDK",
+      "version": "28.2.13676358",
+      "license": "Apache-2.0",
+      "status": "CI toolchain pin"
+    },
+    {
+      "name": "CMake",
+      "version": "3.22.1",
+      "license": "BSD-3-Clause",
+      "status": "CI toolchain pin"
+    },
+    {
+      "name": "Gradle",
+      "version": "8.13",
+      "license": "Apache-2.0",
+      "status": "CI toolchain pin"
+    },
+    {
+      "name": "Android Gradle Plugin",
+      "version": "8.13.2",
+      "license": "Apache-2.0",
+      "status": "build plugin"
+    },
+    {
+      "name": "Kotlin Gradle Plugin",
+      "version": "2.2.20",
+      "license": "Apache-2.0",
+      "status": "build plugin"
+    },
+    {
+      "name": "Eclipse Temurin JDK",
+      "version": "17.0.16+8",
+      "license": "GPL-2.0-with-classpath-exception",
+      "status": "CI only"
+    },
+    {
+      "name": "JUnit",
+      "version": "4.13.2",
+      "license": "EPL-1.0 OR GPL-2.0-with-classpath-exception",
+      "status": "test dependency; not packaged"
+    },
+    {
+      "name": "actions/checkout",
+      "version": "11d5960a326750d5838078e36cf38b85af677262",
+      "license": "MIT",
+      "status": "GitHub Actions workflow pin"
+    },
+    {
+      "name": "actions/setup-java",
+      "version": "cf277c60eb25467037889841efdb72551f06f6c3",
+      "license": "MIT",
+      "status": "GitHub Actions workflow pin"
+    },
+    {
+      "name": "gradle/actions/setup-gradle",
+      "version": "0b6dd653ba04f4f93bf581ec31e66cbd7dcb644d",
+      "license": "Apache-2.0",
+      "status": "GitHub Actions workflow pin"
+    },
+    {
+      "name": "android-actions/setup-android",
+      "version": "be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd",
+      "license": "MIT",
+      "status": "GitHub Actions workflow pin"
+    },
+    {
+      "name": "actions/upload-artifact",
+      "version": "ea165f8d65b6e75b540449e92b4886f43607fa02",
+      "license": "MIT",
+      "status": "GitHub Actions workflow pin"
+    },
+    {
+      "name": "CNTianQi233/th06-sdl2",
+      "version": "01642ba2690a6ab559e29268f5e1c1ed322e9e82",
+      "license": "CC0-1.0",
+      "status": "reviewed reference only; no source copied"
+    },
+    {
+      "name": "GensokyoClub/th06",
+      "version": "52ee51b5fdefdbbcd1710cdcc0bc14178bdcc7b8",
+      "license": "CC0-1.0",
+      "status": "reviewed reference only; no source copied"
+    },
+    {
+      "name": "SDL2 / SDL2_image / SDL2_mixer",
+      "version": null,
+      "license": null,
+      "status": "not used by TH07; runtime uses pinned SDL3"
+    },
+    {
+      "name": "some100/th07 reallyportable",
+      "version": "7f16bd47c81abb3d10865022dcb722cd3e2cfb08",
+      "license": "CC0-1.0",
+      "status": "pinned git submodule and compiled native runtime; source CC0-1.0"
+    },
+    {
+      "name": "SDL3 (upstream th07 submodule)",
+      "version": "f87239e71e42da91ca317a12eefb82cfbf3393eb (3.4.12)",
+      "license": "zlib",
+      "status": "compiled SDL3 shared runtime and Android Java glue; exact license included in APK"
+    },
+    {
+      "name": "SDL3_image (upstream th07 submodule)",
+      "version": "bec9134a26c7d0f31b36d6083c25296e04cabff5 (3.4.4)",
+      "license": "zlib",
+      "status": "compiled STB JPEG backend (PNG disabled); optional codec submodules disabled; license included in APK"
+    },
+    {
+      "name": "SDL3_ttf (upstream th07 submodule)",
+      "version": "a1ce3670aec736ecbf0936c43f2f0cc53aa61e5b (3.2.2)",
+      "license": "zlib",
+      "status": "compiled SDL_ttf; pinned FreeType submodule; optional shaper/SVG features disabled; license included in APK"
+    },
+    {
+      "name": "miniaudio",
+      "version": "0.11.25",
+      "license": "MIT-0 OR public domain",
+      "status": "compiled by upstream SoundPlayer.cpp for Android AAudio/OpenSL audio"
+    },
+    {
+      "name": "Mark Nelson LZSS reference",
+      "version": "1996 algorithm implementation referenced by upstream PBG4 decoder",
+      "license": "MIT",
+      "status": "MIT algorithm/provenance reference for independently written bounded PBG4 validator; no source copied"
+    },
+    {
+      "name": "FreeType",
+      "version": "9973564cfa63763a3e4ac67c09147899539b1e07 (2.13.2 line)",
+      "license": "FreeType License (FTL) selected; GPLv2 alternative not selected",
+      "status": "pinned SDL_ttf submodule compiled; optional external integrations disabled; notice included"
+    },
+    {
+      "name": "stb_image",
+      "version": "2.30 (bundled in SDL3_image 3.4.4)",
+      "license": "MIT OR Unlicense",
+      "status": "compiled via SDL_image STB backend for PNG/JPEG; notice included"
+    },
+    {
+      "name": "SDL Android Java glue",
+      "version": "SDL 3.4.12 at f87239e71e42da91ca317a12eefb82cfbf3393eb",
+      "license": "zlib",
+      "status": "copied SDLActivity/HID support classes into org.libsdl.app; same app/package; license included"
+    }
   ],
-  "game_data": {"bundled": false, "downloaded": false, "required_source": "user-selected installation; game data rights are separate from source-code licenses"}
+  "game_data": {
+    "bundled": false,
+    "downloaded": false,
+    "required_source": "user-selected installation; game data rights are separate from source-code licenses"
+  }
 }

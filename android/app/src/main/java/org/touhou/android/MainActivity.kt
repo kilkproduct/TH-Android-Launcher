@@ -16,56 +16,91 @@ class MainActivity : Activity() {
     private val worker: ExecutorService = Executors.newSingleThreadExecutor()
     private var importJob: Future<*>? = null
     private lateinit var status: TextView
-    private lateinit var importButton: Button
+    private lateinit var importTh06Button: Button
+    private lateinit var importTh07Button: Button
+    private lateinit var launchTh07Button: Button
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         status = TextView(this).apply {
-            text = "TH06 Android port infrastructure is under development. The game is not playable yet.\n\nImport copies a user-selected TH06 installation into this app's private storage. No game data is included."
-            textSize = 18f
+            text = "Touhou Native Collection\n\nTH06: import infrastructure only; gameplay engine not integrated.\nTH07: pinned native engine integration is present, but Android build and gameplay verification are pending. Import user-owned TH07 1.00b data to enable launch.\n\nNo Touhou game data is included. Imports are copied into private app storage."
+            textSize = 17f
             gravity = Gravity.CENTER
             setPadding(28, 24, 28, 24)
         }
-        importButton = Button(this).apply {
+        importTh06Button = Button(this).apply {
             text = "Import TH06 game folder"
-            setOnClickListener { openFolderPicker() }
+            setOnClickListener { openFolderPicker("th06") }
         }
-        val launchButton = Button(this).apply {
-            text = "Play (not available yet)"
+        importTh07Button = Button(this).apply {
+            text = "Import TH07 1.00b game folder"
+            setOnClickListener { openFolderPicker("th07") }
+        }
+        launchTh07Button = Button(this).apply {
+            text = "Play TH07"
             isEnabled = false
+            setOnClickListener { startActivity(Intent(this@MainActivity, Th07GameActivity::class.java)) }
         }
         setContentView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             setPadding(24, 24, 24, 24)
             addView(status)
-            addView(importButton)
-            addView(launchButton)
+            addView(importTh06Button)
+            addView(importTh07Button)
+            addView(launchTh07Button)
         })
+        val registry = GameRegistry(this)
+        launchTh07Button.isEnabled = registry.isImported("th07")
+        if (registry.isImported("th07")) status.text = "TH07 data is installed in private storage. The native engine integration is present, but Android/device runtime verification is pending. No game data is included in the app."
     }
 
-    private fun openFolderPicker() {
+    private fun openFolderPicker(game: String) {
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        startActivityForResult(intent, REQUEST_FOLDER)
+        startActivityForResult(intent, if (game == "th07") REQUEST_TH07_FOLDER else REQUEST_TH06_FOLDER)
     }
 
     @Deprecated("Required for compatibility with ACTION_OPEN_DOCUMENT_TREE")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode != REQUEST_FOLDER || resultCode != RESULT_OK) return
+        if (requestCode != REQUEST_TH06_FOLDER && requestCode != REQUEST_TH07_FOLDER) return
+        if (resultCode != RESULT_OK) return
         val uri: Uri = data?.data ?: return
-        importButton.isEnabled = false
-        status.text = "Copying and validating selected files…"
+        val game = if (requestCode == REQUEST_TH07_FOLDER) "th07" else "th06"
+        setImportButtonsEnabled(false)
+        launchTh07Button.isEnabled = false
+        status.text = "Copying and validating selected $game files…"
         importJob = worker.submit {
             try {
-                val result = Th06Importer(contentResolver, filesDir).importTree(uri)
-                runOnUiThread { status.text = "Imported ${result.filesCopied} files (${result.bytesCopied} bytes) into private storage. The game engine is not yet available; this import cannot be launched." }
+                val (files, bytes) = if (game == "th07") {
+                    val result = Th07Importer(contentResolver, filesDir).importTree(uri)
+                    result.filesCopied to result.bytesCopied
+                } else {
+                    val result = Th06Importer(contentResolver, filesDir).importTree(uri)
+                    result.filesCopied to result.bytesCopied
+                }
+                runOnUiThread {
+                    status.text = if (game == "th07") {
+                        "Imported TH07: $files files ($bytes bytes) validated in private storage. Launch is enabled; Android/device gameplay verification is still pending."
+                    } else {
+                        "Imported TH06: $files files ($bytes bytes) validated in private storage. The TH06 engine is not integrated in this build."
+                    }
+                    launchTh07Button.isEnabled = GameRegistry(this).isImported("th07")
+                }
             } catch (failure: Exception) {
-                runOnUiThread { status.text = "Import failed; any previous install was preserved. ${failure.message ?: failure.javaClass.simpleName}" }
+                runOnUiThread { status.text = "$game import failed; any previous install was preserved. ${failure.message ?: failure.javaClass.simpleName}" }
             } finally {
-                runOnUiThread { importButton.isEnabled = true }
+                runOnUiThread {
+                    setImportButtonsEnabled(true)
+                    launchTh07Button.isEnabled = GameRegistry(this).isImported("th07")
+                }
             }
         }
+    }
+
+    private fun setImportButtonsEnabled(enabled: Boolean) {
+        importTh06Button.isEnabled = enabled
+        importTh07Button.isEnabled = enabled
     }
 
     override fun onDestroy() {
@@ -74,5 +109,8 @@ class MainActivity : Activity() {
         super.onDestroy()
     }
 
-    companion object { private const val REQUEST_FOLDER = 7041 }
+    companion object {
+        private const val REQUEST_TH06_FOLDER = 7041
+        private const val REQUEST_TH07_FOLDER = 7042
+    }
 }

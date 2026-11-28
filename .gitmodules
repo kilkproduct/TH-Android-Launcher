@@ -1,0 +1,3 @@
+[submodule "android/app/src/main/cpp/th07-upstream"]
+	path = android/app/src/main/cpp/th07-upstream
+	url = https://github.com/some100/th07.git
