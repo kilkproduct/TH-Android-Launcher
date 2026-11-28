@@ -27,6 +27,9 @@ jobs:
       - uses: gradle/actions/setup-gradle@0b6dd653ba04f4f93bf581ec31e66cbd7dcb644d # v4
         with:
           gradle-version: '8.13'
+          # The pinned engine/SDL submodules include upstream wrapper JARs. CI invokes
+          # this pinned Gradle distribution directly, never those wrapper scripts.
+          validate-wrappers: false
       - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v3
       - name: Run host native regression tests
         run: |
