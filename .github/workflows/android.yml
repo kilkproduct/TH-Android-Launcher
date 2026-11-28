@@ -32,7 +32,7 @@ jobs:
         run: gradle --no-daemon testDebugUnitTest lintRelease assembleRelease
       - name: Verify APK ABI and 16 KiB ELF page alignment
         run: bash scripts/check-apk.sh android/app/build/outputs/apk/release/app-release-unsigned.apk
-      - uses: actions/upload-artifact@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: th06-android-foundation-apk
           path: android/app/build/outputs/apk/release/*.apk
