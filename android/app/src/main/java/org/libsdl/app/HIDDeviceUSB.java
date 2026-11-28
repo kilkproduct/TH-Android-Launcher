@@ -1,11 +1,14 @@
 package org.libsdl.app;
 
+import android.annotation.SuppressLint;
 import android.hardware.usb.*;
 import android.os.Build;
 import android.util.Log;
 import java.util.Arrays;
 import java.util.Locale;
 
+// HIDDeviceManager requests USB device permission and calls open only after grant; lint cannot follow the callback contract.
+@SuppressLint("MissingPermission")
 class HIDDeviceUSB implements HIDDevice {
 
     private static final String TAG = "hidapi";
