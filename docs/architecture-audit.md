@@ -2,7 +2,9 @@
 
 **Audit date:** 2026-11-28 (UTC)  
 **Scope:** source-level audit of the three required GitHub repositories, focused public-source discovery for TH07–TH20, and the requested architecture, compatibility, translation, legal, build, test, and rollout plan.  
-**Repository status:** this checkout initially contained only a one-line `README.md`; this report is the first project deliverable. No engine or Android application has been modified, built, or tested in this checkout.
+**Repository status at audit time:** this checkout initially contained only a one-line `README.md`; this report was the first project deliverable. No engine or Android application had been modified, built, or tested at that point.
+
+> **Scope note (2026-11-28):** This report records the earlier audit-only request and its historical recommendations. The active implementation request now selects **Phase 1 shared Android infrastructure plus TH06 first**, superseding the report's earlier TH08-first roadmap. Current implementation status and blockers are in [`docs/architecture/phase-1-architecture.md`](architecture/phase-1-architecture.md); the audit remains preserved as source evidence, not the current phase plan.
 
 > **Executive conclusion:** this is a multi-engine integration and game-porting program, not a launcher project. The most credible first playable is TH08 from `kauri-off/th08-rs`, which already has Android packaging, a Kotlin/Compose launcher/importer, ARM64 build checks, user-data import, translation tooling, and a claimed complete game implementation. Keep that engine intact and add a very thin host contract around it. Do not declare TH06 playable from `cng605568-art/th06-android`: its own README explicitly says it currently runs a test stage and lacks original stages, enemies, bosses, dialogue, menus, and BGM. The other TH06 candidate is more game-complete in design but has a legacy 32-bit assumption, an old Android build configuration, contradictory/stale packaging wiring, and archive status. No single game engine can be treated as compatible with the others.
 

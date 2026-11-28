@@ -1,0 +1,8 @@
+cmake_minimum_required(VERSION 3.22.1)
+project(th06_validation LANGUAGES CXX)
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+add_library(th06_validation SHARED pbg3_validator.cpp jni_bridge.cpp)
+target_compile_options(th06_validation PRIVATE -Wall -Wextra -Werror -Wconversion -Wsign-conversion)
+target_link_options(th06_validation PRIVATE -Wl,-z,max-page-size=16384)

@@ -1,0 +1,19 @@
+# Android/Gradle/CMake outputs
+.gradle/
+**/.gradle/
+local.properties
+**/build/
+**/.cxx/
+**/externalNativeBuild/
+*.apk
+*.aab
+*.ap_
+*.dex
+*.class
+/native-build/
+/build/
+
+# IDE and local test scratch
+.idea/
+*.iml
+.DS_Store

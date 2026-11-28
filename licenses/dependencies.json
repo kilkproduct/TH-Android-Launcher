@@ -1,0 +1,34 @@
+{
+  "schema_version": 1,
+  "status_note": "Foundation dependencies only. TH06 engine and SDL dependencies are not integrated. Do not interpret source review as redistributed code.",
+  "application": {
+    "language": "Kotlin",
+    "license": "not declared in this repository",
+    "scope": "Android Activity, SAF and JNI coordination"
+  },
+  "native": {
+    "language": "C++17",
+    "license": "not declared in this repository",
+    "scope": "PBG3 import preflight only; not gameplay"
+  },
+  "dependencies": [
+    {"name":"Android SDK Platform","version":"36","license":"Apache-2.0","status":"CI toolchain pin"},
+    {"name":"Android Build Tools","version":"36.0.0","license":"Apache-2.0","status":"CI toolchain pin"},
+    {"name":"Android NDK","version":"28.2.13676358","license":"Apache-2.0","status":"CI toolchain pin"},
+    {"name":"CMake","version":"3.22.1","license":"BSD-3-Clause","status":"CI toolchain pin"},
+    {"name":"Gradle","version":"8.13","license":"Apache-2.0","status":"CI toolchain pin"},
+    {"name":"Android Gradle Plugin","version":"8.13.2","license":"Apache-2.0","status":"build plugin"},
+    {"name":"Kotlin Gradle Plugin","version":"2.2.20","license":"Apache-2.0","status":"build plugin"},
+    {"name":"Eclipse Temurin JDK","version":"17.0.16+8","license":"GPL-2.0-with-classpath-exception","status":"CI only"},
+    {"name":"JUnit","version":"4.13.2","license":"EPL-1.0 OR GPL-2.0-with-classpath-exception","status":"test dependency; not packaged"},
+    {"name":"actions/checkout","version":"11d5960a326750d5838078e36cf38b85af677262","license":"MIT","status":"GitHub Actions workflow pin"},
+    {"name":"actions/setup-java","version":"cf277c60eb25467037889841efdb72551f06f6c3","license":"MIT","status":"GitHub Actions workflow pin"},
+    {"name":"gradle/actions/setup-gradle","version":"0b6dd653ba04f4f93bf581ec31e66cbd7dcb644d","license":"Apache-2.0","status":"GitHub Actions workflow pin"},
+    {"name":"android-actions/setup-android","version":"be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd","license":"MIT","status":"GitHub Actions workflow pin"},
+    {"name":"actions/upload-artifact","version":"11bd71901bbe5b1630ceea73d27597364c9af683","license":"MIT","status":"GitHub Actions workflow pin"},
+    {"name":"CNTianQi233/th06-sdl2","version":"01642ba2690a6ab559e29268f5e1c1ed322e9e82","license":"CC0-1.0","status":"reviewed reference only; no source copied"},
+    {"name":"GensokyoClub/th06","version":"52ee51b5fdefdbbcd1710cdcc0bc14178bdcc7b8","license":"CC0-1.0","status":"reviewed reference only; no source copied"},
+    {"name":"SDL2 / SDL2_image / SDL2_mixer","version":null,"license":null,"status":"not integrated; exact version and license review blocked on reproducible engine port"}
+  ],
+  "game_data": {"bundled": false, "downloaded": false, "required_source": "user-selected installation; game data rights are separate from source-code licenses"}
+}
