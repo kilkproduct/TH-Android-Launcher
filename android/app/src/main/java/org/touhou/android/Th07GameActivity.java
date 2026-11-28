@@ -24,7 +24,7 @@ public final class Th07GameActivity extends SDLActivity {
         audioManager = (AudioManager) getSystemService(AUDIO_SERVICE);
         AudioAttributes attributes = new AudioAttributes.Builder()
                 .setUsage(AudioAttributes.USAGE_GAME)
-                .setContentType(AudioAttributes.CONTENT_TYPE_GAME)
+                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
                 .build();
         audioFocusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
                 .setAudioAttributes(attributes)
