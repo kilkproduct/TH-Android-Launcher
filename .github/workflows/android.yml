@@ -41,10 +41,22 @@ jobs:
       - name: Install pinned Android toolchain
         run: sdkmanager 'platform-tools' 'platforms;android-36' 'build-tools;36.0.0' 'cmake;3.22.1' 'ndk;28.2.13676358'
       - name: Run JVM tests, Android lint and ARM64 debug build
+        id: android_build
         working-directory: android
         run: |
           set -o pipefail
-          gradle --no-daemon testDebugUnitTest lintDebug assembleDebug 2>&1 | tee "$RUNNER_TEMP/android-gradle.log"
+          gradle --no-daemon --stacktrace testDebugUnitTest lintDebug assembleDebug 2>&1 | tee "$RUNNER_TEMP/android-gradle.log"
+      - name: Summarize Android build failure
+        if: failure() && steps.android_build.outcome == 'failure'
+        run: |
+          if [[ -f "$RUNNER_TEMP/android-gradle.log" ]]; then
+            {
+              echo '### Android Gradle failure excerpt'
+              echo '```text'
+              tail -n 80 "$RUNNER_TEMP/android-gradle.log"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
       - name: Verify debug APK ABI, data exclusion and 16 KiB ELF page alignment
         run: bash scripts/check-apk.sh android/app/build/outputs/apk/debug/app-debug.apk
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
