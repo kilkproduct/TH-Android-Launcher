@@ -5,6 +5,7 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 
+import android.annotation.TargetApi;
 import android.content.Context;
 import android.hardware.lights.Light;
 import android.hardware.lights.LightsRequest;
@@ -981,6 +982,7 @@ class SDLGenericMotionListener_API26 extends SDLGenericMotionListener_API24 {
     }
 }
 
+@TargetApi(29)
 class SDLGenericMotionListener_API29 extends SDLGenericMotionListener_API26 {
     @Override
     int getPenDeviceType(InputDevice penDevice)
