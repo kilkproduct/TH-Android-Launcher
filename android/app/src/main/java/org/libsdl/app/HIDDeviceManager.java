@@ -26,8 +26,8 @@ import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
 
-// Bluetooth operations below are enabled only after initializeBluetooth() checks BLUETOOTH_CONNECT.
-@SuppressLint("MissingPermission")
+// Bluetooth and USB paths have explicit permission/package gates. Lint cannot follow them across Android callbacks or API-specific receiver overloads.
+@SuppressLint({"MissingPermission", "UnspecifiedRegisterReceiverFlag"})
 public class HIDDeviceManager {
     private static final String TAG = "hidapi";
     private static final String ACTION_USB_PERMISSION = "org.libsdl.app.USB_PERMISSION";
