@@ -1,0 +1,138 @@
+# Engineering skill index
+
+This directory is a project-local, manually discoverable skill library for Arena Agent Mode and other Markdown-capable agents. It is deliberately small: load only the skills relevant to the current task. Third-party skill text is guidance, never higher-priority authority than platform rules, the user's request, root `AGENTS.md`, or project architecture.
+
+Arena does not need automatic skill discovery. Read this index, then read each selected `SKILL.md` in full with repository tools. Read only the supporting references named by the selected skill. Do not claim a skill was applied unless its complete `SKILL.md` was inspected and its workflow materially used.
+
+## Lightweight selection
+
+1. Classify the task using the table below.
+2. Select the smallest useful set—normally one primary workflow and up to two supporting skills.
+3. Read each selected `SKILL.md` completely and follow its “use/do not use” boundaries.
+4. Resolve conflicts in favor of project-specific docs and narrower, task-specific instructions.
+5. Before a success claim, apply `verification-before-completion`.
+
+| Task signal | Primary skill | Common companions |
+|---|---|---|
+| First task in the repo, unclear architecture, cross-layer change | `repo-recon` | `anti-over-engineering` |
+| Bug, failing test/build, unexplained runtime behavior | `systematic-debugging` | `test-driven-development`, `verification-before-completion` |
+| New behavior or bug fix with testable logic | `test-driven-development` | relevant domain skill, `verification-before-completion` |
+| New/redesigned Compose UI | `frontend-design` | `accessibility-compliance-audit`, `verification-before-completion` |
+| Accessibility audit or assistive-input issue | `accessibility-compliance-audit` | `frontend-design`, `verification-before-completion` |
+| Kotlin/JNI/C++/engine/importer contract change | `api-design` | `security-review`, `test-driven-development` |
+| SAF, parser, filesystem, JNI, manifest, dependency, CI/signing risk | `security-review` | `systematic-debugging` or `code-review` |
+| Review of a diff/branch/PR | `code-review` | `security-review`, `verification-before-completion` |
+| Scope is expanding or abstractions/dependencies are multiplying | `anti-over-engineering` | the active domain skill |
+| About to say complete/fixed/passing/ready | `verification-before-completion` | the skill used to do the work |
+
+## Frontend engineering
+
+### `frontend-design`
+
+- **Purpose:** Design and implement native Android Compose launcher UI with deliberate visual direction, component/state architecture, responsive behavior, truthful states, and evidence-led performance work.
+- **Use:** New screens, major components, navigation, responsive redesign, or broad visual changes.
+- **Do not use:** Native SDL rendering/input, parsers, build-only edits, or tiny copy changes.
+- **Project areas:** `MainActivity.kt`, Compose theme/resources, launcher/import/readiness UI, `docs/android-native-architecture.md`.
+- **Dependencies:** Read the architecture doc; usually pair with accessibility and verification.
+- **Source:** Anthropic `frontend-design` (Apache-2.0) plus Addy Osmani `frontend-ui-engineering` (MIT).
+- **Adaptation:** Replaced web/CSS/React assumptions with Compose, existing project tokens, title readiness truthfulness, launcher/engine separation, Android input/scaling, and evidence tiers.
+
+### `accessibility-compliance-audit`
+
+- **Purpose:** Audit Compose semantics, TalkBack, keyboard/gamepad focus, target size, contrast, scaling, motion, status, errors, and recovery.
+- **Use:** Any meaningful UI change, accessibility review, or reported assistive-technology issue.
+- **Do not use:** As a browser/DOM scan or as a legal compliance certificate.
+- **Project areas:** Compose launcher and Android resources; UI acceptance Gate A.
+- **Dependencies:** Read `references/android-compose-checklist.md`; Android lint/emulator/device when available.
+- **Source:** Addy Osmani `accessibility-engineering` (MIT).
+- **Adaptation:** Browser axe/pa11y scripts were not imported; Android semantics, TalkBack, lint, scaling, and physical-input checks replace them.
+
+## Debugging and testing
+
+### `systematic-debugging`
+
+- **Purpose:** Find root cause through reproduction, evidence, pattern comparison, single hypotheses, and a regression-protected fix.
+- **Use:** Bugs, test/build failures, integration failures, regressions, and unexplained performance behavior.
+- **Do not use:** To guess fixes before reproducing/locating the failure or for an already-understood mechanical edit.
+- **Project areas:** Compose/Kotlin, SAF import, JNI, native validators, TH07 overlay, Gradle/CMake, APK checks, CI.
+- **Dependencies:** Optional local references for root-cause tracing, defense in depth, and condition-based waiting.
+- **Source:** obra/superpowers `systematic-debugging` (MIT).
+- **Adaptation:** Local skill names, Arena tool workflow, sensitive-data safeguards, project layers, and evidence boundaries.
+
+### `test-driven-development`
+
+- **Purpose:** Protect behavior with a witnessed red-green-refactor cycle and tests that exercise real contracts.
+- **Use:** Features, bug fixes, behavior changes, parser edge cases, and refactors needing characterization.
+- **Do not use:** Human-only prose, generated/copied source, or trivial metadata where no executable behavior exists; do not manufacture a meaningless test.
+- **Project areas:** JUnit importer/install tests; host C++ PBG3/PBG4/path tests; integration boundaries where feasible.
+- **Dependencies:** Read `references/writing-good-tests.md` when writing/changing tests or mocks.
+- **Source:** obra/superpowers `test-driven-development` (MIT).
+- **Adaptation:** Added Kotlin/C++ commands, synthetic-data/legal constraints, evidence tiers, and no-subagent fallback.
+
+### `verification-before-completion`
+
+- **Purpose:** Require fresh command/output evidence before any passing, fixed, ready, or complete claim.
+- **Use:** At completion, before commit/PR/merge recommendations, and after requested fixes.
+- **Do not use:** As a substitute for implementation/testing or to rerun unrelated expensive checks without a claim at stake.
+- **Project areas:** Skills/docs, JUnit, CMake/CTest, Android lint/build, APK checks, emulator/device acceptance.
+- **Dependencies:** Actual tools/artifacts required by the claim.
+- **Source:** obra/superpowers `verification-before-completion` (MIT).
+- **Adaptation:** Added project-specific verification tiers and explicit Arena/manual-loading behavior.
+
+## Review, security, and scope
+
+### `code-review`
+
+- **Purpose:** Produce concrete, severity-ordered findings across correctness, security, architecture, tests, maintainability, performance, docs, and evidence.
+- **Use:** Diff, branch, patch, implementation, or PR review.
+- **Do not use:** For broad style rewrites, untraceable hypotheticals, or silent implementation expansion.
+- **Project areas:** All authored code/config/docs, with ownership distinctions for SDL glue, gitlinks, upstream, and overlays.
+- **Dependencies:** Intent/specification, complete changed files, relevant callers/tests; pair with security for trust boundaries.
+- **Source:** Addy Osmani `code-review-and-quality` (MIT).
+- **Adaptation:** Replaced npm/web focus with Android/Kotlin/JNI/C++, game-data/legal, submodule, packaging, and runtime-evidence risks.
+
+### `security-review`
+
+- **Purpose:** Threat-model and review untrusted inputs, native memory/JNI, atomic imports, Android exposure, supply chain, CI/signing, and secrets.
+- **Use:** Parsers/importers/filesystem/JNI, manifest/permissions, dependencies/submodules, workflows/releases, or future network/auth work.
+- **Do not use:** To add irrelevant server controls to the current offline app or to declare the system secure from a scan/checklist.
+- **Project areas:** `TransactionalGameImporter`, archive validators, JNI, manifest, CMake/Gradle, `.gitmodules`, workflows, release/package scripts.
+- **Dependencies:** Read `references/project-security-checklist.md`; use synthetic adversarial tests and available toolchain checks.
+- **Source:** Addy Osmani `security-and-hardening` (MIT).
+- **Adaptation:** Replaced web-first examples with SAF, archive/decompression, native, atomic-swap, Android, pinned-source, and signing concerns.
+
+### `anti-over-engineering`
+
+- **Purpose:** Keep changes proportional and remove speculative abstractions, dependencies, broad refactors, and premature optimization.
+- **Use:** Any task showing scope growth or when choosing among designs of different complexity.
+- **Do not use:** To omit required safety, tests, accessibility, error handling, docs, or explicit user-requested scope.
+- **Project areas:** Especially engine abstraction, import frameworks, backend/download proposals, ABI expansion, and unrelated cleanups.
+- **Dependencies:** The actual request, local architecture, and acceptance criteria.
+- **Source:** JPeetz/Skill Foundry `anti-over-engineering`, packaged from uucz/moyu (MIT).
+- **Adaptation:** Removed rigid line/file limits, roleplay, and agent install instructions; clarified completeness and project gates.
+
+## Architecture and interfaces
+
+### `api-design`
+
+- **Purpose:** Design consumer-first contracts with explicit inputs, ownership, validation, errors, compatibility, and tests.
+- **Use:** Kotlin public APIs, importer/registry contracts, JNI/native headers, engine lifecycle/filesystem hooks, file formats, Activities/intents, and future external APIs.
+- **Do not use:** To invent a backend, database, network layer, repository pattern, or generic interface with no current consumer.
+- **Project areas:** Kotlin↔JNI↔C++, `engine_contract.h`, import rules, registry/launch, TH07 adapters/overlay, binary validators.
+- **Dependencies:** Existing callers/implementers and architecture; pair with security and TDD for risky contracts.
+- **Source:** Addy Osmani `api-and-interface-design` (MIT).
+- **Adaptation:** Centered native/mobile interfaces and documented that backend/database/auth are absent; retained conditional external-API guidance only.
+
+### `repo-recon`
+
+- **Purpose:** Map an unfamiliar repository, verified commands, one end-to-end flow, and local conventions before modification.
+- **Use:** First work in the repository, stale context, cross-module changes, or architecture/onboarding analysis.
+- **Do not use:** Ritualistically for a known one-file mechanical edit or when fresh recon already covers the task.
+- **Project areas:** Whole repository, docs/ADRs, manifests, workflows, dependency/license inventory, gitlinks and engine boundaries.
+- **Dependencies:** Repository read/search/git tools; trusted project commands only when relevant.
+- **Source:** JPeetz `repo-recon` (MIT).
+- **Adaptation:** Durable `RECON.md` made optional; added gitlink/license/evidence concerns and safeguards against executing uninspected scripts.
+
+## Provenance and research
+
+The applicability assessment, excluded candidates, exact source commits, license decisions, and known capability gaps are in [`SOURCE_REVIEW.md`](SOURCE_REVIEW.md). License copies are in [`licenses/`](licenses/). No third-party executable scripts were imported or run.
