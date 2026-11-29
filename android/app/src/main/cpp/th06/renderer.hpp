@@ -20,6 +20,9 @@ inline constexpr int kScreenHeight = 480;
 // Playfield placement inside the logical screen.
 inline constexpr float kFieldLeft = 128.0f;
 inline constexpr float kFieldTop = 16.0f;
+// Pause button sits in the gap above the playfield, clear of the HUD column.
+inline constexpr float kPauseButtonX = 22.0f;
+inline constexpr float kPauseButtonY = 10.0f;
 
 struct TouchControls {
     bool shot = false;

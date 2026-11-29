@@ -41,6 +41,9 @@ bool Renderer::init(SDL_Window* window) {
         SDL_Log("TH06 renderer creation failed: %s", SDL_GetError());
         return false;
     }
+    if (!SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_BLEND)) {
+        SDL_Log("TH06 blend mode setup failed: %s", SDL_GetError());
+    }
     if (!SDL_SetRenderLogicalPresentation(renderer_, kScreenWidth, kScreenHeight,
                                           SDL_LOGICAL_PRESENTATION_LETTERBOX)) {
         SDL_Log("TH06 logical presentation failed: %s", SDL_GetError());
@@ -269,8 +272,6 @@ void Renderer::drawHud(const RenderState& state) {
     const SDL_FColor muted = rgba(0.60f, 0.62f, 0.70f, 1.0f);
 
     char buffer[96];
-    std::snprintf(buffer, sizeof(buffer), "STAGE %d", std::max(1, game.stage()));
-    drawText(buffer, static_cast<float>(kScreenWidth) * 0.5f, 2.0f, primary, true, titleFont());
     std::snprintf(buffer, sizeof(buffer), "SCORE %010u", game.score());
     drawText(buffer, 6.0f, 36.0f, primary, false, bodyFont());
     std::snprintf(buffer, sizeof(buffer), "GRAZE %u", game.graze());
@@ -283,18 +284,25 @@ void Renderer::drawHud(const RenderState& state) {
     std::snprintf(buffer, sizeof(buffer), "POWER %d/4", game.power());
     drawText(buffer, 6.0f, 120.0f, primary, false, bodyFont());
 
+    // Boss bar lives in the strip above the field, to the right of the pause
+    // button, so it never covers the playfield, the HUD column or the stage
+    // banner.
+    const float fieldWidth = static_cast<float>(sim::kFieldWidth);
+    const float barLeft = kFieldLeft;
+    const float barWidth = fieldWidth - 40.0f;
+    const float barTop = 6.0f;
     if (game.bossActive()) {
-        const float barLeft = kFieldLeft;
-        const float barTop = kFieldTop + 4.0f;
-        const float barWidth = static_cast<float>(sim::kFieldWidth);
         const float fraction = game.bossPhaseMaxHp() > 0.0f
                                    ? std::clamp(game.bossPhaseHp() / game.bossPhaseMaxHp(), 0.0f, 1.0f)
                                    : 0.0f;
-        drawRect(barLeft, barTop, barWidth, 6.0f, rgba(0.15f, 0.15f, 0.18f, 1.0f));
-        drawRect(barLeft, barTop, barWidth * fraction, 6.0f, rgba(0.90f, 0.25f, 0.30f, 1.0f));
-        std::snprintf(buffer, sizeof(buffer), "SPELL %d/3", game.bossPhase());
-        drawText(buffer, barLeft + barWidth * 0.5f, barTop + 8.0f, primary, true, bodyFont());
+        drawRect(barLeft, barTop, barWidth, 8.0f, rgba(0.15f, 0.15f, 0.18f, 0.85f));
+        drawRect(barLeft, barTop, barWidth * fraction, 8.0f, rgba(0.90f, 0.25f, 0.30f, 1.0f));
+        std::snprintf(buffer, sizeof(buffer), "SPELL %d/%d", game.bossPhase(), 3);
+        drawText(buffer, barLeft + barWidth + 8.0f, barTop - 2.0f, primary, false, bodyFont());
     }
+    // Stage label sits at the top-left of the field, under the bar strip.
+    std::snprintf(buffer, sizeof(buffer), "STAGE %d", std::max(1, game.stage()));
+    drawText(buffer, kFieldLeft + 6.0f, kFieldTop + 4.0f, muted, false, bodyFont());
 
     if (game.stageIntroFrames() > 0) {
         const float alpha = static_cast<float>(game.stageIntroFrames()) / 120.0f;
@@ -314,8 +322,10 @@ void Renderer::drawTouchControls(const TouchControls& touch) {
     drawText("FOCUS", 578.0f, 335.0f, rgba(1.0f, 1.0f, 1.0f, 0.85f), true, bodyFont());
     drawCircle(578.0f, 258.0f, 34.0f, touch.bomb ? active : base);
     drawText("BOMB", 578.0f, 253.0f, rgba(1.0f, 1.0f, 1.0f, 0.85f), true, bodyFont());
-    drawCircle(34.0f, 34.0f, 26.0f, base);
-    drawText("II", 34.0f, 28.0f, rgba(1.0f, 1.0f, 1.0f, 0.85f), true, bodyFont());
+    // Sits in the gap above the field so it never covers score/lives readouts.
+    drawCircle(kPauseButtonX, kPauseButtonY, 22.0f, base);
+    drawRect(kPauseButtonX - 7.0f, kPauseButtonY - 8.0f, 5.0f, 16.0f, rgba(1.0f, 1.0f, 1.0f, 0.85f));
+    drawRect(kPauseButtonX + 2.0f, kPauseButtonY - 8.0f, 5.0f, 16.0f, rgba(1.0f, 1.0f, 1.0f, 0.85f));
     // Left-hand movement stick.
     const float originX = 96.0f;
     const float originY = 396.0f;
@@ -343,21 +353,24 @@ void Renderer::drawTitle(const RenderState& state) {
     drawText("Move: touch left / arrows   Shot: Z   Focus: Shift   Bomb: X",
              static_cast<float>(kScreenWidth) * 0.5f, 300.0f, rgba(0.55f, 0.57f, 0.65f, 1.0f),
              true, bodyFont());
+    // Imported-data readout: left column, above the footer line.
+    const SDL_FColor info = rgba(0.52f, 0.54f, 0.62f, 1.0f);
     char buffer[128];
-    std::snprintf(buffer, sizeof(buffer), "Data fingerprint %s", state.fingerprint.c_str());
-    drawText(buffer, 8.0f, 430.0f, rgba(0.45f, 0.47f, 0.55f, 1.0f), false, bodyFont());
-    std::snprintf(buffer, sizeof(buffer), "Archives parsed: 6/6, entries: %llu",
+    std::snprintf(buffer, sizeof(buffer), "Import summary");
+    drawText(buffer, 16.0f, 352.0f, rgba(0.72f, 0.74f, 0.82f, 1.0f), false, bodyFont());
+    std::snprintf(buffer, sizeof(buffer), "%llu entries in 6 archives",
                   static_cast<unsigned long long>(state.totalEntries));
-    drawText(buffer, 8.0f, 448.0f, rgba(0.45f, 0.47f, 0.55f, 1.0f), false, bodyFont());
+    drawText(buffer, 16.0f, 374.0f, info, false, bodyFont());
+    std::snprintf(buffer, sizeof(buffer), "Fingerprint %s", state.fingerprint.c_str());
+    drawText(buffer, 16.0f, 392.0f, info, false, bodyFont());
     std::size_t shown = 0;
     for (const std::string& name : state.stageEntryNames) {
-        if (shown >= 4U) break;
+        if (shown >= 3U) break;
         std::snprintf(buffer, sizeof(buffer), "ST: %s", name.c_str());
-        drawText(buffer, 8.0f, 366.0f + static_cast<float>(shown) * 16.0f,
-                 rgba(0.45f, 0.47f, 0.55f, 1.0f), false, bodyFont());
+        drawText(buffer, 16.0f, 410.0f + static_cast<float>(shown) * 16.0f, info, false, bodyFont());
         ++shown;
     }
-    drawText("Back returns to the launcher", static_cast<float>(kScreenWidth) * 0.5f, 456.0f,
+    drawText("Back returns to the launcher", static_cast<float>(kScreenWidth) * 0.5f, 462.0f,
              rgba(0.40f, 0.42f, 0.50f, 1.0f), true, bodyFont());
 }
 

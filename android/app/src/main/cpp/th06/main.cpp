@@ -90,7 +90,7 @@ struct ButtonGeometry {
 constexpr ButtonGeometry kShotButton{578.0f, 430.0f, 46.0f};
 constexpr ButtonGeometry kFocusButton{578.0f, 340.0f, 34.0f};
 constexpr ButtonGeometry kBombButton{578.0f, 258.0f, 34.0f};
-constexpr ButtonGeometry kPauseButton{34.0f, 34.0f, 26.0f};
+constexpr ButtonGeometry kPauseButton{th06::host::kPauseButtonX, th06::host::kPauseButtonY, 22.0f};
 
 bool insideButton(const ButtonGeometry& button, float x, float y) {
     const float dx = x - button.x;
