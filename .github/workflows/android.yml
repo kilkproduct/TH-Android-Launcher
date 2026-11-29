@@ -67,7 +67,7 @@ jobs:
               tail -n 80 "$RUNNER_TEMP/android-gradle.log"
               echo '```'
             } >> "$GITHUB_STEP_SUMMARY"
-            diagnostics=$(grep -Ein -B 2 -A 2 'fatal error:|error:|FAILED:|ninja:|CMake Error|undefined reference|No such file or directory' "$RUNNER_TEMP/android-gradle.log" | tail -n 50 || true)
+            diagnostics=$(grep -Ein -B 2 -A 3 'fatal error:|error:|e: file:|Unresolved reference|Type mismatch|Expecting|Cannot infer|Overload resolution ambiguity|None of the following|No value passed|Too many arguments|FAILED:|ninja:|CMake Error|undefined reference|No such file or directory' "$RUNNER_TEMP/android-gradle.log" | tail -n 70 || true)
             if [[ -n "$diagnostics" ]]; then
               {
                 echo '### Compiler/native diagnostics'
