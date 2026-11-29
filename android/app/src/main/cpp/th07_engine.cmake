@@ -3,50 +3,12 @@
 # remain upstream-owned; only FileSystem.cpp and background audio focus behavior
 # have Android-private adapters maintained in this repository.
 set(TH07_ROOT "${CMAKE_CURRENT_LIST_DIR}/th07-upstream")
-if(NOT EXISTS "${TH07_ROOT}/src/main.cpp" OR NOT EXISTS "${TH07_ROOT}/vendored/SDL/CMakeLists.txt")
-    message(FATAL_ERROR "Pinned TH07 source or SDL submodule is missing; initialize the documented shallow submodules")
+if(NOT EXISTS "${TH07_ROOT}/src/main.cpp")
+    message(FATAL_ERROR "Pinned TH07 source is missing; initialize the documented shallow submodules")
 endif()
 
-# Match the upstream vendored dependency feature profile while avoiding unused
-# codec stacks and optional transitive submodules (JPEG uses the included stb decoder).
-set(SDL_SHARED ON CACHE BOOL "Build SDL shared library for SDLActivity" FORCE)
-set(SDL_STATIC OFF CACHE BOOL "Avoid duplicate static SDL" FORCE)
-set(SDL_TESTS OFF CACHE BOOL "No SDL tests in the Android app" FORCE)
-set(SDL_EXAMPLES OFF CACHE BOOL "No SDL examples in the Android app" FORCE)
-set(SDL_INSTALL OFF CACHE BOOL "No SDK installation from app build" FORCE)
-set(SDLIMAGE_BACKEND_STB ON CACHE BOOL "Use the bundled stb image backend" FORCE)
-set(SDLIMAGE_BACKEND_IMAGEIO OFF CACHE BOOL "No Apple image backend" FORCE)
-set(SDLIMAGE_ANI OFF CACHE BOOL "Unused image format" FORCE)
-set(SDLIMAGE_AVIF OFF CACHE BOOL "Unused image format" FORCE)
-set(SDLIMAGE_BMP OFF CACHE BOOL "Unused image format" FORCE)
-set(SDLIMAGE_GIF OFF CACHE BOOL "Unused image format" FORCE)
-set(SDLIMAGE_JPG ON CACHE BOOL "TH07 game resources use JPEG images" FORCE)
-set(SDLIMAGE_JXL OFF CACHE BOOL "Unused image format" FORCE)
-set(SDLIMAGE_LBM OFF CACHE BOOL "Unused image format" FORCE)
-set(SDLIMAGE_PCX OFF CACHE BOOL "Unused image format" FORCE)
-set(SDLIMAGE_PNG OFF CACHE BOOL "Not used by the selected upstream port" FORCE)
-set(SDLIMAGE_PNM OFF CACHE BOOL "Unused image format" FORCE)
-set(SDLIMAGE_QOI OFF CACHE BOOL "Unused image format" FORCE)
-set(SDLIMAGE_SVG OFF CACHE BOOL "Unused image format" FORCE)
-set(SDLIMAGE_TGA OFF CACHE BOOL "Unused image format" FORCE)
-set(SDLIMAGE_TIF OFF CACHE BOOL "Unused image format" FORCE)
-set(SDLIMAGE_WEBP OFF CACHE BOOL "Unused image format" FORCE)
-set(SDLIMAGE_XCF OFF CACHE BOOL "Unused image format" FORCE)
-set(SDLIMAGE_XPM OFF CACHE BOOL "Unused image format" FORCE)
-set(SDLIMAGE_XV OFF CACHE BOOL "Unused image format" FORCE)
-set(SDLIMAGE_SAMPLES OFF CACHE BOOL "No SDL_image samples in the app" FORCE)
-set(SDLIMAGE_TESTS OFF CACHE BOOL "No SDL_image tests in the app" FORCE)
-set(SDLIMAGE_INSTALL OFF CACHE BOOL "No SDL_image install from app build" FORCE)
-set(SDLTTF_VENDORED ON CACHE BOOL "Build pinned FreeType source" FORCE)
-set(SDLTTF_HARFBUZZ OFF CACHE BOOL "Not required by TH07's legacy font rendering" FORCE)
-set(SDLTTF_PLUTOSVG OFF CACHE BOOL "No SVG text dependency" FORCE)
-set(SDLTTF_SAMPLES OFF CACHE BOOL "No SDL_ttf samples in the app" FORCE)
-set(SDLTTF_INSTALL OFF CACHE BOOL "No SDL_ttf install from app build" FORCE)
-set(BUILD_SHARED_LIBS ON)
-
-add_subdirectory("${TH07_ROOT}/vendored/SDL" "${CMAKE_CURRENT_BINARY_DIR}/th07-sdl" EXCLUDE_FROM_ALL)
-add_subdirectory("${TH07_ROOT}/vendored/SDL_image" "${CMAKE_CURRENT_BINARY_DIR}/th07-image" EXCLUDE_FROM_ALL)
-add_subdirectory("${TH07_ROOT}/vendored/SDL_ttf" "${CMAKE_CURRENT_BINARY_DIR}/th07-ttf" EXCLUDE_FROM_ALL)
+# Shared pinned-SDL3 configuration (SDL, SDL_image, SDL_ttf) for all engines.
+include(${CMAKE_CURRENT_LIST_DIR}/sdl3_build.cmake)
 
 set(TH07_SOURCES
     "${TH07_ROOT}/src/AnmManager.cpp"

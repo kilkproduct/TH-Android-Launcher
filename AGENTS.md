@@ -27,7 +27,7 @@ Skills are exposed both canonically under `skills/` and through `.agents/skills/
 
 - This is a native Android app: Kotlin/JVM 17, Jetpack Compose/Material 3, Java SDL glue, C++17/JNI, Gradle/AGP, CMake/NDK, JUnit 4, CTest, and GitHub Actions.
 - Keep launcher UI/import/lifecycle coordination in Kotlin/Android. Keep simulation, rendering, engine input, frame timing, and game audio inside each native engine/activity boundary.
-- TH06 has import/PBG3 validation infrastructure but no integrated gameplay engine. TH07 has a pinned C++/SDL3 engine with prior ARM64 CI build evidence but no physical-device gameplay/audio acceptance. TH08 is not integrated and remains blocked by documented gates.
+- TH06 has an authored C++17 danmaku engine (sim + SDL3 host `th06main`) alongside its import/PBG3 validation; it has host simulation and compile/link evidence only, no device acceptance and no audio subsystem. TH07 has a pinned C++/SDL3 engine with prior ARM64 CI build evidence but no physical-device gameplay/audio acceptance. TH08 is not integrated and remains blocked by documented gates.
 - Do not bundle, download, log, or commit original game data, fonts, audio, saves, translations, replays, or derived assets. Use bounded synthetic fixtures in tests.
 - Preserve title isolation, private-storage staging/validation/atomic swap behavior, explicit limits, and truthful readiness/playability/release claims.
 - The supported packaged ABI is currently `arm64-v8a`; do not widen support claims without build and runtime evidence.

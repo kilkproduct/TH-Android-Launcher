@@ -8,6 +8,7 @@ target_compile_options(th06_validation PRIVATE -Wall -Wextra -Werror -Wconversio
 target_link_options(th06_validation PRIVATE -Wl,-z,max-page-size=16384)
 
 include(${CMAKE_CURRENT_SOURCE_DIR}/th07_engine.cmake)
+include(${CMAKE_CURRENT_SOURCE_DIR}/th06_engine.cmake)
 
 include(CTest)
 if(BUILD_TESTING AND NOT ANDROID)

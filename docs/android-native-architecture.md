@@ -4,7 +4,7 @@
 
 The launcher is a native Kotlin `ComponentActivity` using Jetpack Compose and Material 3—no WebView, HTML, React Native, or Flutter. It owns launcher/library/settings state, the Android Storage Access Framework folder picker, background import coordination, status/error messages, and persistence of launcher preferences. Game simulation, frame timing, rendering, native input and game audio stay in each title's own engine/activity boundary; launcher Compose never runs a game loop.
 
-The current launcher displays Home, Library, and Settings destinations, TH06/TH07 details and import progress/status, and a persisted dark-theme setting. TH07's native SDL host is opened only when its data is imported. Import completion is not a gameplay acceptance claim. TH06 currently has import/PBG3 validation infrastructure but no integrated gameplay engine. TH08 is not integrated and remains blocked pending all pre-Phase-3 gates.
+The current launcher displays Home, Library, and Settings destinations, TH06/TH07 details and import progress/status, and a persisted dark-theme setting. TH07's native SDL host is opened only when its data is imported. Import completion is not a gameplay acceptance claim. TH06 has a repository-authored C++17 danmaku engine (`th06/sim.cpp` + SDL3 host `th06main`) that re-validates the six imported PBG3 archives at launch and runs without any bundled game data; it has host simulation/compile/link evidence only and no device verification. TH08 is not integrated and remains blocked pending all pre-Phase-3 gates.
 
 ## Storage and readiness
 

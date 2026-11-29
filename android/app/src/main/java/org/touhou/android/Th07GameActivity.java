@@ -15,7 +15,7 @@ public final class Th07GameActivity extends SDLActivity {
     private final AudioManager.OnAudioFocusChangeListener audioFocusListener = change -> {
         boolean focused = change == AudioManager.AUDIOFOCUS_GAIN;
         hasAudioFocus = focused;
-        nativeSetAudioFocus(focused);
+        setNativeAudioFocus(focused);
     };
 
     @Override
@@ -39,14 +39,14 @@ public final class Th07GameActivity extends SDLActivity {
         super.onResume();
         if (audioManager != null && audioFocusRequest != null) {
             hasAudioFocus = audioManager.requestAudioFocus(audioFocusRequest) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
-            nativeSetAudioFocus(hasAudioFocus);
+            setNativeAudioFocus(hasAudioFocus);
         }
     }
 
     @Override
     protected void onPause() {
         hasAudioFocus = false;
-        nativeSetAudioFocus(false);
+        setNativeAudioFocus(false);
         if (audioManager != null && audioFocusRequest != null) audioManager.abandonAudioFocusRequest(audioFocusRequest);
         super.onPause();
     }
@@ -59,6 +59,22 @@ public final class Th07GameActivity extends SDLActivity {
         hasAudioFocus = false;
         super.onDestroy();
     }
+
+    /**
+     * Audio focus is a courtesy, never a launch requirement: when the native
+     * libraries fail to load this must not throw UnsatisfiedLinkError and
+     * mask SDLActivity's own failure reporting.
+     */
+    private static void setNativeAudioFocus(boolean focused) {
+        if (!nativeAudioAvailable) return;
+        try {
+            nativeSetAudioFocus(focused);
+        } catch (UnsatisfiedLinkError | NoClassDefFoundError unavailable) {
+            nativeAudioAvailable = false;
+        }
+    }
+
+    private static boolean nativeAudioAvailable = true;
 
     private static native void nativeSetAudioFocus(boolean focused);
 }

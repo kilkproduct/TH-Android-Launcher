@@ -15,10 +15,9 @@ internal class GameRegistry(context: Context) {
         }
         "th07" -> {
             val files = File(root, gameId).listFiles()?.filter { it.isFile }.orEmpty()
-            listOf("th07.dat", "thbgm.dat", "msgothic.ttc").all { required ->
-                val match = Th07ImportRules.matchingName(files.map { it.name }, required)
-                match != null && files.singleOrNull { it.name == match }?.isFile == true
-            }
+            Th07ImportRules.satisfiedRequiredFiles(files.map { it.name }) { name ->
+                files.firstOrNull { it.name == name }?.length()
+            } != null
         }
         else -> false
     }
