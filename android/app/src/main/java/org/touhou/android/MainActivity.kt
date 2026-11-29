@@ -71,6 +71,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import java.lang.ref.WeakReference
 import java.util.concurrent.ExecutorService
@@ -510,7 +511,11 @@ private fun TitleCard(
     modifier: Modifier = Modifier
 ) {
     Card(
-        modifier = modifier.clickable { onOpenGame(gameId) },
+        // One merged accessible node per card: TalkBack announces the title,
+        // install state and engine note as a single clickable item.
+        modifier = modifier
+            .clickable(onClickLabel = "Open ${gameLabel(gameId)} details") { onOpenGame(gameId) }
+            .semantics(mergeDescendants = true) { },
         shape = CardShape,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
@@ -543,7 +548,8 @@ private fun TitleCard(
                     gameSubtitle(gameId),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -561,7 +567,9 @@ private fun TitleCard(
                     Text(
                         cardStatus(gameId, installed),
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
