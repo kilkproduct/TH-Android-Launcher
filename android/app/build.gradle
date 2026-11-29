@@ -1,0 +1,61 @@
+plugins {
+    id 'com.android.application'
+    id 'org.jetbrains.kotlin.android'
+    id 'org.jetbrains.kotlin.plugin.compose'
+}
+
+android {
+    namespace 'org.touhou.android'
+    compileSdk 36
+    buildToolsVersion '36.0.0'
+    ndkVersion '28.2.13676358'
+
+    defaultConfig {
+        applicationId 'org.touhou.android'
+        minSdk 26
+        targetSdk 35
+        versionCode 1
+        versionName '0.1.0-prephase3-debug'
+        // The currently integrated TH07 native engine is verified only for ARM64 in CI.
+        ndk { abiFilters 'arm64-v8a' }
+        externalNativeBuild {
+            cmake { cppFlags '-std=c++17' }
+        }
+    }
+    def stableDebugKeystore = System.getenv('ANDROID_DEBUG_KEYSTORE_FILE')
+    signingConfigs {
+        stableDebug {
+            if (stableDebugKeystore != null) {
+                storeFile file(stableDebugKeystore)
+                storePassword 'android'
+                keyAlias 'touhou-debug'
+                keyPassword 'android'
+            }
+        }
+    }
+    buildTypes {
+        debug {
+            // Local builds use Android Studio's debug key. Tagged CI releases inject the
+            // same private debug keystore every run to preserve update compatibility.
+            if (stableDebugKeystore != null) signingConfig signingConfigs.stableDebug
+        }
+        release { minifyEnabled false }
+    }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+    kotlinOptions { jvmTarget = '17' }
+    externalNativeBuild { cmake { path file('src/main/cpp/CMakeLists.txt'); version '3.22.1' } }
+    buildFeatures { compose true }
+    lint { abortOnError true; checkReleaseBuilds true }
+    testOptions { unitTests.returnDefaultValues = true }
+}
+
+dependencies {
+    implementation platform('androidx.compose:compose-bom:2025.10.00')
+    implementation 'androidx.activity:activity-compose:1.12.0'
+    implementation 'androidx.compose.ui:ui'
+    implementation 'androidx.compose.ui:ui-tooling-preview'
+    implementation 'androidx.compose.material3:material3'
+    implementation 'androidx.compose.material:material-icons-extended'
+    debugImplementation 'androidx.compose.ui:ui-tooling'
+    testImplementation 'junit:junit:4.13.2'
+}
