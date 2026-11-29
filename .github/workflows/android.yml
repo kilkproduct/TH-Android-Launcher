@@ -43,7 +43,20 @@ jobs:
         working-directory: android
         run: |
           set -o pipefail
-          gradle --no-daemon --stacktrace testDebugUnitTest lintDebug assembleDebug 2>&1 | tee "$RUNNER_TEMP/android-gradle.log"
+          attempt=1
+          while true; do
+            if gradle --no-daemon --stacktrace testDebugUnitTest lintDebug assembleDebug 2>&1 | tee "$RUNNER_TEMP/android-gradle.log"; then
+              break
+            else
+              status=$?
+            fi
+            if [[ "$attempt" -ge 3 ]] || ! grep -Eqi 'status code (429|5[0-9][0-9])|Too Many Requests|HTTP 5[0-9][0-9]' "$RUNNER_TEMP/android-gradle.log"; then
+              exit "$status"
+            fi
+            echo "Transient dependency repository error; retrying Gradle build ($attempt/3) after backoff."
+            sleep $((attempt * 20))
+            attempt=$((attempt + 1))
+          done
       - name: Summarize Android build failure
         if: failure() && steps.android_build.outcome == 'failure'
         run: |
