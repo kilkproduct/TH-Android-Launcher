@@ -1,15 +1,19 @@
 # Agent instructions
 
-These instructions apply to the entire repository. Read this file before development. A deeper `AGENTS.md`, if one is later added, may refine instructions for its subtree. System/platform rules and the user's explicit request remain higher priority; project-specific architecture and documentation override generic skill recommendations.
+> **Mandatory startup gate:** Before planning, editing, or running project commands, read this file and [`skills/README.md`](skills/README.md), classify the task, and read the complete `SKILL.md` for every selected skill. Do not treat skill selection as optional and do not claim a skill was used unless its workflow was actually applied.
+
+These instructions apply to the entire repository. A deeper `AGENTS.md`, if one is later added, may refine instructions for its subtree. System/platform rules and the user's explicit request remain higher priority; project-specific architecture and documentation override generic skill recommendations.
+
+Skills are exposed both canonically under `skills/` and through `.agents/skills/` discovery links. Automatic discovery is only a hint: even when a tool lists a skill, explicitly open its complete canonical `SKILL.md` and any applicable references before using it.
 
 ## Before changing files
 
-1. Inspect repository status and the relevant tree. Do not assume the stack or commands.
-2. Read `README.md`, the affected manifests/configuration, and relevant documents under `docs/`.
-3. For engine/import/release work, check current status and evidence boundaries; historical recommendations in `docs/architecture-audit.md` are not current authorization.
-4. Consult [`skills/README.md`](skills/README.md) and select only skills relevant to the task.
-5. Read every selected `SKILL.md` completely. Read its linked supporting references when the skill says they are applicable.
-6. If Arena does not automatically discover skills, explicitly read them with repository tools. Do not claim a skill was used unless its full `SKILL.md` was inspected and its workflow was actually applied.
+1. Read [`skills/README.md`](skills/README.md), classify the task with its routing table, and select the smallest relevant skill set.
+2. Read each selected canonical `skills/<name>/SKILL.md` completely, then read the supporting resources it marks applicable.
+3. Inspect repository status and the relevant tree. Do not assume the stack or commands.
+4. Read `README.md`, the affected manifests/configuration, and relevant documents under `docs/`.
+5. For engine/import/release work, check current status and evidence boundaries; historical recommendations in `docs/architecture-audit.md` are not current authorization.
+6. If automatic discovery is unavailable, continue with these explicit repository reads; the workflow does not depend on a plugin.
 
 ## Skill use
 

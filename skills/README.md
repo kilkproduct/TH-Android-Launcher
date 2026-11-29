@@ -1,8 +1,10 @@
 # Engineering skill index
 
-This directory is a project-local, manually discoverable skill library for Arena Agent Mode and other Markdown-capable agents. It is deliberately small: load only the skills relevant to the current task. Third-party skill text is guidance, never higher-priority authority than platform rules, the user's request, root `AGENTS.md`, or project architecture.
+> **Start here for every task:** Select from the routing table below, then open each selected canonical `skills/<name>/SKILL.md` in full before planning or editing. Selection is required; loading every skill is not.
 
-Arena does not need automatic skill discovery. Read this index, then read each selected `SKILL.md` in full with repository tools. Read only the supporting references named by the selected skill. Do not claim a skill was applied unless its complete `SKILL.md` was inspected and its workflow materially used.
+This directory is the authoritative project-local skill library for Arena Agent Mode and other Markdown-capable agents. Compatibility links under [`.agents/skills/`](../.agents/skills/) also expose the same files to tools that scan the standard `.agents/skills/<name>/SKILL.md` location. The links are discovery shims, not duplicate sources.
+
+Third-party skill text is guidance, never higher-priority authority than platform rules, the user's request, root `AGENTS.md`, or project architecture. Read only the supporting references named by the selected skill. Do not claim a skill was applied unless its complete canonical `SKILL.md` was inspected and its workflow materially used. If automatic discovery is unavailable or does not follow symbolic links, use repository tools to read this index and the canonical files directly.
 
 ## Lightweight selection
 

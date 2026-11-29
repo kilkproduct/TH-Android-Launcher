@@ -24,7 +24,7 @@ This is one native Android application, not a web/full-stack system. The launche
 | Addy `accessibility-engineering`; JPeetz `accessibility-compliance-audit`; browser audit skills | **ADAPT** Addy | Audit discipline and manual-plus-automated evidence are useful. axe, pa11y, DOM, and browser tooling do not apply. Imported guidance is Android/Compose/TalkBack specific; no untrusted audit script was copied. |
 | Superpowers `systematic-debugging`; Addy/JPeetz `debugging-and-error-recovery`; OpenSkills `debugger` | **ADAPT** Superpowers | Best focused root-cause workflow with useful references. Namespaces and platform assumptions were localized; alternatives duplicate it and add stack-generic breadth. |
 | Superpowers `test-driven-development`; Addy/JPeetz TDD; OpenSkills `test-writer`/`qa-engineer` | **ADAPT** Superpowers | Strong red-green-refactor discipline and test-quality reference. Project evidence tiers and copyrighted-fixture constraints were added. Addy/JPeetz TDD duplicates it; OpenSkills QA is browser/live-app oriented and presumes atomic commits. |
-| Superpowers `verification-before-completion` | **ADAPT** | Exact required capability with no close equivalent as focused. Added project verification tiers and manual Arena discovery. |
+| Superpowers `verification-before-completion` | **ADAPT** | Exact required capability with no close equivalent as focused. Added project verification tiers and explicit Arena-compatible loading. |
 | Addy `code-review-and-quality`; JPeetz review skills; OpenSkills `code-reviewer` | **ADAPT** Addy | Multi-axis, severity-ordered review is directly useful. Condensed and specialized for Android/JNI/C++, gitlinks, legal/data boundaries, and evidence claims. Alternatives duplicate this workflow. |
 | Addy `security-and-hardening`; JPeetz security suite; OpenSkills `security-engineer` | **ADAPT** Addy | Threat-model-first security and supply-chain review apply, but the current risk center is files/parsers/native/import/signing, not OWASP web auth. JPeetz scanner skills can depend on scripts/services and duplicate the selected workflow; OpenSkills is predominantly web/JWT/RBAC. |
 | Addy `api-and-interface-design`; JPeetz `api-and-interface-design`/`api-design-first`; OpenSkills `api-design` | **ADAPT** Addy | Existing APIs are Kotlin/JNI/native/engine/file-format contracts. The skill explicitly records that HTTP/backend/database/auth do not exist. Full REST/GraphQL/gRPC workflows would be needless now. |
@@ -42,7 +42,7 @@ This is one native Android application, not a web/full-stack system. The launche
 
 ## Compatibility adaptations
 
-- No skill assumes automatic discovery. `AGENTS.md` requires explicit file reads in Arena.
+- Canonical skills remain under `skills/`; relative links under `.agents/skills/` make them visible to tools that scan the standard discovery location. `AGENTS.md` still requires explicit complete-file reads because discovery behavior varies by agent.
 - No imported skill requires Claude Code plugins, hooks, slash commands, `Task`, `TodoWrite`, or Claude-only subagents.
 - Superpowers namespace references were changed to local skill names; optional subagent work is performed by the main agent when unavailable.
 - No executable source script was imported. Supporting files are Markdown references only.
@@ -55,4 +55,4 @@ This is one native Android application, not a web/full-stack system. The launche
 - There is no database architecture implementation skill because the project has no database.
 - There is no backend/auth implementation skill because the project has no backend or identity system.
 - There is no standalone native/Compose performance skill; current skills require measurement and route performance work through domain workflows.
-- Imported skills improve process but do not make Arena auto-load them. Future agents must follow `AGENTS.md` and read selected files explicitly.
+- `.agents/skills/` improves discovery but cannot guarantee that every Arena or third-party agent auto-loads or follows a skill. Root `AGENTS.md` therefore keeps explicit selection and complete-file reading as the portable fallback.
