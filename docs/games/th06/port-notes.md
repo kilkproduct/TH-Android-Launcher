@@ -1,6 +1,20 @@
 # TH06 port notes — Phase 1 investigation
 
-**Implementation state:** infrastructure and an import-time validator are present; no TH06 engine source is vendored, linked or runnable. No gameplay has been implemented or tested.
+**Implementation state:** import/PBG3 infrastructure is unchanged, and a TH06 gameplay engine is now authored in this repository (no third-party engine is vendored). It is not device-verified.
+
+## Authored engine (this repository)
+
+| Piece | File | Status |
+|---|---|---|
+| Danmaku rules | `android/app/src/main/cpp/th06/sim.cpp` | Host tests green (`th06_sim`), 4 mutations caught |
+| Archive loader | `android/app/src/main/cpp/th06/data.cpp` | Host tests green (`th06_data`); fail-closed per archive |
+| Presentation | `android/app/src/main/cpp/th06/renderer.cpp` | Compiles warning-free against vendored SDL3 headers |
+| SDL host / input / loop | `android/app/src/main/cpp/th06/main.cpp` | Compiles warning-free; `libth06main.so` built and packaged by CI |
+| Kotlin launcher | `Th06GameActivity.kt` | Passes the six imported archive paths; argc==7 contract |
+
+Scope is deliberately a playable danmaku game, not a reimplementation of the original data format: the imported archives are re-validated (structure, `ver0102.dat` version entry, entry enumeration) and used for the data fingerprint and stage-entry screen, while stage content, enemy scripts and music/SFX are engine-owned and still outstanding. No music or SFX subsystem exists yet, so gate C stays failed.
+
+Local evidence (this branch): the engine compiles and links against a host SDL3 build, runs its callback loop under the dummy video driver, prints a data-error screen for missing/corrupt archives, and reports a successful load for six synthetic archives (`24 entries across 6 archives, fingerprint F1F7468ABBF8DBC8`). CI additionally builds the ARM64 APK and verifies `libth06main.so` is present, ABI-correct and 16 KiB-aligned. None of this is device evidence.
 
 ## Audited source pins
 

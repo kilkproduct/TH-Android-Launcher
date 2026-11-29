@@ -383,15 +383,19 @@ extern "C" SDL_AppResult SDL_AppInit(void** appstate, int argc, char* argv[]) {
             g_state.fingerprint = fingerprint;
             g_state.totalEntries = loaded.data.totalEntries;
             g_state.stageEntryNames = loaded.data.stageEntryNames;
+            SDL_Log("TH06 data loaded: %zu entries across %zu archives, fingerprint %s",
+                    loaded.data.totalEntries, th06::data::kArchiveCount, fingerprint);
         } else {
             char message[160];
             std::snprintf(message, sizeof(message), "%s (archive %zu/6)",
                           th06::data::error_message(loaded.error),
                           loaded.archiveIndex + 1U);
             g_state.dataError = message;
+            SDL_Log("TH06 data error: %s", message);
         }
     } else {
         g_state.dataError = "The launcher did not provide the six required archives.";
+        SDL_Log("TH06 data error: %s", g_state.dataError.c_str());
     }
 
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) {

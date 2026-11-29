@@ -22,7 +22,7 @@ internal object Th07ImportRules {
         val list = names.toList()
         val resolved = requiredFiles.map { required -> matchingName(list, required) ?: return null }
         val sizes = resolved.map { actual -> sizeOf(actual) ?: return null }
-        if (sizes.any { it <= 0L }) return null
+        if (sizes.any { it < 0L }) return null
         return resolved
     }
 
