@@ -1,6 +1,6 @@
 # Phase 1 Android architecture (foundation status)
 
-**Status:** launcher/import foundation exists; the TH06 engine is **not integrated** and the app is not playable. This document records the seam and the current hard blocker, not a completed game port.
+**Historical status (superseded):** this snapshot predates TH07 integration and current launcher edits. The active pre-Phase-3 status is in [`docs/testing/th06.md`](../testing/th06.md), and ABI claims are in [`supported-abis.md`](supported-abis.md). Retain the following as a record of the earlier TH06 design, not as a description of all current app components.
 
 ## Components and ownership
 
@@ -13,7 +13,7 @@
 
 ## Targeting and build pins
 
-- Android application ABI filter: `arm64-v8a` only.
+- Phase 1 foundation originally targeted `arm64-v8a` only. The current collection configuration is Phase 3's universal `arm64-v8a` + `x86_64` APK; see [supported ABIs](supported-abis.md). `armeabi-v7a` remains unsupported/unclaimed.
 - Android SDK platform/build tools: 36 / 36.0.0; minimum Android API 26; target API 35.
 - NDK: 28.2.13676358; CMake: 3.22.1; Gradle: 8.13; AGP: 8.13.2; Kotlin Gradle plugin: 2.2.20; Java: Temurin 17.0.16+8 in CI.
 - Native linker requests 16 KiB maximum ELF page size. CI inspects every packaged `.so` for AArch64 and all `PT_LOAD` alignment values, then runs `zipalign -c -P 16`.

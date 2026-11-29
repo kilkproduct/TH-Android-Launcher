@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "status_note": "TH07 reallyportable is pinned as a native runtime git submodule. CMake builds SDL3, SDL3_image, SDL3_ttf, FreeType and upstream game sources for arm64-v8a; original game data remains user-imported only. Android/device runtime acceptance remains unverified.",
+  "status_note": "The current Android app targets only arm64-v8a and integrates the Kotlin launcher, TH06 import/PBG3 validation, and pinned TH07 native SDL3 engine. TH08 is not integrated. Device/gameplay/audio acceptance remains unverified; original game data is user-imported only.",
   "application": {
     "language": "Kotlin",
     "license": "not declared in this repository",
@@ -9,7 +9,7 @@
   "native": {
     "language": "C++17",
     "license": "not declared in this repository",
-    "scope": "TH06 PBG3 and TH07 PBG4 import preflight plus pinned native TH07 gameplay engine, GLES renderer, SDL input and miniaudio; app-private Android filesystem/audio-focus adapters."
+    "scope": "TH06 PBG3 validation/import preflight and pinned native TH07 gameplay engine with Android filesystem/lifecycle adapters; TH08 is not integrated."
   },
   "dependencies": [
     {
@@ -118,25 +118,25 @@
       "name": "some100/th07 reallyportable",
       "version": "7f16bd47c81abb3d10865022dcb722cd3e2cfb08",
       "license": "CC0-1.0",
-      "status": "pinned git submodule and compiled native runtime; source CC0-1.0"
+      "status": "Pinned TH07 engine source; integrated native build currently configured for arm64-v8a; device gameplay/audio unverified"
     },
     {
       "name": "SDL3 (upstream th07 submodule)",
       "version": "f87239e71e42da91ca317a12eefb82cfbf3393eb (3.4.12)",
       "license": "zlib",
-      "status": "compiled SDL3 shared runtime and Android Java glue; exact license included in APK"
+      "status": "Pinned nested dependency used by the TH07 Android native build"
     },
     {
       "name": "SDL3_image (upstream th07 submodule)",
       "version": "bec9134a26c7d0f31b36d6083c25296e04cabff5 (3.4.4)",
       "license": "zlib",
-      "status": "compiled STB JPEG backend (PNG disabled); optional codec submodules disabled; license included in APK"
+      "status": "Pinned nested dependency used by the TH07 Android native build"
     },
     {
       "name": "SDL3_ttf (upstream th07 submodule)",
       "version": "a1ce3670aec736ecbf0936c43f2f0cc53aa61e5b (3.2.2)",
       "license": "zlib",
-      "status": "compiled SDL_ttf; pinned FreeType submodule; optional shaper/SVG features disabled; license included in APK"
+      "status": "Pinned nested dependency used by the TH07 Android native build"
     },
     {
       "name": "miniaudio",
@@ -160,7 +160,7 @@
       "name": "stb_image",
       "version": "2.30 (bundled in SDL3_image 3.4.4)",
       "license": "MIT OR Unlicense",
-      "status": "compiled via SDL_image STB backend for PNG/JPEG; notice included"
+      "status": "compiled through SDL_image STB JPEG backend (PNG disabled); notice included"
     },
     {
       "name": "SDL Android Java glue",

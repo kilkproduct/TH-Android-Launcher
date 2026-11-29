@@ -8,8 +8,8 @@ Android startup sequence:
 
 1. Existing launcher imports and validates user-owned TH07 1.00b data to `filesDir/games/th07`, then enables Play.
 2. `Th07GameActivity` extends the pinned SDLActivity Java glue in package `org.touhou.android`; SDL loads `libSDL3.so` and `libmain.so` within the existing application.
-3. The unmodified native `SDL_AppInit` initializes config, creates the fullscreen landscape GLES window, sets up game/audio systems, and registers the upstream game chain. `SDL_AppIterate` invokes the upstream game renderer/logic; `SDL_AppEvent` routes upstream SDL input and lifecycle behavior.
-4. SDLActivity owns the Android surface/context callbacks. Android background/foreground events retain upstream game pausing/touch-cancel behavior and additionally suspend/resume miniaudio. Android `AudioManager` focus changes use the same native device-control path.
+3. The upstream `SDL_AppInit` initializes config, creates the fullscreen landscape GLES window, sets up game/audio systems, and registers the upstream game chain. The CMake overlay adds an Android audio-ready hook after sound initialization, focus suspend/resume hooks to background/foreground events, and a shutdown gate before releasing miniaudio. `SDL_AppIterate` invokes the upstream game renderer/logic; `SDL_AppEvent` retains upstream SDL input/lifecycle behavior.
+4. SDLActivity owns Android surface/context callbacks. Android background/foreground events retain upstream game pausing/touch-cancel behavior and suspend/resume miniaudio. `Th07GameActivity` brokers Android `AudioManager` focus to the same native device-control path.
 5. SDL callback completion invokes `SDL_AppQuit`, which releases engine/audio resources and writes config; the Activity finishes back to the existing launcher.
 
 The project does not impose `engine_contract.h`'s separate tick/render surface ABI on this SDL callback engine. The upstream simulation loop remains native; Kotlin only launches the Activity and handles Android audio focus.
@@ -26,6 +26,8 @@ The local native filesystem adapter replaces only the platform filesystem glue a
 
 The pinned upstream `Lzss::Compress` reinitializes its dictionary for each stream, but `Lzss::Decompress` omitted the corresponding reset. The CMake overlay emits a build-tree copy with the per-stream dictionary initialization restored and fails configuration if the expected upstream anchor changes. This is a format correctness fix; it does not change the engine ABI or simulation timing.
 
+The overlay also emits a build-tree `main.cpp` copy with only Android miniaudio lifecycle hooks (mark device ready after initialization, suspend/resume on SDL background/foreground events, and prevent focus calls during teardown). The original callback loop, simulation, renderer and input code remain upstream-owned. The imported SDL Java glue has three class-scoped `MissingPermission` lint suppressions for platform permission gates enforced across manager/device callbacks, one VIBRATE normal permission for controller haptics, and an API-29 annotation for SDL's API-selected motion handler. The legacy pre-API-33 USB receiver branch remains for older supported Android releases; its mutable permission PendingIntent is package-targeted.
+
 ## Android dependency pin and license audit
 
 The source uses the following pinned submodules, initialized explicitly by CI (not recursive blanket checkout):
@@ -39,15 +41,15 @@ The source uses the following pinned submodules, initialized explicitly by CI (n
 | FreeType | `9973564cfa63763a3e4ac67c09147899539b1e07` (2.13.2 line) | FreeType License (FTL) selected; optional zlib/bzip2/png/HarfBuzz/Brotli integrations disabled |
 | miniaudio | upstream `src/miniaudio.h`, v0.11.25 | MIT-0 or public domain; Android AAudio/OpenSL backend |
 
-The Android CMake profile enables SDL_image's STB backend and JPEG/PNG loading, builds SDL_ttf with vendored FreeType, and disables unused SDL_image codec stacks and SDL_ttf HarfBuzz/PlutoSVG dependencies. Thus the disabled SDL_image recursive submodules (AVIF/JXL, libjpeg, codecs) are not linked. FreeType's optional feature dependencies are disabled by the pinned SDL_ttf CMake profile. Exact license files and the machine-readable inventory are in `licenses/` and `android/app/src/main/assets/licenses/`.
+The Android CMake profile enables SDL_image's STB JPEG backend (PNG is disabled), builds SDL_ttf with vendored FreeType, and disables unused SDL_image codec stacks and SDL_ttf HarfBuzz/PlutoSVG dependencies. Thus the disabled SDL_image recursive submodules (AVIF/JXL, libjpeg, codecs) are not linked. FreeType's optional feature dependencies are disabled by the pinned SDL_ttf CMake profile. Exact license files and the machine-readable inventory are in `licenses/` and `android/app/src/main/assets/licenses/`.
 
 Other source candidates inspected: `some100/th07` `main` `4878bf0e42a9280ef44735eb0517d4fda7cb6e04` (32-bit Windows/MSVC 2002); `portable` `13fca73f728f8c9dfa8cb86786d267ba326324e3` (SDL2); Switch `saekaze/th07-switch` `7ba9a5b106a500f65d380db526d2b5553558878f`; PSP `kan8223-dotcom/th07-psp-native` `06cd8cbdced9a489c4cbe316c7846ec6ffc3a4e5`; desktop `Cirno-Labs/opentouhou` `f0aa115a6fba06e151d7566c079cc17406fb81f7`; and TypeScript `AgentMystia/th07_web` `3d92f7c2c61630958a7d8732608106b666873d32`. None are runtime dependencies.
 
 ## Current verification status
 
-- **Builds:** not yet verified for Android ARM64; no Android SDK/NDK/JDK/Gradle was available in the local environment when this integration was authored. GitHub Actions has been configured to initialize exact submodules and build it, but a successful workflow result is still required.
-- **Launches:** not verified. The manifest/activity/native loader path is integrated, but no emulator/device has run it.
-- **Playable Alpha:** no.
-- **Playable:** no.
+- **Android Builds: Verified (CI).** GitHub Actions run [46178632606](https://github.com/kilkproduct/TouhouAndroidNative/actions/runs/46178632606), commit `1c317e0e77c9dc9712cb99095238005117400c3f`, completed successfully. `testDebugUnitTest`, `lintDebug`, and `assembleDebug` passed with the pinned SDK 36 / NDK `28.2.13676358` toolchain and `arm64-v8a` ABI. The workflow then passed `scripts/check-apk.sh`: it inspected the produced APK's native ELF architecture, each PT_LOAD page alignment, ZIP alignment, and game-data denylist. The 3,467,890-byte `th06-th07-android-arm64-debug` artifact was uploaded for seven days. The native-tests job also passed the PBG3/PBG4 validator tests; the Android job passed JVM TH06/TH07 import-rule and transactional-install-swap tests.
+- **Launches: Not Verified.** No emulator or physical device has run the application.
+- **Playable Alpha: Not Verified.** No imported installation or playable stage has been tested.
+- **Playable: Not Verified.**
 
-No real TH07 installation, title-screen render, menu, gameplay, touch/gamepad, Android audio output/focus, surface recreation, pause/resume or return-to-launcher test has occurred. These claims must wait for actual workflow and physical ARM64 device evidence. A passing synthetic validator test is not engine/runtime evidence.
+No original TH07 installation has been tested. Title-screen render, menus/gameplay, touch/gamepad behavior, audio output/focus, surface recreation, pause/resume, and return-to-launcher remain unverified. The CI result proves a successful ARM64 Android APK build and static APK checks, not runtime/game-data compatibility.

@@ -1,4 +1,4 @@
-name: Signed Android release
+name: Debug-signed Android release
 on:
   push:
     tags:
@@ -27,8 +27,6 @@ jobs:
       - uses: gradle/actions/setup-gradle@0b6dd653ba04f4f93bf581ec31e66cbd7dcb644d # v4
         with:
           gradle-version: '8.13'
-          # The pinned engine/SDL submodules include upstream wrapper JARs. CI invokes
-          # this pinned Gradle distribution directly, never those wrapper scripts.
           validate-wrappers: false
       - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v3
       - name: Run host native regression tests
@@ -38,53 +36,64 @@ jobs:
           ctest --test-dir build/native --output-on-failure
       - name: Install pinned Android toolchain
         run: sdkmanager 'platform-tools' 'platforms;android-36' 'build-tools;36.0.0' 'cmake;3.22.1' 'ndk;28.2.13676358'
-      - name: Require persistent signing secrets and prepare private keystore
+      - name: Load the stable debug-signing keystore
         env:
-          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_DEBUG_KEYSTORE_BASE64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_BASE64 }}
         run: |
           set -euo pipefail
-          for name in ANDROID_KEYSTORE_BASE64 ANDROID_STORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
-            if [[ -z "${!name}" ]]; then echo "Required release signing secret $name is missing" >&2; exit 1; fi
-          done
+          if [[ -z "$ANDROID_DEBUG_KEYSTORE_BASE64" ]]; then
+            echo 'Configure the stable ANDROID_DEBUG_KEYSTORE_BASE64 Actions secret before publishing a release.' >&2
+            exit 1
+          fi
           install -d -m 700 "$RUNNER_TEMP/signing"
-          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/signing/release.jks"
-          chmod 600 "$RUNNER_TEMP/signing/release.jks"
-      - name: Run tests and build signed release APK
+          printf '%s' "$ANDROID_DEBUG_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/signing/touhou-debug.jks"
+          chmod 600 "$RUNNER_TEMP/signing/touhou-debug.jks"
+          keytool -list -keystore "$RUNNER_TEMP/signing/touhou-debug.jks" -storepass android -alias touhou-debug >/dev/null
+      - name: Run tests and build one ARM64 debug-signed APK
         env:
-          ANDROID_KEYSTORE_FILE: ${{ runner.temp }}/signing/release.jks
-          ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_DEBUG_KEYSTORE_FILE: ${{ runner.temp }}/signing/touhou-debug.jks
         working-directory: android
-        run: gradle --no-daemon testDebugUnitTest lintRelease assembleRelease
-      - name: Verify signed APK and 16 KiB native alignment
+        run: gradle --no-daemon testDebugUnitTest lintDebug assembleDebug
+      - name: Verify debug signature, universal APK ABI contents and 16 KiB alignment
+        env:
+          ANDROID_DEBUG_KEYSTORE_FILE: ${{ runner.temp }}/signing/touhou-debug.jks
         run: |
           set -euo pipefail
-          apk=android/app/build/outputs/apk/release/app-release.apk
-          test -f "$apk"
-          bash scripts/check-apk.sh "$apk"
+          built=android/app/build/outputs/apk/debug/app-debug.apk
+          test -f "$built"
+          mkdir -p dist
+          apk=dist/Touhou-Native-Android-Universal.apk
+          cp "$built" "$apk"
+          bash scripts/check-apk.sh "$apk" arm64-v8a
           sdk_root=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}
           test -n "$sdk_root"
           apksigner=$(find "$sdk_root/build-tools" -type f -name apksigner | sort -V | tail -1)
           test -x "$apksigner"
-          "$apksigner" verify --verbose --print-certs "$apk"
+          cert_info=$("$apksigner" verify --verbose --print-certs "$apk")
+          printf '%s\n' "$cert_info"
           "$apksigner" verify "$apk"
-          sha256sum "$apk" > "$apk.sha256"
-      - name: Create release notes
+          expected_cert=$(keytool -exportcert -keystore "$ANDROID_DEBUG_KEYSTORE_FILE" -storepass android -alias touhou-debug | sha256sum | awk '{print toupper($1)}')
+          actual_cert=$(printf '%s\n' "$cert_info" | awk '/Signer #1 certificate SHA-256 digest:/ {print $NF; exit}' | tr -d ':' | tr '[:lower:]' '[:upper:]')
+          [[ -n "$actual_cert" && "$actual_cert" == "$expected_cert" ]] || { echo 'APK signer certificate differs from the stable debug keystore' >&2; exit 1; }
+          (cd dist && sha256sum Touhou-Native-Android-Universal.apk > SHA256SUMS.txt)
+      - name: Create debug-signing release notes
         run: |
-          set -euo pipefail
-          previous=$(git tag --sort=-version:refname | grep -v "^${GITHUB_REF_NAME}$" | head -n1 || true)
-          if [[ -n "$previous" ]]; then
-            git log --no-merges --pretty=format:'- %s (%h)' "$previous..${GITHUB_REF_NAME}" > release-notes.md
-          else
-            git log -1 --pretty=format:'- %s (%h)' "${GITHUB_REF_NAME}" > release-notes.md
-          fi
-          printf '\n\nThis release includes no Touhou game data. Imported user-owned data is required.\n' >> release-notes.md
-          printf 'This APK includes the pinned TH07 native engine but no Touhou game data. User-owned TH07 1.00b data is required. See the project documentation for the exact tested runtime status.\n' >> release-notes.md
-      - name: Publish GitHub Release
+          cat > release-notes.md <<'EOF'
+          ## Touhou Native Android Collection — debug-signed build
+
+          This release contains exactly one unsplit APK, `Touhou-Native-Android-Universal.apk`, for the currently verified `arm64-v8a` ABI. It is signed with the project's stable debug keystore so updates can be installed over prior builds using the same key. This is **not a production-grade signing identity** and the signature must not be treated as publisher identity verification. The SHA-256 checksum is included in `SHA256SUMS.txt`.
+
+          Original Touhou game data is not included. Import game files you own through the app.
+
+          ### Game status
+          - TH06: import/PBG3-validation infrastructure only; no gameplay engine is integrated.
+          - TH07: native engine integration and ARM64 package build; device launch, gameplay and music/SFX are not verified.
+          - TH08: blocked until all pre-Phase-3 completion gates pass; not integrated.
+          - TH09–TH20: discovery/research only; no collection integrations are included.
+
+          Build/package checks do not establish launch, gameplay, audio acceptance or playability.
+          EOF
+      - name: Publish the single APK and checksum directly to GitHub Releases
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" android/app/build/outputs/apk/release/app-release.apk android/app/build/outputs/apk/release/app-release.apk.sha256 --title "$GITHUB_REF_NAME" --notes-file release-notes.md --draft
+        run: gh release create "$GITHUB_REF_NAME" dist/Touhou-Native-Android-Universal.apk dist/SHA256SUMS.txt --title "$GITHUB_REF_NAME" --notes-file release-notes.md
