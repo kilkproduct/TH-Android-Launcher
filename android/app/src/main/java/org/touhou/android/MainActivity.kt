@@ -146,6 +146,14 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun importSelectedTree(uri: Uri) {
+        // A configuration change re-registers the picker; if the previous
+        // activity already started an import, this new instance must not start
+        // a second concurrent copy over the same private directory.
+        if (activeImport != null) {
+            pendingGame = null
+            importingGame = activeImport
+            return
+        }
         val game = pendingGame ?: return
         pendingGame = null
         importingGame = game
@@ -176,21 +184,21 @@ class MainActivity : ComponentActivity() {
                     refreshGameStates()
                 }
             } finally {
-                activeImport = null
+                importJob = null
                 publish {
                     importingGame = null
                     refreshGameStates()
                 }
+                // Cleared even when no activity is listening; otherwise a later
+                // instance would block every import on a finished job.
+                activeImport = null
             }
         }
     }
 
     private fun publish(update: MainActivity.() -> Unit) {
-        val target = listener.get() ?: return
-        target.runOnUiThread {
-            if (target.importingGame != null && activeImport == null) target.importingGame = null
-            target.update()
-        }
+        val target = listener?.get() ?: return
+        target.runOnUiThread { target.update() }
     }
 
     private fun refreshGameStates() {
@@ -200,11 +208,10 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        if (listener.get() === this) listener.clear()
-        if (isFinishing) {
-            importJob?.cancel(true)
-            worker.shutdownNow()
-        }
+        // The shared worker is deliberately not cancelled or shut down here: an
+        // import that started before a rotation or finish must complete and be
+        // adopted by the next activity instance (which reads activeImport).
+        listener?.let { reference -> if (reference.get() === this) reference.clear() }
         super.onDestroy()
     }
 
@@ -220,7 +227,8 @@ class MainActivity : ComponentActivity() {
 
         @Volatile
         private var activeImport: String? = null
-        private val listener = WeakReference<MainActivity>(null)
+        /** Weak reference to the visible activity so background results never leak or target a dead instance. */
+        private var listener: WeakReference<MainActivity>? = null
     }
 }
 
