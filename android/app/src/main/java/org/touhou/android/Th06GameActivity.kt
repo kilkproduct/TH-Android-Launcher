@@ -23,9 +23,13 @@ class Th06GameActivity : SDLActivity() {
             ?.map { it.name }
             .orEmpty()
         val required = Th06ImportRules.requiredArchiveSet(names) ?: return arrayOf()
-        return required.mapNotNull { expected ->
-            val actual = Th06ImportRules.matchingArchiveName(names, expected) ?: return@mapNotNull null
+        // Build the argument vector in the role order the engine expects. If any
+        // archive is unresolvable, return nothing so the engine fails closed with
+        // its data-error screen instead of receiving a partial path list.
+        val paths = required.map { expected ->
+            val actual = Th06ImportRules.matchingArchiveName(names, expected) ?: return arrayOf()
             File(root, actual).absolutePath
-        }.toTypedArray()
+        }
+        return paths.toTypedArray()
     }
 }
