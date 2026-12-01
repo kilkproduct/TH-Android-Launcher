@@ -87,18 +87,20 @@ internal data class ThcrapPatch(
                 return null
             }
             if (json.length() == 0 && text.isNotBlank() && !text.trim().startsWith("{")) return null
-            val id = json.optString("id").ifBlank { fallbackId }
-            val title = json.optString("title").ifBlank { id }
+            // optString() returns "" on Android but null from the SDK's stub, so
+            // every read is treated as possibly absent rather than assumed empty.
+            val id = json.opt("id")?.toString()?.takeIf { it.isNotBlank() } ?: fallbackId
+            val title = json.opt("title")?.toString()?.takeIf { it.isNotBlank() } ?: id
             val games = mutableSetOf<String>()
             json.optJSONArray("games")?.let { array ->
                 for (i in 0 until array.length()) {
-                    array.optString(i).takeIf { it.isNotBlank() }?.let { games += it.lowercase() }
+                    array.opt(i)?.toString()?.takeIf { it.isNotBlank() }?.let { games += it.lowercase() }
                 }
             }
             val dependencies = mutableListOf<String>()
             json.optJSONArray("dependencies")?.let { array ->
                 for (i in 0 until array.length()) {
-                    array.optString(i).takeIf { it.isNotBlank() }?.let { dependencies += it }
+                    array.opt(i)?.toString()?.takeIf { it.isNotBlank() }?.let { dependencies += it }
                 }
             }
             // An explicit list, or null meaning "everything in the folder". The
@@ -106,7 +108,7 @@ internal data class ThcrapPatch(
             val files = json.optJSONArray("files")?.let { array ->
                 val listed = mutableListOf<String>()
                 for (i in 0 until array.length()) {
-                    array.optString(i).takeIf { it.isNotBlank() }?.let { listed += it }
+                    array.opt(i)?.toString()?.takeIf { it.isNotBlank() }?.let { listed += it }
                 }
                 listed
             }
