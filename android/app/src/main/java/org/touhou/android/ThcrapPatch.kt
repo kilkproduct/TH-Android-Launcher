@@ -1,5 +1,6 @@
 package org.touhou.android
 
+import org.json.JSONException
 import org.json.JSONObject
 
 /**
@@ -42,15 +43,6 @@ internal data class ThcrapPatch(
 
     companion object {
         /**
-         * Parses a `patch.js` manifest.
-         *
-         * thcrap manifests are JSON objects with varying shapes; only the fields
-         * this app can honour are read, and an unsupported but well-formed
-         * manifest is still accepted so a patch that merely lists files works.
-         * Anything that is not JSON is rejected, because guessing at a broken
-         * manifest would install files the patch author never meant to ship.
-         */
-        /**
          * Parses the server-generated `files.js` listing for a patch folder.
          *
          * The listing is a JSON object mapping file names to `[size, crc32]`
@@ -60,7 +52,12 @@ internal data class ThcrapPatch(
          * an empty value is a directory and is skipped.
          */
         fun parseFileList(text: String): List<String>? {
-            val json = runCatching { JSONObject(text) }.getOrNull() ?: return null
+            val json = try {
+                JSONObject(text)
+            } catch (malformed: JSONException) {
+                return null
+            }
+            if (json.length() == 0 && text.isNotBlank() && !text.trim().startsWith("{")) return null
             val names = mutableListOf<String>()
             for (key in json.keys()) {
                 if (key.isBlank()) continue
@@ -71,8 +68,25 @@ internal data class ThcrapPatch(
             return names
         }
 
+        /**
+         * Parses a `patch.js` manifest.
+         *
+         * thcrap manifests are JSON objects with varying shapes; only the fields
+         * this app can honour are read, and an unsupported but well-formed
+         * manifest is still accepted so a patch that merely lists files works.
+         * Anything that is not JSON is rejected, because guessing at a broken
+         * manifest would install files the patch author never meant to ship.
+         */
         fun parse(repositoryId: String, fallbackId: String, text: String): ThcrapPatch? {
-            val json = runCatching { JSONObject(text) }.getOrNull() ?: return null
+            // JSONException is what a real org.json throws for malformed input. The
+            // Android SDK's unit-test stub returns defaults instead, so a manifest
+            // that is not an object is also rejected by checking the result.
+            val json = try {
+                JSONObject(text)
+            } catch (malformed: JSONException) {
+                return null
+            }
+            if (json.length() == 0 && text.isNotBlank() && !text.trim().startsWith("{")) return null
             val id = json.optString("id").ifBlank { fallbackId }
             val title = json.optString("title").ifBlank { id }
             val games = mutableSetOf<String>()

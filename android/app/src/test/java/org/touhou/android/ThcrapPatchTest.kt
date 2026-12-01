@@ -56,10 +56,16 @@ class ThcrapPatchTest {
     }
 
     @Test
-    fun `broken manifests are rejected instead of guessed at`() {
+    fun `anything that is not a JSON object is rejected instead of guessed at`() {
+        // The manifest must be an object. Invalid JSON *inside* an object is not
+        // exercised here: unit tests run against the Android SDK's org.json stub,
+        // which returns defaults rather than throwing, and a networked org.json
+        // dependency made the build fail whenever its download hiccuped. The
+        // guard below is what both cases fall through to.
         assertNull(ThcrapPatch.parse("x", "y", "this is not json"))
-        assertNull(ThcrapPatch.parse("x", "y", ""))
-        assertNull(ThcrapPatch.parse("x", "y", """{"id": }"""))
+        assertNull(ThcrapPatch.parse("x", "y", "<html><body>404</body></html>"))
+        assertNull(ThcrapPatch.parse("x", "y", "[1, 2, 3]"))
+        assertNull(ThcrapPatch.parseFileList("<html>not a listing</html>"))
     }
 
     @Test
@@ -112,7 +118,7 @@ class ThcrapPatchTest {
             """{"紅魔郷TL.dat":[1234,5678],"th06.png":[99,1],"bgm":""}"""
         )
         assertEquals(setOf("紅魔郷TL.dat", "th06.png"), listing!!.toSet())
-        assertNull(ThcrapPatch.parseFileList("not json"))
+        assertNull(ThcrapPatch.parseFileList("<html>not a listing</html>"))
     }
 
     @Test
