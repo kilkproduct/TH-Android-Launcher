@@ -54,7 +54,19 @@ android {
         // model them; the app's own code stays under the full rule set.
         disable 'MissingPermission'
     }
-    testOptions { unitTests.returnDefaultValues = true }
+    testOptions {
+        unitTests {
+            returnDefaultValues = true
+            // Test output that names the failing assertion and its values, rather
+            // than only "there were failing tests", so CI failures are actionable.
+            all {
+                testLogging {
+                    events 'failed', 'skipped'
+                    exceptionFormat 'full'
+                }
+            }
+        }
+    }
 }
 
 dependencies {
