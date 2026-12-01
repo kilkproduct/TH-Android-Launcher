@@ -1,6 +1,6 @@
 # Touhou Android Native Collection
 
-A single native Android app (`org.touhou.android`) with a Kotlin launcher and isolated native game engines. This is a pre-Phase-3 milestone: TH08 has **not** been integrated. TH06 now has a repository-authored C++17 danmaku engine (simulation + SDL3 host `libth06main.so`) validated by host tests, a host compile/link/run harness and CI packaging checks; it has not been launched on a device and has no audio yet. TH07's pinned C++/SDL3 engine is integrated and has prior CI evidence for an ARM64 APK build/static checks, but no game-data device launch, gameplay, or music/SFX playback has been verified.
+A single native Android app (`org.touhou.android`) with a Kotlin launcher and isolated native game engines. This is a pre-Phase-3 milestone: TH08 has **not** been integrated. TH06 currently supports **import and PBG3 validation only** and has no gameplay engine, so it offers no Play action. A simulation previously presented as a TH06 engine was removed: it drew invented shapes and never rendered or played the imported archives. The upstream TH06 decompilation cannot be integrated under the current `arm64-v8a`-only packaging because it requires `sizeof(void*) == 4` (its own Android target builds `armeabi-v7a` only). TH07's pinned C++/SDL3 engine is integrated and has prior CI evidence for an ARM64 APK build/static checks, but no game-data device launch, gameplay, or music/SFX playback has been verified.
 
 ## Current work and evidence
 

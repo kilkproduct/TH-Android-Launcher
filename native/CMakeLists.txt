@@ -23,20 +23,3 @@ target_include_directories(th07_filesystem_path_test PRIVATE ../android/app/src/
 target_compile_features(th07_filesystem_path_test PRIVATE cxx_std_17)
 target_compile_options(th07_filesystem_path_test PRIVATE -Wall -Wextra -Werror -Wconversion -Wsign-conversion -UNDEBUG)
 add_test(NAME th07_filesystem_path COMMAND th07_filesystem_path_test)
-
-add_executable(th06_sim_test
-    ../android/app/src/main/cpp/th06/sim.cpp
-    ../android/app/src/main/cpp/th06/sim_test.cpp)
-target_include_directories(th06_sim_test PRIVATE ../android/app/src/main/cpp/th06)
-target_compile_features(th06_sim_test PRIVATE cxx_std_17)
-target_compile_options(th06_sim_test PRIVATE -Wall -Wextra -Werror -Wconversion -Wsign-conversion -UNDEBUG)
-add_test(NAME th06_sim COMMAND th06_sim_test)
-
-add_executable(th06_data_test
-    ../android/app/src/main/cpp/th06/data.cpp
-    ../android/app/src/main/cpp/pbg3_validator.cpp
-    ../android/app/src/main/cpp/th06/data_test.cpp)
-target_include_directories(th06_data_test PRIVATE ../android/app/src/main/cpp ../android/app/src/main/cpp/th06)
-target_compile_features(th06_data_test PRIVATE cxx_std_17)
-target_compile_options(th06_data_test PRIVATE -Wall -Wextra -Werror -Wconversion -Wsign-conversion -UNDEBUG)
-add_test(NAME th06_data COMMAND th06_data_test)

@@ -11,13 +11,6 @@
             </intent-filter>
         </activity>
         <activity
-            android:name=".Th06GameActivity"
-            android:exported="false"
-            android:alwaysRetainTaskState="true"
-            android:screenOrientation="sensorLandscape"
-            android:configChanges="layoutDirection|locale|fontScale|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation"
-            android:preferMinimalPostProcessing="true" />
-        <activity
             android:name=".Th07GameActivity"
             android:exported="false"
             android:alwaysRetainTaskState="true"

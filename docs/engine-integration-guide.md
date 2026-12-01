@@ -21,4 +21,4 @@ The launcher is shared; engines remain title-specific. Never assume archive form
 
 ## Current implementation boundary
 
-TH06 has an authored C++17 danmaku engine (sim + SDL3 host `th06main`) with host simulation and compile/link evidence only; its import/PBG3 validation is unchanged. TH07's pinned C++/SDL3 engine is integrated; its ARM64 CI package evidence is historical and no device gameplay/audio is verified. TH08 remains blocked until the pre-Phase-3 gates pass.
+TH06 has import/PBG3 validation only and no gameplay engine; a previously present simulation was removed because it did not run the imported game. The upstream TH06 decompilation is 32-bit-only (`sizeof(void*) == 4`), so integrating it needs either an `armeabi-v7a` build or a 64-bit port. TH07's pinned C++/SDL3 engine is integrated; its ARM64 CI package evidence is historical and no device gameplay/audio is verified. TH08 remains blocked until the pre-Phase-3 gates pass.

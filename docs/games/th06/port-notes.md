@@ -1,20 +1,41 @@
 # TH06 port notes — Phase 1 investigation
 
-**Implementation state:** import/PBG3 infrastructure is unchanged, and a TH06 gameplay engine is now authored in this repository (no third-party engine is vendored). It is not device-verified.
+**Implementation state:** import/PBG3 validation only. **There is no TH06 engine in this app**, and the launcher intentionally offers no Play action for TH06.
 
-## Authored engine (this repository)
+## Why the previous "engine" was removed
 
-| Piece | File | Status |
+An earlier revision of this branch shipped `android/app/src/main/cpp/th06/` (`sim.cpp`, `renderer.cpp`, `data.cpp`, `main.cpp`) and a `libth06main.so`, described as a TH06 gameplay engine. That description did not survive inspection:
+
+- `renderer.cpp` drew the whole game out of `SDL_RenderFillRect` rectangles, `drawCircle`, `drawDiamond` and a triangle ship. It contained no texture loading, no ANM reader, no image decoding and no reference to the archives at all.
+- The only archive-derived values reaching the screen were an FNV fingerprint, per-archive entry counts and a list of entry names used as a debug label.
+- `sim.cpp` owned its own invented danmaku rules, stages and enemies rather than executing the game's ECL scripts.
+- Consequently a user who imported their own Scarlet Devil Devil data saw circles, not Touhou. That is a fabricated game and it has been deleted along with its host tests, its CMake targets, `Th06GameActivity` and its APK requirement.
+
+Passing `th06_sim` mutation tests were evidence about the simulation's own rules; they were never evidence that TH06 ran.
+
+## What remains for TH06
+
+| Piece | Location | Status |
 |---|---|---|
-| Danmaku rules | `android/app/src/main/cpp/th06/sim.cpp` | Host tests green (`th06_sim`), 4 mutations caught |
-| Archive loader | `android/app/src/main/cpp/th06/data.cpp` | Host tests green (`th06_data`); fail-closed per archive |
-| Presentation | `android/app/src/main/cpp/th06/renderer.cpp` | Compiles warning-free against vendored SDL3 headers |
-| SDL host / input / loop | `android/app/src/main/cpp/th06/main.cpp` | Compiles warning-free; `libth06main.so` built and packaged by CI |
-| Kotlin launcher | `Th06GameActivity.kt` | Passes the six imported archive paths; argc==7 contract |
+| Six-role archive resolution | `Th06ImportRules.kt` | Suffix-based, case-insensitive, TOLOL/TOTOL fallback preference; unit-tested |
+| PBG3 structural + `ver0102.dat` check | `pbg3_validator.cpp` | Bit-exact match to the reference `${IPbg3Parser}`; host-tested |
+| Transactional import | `TransactionalGameImporter` / `Th06Importer` | Atomic swap, rollback, size/depth limits |
+| Gameplay engine | — | **Absent.** No Play action is shown. |
 
-Scope is deliberately a playable danmaku game, not a reimplementation of the original data format: the imported archives are re-validated (structure, `ver0102.dat` version entry, entry enumeration) and used for the data fingerprint and stage-entry screen, while stage content, enemy scripts and music/SFX are engine-owned and still outstanding. No music or SFX subsystem exists yet, so gate C stays failed.
+## Engine options and blockers
 
-Local evidence (this branch): the engine compiles and links against a host SDL3 build, runs its callback loop under the dummy video driver, prints a data-error screen for missing/corrupt archives, and reports a successful load for six synthetic archives (`24 entries across 6 archives, fingerprint F1F7468ABBF8DBC8`). CI additionally builds the ARM64 APK and verifies `libth06main.so` is present, ABI-correct and 16 KiB-aligned. None of this is device evidence.
+Two real TH06 implementations exist and both were re-checked while removing the simulation:
+
+- `CNTianQi233/th06-sdl2` (ships an Android app module and a GLES2 renderer) — 32-bit by design: its CMake forces `-m32` and its Android Gradle config uses `abiFilters 'armeabi-v7a'` with the comment that the game file format requires `sizeof(void*) == 4`.
+- `GensokyoClub/th06` `portable` branch (the decompilation's portable fork, SDL2 + a GLES2 `WebGL` backend) — modern and 64-bit friendly, but it has **no Android target at all** (no Android/EGL code, premake-only build), so integration means writing the platform layer: storage access, GLES surface/context, touch→`TouhouButton` mapping, audio, lifecycle.
+
+The packaging constraint is the deciding factor. This project ships `arm64-v8a` only (`AGENTS.md`), while the most complete TH06 port builds `armeabi-v7a` only. Integrating it therefore needs one of:
+
+1. a real 64-bit port of the `th06-sdl2` tree (its ReplayData/ECL/struct layout work is non-trivial), then an arm64 build with device evidence; or
+2. an `armeabi-v7a` product flavour, which widens the packaged ABI and must be justified with build and runtime evidence; or
+3. a first-party Android platform layer for the 64-bit `portable` fork.
+
+None of these is done, so TH06 stays import-only. Import success must never be presented as playability.
 
 ## Audited source pins
 

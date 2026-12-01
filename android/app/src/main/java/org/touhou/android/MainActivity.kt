@@ -141,8 +141,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun launchGame(gameId: String) {
-        val target = if (gameId == "th06") Th06GameActivity::class.java else Th07GameActivity::class.java
-        startActivity(Intent(this, target))
+        // Only TH07 has an integrated engine. TH06 offers import only; see
+        // playableTitle() for why its launch control is not shown.
+        if (!playableTitle(gameId)) return
+        startActivity(Intent(this, Th07GameActivity::class.java))
     }
 
     private fun requestImport(gameId: String) {
@@ -177,8 +179,13 @@ class MainActivity : ComponentActivity() {
                     imported.filesCopied to imported.bytesCopied
                 }
                 publish {
-                    announcement = "${titleName(game)} data installed: ${result.first} files. " +
-                        "Launch it to confirm gameplay; device verification is still pending."
+                    announcement = if (playableTitle(game)) {
+                        "${titleName(game)} data installed: ${result.first} files. " +
+                            "Launch it to confirm gameplay; device verification is still pending."
+                    } else {
+                        "${titleName(game)} files validated: ${result.first} archives. " +
+                            "There is no playable TH06 engine in this app yet."
+                    }
                     refreshGameStates()
                 }
             } catch (failure: Exception) {
@@ -549,23 +556,29 @@ private fun TitlePage(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(
-                onClick = { onPlay(gameId) },
-                enabled = installed && !isImporting,
-                shape = ButtonShape,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary
-                ),
-                modifier = Modifier.weight(1f).height(44.dp)
-            ) {
-                Text("Play", fontWeight = FontWeight.SemiBold)
+            // TH06 has no integrated engine, so it must not offer a Play
+            // control that could only ever launch something invented.
+            if (playableTitle(gameId)) {
+                Button(
+                    onClick = { onPlay(gameId) },
+                    enabled = installed && !isImporting,
+                    shape = ButtonShape,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary
+                    ),
+                    modifier = Modifier.weight(1f).height(44.dp)
+                ) {
+                    Text("Play", fontWeight = FontWeight.SemiBold)
+                }
             }
             OutlinedButton(
                 onClick = { onImport(gameId) },
                 enabled = !isImporting,
                 shape = ButtonShape,
-                modifier = Modifier.weight(1f).height(44.dp)
+                // Full width when it is the only control on the row.
+                modifier = if (playableTitle(gameId)) Modifier.weight(1f).height(44.dp)
+                else Modifier.fillMaxWidth().height(44.dp)
             ) {
                 Text(if (installed) "Replace data" else "Import data")
             }
@@ -606,7 +619,7 @@ private fun TitlePage(
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        if (installed) {
+        if (installed && playableTitle(gameId)) {
             Text(
                 "Launching has not been verified on a physical device in this project.",
                 style = MaterialTheme.typography.bodySmall,
@@ -710,6 +723,14 @@ private fun DarkAppearanceToggle(checked: Boolean, onCheckedChange: (Boolean) ->
  * bundled. The full title is drawn over each poster, so cards no longer carry a
  * separate label block.
  */
+/**
+ * True only for titles that have an actual integrated game engine. TH06 has
+ * archive import/validation but no engine, so it intentionally has no Play
+ * action: the only gameplay it could offer would be an invented simulation,
+ * not the imported game.
+ */
+private fun playableTitle(gameId: String): Boolean = gameId == "th07"
+
 private fun coverResource(gameId: String): Int = when (gameId) {
     "th06" -> R.drawable.th06_poster
     else -> R.drawable.th07_poster
@@ -721,8 +742,8 @@ private fun titleName(gameId: String): String = when (gameId) {
 }
 
 private fun titleSummary(gameId: String): String = when (gameId) {
-    "th06" -> "A danmaku shooter engine written for this app runs the six archives you import. " +
-        "Host simulations, archive validation, and CI builds pass; on-device play is still pending."
+    "th06" -> "Importing checks that all six PBG3 archives are present and belong to TH06 1.02. " +
+        "A playable TH06 engine is not integrated yet, so this title cannot be launched."
     else -> "A pinned native engine runs the data you import. " +
         "Android gameplay and music are not yet verified on a device."
 }
