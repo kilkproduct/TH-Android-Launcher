@@ -163,6 +163,7 @@ set(TH06_SOURCES
     "${TH06_ROOT}/src/utils.cpp"
     "${TH06_ROOT}/src/ZunTimer.cpp"
     "${TH06_ROOT}/src/main.cpp"
+    "${TH06_ROOT}/src/graphics/FixedFunctionGL.cpp"
     "${TH06_ROOT}/src/graphics/GLFunc.cpp"
     "${TH06_ROOT}/src/graphics/WebGL.cpp"
     "${TH06_ROOT}/src/graphics/Software.cpp"
@@ -178,9 +179,11 @@ set(TH06_SOURCES
     "${CMAKE_CURRENT_LIST_DIR}/th06_android_storage.cpp"
 )
 
-# FixedFunctionGL is deliberately excluded: its GL 1.x fixed-function calls are
-# not available in a GLES2 context. WebGL is the GLES2 path and is first in the
-# engine's backend list, so it is selected on Android.
+# FixedFunctionGL is compiled even though a GLES2 context cannot run its GL 1.x
+# path: GameWindow.cpp takes its Init address for the backend table, so omitting
+# the file leaves an undefined symbol that Android's link fails on. It resolves
+# every GL entry point through g_glFuncTable, and WebGL (GLES2) is first in the
+# backend list, so it is never selected on Android.
 add_library(th06main SHARED ${TH06_SOURCES})
 add_dependencies(th06main th06_embeds)
 # The engine includes <SDL2/SDL.h>, <SDL2/SDL_image.h> and <SDL2/SDL_ttf.h>,
