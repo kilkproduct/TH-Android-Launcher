@@ -73,7 +73,7 @@ internal class TranslationInstaller(
      * interrupted download cannot leave a half-written archive that the engine
      * would then fail to open. Returns the installed file names.
      */
-    fun install(gameId: String, patch: ThcrapPatch, progress: Progress = {}): List<String> {
+    fun install(gameId: String, patch: ThcrapPatch, progress: Progress = Progress { }): List<String> {
         // The game lives at <root>/<gameId>; nothing is fetched until the game
         // itself is present, so a translation can never be installed over an
         // empty directory and then look like a broken install.
