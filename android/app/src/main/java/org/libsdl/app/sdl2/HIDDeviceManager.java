@@ -10,6 +10,7 @@ import android.bluetooth.BluetoothProfile;
 import android.os.Build;
 import android.util.Log;
 import android.content.BroadcastReceiver;
+import android.annotation.SuppressLint;
 import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
@@ -25,6 +26,11 @@ import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
 
+// Bluetooth and USB paths have explicit permission/package gates, and the
+// receiver registrations select the flagged overload per API level. Lint cannot
+// follow either across Android callbacks or API-specific overloads, so this
+// matches the SDL3 copy already shipped for TH07.
+@SuppressLint({"MissingPermission", "UnspecifiedRegisterReceiverFlag"})
 public class HIDDeviceManager {
     private static final String TAG = "hidapi";
     private static final String ACTION_USB_PERMISSION = "org.libsdl.app.USB_PERMISSION";
