@@ -4,8 +4,24 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 internal object Th07ImportRules {
-    /** Files the engine needs at launch; each must be present and non-empty. */
-    val requiredFiles: List<String> = listOf("th07.dat", "thbgm.dat", "msgothic.ttc")
+    /**
+     * The game archive. This alone is what "the game" is, so it is the first
+     * thing the user picks.
+     */
+    val gameFile = "th07.dat"
+
+    /** Background music archive, requested as its own step, like TH06's. */
+    val musicFile = "thbgm.dat"
+
+    /** Font the engine uses for its menu text; requested only if absent. */
+    val fontFile = "msgothic.ttc"
+
+    /**
+     * Files the engine needs at launch; each must be present and non-empty.
+     * Kept as one list so the readiness gate and the import stay in agreement,
+     * but the picker asks for them one at a time in this order.
+     */
+    val requiredFiles: List<String> = listOf(gameFile, fontFile, musicFile)
 
     fun matchingName(names: List<String>, expected: String): String? {
         val matches = names.filter { it.equals(expected, ignoreCase = true) }
@@ -34,6 +50,12 @@ internal object Th07ImportRules {
         val fields = ByteBuffer.wrap(header).order(ByteOrder.LITTLE_ENDIAN)
         return fields.int == 0x5641575a && fields.int == 1 && fields.int == 0x700
     }
+
+    /** True when a file name is the BGM archive under any common spelling. */
+    fun isMusicFile(name: String): Boolean = name.equals(musicFile, ignoreCase = true)
+
+    /** True when a file name is the font the engine loads. */
+    fun isFontFile(name: String): Boolean = name.equals(fontFile, ignoreCase = true)
 
     fun hasFontMagic(signature: ByteArray): Boolean {
         if (signature.size < 4) return false

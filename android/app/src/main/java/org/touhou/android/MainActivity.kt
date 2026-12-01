@@ -91,7 +91,9 @@ class MainActivity : ComponentActivity() {
 
     /** Observable so the title page can show progress while a copy runs. */
     private var importingGame by mutableStateOf<String?>(null)
-    private lateinit var folderPicker: ActivityResultLauncher<Uri?>
+    /** Set while a stepwise import is waiting on a file picker. */
+    private var pendingStep: StepwiseGameImporter.Step? = null
+    private lateinit var filePicker: ActivityResultLauncher<Array<String>>
 
     private var th06Installed by mutableStateOf(false)
     private var th07Installed by mutableStateOf(false)
@@ -102,8 +104,18 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         pendingGame = savedInstanceState?.getString(STATE_PENDING_GAME)
         importingGame = activeImport
-        folderPicker = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-            if (uri != null) importSelectedTree(uri) else pendingGame = null
+        // Multiple selection regardless of the step: Android's picker cannot be
+        // told to allow exactly one and still let the user add files later, and
+        // accepting several is the whole point of the packed-archive step.
+        filePicker = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+            val step = pendingStep
+            pendingStep = null
+            if (uris.isNullOrEmpty() || step == null) {
+                pendingGame = null
+                importingGame = null
+                return@registerForActivityResult
+            }
+            importSelection(step, uris)
         }
         val preferences = getSharedPreferences(PREFERENCES, MODE_PRIVATE)
         darkTheme = preferences.getBoolean(DARK_THEME, true)
@@ -128,10 +140,29 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        showLaunchFailure(intent)
+    }
+
+    /**
+     * A game activity can close because the engine refused to start. It hands the
+     * reason back here so the user sees why instead of the app simply vanishing.
+     */
+    private fun showLaunchFailure(intent: Intent?) {
+        val title = intent?.getStringExtra(EXTRA_LAUNCH_FAILURE_TITLE) ?: return
+        val reason = intent.getStringExtra(EXTRA_LAUNCH_FAILURE_REASON).orEmpty()
+        val log = intent.getStringExtra(EXTRA_LAUNCH_FAILURE_LOG)
+        announcement = "${title} could not start: $reason" +
+            if (log != null) " (log: $log)" else ""
+        intent.removeExtra(EXTRA_LAUNCH_FAILURE_TITLE)
+    }
+
     override fun onResume() {
         super.onResume()
         listener = WeakReference(this)
         if (activeImport == null) importingGame = null
+        showLaunchFailure(intent)
         refreshGameStates()
     }
 
@@ -145,60 +176,85 @@ class MainActivity : ComponentActivity() {
         startActivity(Intent(this, target))
     }
 
+    /**
+     * Asks for the next outstanding thing this title needs, starting with its
+     * archive(s) and then its music. Nothing is requested twice: the steps come
+     * from what is already installed.
+     */
     private fun requestImport(gameId: String) {
         if (importingGame != null) return
+        val step = StepwiseGameImporter(contentResolver, filesDir).stepsFor(gameId).firstOrNull()
+        if (step == null) {
+            announcement = "${titleName(gameId)} already has everything it needs."
+            refreshGameStates()
+            return
+        }
         pendingGame = gameId
-        folderPicker.launch(null)
+        pendingStep = step
+        announcement = step.prompt
+        filePicker.launch(step.mimeTypes ?: arrayOf("*/*"))
     }
 
-    private fun importSelectedTree(uri: Uri) {
+    private fun importSelection(step: StepwiseGameImporter.Step, uris: List<Uri>) {
         // A configuration change re-registers the picker; if the previous
         // activity already started an import, this new instance must not start
-        // a second concurrent copy over the same private directory.
+        // a second copy over the same private directory.
         if (activeImport != null) {
-            pendingGame = null
             importingGame = activeImport
             return
         }
         val game = pendingGame ?: return
         pendingGame = null
         importingGame = game
-        announcement = "Copying and validating the selected ${titleName(game)} folder…"
+        announcement = "Copying the selected ${titleName(game)} file(s)…"
         // The worker is shared across configuration changes so a rotation does
         // not abort an import halfway through.
         importJob = worker.submit {
             activeImport = game
             try {
-                val result = if (game == "th07") {
-                    val imported = Th07Importer(contentResolver, filesDir).importTree(uri)
-                    imported.filesCopied to imported.bytesCopied
-                } else {
-                    val imported = Th06Importer(contentResolver, filesDir).importTree(uri)
-                    imported.filesCopied to imported.bytesCopied
-                }
+                val outcome = StepwiseGameImporter(contentResolver, filesDir).import(game, uris)
                 publish {
-                    announcement = if (playableTitle(game)) {
-                        "${titleName(game)} data installed: ${result.first} files. " +
-                            "Launch it to confirm gameplay; device verification is still pending."
-                    } else {
-                        "${titleName(game)} files validated: ${result.first} archives. " +
-                            "This title has no integrated engine, so it cannot be launched."
+                    announcement = when (outcome) {
+                        is StepwiseGameImporter.Outcome.Installed -> {
+                            refreshGameStates()
+                            val next = StepwiseGameImporter(contentResolver, filesDir)
+                                .stepsFor(game)
+                                .firstOrNull()
+                            if (next == null) {
+                                "${titleName(game)} data installed (${outcome.names.joinToString(", ")})."
+                            } else {
+                                "Installed ${outcome.names.joinToString(", ")}. Next: ${next.prompt}"
+                            }
+                        }
+                        is StepwiseGameImporter.Outcome.Rejected -> {
+                            refreshGameStates()
+                            outcome.reason
+                        }
                     }
                     refreshGameStates()
                 }
+                // Chain straight into the next outstanding step so the user is
+                // not left guessing what to press for the music.
+                publish {
+                    val next = StepwiseGameImporter(contentResolver, filesDir).stepsFor(game).firstOrNull()
+                    if (next != null && outcome is StepwiseGameImporter.Outcome.Installed) {
+                        pendingGame = game
+                        pendingStep = next
+                        filePicker.launch(next.mimeTypes ?: arrayOf("*/*"))
+                    }
+                }
             } catch (failure: Exception) {
                 publish {
-                    // Show the action: say what to do about it. Validation
-                    // messages already name the offending file.
                     announcement = "Could not install ${titleName(game)}. " +
                         (failure.message ?: failure.javaClass.simpleName) +
-                        " Your previously installed data was kept."
+                        " Files already imported were kept."
                     refreshGameStates()
                 }
             } finally {
                 importJob = null
                 publish {
                     importingGame = null
+                    pendingGame = null
                     refreshGameStates()
                 }
                 // Cleared even when no activity is listening; otherwise a later
@@ -231,6 +287,9 @@ class MainActivity : ComponentActivity() {
         private const val PREFERENCES = "launcher_preferences"
         private const val DARK_THEME = "dark_theme"
         private const val STATE_PENDING_GAME = "pending_game"
+        internal const val EXTRA_LAUNCH_FAILURE_TITLE = "launch_failure_title"
+        internal const val EXTRA_LAUNCH_FAILURE_REASON = "launch_failure_reason"
+        internal const val EXTRA_LAUNCH_FAILURE_LOG = "launch_failure_log"
         private const val STARTER_ANNOUNCEMENT =
             "Open a title to import its data. No game data is bundled with this app."
 
@@ -579,7 +638,7 @@ private fun TitlePage(
                 modifier = if (playableTitle(gameId)) Modifier.weight(1f).height(44.dp)
                 else Modifier.fillMaxWidth().height(44.dp)
             ) {
-                Text(if (installed) "Replace data" else "Import data")
+                Text(if (installed) "Add missing files" else "Select game files")
             }
         }
 
@@ -607,7 +666,8 @@ private fun TitlePage(
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
             )
             !installed -> Text(
-                "No game data installed. Import the folder containing your own copy of this game.",
+                "No game data installed. Select your own copy of this game's files; the app asks " +
+                    "for the archives first and the music afterwards.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

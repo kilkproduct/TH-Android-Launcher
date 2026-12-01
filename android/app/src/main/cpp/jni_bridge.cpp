@@ -63,6 +63,7 @@ Java_org_touhou_android_Th07Native_hasSupportedGameVersion(JNIEnv* env, jobject,
 // Points the TH06 engine's storage adapter at the imported data root and the
 // private save root. Declared in org.touhou.android.Th06Native.
 extern "C" void th06_android_storage_set_paths(const char* dataRoot, const char* saveRoot);
+extern "C" const char* th06_android_storage_failure(void);
 
 extern "C" JNIEXPORT void JNICALL
 Java_org_touhou_android_Th06Native_setStoragePaths(JNIEnv* env, jobject, jstring dataRoot, jstring saveRoot) {
@@ -83,4 +84,13 @@ Java_org_touhou_android_Th06Native_setStoragePaths(JNIEnv* env, jobject, jstring
         }
     }
     th06_android_storage_set_paths(data.c_str(), save.c_str());
+}
+
+// The first required game file that failed to open, or an empty string.
+// Declared in org.touhou.android.Th06Native. The launcher shows this instead of
+// letting a failed startup look like the app closing itself.
+extern "C" JNIEXPORT jstring JNICALL
+Java_org_touhou_android_Th06Native_lastLaunchFailure(JNIEnv* env, jobject) {
+    const char* failure = th06_android_storage_failure();
+    return env->NewStringUTF(failure != nullptr ? failure : "");
 }

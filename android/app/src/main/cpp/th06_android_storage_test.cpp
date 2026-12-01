@@ -3,6 +3,7 @@
 // Runs the adapter against the pinned engine's real PBG3 reader, so it fails if
 // the adapter and the engine's expectations ever diverge: basename extraction,
 // archive scan, save/data root separation, and path-escape refusal.
+#include <cstdarg>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -19,12 +20,29 @@ GfxInterface *g_GfxBackend = nullptr;
 
 extern "C" void th06_android_storage_set_paths(const char*, const char*);
 extern Pbg3Archive **g_Pbg3Archives;
+extern u32 g_LastFileSize;
+extern "C" const char *th06_android_storage_failure(void);
 
 namespace FileSystem {
 u8 *OpenPath(const char *filepath, int isExternalResource);
 FILE *FopenUTF8(const char *filepath, const char *mode);
 int WriteDataToFile(const char *path, const void *data, std::size_t size);
 }
+
+// The adapter reports failures through SDL_Log so a phone user can see why a
+// launch bailed. This host target links no SDL2, so capture those calls instead:
+// the test can then assert that a missing archive is reported rather than silent.
+static std::string g_lastSdlLog;
+extern "C" void SDL_LogError(int, const char *format, ...)
+{
+    char buffer[512] = {0};
+    va_list args;
+    va_start(args, format);
+    std::vsnprintf(buffer, sizeof(buffer), format, args);
+    va_end(args);
+    g_lastSdlLog = buffer;
+}
+extern "C" void SDL_LogInfo(int, const char *, ...) {}
 
 static int failures = 0;
 static void check(bool ok, const char *what) {
@@ -86,7 +104,9 @@ int main() {
             bytes.resize(needed, 0);
         }
 
-        FILE *f = std::fopen((dataRoot + "/紅魔郷CM.DAT").c_str(), "wb");
+        // Deliberately NOT the name the engine asks for: the aliases below
+        // must still answer a request for 紅魔郷CM.DAT.
+        FILE *f = std::fopen((dataRoot + "/th06c_CM.DAT").c_str(), "wb");
         std::fwrite(bytes.data(), 1, bytes.size(), f);
         std::fclose(f);
     }
@@ -105,6 +125,8 @@ int main() {
         static Pbg3Archive *archives[0x10] = {nullptr};
         g_Pbg3Archives = archives;
         archives[0] = new Pbg3Archive;
+        // The engine only ever asks for the canonical name; the file on disk is
+        // th06c_CM.DAT, which is how 1.02h installs are actually spelled.
         const int loaded = archives[0]->Load("紅魔郷CM.DAT");  // relative: engine convention
         check(loaded != 0, "real PBG3 archive loaded by engine code");
         if (loaded == 0) {
@@ -119,7 +141,45 @@ int main() {
         check(archives[0]->GetEntrySize(static_cast<u32>(idx)) == 3, "entry size reported");
     }
 
-    // 3. Traversal and absolute paths are refused.
+    // 3. Archive aliases: the canonical names the engine asks for resolve to the
+    //    user's actual spelling, which is what kept Play from exiting at startup
+    //    when the install used th06c_/KOUMAKYO_ names.
+    {
+        struct Alias { const char *asked; const char *expected; };
+        const Alias aliases[] = {
+            {"紅魔郷CM.DAT", "th06c_CM.DAT"},
+            {"紅魔郷IN.DAT", nullptr},   // absent: must not invent a match
+            {"KOUMAKYO_CM.dat", "th06c_CM.DAT"},
+        };
+        for (const auto &alias : aliases) {
+            u8 *data = FileSystem::OpenPath(alias.asked, 1);
+            if (alias.expected == nullptr) {
+                check(data == nullptr, "absent archive is not invented");
+                check(g_lastSdlLog.find(alias.asked) != std::string::npos,
+                      "missing archive is reported with its requested name");
+            } else {
+                check(data != nullptr && g_LastFileSize > 0, "canonical archive name resolves to on-disk spelling");
+            }
+            std::free(data);
+        }
+    }
+
+    // 3. A missing required archive is recorded for the launcher, and is
+    //    cleared once reported so a later launch is not blamed for it.
+    {
+        check(std::strlen(th06_android_storage_failure()) > 0, "missing required archive is recorded");
+        check(std::string(th06_android_storage_failure()).find("IN") != std::string::npos,
+              "recorded failure names the file the engine asked for");
+
+        // A missing sound effect or MIDI is not a startup failure.
+        th06_android_storage_set_paths(dataRoot.c_str(), saveRoot.c_str());
+        check(std::strlen(th06_android_storage_failure()) == 0, "reset clears an earlier failure");
+        check(FileSystem::OpenPath("bgm/th06_01.mid", 0) == nullptr, "missing midi opens as absent");
+        check(std::strlen(th06_android_storage_failure()) == 0,
+              "missing music is not treated as a startup failure");
+    }
+
+    // 4. Traversal and absolute paths are refused.
     check(FileSystem::FopenUTF8("../../etc/passwd", "rb") == nullptr, "parent traversal refused");
     check(FileSystem::FopenUTF8("/etc/passwd", "rb") == nullptr, "absolute path refused");
 

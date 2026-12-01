@@ -17,6 +17,17 @@ import java.io.IOException
  */
 internal object Th06ImportRules {
     /**
+     * Suffixes for the background-music archive. It is a single file, not one of
+     * the six role archives, and the engine opens it directly rather than through
+     * PBG3 (it holds BGM positions and the track data WAVs are read from it).
+     */
+    private val musicSuffixes = listOf("thbgm.dat")
+
+    /** True when a file name is the BGM archive under any common spelling. */
+    fun isMusicArchive(name: String): Boolean =
+        musicSuffixes.any { suffix -> name.endsWith(suffix, ignoreCase = true) }
+
+    /**
      * Role suffixes in engine order (CM, ED, IN, MD, ST, TL). `ED` is listed
      * with the source's `.DAT` spelling first, then the common `.dat` form,
      * because the reference engine's own suffix table does the same.
@@ -106,5 +117,34 @@ internal object Th06ImportRules {
             }
         }
         return "The selected folder does not contain a complete TH06 1.02 archive set."
+    }
+
+    /**
+     * Music is requested after the archives, as its own step, because it usually
+     * lives in a different directory (the game root rather than the archive
+     * folder) and a user picking one file should not have to find all seven.
+     */
+    fun describeMusicProblem(names: Collection<String>): String = when {
+        names.none { isMusicArchive(it) } ->
+            "No thbgm.dat found. It is the background-music archive that ships beside the game executable."
+        names.count { isMusicArchive(it) } > 1 ->
+            "More than one thbgm.dat was found: ${names.filter { isMusicArchive(it) }.joinToString()}."
+        else -> "The selected file is not a usable thbgm.dat."
+    }
+
+    /**
+     * A user may also select the archives one at a time, so a partial set is a
+     * normal intermediate state rather than an error. These report what is still
+     * missing so the picker can ask for exactly those.
+     */
+    fun missingRoles(names: Collection<String>): List<String> =
+        roleSuffixes.indices
+            .filter { matchesForRole(names, it).size != 1 }
+            .map { roleNames[it] }
+
+    /** Role name (CM/ED/IN/MD/ST/TL) a single selected file fills, or null. */
+    fun roleOf(name: String): String? {
+        val role = roleSuffixes.indexOfFirst { suffixes -> suffixes.any { name.endsWith(it, ignoreCase = true) } }
+        return if (role < 0) null else roleNames[role]
     }
 }

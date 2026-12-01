@@ -11,4 +11,11 @@ internal object Th06Native {
      * [Th06GameActivity.onCreate] before the SDL thread starts.
      */
     external fun setStoragePaths(dataRoot: String, saveRoot: String)
+
+    /**
+     * The first required game file that failed to open this launch, or an empty
+     * string. The engine returns from main() when it cannot start, which closes
+     * the activity with no explanation on screen.
+     */
+    external fun lastLaunchFailure(): String
 }
