@@ -141,10 +141,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun launchGame(gameId: String) {
-        // Only TH07 has an integrated engine. TH06 offers import only; see
-        // playableTitle() for why its launch control is not shown.
-        if (!playableTitle(gameId)) return
-        startActivity(Intent(this, Th07GameActivity::class.java))
+        val target = if (gameId == "th06") Th06GameActivity::class.java else Th07GameActivity::class.java
+        startActivity(Intent(this, target))
     }
 
     private fun requestImport(gameId: String) {
@@ -724,12 +722,12 @@ private fun DarkAppearanceToggle(checked: Boolean, onCheckedChange: (Boolean) ->
  * separate label block.
  */
 /**
- * True only for titles that have an actual integrated game engine. TH06 has
- * archive import/validation but no engine, so it intentionally has no Play
- * action: the only gameplay it could offer would be an invented simulation,
- * not the imported game.
+ * True for titles with an actual integrated game engine. Both now run real
+ * engines that read the user's imported archives: TH06 the pinned GensokyoClub
+ * portable port, TH07 the pinned some100 engine. Neither has passed on-device
+ * acceptance yet, which the title page states.
  */
-private fun playableTitle(gameId: String): Boolean = gameId == "th07"
+private fun playableTitle(gameId: String): Boolean = gameId == "th06" || gameId == "th07"
 
 private fun coverResource(gameId: String): Int = when (gameId) {
     "th06" -> R.drawable.th06_poster
@@ -742,8 +740,8 @@ private fun titleName(gameId: String): String = when (gameId) {
 }
 
 private fun titleSummary(gameId: String): String = when (gameId) {
-    "th06" -> "Importing checks that all six PBG3 archives are present and belong to TH06 1.02. " +
-        "A playable TH06 engine is not integrated yet, so this title cannot be launched."
+    "th06" -> "Runs the real TH06 engine (the pinned GensokyoClub portable port) against the six " +
+        "PBG3 archives you import. It has not been accepted on a physical device yet."
     else -> "A pinned native engine runs the data you import. " +
         "Android gameplay and music are not yet verified on a device."
 }

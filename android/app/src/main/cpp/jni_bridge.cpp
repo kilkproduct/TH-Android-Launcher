@@ -1,5 +1,6 @@
 #include "pbg3_validator.hpp"
 #include "pbg4_validator.hpp"
+#include <string>
 #include <jni.h>
 #include <fcntl.h>
 #include <sys/mman.h>
@@ -57,4 +58,29 @@ Java_org_touhou_android_Th07Native_hasSupportedGameVersion(JNIEnv* env, jobject,
         static_cast<const std::uint8_t*>(mapping), length);
     munmap(mapping, length);
     return valid ? JNI_TRUE : JNI_FALSE;
+}
+
+// Points the TH06 engine's storage adapter at the imported data root and the
+// private save root. Declared in org.touhou.android.Th06Native.
+extern "C" void th06_android_storage_set_paths(const char* dataRoot, const char* saveRoot);
+
+extern "C" JNIEXPORT void JNICALL
+Java_org_touhou_android_Th06Native_setStoragePaths(JNIEnv* env, jobject, jstring dataRoot, jstring saveRoot) {
+    std::string data;
+    std::string save;
+    if (dataRoot != nullptr) {
+        const char* utf = env->GetStringUTFChars(dataRoot, nullptr);
+        if (utf != nullptr) {
+            data = utf;
+            env->ReleaseStringUTFChars(dataRoot, utf);
+        }
+    }
+    if (saveRoot != nullptr) {
+        const char* utf = env->GetStringUTFChars(saveRoot, nullptr);
+        if (utf != nullptr) {
+            save = utf;
+            env->ReleaseStringUTFChars(saveRoot, utf);
+        }
+    }
+    th06_android_storage_set_paths(data.c_str(), save.c_str());
 }
