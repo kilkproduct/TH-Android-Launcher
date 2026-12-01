@@ -34,14 +34,29 @@ internal object Th06ImportRules {
     private val roleNames = listOf("CM", "ED", "IN", "MD", "ST", "TL")
 
     /**
-     * Files in the folder that belong to one role, matched by suffix
-     * case-insensitively. Results are ordered so a canonical name wins over a
-     * prefixed alias when both were somehow present for the same role.
+     * Translation-patch archives the engine treats as fallbacks. When both a
+     * normal archive and one of these fill the same role, the engine loads the
+     * normal one (`th06c_CM.DAT` wins over `TOLOL_CM.DAT`), so mirrors of a
+     * patched install must not be reported as an ambiguous set.
      */
-    private fun matchesForRole(names: Collection<String>, role: Int): List<String> =
-        names.filter { candidate ->
+    private fun isFallbackArchive(name: String): Boolean {
+        val base = name.substringAfterLast('/').substringAfterLast('\\')
+        return base.startsWith("TOLOL", ignoreCase = true) || base.startsWith("TOTOL", ignoreCase = true)
+    }
+
+    /**
+     * Files in the folder that belong to one role, matched by suffix
+     * case-insensitively. If several archives fill the role, a single
+     * non-fallback archive wins; anything still tied stays ambiguous.
+     */
+    private fun matchesForRole(names: Collection<String>, role: Int): List<String> {
+        val matched = names.filter { candidate ->
             roleSuffixes[role].any { suffix -> candidate.endsWith(suffix, ignoreCase = true) }
         }
+        if (matched.size <= 1) return matched
+        val primary = matched.filterNot { isFallbackArchive(it) }
+        return if (primary.size == 1) primary else matched
+    }
 
     fun safeName(name: String): String {
         if (name.isBlank() || name == "." || name == ".." || name.contains('/') || name.contains('\\') || name.contains(':') || name.any { it.code < 0x20 }) {

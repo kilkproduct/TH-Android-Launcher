@@ -43,6 +43,27 @@ class Th06InstallValidationTest {
         assertEquals(null, Th06ImportRules.requiredArchiveSet(names))
     }
 
+    @Test fun prefersTheRealArchiveOverATranslationFallback() {
+        // The engine loads th06c_CM.DAT when TOLOL_CM.DAT is also present, so
+        // this folder is a normal install of a patched copy, not a mistake.
+        val names = listOf(
+            "th06c_CM.DAT", "TOLOL_CM.DAT",
+            "th06c_ED.DAT", "th06c_IN.DAT", "th06c_MD.DAT", "th06c_ST.DAT", "th06c_TL.DAT"
+        )
+        assertEquals(
+            listOf("th06c_CM.DAT", "th06c_ED.DAT", "th06c_IN.DAT", "th06c_MD.DAT", "th06c_ST.DAT", "th06c_TL.DAT"),
+            Th06ImportRules.requiredArchiveSet(names)
+        )
+    }
+
+    @Test fun rejectsTwoFallbackCopiesOfTheSameRole() {
+        val names = listOf(
+            "TOLOL_CM.DAT", "TOTOL_CM.DAT",
+            "紅魔郷ED.DAT", "紅魔郷IN.dat", "紅魔郷MD.dat", "紅魔郷ST.dat", "紅魔郷TL.dat"
+        )
+        assertEquals(null, Th06ImportRules.requiredArchiveSet(names))
+    }
+
     @Test fun rejectsAmbiguousDuplicatesForTheSameRole() {
         val names = listOf(
             "紅魔郷CM.dat", "KOUMAKYO_CM.dat",
