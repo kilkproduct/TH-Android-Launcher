@@ -103,6 +103,15 @@ jobs:
               native_excerpt=$(printf '%s' "$cmake_problems" | tr '\n' ' ' | sed 's/%/%25/g; s/\r/%0D/g' | cut -c1-900)
               printf '::error title=CMake/native diagnostics::%s\n' "$native_excerpt"
             fi
+            # Gradle's own "What went wrong" block names the first failing task and
+            # prints the compiler's message. printDiagnostics() output is a bare
+            # task name, so this is the only place the real error text appears in a
+            # build-script failure rather than a source one.
+            went_wrong=$(grep -A 6 -m 3 'What went wrong' "$RUNNER_TEMP/android-gradle.log" 2>/dev/null | grep -vE '^\s*$' | cut -c1-300 | head -n 20 || true)
+            if [[ -n "$went_wrong" ]]; then
+              went_excerpt=$(printf '%s' "$went_wrong" | tr '\n' ' ' | sed 's/%/%25/g; s/\r/%0D/g' | cut -c1-1400)
+              printf '::error title=Gradle failure reason::%s\n' "$went_excerpt"
+            fi
             # The XML report carries the assertion text. Gradle's console output
             # only names the test, which made a real failure undiagnosable from
             # the annotations alone.

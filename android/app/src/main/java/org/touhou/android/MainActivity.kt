@@ -343,9 +343,14 @@ class MainActivity : ComponentActivity() {
         private const val PREFERENCES = "launcher_preferences"
         private const val DARK_THEME = "dark_theme"
         private const val STATE_PENDING_GAME = "pending_game"
-        internal const val EXTRA_LAUNCH_FAILURE_TITLE = "launch_failure_title"
-        internal const val EXTRA_LAUNCH_FAILURE_REASON = "launch_failure_reason"
-        internal const val EXTRA_LAUNCH_FAILURE_LOG = "launch_failure_log"
+        // Public because Th07GameActivity is Java, and `internal` Kotlin members
+        // are not visible to Java sources compiled in the same module.
+        @JvmField
+        const val EXTRA_LAUNCH_FAILURE_TITLE = "launch_failure_title"
+        @JvmField
+        const val EXTRA_LAUNCH_FAILURE_REASON = "launch_failure_reason"
+        @JvmField
+        const val EXTRA_LAUNCH_FAILURE_LOG = "launch_failure_log"
 
         /**
          * .dat and .ttc have no registered MIME type worth filtering on, and a

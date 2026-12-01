@@ -2,7 +2,6 @@ package org.touhou.android
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -73,7 +72,9 @@ class TranslationInstallerTest {
         assertEquals("original", File(root, "th06/KOUMAKYO_CM.dat").readText())
         // The manifest is fetched, never written into the game directory.
         assertFalse(File(root, "th06/patch.js").exists())
-        assertNull(root.listFiles()?.firstOrNull { it.name.startsWith(".incoming") })
+        // No temporary file survives a successful install.
+        val leftovers = File(root, "th06").listFiles()?.count { it.name.startsWith(".incoming") } ?: 0
+        assertEquals(0, leftovers)
     }
 
     @Test
