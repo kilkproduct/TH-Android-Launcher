@@ -90,6 +90,19 @@ jobs:
             # Gradle as a "<test> FAILED" line followed by the assertion text.
             # Surface those first: they are short, so they survive the
             # annotation size limit that truncates a raw stack trace.
+            # Configure-time CMake failures never reach Gradle's own error text,
+            # so capture those and any native compiler diagnostic explicitly.
+            cmake_problems=$(grep -En 'CMake Error|CMake Warning at .*CMakeLists|ninja: build stopped|error: ' "$RUNNER_TEMP/android-gradle.log" | cut -c1-400 | head -n 20 || true)
+            if [[ -n "$cmake_problems" ]]; then
+              {
+                echo '### CMake / native diagnostics'
+                echo '```text'
+                printf '%s\n' "$cmake_problems"
+                echo '```'
+              } >> "$GITHUB_STEP_SUMMARY"
+              native_excerpt=$(printf '%s' "$cmake_problems" | tr '\n' ' ' | sed 's/%/%25/g; s/\r/%0D/g' | cut -c1-900)
+              printf '::error title=CMake/native diagnostics::%s\n' "$native_excerpt"
+            fi
             tests=$(grep -En 'FAILED$|^[a-zA-Z0-9_.]+ > .* FAILED|AssertionError|expected:<|junit.framework|There were failing tests' "$RUNNER_TEMP/android-gradle.log" | head -n 25 || true)
             if [[ -n "$tests" ]]; then
               {
