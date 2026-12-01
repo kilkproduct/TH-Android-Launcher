@@ -103,6 +103,22 @@ jobs:
               native_excerpt=$(printf '%s' "$cmake_problems" | tr '\n' ' ' | sed 's/%/%25/g; s/\r/%0D/g' | cut -c1-900)
               printf '::error title=CMake/native diagnostics::%s\n' "$native_excerpt"
             fi
+            # The XML report carries the assertion text. Gradle's console output
+            # only names the test, which made a real failure undiagnosable from
+            # the annotations alone.
+            xml_failures=$(find android/app/build/test-results -name '*.xml' 2>/dev/null | while read -r report; do
+              grep -E '<failure|<error' -A 3 "$report" 2>/dev/null | sed -e 's/<[^>]*>//g' -e 's/^[[:space:]]*//' | grep -v '^$' | head -n 6
+            done | cut -c1-400 | head -n 30 || true)
+            if [[ -n "$xml_failures" ]]; then
+              {
+                echo '### JVM test failure detail'
+                echo '```text'
+                printf '%s\n' "$xml_failures"
+                echo '```'
+              } >> "$GITHUB_STEP_SUMMARY"
+              xml_excerpt=$(printf '%s' "$xml_failures" | tr '\n' ' ' | sed 's/%/%25/g; s/\r/%0D/g' | cut -c1-1400)
+              printf '::error title=JVM test failure detail::%s\n' "$xml_excerpt"
+            fi
             tests=$(grep -En 'FAILED$|^[a-zA-Z0-9_.]+ > .* FAILED|AssertionError|expected:<|junit.framework|There were failing tests' "$RUNNER_TEMP/android-gradle.log" | head -n 25 || true)
             if [[ -n "$tests" ]]; then
               {
