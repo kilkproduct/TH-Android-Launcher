@@ -263,8 +263,11 @@ void RecordRequiredFailure(const char *relative)
                   relative != nullptr ? relative : "(unknown)");
 }
 
-// Archives (.dat) and the BGM archive are the only files whose absence is fatal;
-// a missing sound effect or MIDI falls back to silence by design.
+// The game's data archives are the only files whose absence is fatal. Music is
+// explicitly not: thbgm.dat is asked for separately, the MIDI path is useless on
+// Android, and the engine already falls back to silence. Reporting a missing
+// music archive as a launch failure would tell the player the game cannot start
+// when it can.
 bool IsRequiredResource(const char *relative)
 {
     if (relative == nullptr)
@@ -272,6 +275,11 @@ bool IsRequiredResource(const char *relative)
         return false;
     }
     const std::filesystem::path path(relative);
+    const std::string name = path.filename().string();
+    if (name.find("thbgm") != std::string::npos)
+    {
+        return false;
+    }
     std::string ext = path.extension().string();
     for (char &c : ext)
     {

@@ -23,7 +23,6 @@ set(TH07_SOURCES
     "${TH07_ROOT}/src/Ending.cpp"
     "${TH07_ROOT}/src/EnemyEclInstr.cpp"
     "${TH07_ROOT}/src/EnemyManager.cpp"
-    "${TH07_ROOT}/src/GameErrorContext.cpp"
     "${TH07_ROOT}/src/GameManager.cpp"
     "${TH07_ROOT}/src/GameWindow.cpp"
     "${TH07_ROOT}/src/Gui.cpp"
@@ -48,7 +47,36 @@ set(TH07_SOURCES
     "${TH07_ROOT}/src/utils.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/th07_android_filesystem.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/th07_android_audio_focus.cpp"
+    "${CMAKE_CURRENT_LIST_DIR}/th07_android_failure.cpp"
 )
+
+# A failed startup must be reportable. The engine buffers fatal messages in
+# g_GameErrorContext and only writes them to log.txt after the run returns, so
+# the launcher would otherwise see only an activity that closes. Record the first
+# Fatal() message as it happens; Log() warnings about optional things (music,
+# sound, gamepads) deliberately do not count.
+set(TH07_ERROR_SOURCE "${TH07_ROOT}/src/GameErrorContext.cpp")
+file(READ "${TH07_ERROR_SOURCE}" TH07_ERROR_TEXT)
+# `this->m_ShowMessageBox = true;` appears only in Fatal(), so the anchor cannot
+# silently land in Log() the way the shared va_start preamble would.
+set(TH07_FATAL_ANCHOR [=[    this->m_ShowMessageBox = true;
+    return fmt;]=])
+string(FIND "${TH07_ERROR_TEXT}" "${TH07_FATAL_ANCHOR}" TH07_FATAL_OFFSET)
+if(TH07_FATAL_OFFSET EQUAL -1)
+    message(FATAL_ERROR "Pinned TH07 GameErrorContext::Fatal changed; review the launch-failure record")
+endif()
+string(REPLACE "${TH07_FATAL_ANCHOR}" "    th07_android_failure_record(tmp);
+${TH07_FATAL_ANCHOR}" TH07_ERROR_ANDROID "${TH07_ERROR_TEXT}")
+set(TH07_ERROR_HEADER_ANCHOR "#include \"GameErrorContext.hpp\"")
+string(FIND "${TH07_ERROR_ANDROID}" "${TH07_ERROR_HEADER_ANCHOR}" TH07_ERROR_HEADER_OFFSET)
+if(TH07_ERROR_HEADER_OFFSET EQUAL -1)
+    message(FATAL_ERROR "Pinned TH07 GameErrorContext.cpp header block changed")
+endif()
+string(REPLACE "${TH07_ERROR_HEADER_ANCHOR}" "${TH07_ERROR_HEADER_ANCHOR}
+#include \"th07_android_failure.hpp\"" TH07_ERROR_ANDROID "${TH07_ERROR_ANDROID}")
+set(TH07_ERROR_COPY "${CMAKE_CURRENT_BINARY_DIR}/th07-game-error-context-android.cpp")
+file(WRITE "${TH07_ERROR_COPY}" "${TH07_ERROR_ANDROID}")
+list(APPEND TH07_SOURCES "${TH07_ERROR_COPY}")
 
 # The upstream compressor resets its 8 KiB dictionary for every stream, while
 # the pinned decompressor omitted that reset. Apply the matching reset before
@@ -76,6 +104,15 @@ if(TH07_AUDIO_HEADER_OFFSET EQUAL -1)
     message(FATAL_ERROR "Pinned TH07 main.cpp changed; review the audio-focus adapter include")
 endif()
 string(REPLACE "${TH07_AUDIO_HEADER_ANCHOR}" "${TH07_AUDIO_HEADER_ANCHOR}\n#include \"th07_android_audio_focus.hpp\"" TH07_MAIN_TEXT "${TH07_MAIN_TEXT}")
+set(TH07_INIT_ANCHOR [=[SDL_AppResult SDL_AppInit(void **appstate, int argc, char **argv)
+{]=])
+string(FIND "${TH07_MAIN_TEXT}" "${TH07_INIT_ANCHOR}" TH07_INIT_OFFSET)
+if(TH07_INIT_OFFSET EQUAL -1)
+    message(FATAL_ERROR "Pinned TH07 SDL_AppInit changed; review the launch-failure record reset")
+endif()
+string(REPLACE "${TH07_INIT_ANCHOR}" "${TH07_INIT_ANCHOR}
+    th07_android_failure_reset();" TH07_MAIN_TEXT "${TH07_MAIN_TEXT}")
+
 set(TH07_AUDIO_INIT_ANCHOR "    g_SoundPlayer.InitializeSound();")
 string(FIND "${TH07_MAIN_TEXT}" "${TH07_AUDIO_INIT_ANCHOR}" TH07_AUDIO_INIT_OFFSET)
 if(TH07_AUDIO_INIT_OFFSET EQUAL -1)

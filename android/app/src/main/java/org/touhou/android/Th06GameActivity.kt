@@ -50,11 +50,9 @@ class Th06GameActivity : SDLActivity() {
         )
     }
 
-    private fun describe(missing: String): String = when {
-        missing.contains("thbgm", ignoreCase = true) ->
-            "The music archive $missing failed to open. Launch the game again without it, or " +
-                "re-import thbgm.dat."
-        else ->
-            "The engine needed $missing but could not open it. Re-import that file."
-    }
+    // The adapter only records archives the engine cannot start without, so the
+    // message never has to hedge about music: a missing thbgm.dat is not a
+    // failure and cannot reach here.
+    private fun describe(missing: String): String =
+        "The engine needed $missing but could not open it. Re-import that file."
 }

@@ -33,6 +33,16 @@ target_compile_features(th07_filesystem_path_test PRIVATE cxx_std_17)
 target_compile_options(th07_filesystem_path_test PRIVATE -Wall -Wextra -Werror -Wconversion -Wsign-conversion -UNDEBUG)
 add_test(NAME th07_filesystem_path COMMAND th07_filesystem_path_test)
 
+# TH07 launch-failure recorder: what the launcher is told when TH07 does not
+# start. No Android headers needed; the JNI entry is compiled only on Android.
+add_executable(th07_android_failure_test
+    ../android/app/src/main/cpp/th07_android_failure_test.cpp
+    ../android/app/src/main/cpp/th07_android_failure.cpp)
+target_include_directories(th07_android_failure_test PRIVATE ../android/app/src/main/cpp)
+target_compile_features(th07_android_failure_test PRIVATE cxx_std_17)
+target_compile_options(th07_android_failure_test PRIVATE -Wall -Wextra -Werror -Wconversion -Wsign-conversion -UNDEBUG)
+add_test(NAME th07_android_failure COMMAND th07_android_failure_test)
+
 # TH06 Android storage adapter, exercised against the pinned engine's real PBG3
 # reader. The engine sources are compiled from the pinned submodule.
 add_executable(th06_android_storage_test

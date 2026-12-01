@@ -1,5 +1,6 @@
 package org.touhou.android;
 
+import android.content.Intent;
 import android.media.AudioAttributes;
 import android.media.AudioFocusRequest;
 import android.media.AudioManager;
@@ -58,7 +59,36 @@ public final class Th07GameActivity extends SDLActivity {
         }
         hasAudioFocus = false;
         super.onDestroy();
+        reportLaunchFailure();
     }
+
+    /**
+     * The engine returns from SDL_AppInit when it cannot start — no th07.dat, no
+     * version file, no usable font or GL context — and SDLActivity then finishes
+     * this activity. To the player that is "Play just closes", so hand the reason
+     * back to the launcher instead of leaving them guessing.
+     *
+     * Only the engine's fatal path is recorded; music and sound warnings are
+     * optional and must never be reported as a failure to start.
+     */
+    private void reportLaunchFailure() {
+        String failure;
+        try {
+            failure = nativeLastLaunchFailure();
+        } catch (UnsatisfiedLinkError | NoClassDefFoundError unavailable) {
+            return;
+        }
+        if (failure == null || failure.isEmpty()) return;
+
+        Intent intent = new Intent(this, MainActivity.class)
+                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                .putExtra(MainActivity.EXTRA_LAUNCH_FAILURE_TITLE, "Perfect Cherry Blossom")
+                .putExtra(MainActivity.EXTRA_LAUNCH_FAILURE_REASON, failure);
+        startActivity(intent);
+    }
+
+    /** Implemented in libmain.so; see th07_android_failure.cpp. */
+    private static native String nativeLastLaunchFailure();
 
     /**
      * Audio focus is a courtesy, never a launch requirement: when the native

@@ -171,6 +171,14 @@ int main() {
         check(std::string(th06_android_storage_failure()).find("IN") != std::string::npos,
               "recorded failure names the file the engine asked for");
 
+        // A missing music archive is not a startup failure: thbgm.dat is imported
+        // separately and the engine falls back to silence. Start from a cleared
+        // record, otherwise the earlier missing archive above is still blamed.
+        th06_android_storage_set_paths(dataRoot.c_str(), saveRoot.c_str());
+        check(FileSystem::OpenPath("thbgm.dat", 0) == nullptr, "missing music archive opens as absent");
+        check(std::strlen(th06_android_storage_failure()) == 0,
+              "missing thbgm.dat is not treated as a startup failure");
+
         // A missing sound effect or MIDI is not a startup failure.
         th06_android_storage_set_paths(dataRoot.c_str(), saveRoot.c_str());
         check(std::strlen(th06_android_storage_failure()) == 0, "reset clears an earlier failure");
