@@ -96,6 +96,23 @@ internal object PatchInstallPlan {
      */
     private val th06Roles = listOf("CM", "ED", "IN", "MD", "ST", "TL")
 
+    /**
+     * The role a name names, matched against `<role>.dat` rather than the
+     * engine's looser suffix table.
+     *
+     * `Th06ImportRules.roleOf` asks whether a name ends with a role suffix, which
+     * makes `紅魔郷ED.DAT` match `DAT` before it matches `ED.DAT`. For deciding
+     * what a *patch file* is, the role has to win: the part before `.dat` is the
+     * whole answer. Case is honoured first, then ignored, so both spellings
+     * Touhou installs use are recognised.
+     */
+    fun roleOfArchive(name: String): String? {
+        val base = name.substringAfterLast('/')
+        th06Roles.firstOrNull { base.endsWith("$it.dat") }?.let { return it }
+        th06Roles.firstOrNull { base.endsWith("$it.dat", ignoreCase = true) }?.let { return it }
+        return null
+    }
+
     /** Whether a translation patch can actually change what this title displays. */
     fun supportedFor(gameId: String): Boolean = gameId == "th06"
 
@@ -110,11 +127,7 @@ internal object PatchInstallPlan {
     fun installableFiles(gameId: String, patch: ThcrapPatch): List<String> {
         val files = patch.files ?: return emptyList()
         return when (gameId) {
-            "th06" -> files.filter { path ->
-                val base = path.substringAfterLast('/')
-                th06Roles.any { role -> base.endsWith("$role.dat", ignoreCase = true) } ||
-                    base.endsWith("$gameId.dat", ignoreCase = true)
-            }
+            "th06" -> files.filter { roleOfArchive(it) != null }
             else -> emptyList()
         }
     }
@@ -129,8 +142,8 @@ internal object PatchInstallPlan {
      */
     fun installedNameFor(gameId: String, patchFilePath: String, existingNames: List<String>): String? {
         val base = patchFilePath.substringAfterLast('/')
-        val role = Th06ImportRules.roleOf(base) ?: return null
-        existingNames.firstOrNull { Th06ImportRules.roleOf(it) == role }?.let { return it }
+        val role = roleOfArchive(base) ?: return null
+        existingNames.firstOrNull { roleOfArchive(it) == role }?.let { return it }
         // Nothing of that role installed yet: keep the patch's own spelling.
         return base
     }

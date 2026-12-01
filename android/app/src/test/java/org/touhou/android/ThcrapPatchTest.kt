@@ -93,8 +93,15 @@ class ThcrapPatchTest {
             "KOUMAKYO_ED.dat",
             PatchInstallPlan.installedNameFor("th06", "KOUMAKYO_ED.dat", installed)
         )
+        // The engine's loose suffix table reads ".DAT" as a role of its own, which
+        // would leave a patch's ED archive unmapped; the role must win instead.
+        assertEquals(
+            "紅魔郷ED.DAT",
+            PatchInstallPlan.installedNameFor("th06", "KOUMAKYO_ED.dat", listOf("紅魔郷ED.DAT"))
+        )
         // Non-archive files have no role, so there is nowhere safe to put them.
         assertNull(PatchInstallPlan.installedNameFor("th06", "patch.js", installed))
+        assertNull(PatchInstallPlan.installedNameFor("th06", "th06.png", installed))
     }
 
     @Test
@@ -106,6 +113,19 @@ class ThcrapPatchTest {
         val patch = ThcrapPatch.parse("thpatch", "lang_en", """{"id":"lang_en"}""")!!
         assertNull(patch.files)
         assertTrue(PatchInstallPlan.installableFiles("th06", patch).isEmpty())
+    }
+
+    @Test
+    fun `every role is recognised in both the dat spellings`() {
+        // The engine accepts CM.dat and ED.DAT style names; a patch may ship
+        // either, so installation must not depend on which the author chose.
+        for (role in listOf("CM", "ED", "IN", "MD", "ST", "TL")) {
+            assertEquals(role, PatchInstallPlan.roleOfArchive("game_$role.dat"))
+            assertEquals(role, PatchInstallPlan.roleOfArchive("game_$role.DAT"))
+            assertEquals(role, PatchInstallPlan.roleOfArchive("folder/game_${role.lowercase()}.Dat"))
+        }
+        assertNull(PatchInstallPlan.roleOfArchive("thbgm.dat"))
+        assertNull(PatchInstallPlan.roleOfArchive("th06_01.pbg3"))
     }
 
     @Test
