@@ -19,13 +19,20 @@ internal class Th06Importer(resolver: ContentResolver, filesDir: File) {
         val archives = root.listFiles()?.filter { it.isFile && it.name.endsWith(".dat", ignoreCase = true) }.orEmpty()
         val archiveNames = archives.map { it.name }
         val required = Th06ImportRules.requiredArchiveSet(archiveNames)
-            ?: throw IOException("The selected folder is missing a complete Japanese or English TH06 archive set")
+            ?: throw IOException(
+                "This folder is not a complete TH06 1.02 install. " +
+                    Th06ImportRules.describeProblem(archiveNames) +
+                    " Select the folder that holds all six CM/ED/IN/MD/ST/TL archives."
+            )
         for (expectedName in required) {
             val foundName = Th06ImportRules.matchingArchiveName(archiveNames, expectedName)
                 ?: throw IOException("Required TH06 archive $expectedName was not found")
             val found = archives.first { it.name == foundName }
             if (!Pbg3Native.hasVersionEntry(found.absolutePath)) {
-                throw IOException("${found.name} is not a valid TH06 1.02 PBG3 archive")
+                throw IOException(
+                    "${found.name} is not a TH06 1.02 PBG3 archive. " +
+                        "Check that you selected the original game folder rather than a patch or another Touhou game."
+                )
             }
         }
     }

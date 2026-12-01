@@ -2,12 +2,46 @@ package org.touhou.android
 
 import java.io.IOException
 
-/** Pure policy helpers kept separate so Android unit tests can exercise import rules. */
+/**
+ * Pure policy helpers kept separate so Android unit tests can exercise import rules.
+ *
+ * TH06 ships its six archives under several spellings: the Japanese release uses
+ * `紅魔郷CM.dat`, the English release uses `KOUMAKYO_CM.dat`, and patched or
+ * rebuilt installs commonly use prefixed/mixed-case names such as
+ * `th06e_CM.DAT`. The reference engine itself does not rely on one exact
+ * spelling: it resolves each archive by suffix (`*CM.dat`, `*ED.DAT`, …).
+ *
+ * Requiring an exact canonical name rejected real, legitimate installs, so
+ * resolution is suffix-based and case-insensitive instead. A role that matches
+ * two different files is ambiguous and is rejected rather than guessed.
+ */
 internal object Th06ImportRules {
-    private val documentedNameSets = listOf(
-        listOf("紅魔郷CM.dat", "紅魔郷ED.DAT", "紅魔郷IN.dat", "紅魔郷MD.dat", "紅魔郷ST.dat", "紅魔郷TL.dat"),
-        listOf("KOUMAKYO_CM.dat", "KOUMAKYO_ED.dat", "KOUMAKYO_IN.dat", "KOUMAKYO_MD.dat", "KOUMAKYO_ST.dat", "KOUMAKYO_TL.dat")
+    /**
+     * Role suffixes in engine order (CM, ED, IN, MD, ST, TL). `ED` is listed
+     * with the source's `.DAT` spelling first, then the common `.dat` form,
+     * because the reference engine's own suffix table does the same.
+     */
+    private val roleSuffixes = listOf(
+        listOf("CM.dat"),
+        listOf("ED.DAT", "ED.dat"),
+        listOf("IN.dat"),
+        listOf("MD.dat"),
+        listOf("ST.dat"),
+        listOf("TL.dat")
     )
+
+    /** Human-readable role names used in error messages. */
+    private val roleNames = listOf("CM", "ED", "IN", "MD", "ST", "TL")
+
+    /**
+     * Files in the folder that belong to one role, matched by suffix
+     * case-insensitively. Results are ordered so a canonical name wins over a
+     * prefixed alias when both were somehow present for the same role.
+     */
+    private fun matchesForRole(names: Collection<String>, role: Int): List<String> =
+        names.filter { candidate ->
+            roleSuffixes[role].any { suffix -> candidate.endsWith(suffix, ignoreCase = true) }
+        }
 
     fun safeName(name: String): String {
         if (name.isBlank() || name == "." || name == ".." || name.contains('/') || name.contains('\\') || name.contains(':') || name.any { it.code < 0x20 }) {
@@ -16,10 +50,46 @@ internal object Th06ImportRules {
         return name
     }
 
-    fun requiredArchiveSet(names: Collection<String>): List<String>? = documentedNameSets.firstOrNull { expected ->
-        expected.all { wanted -> names.any { it == wanted } }
+    /**
+     * Returns the six archive file names in engine role order, or null when the
+     * folder does not contain exactly one file per role.
+     */
+    fun requiredArchiveSet(names: Collection<String>): List<String>? {
+        val resolved = ArrayList<String>(roleSuffixes.size)
+        for (role in roleSuffixes.indices) {
+            val matches = matchesForRole(names, role)
+            if (matches.size != 1) return null
+            resolved.add(matches.single())
+        }
+        return resolved
     }
 
-    fun matchingArchiveName(names: Collection<String>, expected: String): String? =
-        names.firstOrNull { it == expected }
+    /**
+     * Resolves one already-resolved archive name back to its role and returns
+     * the single file in the folder that fills it, or null when absent/ambiguous.
+     */
+    fun matchingArchiveName(names: Collection<String>, expected: String): String? {
+        val role = roleSuffixes.indexOfFirst { suffixes ->
+            suffixes.any { suffix -> expected.endsWith(suffix, ignoreCase = true) }
+        }
+        if (role < 0) return names.firstOrNull { it == expected }
+        return matchesForRole(names, role).singleOrNull()
+    }
+
+    /**
+     * Describes why a folder was rejected, naming the missing/ambiguous role so
+     * the user can fix their folder instead of guessing.
+     */
+    fun describeProblem(names: Collection<String>): String {
+        for (role in roleSuffixes.indices) {
+            val matches = matchesForRole(names, role)
+            if (matches.isEmpty()) {
+                return "No *${roleSuffixes[role].first()} archive found for the ${roleNames[role]} role."
+            }
+            if (matches.size > 1) {
+                return "Ambiguous ${roleNames[role]} role: ${matches.joinToString()}."
+            }
+        }
+        return "The selected folder does not contain a complete TH06 1.02 archive set."
+    }
 }

@@ -1,7 +1,7 @@
 <resources>
-    <color name="collection_surface">#0A0A0A</color>
-    <color name="collection_text">#EDEDED</color>
-    <color name="collection_text_secondary">#A1A1A1</color>
-    <color name="collection_accent">#5E6AD2</color>
+    <color name="collection_surface">#0B0B0B</color>
+    <color name="collection_text">#F5F5F5</color>
+    <color name="collection_text_secondary">#A8A8A8</color>
+    <color name="collection_accent">#FF2A2A</color>
     <color name="collection_window">#000000</color>
 </resources>

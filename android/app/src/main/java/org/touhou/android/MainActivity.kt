@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -60,8 +59,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
@@ -80,8 +80,11 @@ import java.util.concurrent.Future
 
 /**
  * Kotlin/Compose owns launcher and Android coordination; the native engine
- * owns game execution. The launcher UI follows a restrained monochrome
- * (Vercel-inspired) palette: black surfaces, hairline borders, one accent.
+ * owns game execution.
+ *
+ * Visual direction: a dark, poster-led streaming-library layout. Title cards
+ * are large artwork tiles with the artwork carrying the title; per-title
+ * controls (import, play, state) only appear after the user opens a title.
  */
 class MainActivity : ComponentActivity() {
     private var pendingGame: String? = null
@@ -158,7 +161,7 @@ class MainActivity : ComponentActivity() {
         val game = pendingGame ?: return
         pendingGame = null
         importingGame = game
-        announcement = "Copying and validating the selected $game folder in private staging storage…"
+        announcement = "Copying and validating the selected ${titleName(game)} folder…"
         // The worker is shared across configuration changes so a rotation does
         // not abort an import halfway through.
         importJob = worker.submit {
@@ -172,16 +175,17 @@ class MainActivity : ComponentActivity() {
                     imported.filesCopied to imported.bytesCopied
                 }
                 publish {
-                    announcement = if (game == "th07") {
-                        "Imported TH07: ${result.first} files (${result.second} bytes). Device launch, gameplay, and audio are not verified."
-                    } else {
-                        "Imported TH06: ${result.first} files (${result.second} bytes). Validation passed. Open TH06 and press Play — device verification is still pending."
-                    }
+                    announcement = "${titleName(game)} data installed: ${result.first} files. " +
+                        "Launch it to confirm gameplay; device verification is still pending."
                     refreshGameStates()
                 }
             } catch (failure: Exception) {
                 publish {
-                    announcement = "$game import failed; the previous installation was preserved. ${failure.message ?: failure.javaClass.simpleName}"
+                    // Show the action: say what to do about it. Validation
+                    // messages already name the offending file.
+                    announcement = "Could not install ${titleName(game)}. " +
+                        (failure.message ?: failure.javaClass.simpleName) +
+                        " Your previously installed data was kept."
                     refreshGameStates()
                 }
             } finally {
@@ -221,23 +225,24 @@ class MainActivity : ComponentActivity() {
         private const val DARK_THEME = "dark_theme"
         private const val STATE_PENDING_GAME = "pending_game"
         private const val STARTER_ANNOUNCEMENT =
-            "Choose a game, then import files you own. No game data is bundled."
+            "Open a title to import its data. No game data is bundled with this app."
 
         private val worker: ExecutorService = Executors.newSingleThreadExecutor()
         private var importJob: Future<*>? = null
 
         @Volatile
         private var activeImport: String? = null
+
         /** Weak reference to the visible activity so background results never leak or target a dead instance. */
         private var listener: WeakReference<MainActivity>? = null
     }
 }
 
 // ---------------------------------------------------------------------------
-// Theme: monochrome first, one blue accent. Dark is the default appearance.
+// Theme
 // ---------------------------------------------------------------------------
 
-private val ComponentShape = RoundedCornerShape(4.dp)
+private val ComponentShape = RoundedCornerShape(6.dp)
 private val ButtonShape = RoundedCornerShape(6.dp)
 private val CardShape = RoundedCornerShape(8.dp)
 private val CollectionShapes = Shapes(
@@ -249,7 +254,7 @@ private val CollectionShapes = Shapes(
 )
 
 private enum class Destination(val title: String) {
-    Home("Touhou Native"), Library("Game library"), Settings("Settings");
+    Home("Home"), Library("Library"), Settings("Settings");
 
     @Composable
     fun icon() {
@@ -264,35 +269,37 @@ private enum class Destination(val title: String) {
 
 @Composable
 private fun TouhouTheme(darkTheme: Boolean, content: @Composable () -> Unit) {
+    // Dark is the product's default look; the light palette stays available
+    // from Settings and keeps the same structure.
     val light = lightColorScheme(
-        primary = Color(0xFF0A0A0A),
+        primary = Color(0xFF111111),
         onPrimary = Color(0xFFFFFFFF),
-        secondary = Color(0xFF0070F3),
+        secondary = Color(0xFFC40812),
         onSecondary = Color(0xFFFFFFFF),
         background = Color(0xFFFAFAFA),
-        onBackground = Color(0xFF0A0A0A),
+        onBackground = Color(0xFF111111),
         surface = Color(0xFFFFFFFF),
-        onSurface = Color(0xFF0A0A0A),
+        onSurface = Color(0xFF111111),
         surfaceVariant = Color(0xFFF2F2F2),
         onSurfaceVariant = Color(0xFF666666),
-        outline = Color(0xFFE5E5E5),
-        outlineVariant = Color(0xFFEEEEEE),
+        outline = Color(0xFFDDDDDD),
+        outlineVariant = Color(0xFFEDEDED),
         error = Color(0xFFDC2626)
     )
     val dark = darkColorScheme(
-        primary = Color(0xFFF2F2F2),
-        onPrimary = Color(0xFF0A0A0A),
-        secondary = Color(0xFF52A8FF),
-        onSecondary = Color(0xFF0A0A0A),
+        primary = Color(0xFFFFFFFF),
+        onPrimary = Color(0xFF000000),
+        secondary = Color(0xFFFF2A2A),
+        onSecondary = Color(0xFF000000),
         background = Color(0xFF000000),
-        onBackground = Color(0xFFEDEDED),
-        surface = Color(0xFF0A0A0A),
-        onSurface = Color(0xFFEDEDED),
-        surfaceVariant = Color(0xFF111111),
-        onSurfaceVariant = Color(0xFFA1A1A1),
-        outline = Color(0xFF2E2E2E),
-        outlineVariant = Color(0xFF1F1F1F),
-        error = Color(0xFFF87171)
+        onBackground = Color(0xFFF5F5F5),
+        surface = Color(0xFF0B0B0B),
+        onSurface = Color(0xFFF5F5F5),
+        surfaceVariant = Color(0xFF191919),
+        onSurfaceVariant = Color(0xFFA8A8A8),
+        outline = Color(0xFF3A3A3A),
+        outlineVariant = Color(0xFF232323),
+        error = Color(0xFFFF6B6B)
     )
     MaterialTheme(
         colorScheme = if (darkTheme) dark else light,
@@ -325,36 +332,35 @@ private fun TouhouApp(
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            Column {
-                TopAppBar(
-                    title = {
-                        Text(
-                            selectedGame?.let(::gameTitle) ?: destination.title,
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Medium
-                        )
-                    },
-                    navigationIcon = {
-                        if (selectedGame != null) {
-                            IconButton(onClick = { selectedGame = null }) {
-                                Icon(Icons.Outlined.ArrowBack, contentDescription = "Back to game library")
-                            }
-                        }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.background
+            TopAppBar(
+                title = {
+                    Text(
+                        if (selectedGame != null) titleName(selectedGame!!) else "Touhou",
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = if (selectedGame != null) MaterialTheme.colorScheme.onBackground
+                        else MaterialTheme.colorScheme.secondary
                     )
+                },
+                navigationIcon = {
+                    if (selectedGame != null) {
+                        IconButton(onClick = { selectedGame = null }) {
+                            Icon(Icons.Outlined.ArrowBack, contentDescription = "Back to titles")
+                        }
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background
                 )
-                HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)
-            }
+            )
         },
         bottomBar = {
             Surface(color = MaterialTheme.colorScheme.background) {
                 Column {
                     HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)
                     Row(
-                        modifier = Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth().height(60.dp).padding(horizontal = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Destination.entries.forEach { item ->
@@ -362,10 +368,10 @@ private fun TouhouApp(
                             Column(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(48.dp)
+                                    .height(44.dp)
                                     .background(
                                         color = if (selected) MaterialTheme.colorScheme.surfaceVariant
-                                        else MaterialTheme.colorScheme.background,
+                                        else Color.Transparent,
                                         shape = ComponentShape
                                     )
                                     .selectable(
@@ -384,7 +390,7 @@ private fun TouhouApp(
                                 Text(
                                     item.title,
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = if (selected) MaterialTheme.colorScheme.primary
+                                    color = if (selected) MaterialTheme.colorScheme.onBackground
                                     else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
@@ -394,255 +400,153 @@ private fun TouhouApp(
             }
         }
     ) { padding ->
-        Surface(Modifier.fillMaxSize().padding(padding), color = MaterialTheme.colorScheme.background) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-                Column(
-                    modifier = Modifier
-                        .widthIn(max = 720.dp)
-                        .fillMaxWidth()
-                        .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 24.dp, vertical = 24.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
-                ) {
-                    if (selectedGame != null) {
-                        GameDetail(
-                            gameId = selectedGame!!,
-                            installed = if (selectedGame == "th06") th06Installed else th07Installed,
-                            isImporting = importingGame == selectedGame,
-                            announcement = announcement,
-                            onImport = onImport,
-                            onPlay = onPlay
-                        )
-                    } else when (destination) {
-                        Destination.Home -> HomeScreen(
-                            th06Installed, th07Installed, importingGame, announcement,
-                            onOpenGame = { selectedGame = it }
-                        )
-                        Destination.Library -> LibraryScreen(
-                            th06Installed, th07Installed, importingGame, announcement,
-                            onOpenGame = { selectedGame = it }
-                        )
-                        Destination.Settings -> SettingsScreen(darkTheme, onDarkThemeChanged)
-                    }
-                }
-            }
-        }
-    }
-}
-
-// ---------------------------------------------------------------------------
-// Screens
-// ---------------------------------------------------------------------------
-
-@Composable
-private fun HomeScreen(
-    th06Installed: Boolean,
-    th07Installed: Boolean,
-    importingGame: String?,
-    announcement: String,
-    onOpenGame: (String) -> Unit
-) {
-    SectionHeader("Your games", "Import data you own, then play. Game data is never bundled.")
-    StatusCard(announcement, importingGame != null)
-    TitleGrid(th06Installed, th07Installed, importingGame, onOpenGame)
-}
-
-@Composable
-private fun LibraryScreen(
-    th06Installed: Boolean,
-    th07Installed: Boolean,
-    importingGame: String?,
-    announcement: String,
-    onOpenGame: (String) -> Unit
-) {
-    SectionHeader("Game library", "Installed data and available engine capabilities.")
-    StatusCard(announcement, importingGame != null)
-    TitleGrid(th06Installed, th07Installed, importingGame, onOpenGame)
-    Text(
-        "Other titles remain research entries; unintegrated games are not shown as playable.",
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant
-    )
-}
-
-@Composable
-private fun SectionHeader(title: String, subtitle: String) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Medium)
-        Text(subtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
-
-/** Two title cards per row, each led by its cover artwork. */
-@Composable
-private fun TitleGrid(
-    th06Installed: Boolean,
-    th07Installed: Boolean,
-    importingGame: String?,
-    onOpenGame: (String) -> Unit
-) {
-    val rows = listOf(
-        listOf("th06" to th06Installed, "th07" to th07Installed)
-    )
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        rows.forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
-                row.forEach { (gameId, isInstalled) ->
-                    TitleCard(
-                        gameId = gameId,
-                        installed = isInstalled,
-                        importing = importingGame == gameId,
-                        onOpenGame = onOpenGame,
-                        modifier = Modifier.weight(1f)
+        Box(
+            Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .background(MaterialTheme.colorScheme.background),
+            contentAlignment = Alignment.TopCenter
+        ) {
+            Column(
+                modifier = Modifier
+                    .widthIn(max = 760.dp)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                val game = selectedGame
+                if (game != null) {
+                    TitlePage(
+                        gameId = game,
+                        installed = if (game == "th06") th06Installed else th07Installed,
+                        isImporting = importingGame == game,
+                        statusOverride = if (importingGame == null) announcement else null,
+                        onImport = onImport,
+                        onPlay = onPlay
                     )
+                } else when (destination) {
+                    Destination.Home -> TitleRow(th06Installed, th07Installed, onOpenGame = { selectedGame = it })
+                    Destination.Library -> TitleRow(th06Installed, th07Installed, onOpenGame = { selectedGame = it })
+                    Destination.Settings -> SettingsScreen(darkTheme, onDarkThemeChanged)
                 }
-                if (row.size == 1) Spacer(Modifier.weight(1f))
             }
         }
     }
 }
 
+// ---------------------------------------------------------------------------
+// Poster row: artwork fills the tile, title is drawn over the image
+// ---------------------------------------------------------------------------
+
 @Composable
-private fun TitleCard(
+private fun TitleRow(
+    th06Installed: Boolean,
+    th07Installed: Boolean,
+    onOpenGame: (String) -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        PosterTile("th06", th06Installed, onOpenGame, Modifier.weight(1f))
+        PosterTile("th07", th07Installed, onOpenGame, Modifier.weight(1f))
+    }
+}
+
+@Composable
+private fun PosterTile(
     gameId: String,
     installed: Boolean,
-    importing: Boolean,
     onOpenGame: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Card(
-        // One merged accessible node per card: TalkBack announces the title,
-        // install state and engine note as a single clickable item.
+    Box(
         modifier = modifier
-            .clickable(onClickLabel = "Open ${gameLabel(gameId)} details") { onOpenGame(gameId) }
-            .semantics(mergeDescendants = true) { },
-        shape = CardShape,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-    ) {
-        Column {
-            Image(
-                painter = painterResource(coverResource(gameId)),
-                contentDescription = "${gameLabel(gameId)} cover artwork",
-                modifier = Modifier.fillMaxWidth().aspectRatio(16f / 10f),
-                contentScale = ContentScale.Crop
-            )
-            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        gameLabel(gameId),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.weight(1f)
-                    )
-                    StatusPill(
-                        when {
-                            importing -> "IMPORTING"
-                            installed -> "READY"
-                            else -> "NO DATA"
-                        }
-                    )
-                }
-                Text(
-                    gameSubtitle(gameId),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Box(
-                        Modifier
-                            .size(8.dp)
-                            .clip(RoundedCornerShape(2.dp))
-                            .background(
-                                if (installed) MaterialTheme.colorScheme.secondary
-                                else MaterialTheme.colorScheme.outline
-                            )
-                    )
-                    Text(
-                        cardStatus(gameId, installed),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
+            .aspectRatio(3f / 4f)
+            .clip(CardShape)
+            .background(MaterialTheme.colorScheme.surface)
+            .clickable(onClickLabel = "Open ${titleName(gameId)}") { onOpenGame(gameId) }
+            .semantics(mergeDescendants = true) {
+                contentDescription = if (installed) {
+                    "${titleName(gameId)}, data installed"
+                } else {
+                    "${titleName(gameId)}, data not installed"
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun StatusPill(text: String) {
-    Box(
-        Modifier
-            .clip(ComponentShape)
-            .background(MaterialTheme.colorScheme.surfaceVariant)
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, ComponentShape)
-            .padding(horizontal = 8.dp, vertical = 3.dp)
     ) {
+        Image(
+            painter = painterResource(coverResource(gameId)),
+            contentDescription = null, // the tile itself carries the accessible name
+            modifier = Modifier.fillMaxSize(),
+            contentScale = ContentScale.Crop
+        )
+        // Bottom scrim so the title stays legible over any artwork.
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        0.55f to Color.Transparent,
+                        1f to Color(0xE6000000)
+                    )
+                )
+        )
         Text(
-            text,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            titleName(gameId),
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(horizontal = 12.dp, vertical = 12.dp),
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = Color.White,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }
 
+// ---------------------------------------------------------------------------
+// Title page: everything about one game, shown only after opening it
+// ---------------------------------------------------------------------------
+
 @Composable
-private fun GameDetail(
+private fun TitlePage(
     gameId: String,
     installed: Boolean,
     isImporting: Boolean,
-    announcement: String,
+    statusOverride: String?,
     onImport: (String) -> Unit,
     onPlay: (String) -> Unit
 ) {
-    Image(
-        painter = painterResource(coverResource(gameId)),
-        contentDescription = "${gameLabel(gameId)} cover artwork",
-        modifier = Modifier.fillMaxWidth().aspectRatio(16f / 7f).clip(CardShape),
-        contentScale = ContentScale.Crop
-    )
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            gameTitle(gameId),
-            style = MaterialTheme.typography.headlineSmall,
-            fontWeight = FontWeight.Medium,
-            modifier = Modifier.weight(1f)
-        )
-        StatusPill(
-            when {
-                isImporting -> "IMPORTING"
-                installed -> "READY"
-                else -> "NO DATA"
-            }
-        )
+    Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(180.dp)
+                .clip(CardShape)
+        ) {
+            Image(
+                painter = painterResource(coverResource(gameId)),
+                contentDescription = "${titleName(gameId)} artwork",
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop
+            )
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(0.35f to Color.Transparent, 1f to Color(0xFF000000))
+                    )
+            )
+        }
     }
-    Text(gameDescription(gameId), color = MaterialTheme.colorScheme.onSurfaceVariant)
-    StatusCard(announcement, isImporting)
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        shape = CardShape,
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Actions", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium)
-            OutlinedButton(
-                onClick = { onImport(gameId) },
-                enabled = !isImporting,
-                shape = ButtonShape,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(if (installed) "Replace imported data" else "Import game data")
-            }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(
                 onClick = { onPlay(gameId) },
                 enabled = installed && !isImporting,
@@ -651,13 +555,58 @@ private fun GameDetail(
                     containerColor = MaterialTheme.colorScheme.primary,
                     contentColor = MaterialTheme.colorScheme.onPrimary
                 ),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.weight(1f).height(44.dp)
             ) {
-                Text(if (installed) "Play ${gameLabel(gameId)}" else "Play · import data first")
+                Text("Play", fontWeight = FontWeight.SemiBold)
             }
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            OutlinedButton(
+                onClick = { onImport(gameId) },
+                enabled = !isImporting,
+                shape = ButtonShape,
+                modifier = Modifier.weight(1f).height(44.dp)
+            ) {
+                Text(if (installed) "Replace data" else "Import data")
+            }
+        }
+
+        // Import progress and results. Nothing here appears on the poster row.
+        when {
+            isImporting -> Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }
+            ) {
+                CircularProgressIndicator(
+                    Modifier.size(18.dp).semantics { contentDescription = "Import in progress" },
+                    strokeWidth = 2.dp
+                )
+                Text(
+                    "Copying and validating files. Keep the app open.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            statusOverride != null -> Text(
+                statusOverride,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+            )
+            !installed -> Text(
+                "No game data installed. Import the folder containing your own copy of this game.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
+        Text(
+            titleSummary(gameId),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        if (installed) {
             Text(
-                detailNote(gameId),
+                "Launching has not been verified on a physical device in this project.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -665,69 +614,45 @@ private fun GameDetail(
     }
 }
 
-@Composable
-private fun StatusCard(message: String, loading: Boolean) {
-    Card(
-        modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-        shape = ButtonShape,
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            if (loading) {
-                CircularProgressIndicator(
-                    Modifier.size(20.dp).semantics { contentDescription = "Import in progress" },
-                    strokeWidth = 2.dp
-                )
-            }
-            Text(message, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-    }
-}
+// ---------------------------------------------------------------------------
+// Settings
+// ---------------------------------------------------------------------------
 
 @Composable
 private fun SettingsScreen(darkTheme: Boolean, onDarkThemeChanged: (Boolean) -> Unit) {
-    SectionHeader("Preferences", "Launcher appearance and privacy notes.")
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        shape = CardShape,
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("Dark appearance", style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        "On by default; switch back to the light palette at any time.",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+        Text("Settings", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            shape = CardShape,
+            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        ) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("Dark appearance", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "On by default.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    DarkAppearanceToggle(checked = darkTheme, onCheckedChange = onDarkThemeChanged)
                 }
-                DarkAppearanceToggle(checked = darkTheme, onCheckedChange = onDarkThemeChanged)
-            }
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Game audio", style = MaterialTheme.typography.titleMedium)
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Text(
-                    "Audio settings belong to each native engine. TH07 music and sound effects have not yet been verified on an Android device.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Data and privacy", style = MaterialTheme.typography.titleMedium)
-                Text(
-                    "Game data is imported from a folder you select and copied to private app storage. No copyrighted game files are bundled.",
+                    "Game data is imported from a folder you choose and copied into private app storage. " +
+                        "No copyrighted game files are bundled or downloaded.",
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
@@ -740,11 +665,7 @@ private fun DarkAppearanceToggle(checked: Boolean, onCheckedChange: (Boolean) ->
     Box(
         modifier = Modifier
             .size(48.dp)
-            .toggleable(
-                value = checked,
-                role = Role.Switch,
-                onValueChange = onCheckedChange
-            )
+            .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange)
             .semantics { contentDescription = "Dark appearance" },
         contentAlignment = Alignment.Center
     ) {
@@ -754,12 +675,12 @@ private fun DarkAppearanceToggle(checked: Boolean, onCheckedChange: (Boolean) ->
                 .height(24.dp)
                 .clip(ButtonShape)
                 .background(
-                    if (checked) MaterialTheme.colorScheme.primary
+                    if (checked) MaterialTheme.colorScheme.secondary
                     else MaterialTheme.colorScheme.surfaceVariant
                 )
                 .border(
                     width = 1.dp,
-                    color = if (checked) MaterialTheme.colorScheme.primary
+                    color = if (checked) MaterialTheme.colorScheme.secondary
                     else MaterialTheme.colorScheme.outline,
                     shape = ButtonShape
                 ),
@@ -770,8 +691,7 @@ private fun DarkAppearanceToggle(checked: Boolean, onCheckedChange: (Boolean) ->
                     .padding(horizontal = 4.dp)
                     .size(16.dp)
                     .background(
-                        if (checked) MaterialTheme.colorScheme.onPrimary
-                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                        if (checked) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
                         ComponentShape
                     )
             )
@@ -780,43 +700,27 @@ private fun DarkAppearanceToggle(checked: Boolean, onCheckedChange: (Boolean) ->
 }
 
 // ---------------------------------------------------------------------------
-// Copy: short card labels, longer detail strings, truthful status lines.
+// Copy and resources
 // ---------------------------------------------------------------------------
 
-private fun gameLabel(gameId: String): String = when (gameId) {
-    "th06" -> "TH06"
-    else -> "TH07"
+/**
+ * Artwork is original art drawn for this project; no official Touhou assets are
+ * bundled. The full title is drawn over each poster, so cards no longer carry a
+ * separate label block.
+ */
+private fun coverResource(gameId: String): Int = when (gameId) {
+    "th06" -> R.drawable.th06_poster
+    else -> R.drawable.th07_poster
 }
 
-private fun gameSubtitle(gameId: String): String = when (gameId) {
+private fun titleName(gameId: String): String = when (gameId) {
     "th06" -> "Embodiment of Scarlet Devil"
     else -> "Perfect Cherry Blossom"
 }
 
-/** AI-generated art direction stand-ins; no official assets are redistributed. */
-private fun coverResource(gameId: String): Int = when (gameId) {
-    "th06" -> R.drawable.th06_cover
-    else -> R.drawable.th07_cover
-}
-
-private fun gameTitle(gameId: String): String = when (gameId) {
-    "th06" -> "TH06 · Embodiment of Scarlet Devil"
-    else -> "TH07 · Perfect Cherry Blossom"
-}
-
-private fun gameDescription(gameId: String): String = when (gameId) {
-    "th06" -> "A native danmaku engine authored in this repository runs the six archives you import. Host simulations, PBG3 validation, and CI builds pass; on-device play is still pending verification."
-    else -> "A pinned native SDL3 engine is integrated. Import the required original data you own; Android gameplay and music are not device-verified."
-}
-
-private fun cardStatus(gameId: String, installed: Boolean): String = when {
-    gameId == "th06" && installed -> "Engine ready · not device-verified"
-    gameId == "th06" -> "Import TH06 data to play"
-    installed -> "Installed · runtime not device-verified"
-    else -> "Select valid TH07 1.00b data"
-}
-
-private fun detailNote(gameId: String): String = when (gameId) {
-    "th06" -> "Play re-validates all six archives at launch. No game data ships with the app. Device verification (launch, gameplay, audio) is still outstanding."
-    else -> "Play launches the pinned engine with your imported files. No game data ships with the app. Device launch, gameplay, and audio still need verification."
+private fun titleSummary(gameId: String): String = when (gameId) {
+    "th06" -> "A danmaku shooter engine written for this app runs the six archives you import. " +
+        "Host simulations, archive validation, and CI builds pass; on-device play is still pending."
+    else -> "A pinned native engine runs the data you import. " +
+        "Android gameplay and music are not yet verified on a device."
 }
