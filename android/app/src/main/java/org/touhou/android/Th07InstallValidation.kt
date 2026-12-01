@@ -25,7 +25,7 @@ internal object Th07InstallValidation {
     }
 
     private const val PBG4_MAGIC = "PBG4"
-    private const val BGM_MAGIC = 0x5641575a
+    private const val BGM_MAGIC = 0x5641575aL
 
     fun inspect(root: File): Outcome {
         val files = root.listFiles()?.filter { it.isFile }.orEmpty()
