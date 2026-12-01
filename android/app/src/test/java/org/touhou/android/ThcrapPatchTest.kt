@@ -105,6 +105,25 @@ class ThcrapPatchTest {
     }
 
     @Test
+    fun `the server file listing names what a patch ships`() {
+        // The shape a thcrap server generates: name -> [size, crc32]. Directories
+        // have an empty value and are not files to fetch.
+        val listing = ThcrapPatch.parseFileList(
+            """{"紅魔郷TL.dat":[1234,5678],"th06.png":[99,1],"bgm":""}"""
+        )
+        assertEquals(setOf("紅魔郷TL.dat", "th06.png"), listing!!.toSet())
+        assertNull(ThcrapPatch.parseFileList("not json"))
+    }
+
+    @Test
+    fun `a patch that only has a listing still knows its files`() {
+        val manifest = ThcrapPatch.parse("thpatch", "lang_en", """{"id":"lang_en","games":["th06"]}""")!!
+        assertNull(manifest.files)
+        val resolved = manifest.withFiles(listOf("KOUMAKYO_TL.dat"))
+        assertEquals(listOf("KOUMAKYO_TL.dat"), PatchInstallPlan.installableFiles("th06", resolved))
+    }
+
+    @Test
     fun `a manifest that lists no files has nothing to install`() {
         // null means "the whole folder is the patch" in thcrap terms, which this
         // app cannot interpret: fetching a folder is not something HTTP offers.

@@ -59,11 +59,35 @@ internal class TranslationInstaller(
         return offers
     }
 
-    /** Reads one patch manifest. */
+    /**
+     * Reads one patch, resolving what it ships.
+     *
+     * The manifest usually does not list the files; the server's generated
+     * `files.js` does, and that is what a thcrap client reads too. Only when the
+     * manifest names files itself is the listing skipped, since the manifest is
+     * the author's statement about the patch while the listing is an inventory of
+     * a folder that may also hold build by-products.
+     */
     fun patch(repository: String, patchId: String): ThcrapPatch {
-        val manifest = readText("$repository/$patchId/patch.js")
-        return ThcrapPatch.parse(repository, patchId, manifest)
+        val manifest = ThcrapPatch.parse(repository, patchId, readText("$repository/$patchId/patch.js"))
             ?: throw IOException("$repository/$patchId has no readable patch.js")
+        return manifest.files?.let { manifest } ?: patchFiles(repository, patchId)?.let { manifest.withFiles(it) } ?: manifest
+    }
+
+    /**
+     * The server's generated listing for a patch folder, or null when the server
+     * does not publish one. A missing listing is not an error by itself: the
+     * manifest may still have named its files.
+     */
+    private fun patchFiles(repository: String, patchId: String): List<String>? {
+        val text = try {
+            readText("$repository/$patchId/files.js")
+        } catch (missing: IOException) {
+            // No listing for this folder; the manifest may still have named files.
+            // Anything else is a real fetch failure and must reach the player.
+            return null
+        }
+        return ThcrapPatch.parseFileList(text)
     }
 
     /**

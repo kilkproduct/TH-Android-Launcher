@@ -23,14 +23,22 @@ internal data class ThcrapPatch(
     /** Other patches this one needs first. */
     val dependencies: List<String>,
     /**
-     * Paths the patch ships, as its manifest lists them, or `null` when the
-     * manifest lists none (thcrap then treats the whole folder as the patch).
+     * Paths the patch ships, from whichever of the manifest or the folder's
+     * generated listing named them, or `null` when neither did. An empty list is
+     * a manifest that explicitly declares it ships nothing.
+     *
+     * thcrap patches do not have to list files: the server generates a `files.js`
+     * listing for every published folder, which is what the client actually uses.
+     * Only when both are silent is the patch treated as uninterpretable here.
      */
     val files: List<String>?
 ) {
 
     /** Whether this patch says it supports [gameId]. */
     fun supports(gameId: String): Boolean = games.isEmpty() || games.any { it.equals(gameId, ignoreCase = true) }
+
+    /** The same patch with [names] declared, for use when the manifest was silent. */
+    fun withFiles(names: List<String>): ThcrapPatch = copy(files = names)
 
     companion object {
         /**
@@ -42,6 +50,27 @@ internal data class ThcrapPatch(
          * Anything that is not JSON is rejected, because guessing at a broken
          * manifest would install files the patch author never meant to ship.
          */
+        /**
+         * Parses the server-generated `files.js` listing for a patch folder.
+         *
+         * The listing is a JSON object mapping file names to `[size, crc32]`
+         * pairs, e.g. `{"紅魔郷TL.dat": [1234, 5678]}`. Only the names matter here;
+         * the sizes and checksums describe files this app is not going to verify
+         * byte-for-byte against an archive it deliberately replaces. A file with
+         * an empty value is a directory and is skipped.
+         */
+        fun parseFileList(text: String): List<String>? {
+            val json = runCatching { JSONObject(text) }.getOrNull() ?: return null
+            val names = mutableListOf<String>()
+            for (key in json.keys()) {
+                if (key.isBlank()) continue
+                val value = json.opt(key)
+                val isDirectory = value == null || (value is String && value.isEmpty())
+                if (!isDirectory) names += key
+            }
+            return names
+        }
+
         fun parse(repositoryId: String, fallbackId: String, text: String): ThcrapPatch? {
             val json = runCatching { JSONObject(text) }.getOrNull() ?: return null
             val id = json.optString("id").ifBlank { fallbackId }
