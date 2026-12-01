@@ -24,5 +24,5 @@ class Th06GameActivity : SDLActivity() {
         super.onCreate(savedInstanceState)
     }
 
-    override fun getLibraries(): Array<String> = arrayOf("SDL2", "SDL2_image", "SDL2_ttf", "main")
+    override fun getLibraries(): Array<String> = arrayOf("SDL2", "SDL2_image", "SDL2_ttf", "th06main")
 }

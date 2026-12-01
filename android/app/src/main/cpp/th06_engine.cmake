@@ -225,5 +225,8 @@ target_link_libraries(th06main PRIVATE
     ${th06_egl_lib}
     m)
 
-set_property(TARGET th06main PROPERTY OUTPUT_NAME "main")
+# TH07's target is itself named `main` (libmain.so). Two targets producing
+# libmain.so collides at generate time, so TH06 gets its own library name and
+# Th06Native/Th06GameActivity load "th06main".
+set_property(TARGET th06main PROPERTY OUTPUT_NAME "th06main")
 target_link_options(th06main PRIVATE -Wl,-z,max-page-size=16384)

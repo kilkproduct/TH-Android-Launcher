@@ -15,7 +15,7 @@ expected_sorted=$(printf '%s\n' "${expected_abis[@]}" | sort -u)
   echo "APK ABI set differs: expected [$(tr '\n' ' ' <<< "$expected_sorted")], found [$(tr '\n' ' ' <<< "$actual_abis")]" >&2
   exit 1
 }
-required_libraries=(th06_validation main SDL2 SDL2_image SDL2_ttf SDL3 SDL3_image SDL3_ttf)
+required_libraries=(th06_validation main th06main SDL2 SDL2_image SDL2_ttf SDL3 SDL3_image SDL3_ttf)
 for abi in "${expected_abis[@]}"; do
   for library in "${required_libraries[@]}"; do
     grep -q "^lib/$abi/lib$library.so$" <<< "$libs" || {
