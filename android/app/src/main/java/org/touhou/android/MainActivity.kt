@@ -92,7 +92,7 @@ class MainActivity : ComponentActivity() {
     /** Observable so the title page can show progress while a copy runs. */
     private var importingGame by mutableStateOf<String?>(null)
     /** Set while a stepwise import is waiting on a file picker. */
-    private var pendingStep: StepwiseGameImporter.Step? = null
+    private var pendingStep: ImportSteps.Step? = null
     private lateinit var filePicker: ActivityResultLauncher<Array<String>>
 
     private var th06Installed by mutableStateOf(false)
@@ -192,10 +192,13 @@ class MainActivity : ComponentActivity() {
         pendingGame = gameId
         pendingStep = step
         announcement = step.prompt
-        filePicker.launch(step.mimeTypes ?: arrayOf("*/*"))
+        filePicker.launch(ANY_FILE)
     }
 
-    private fun importSelection(step: StepwiseGameImporter.Step, uris: List<Uri>) {
+    private fun importSelection(step: ImportSteps.Step, uris: List<Uri>) {
+        // Recorded for the message below; the importer itself accepts any subset,
+        // so which step this was only affects what the player is told.
+        val stepLabel = step.key
         // A configuration change re-registers the picker; if the previous
         // activity already started an import, this new instance must not start
         // a second copy over the same private directory.
@@ -206,7 +209,11 @@ class MainActivity : ComponentActivity() {
         val game = pendingGame ?: return
         pendingGame = null
         importingGame = game
-        announcement = "Copying the selected ${titleName(game)} file(s)…"
+        announcement = if (stepLabel == ImportSteps.STEP_MUSIC) {
+            "Copying the music archive for ${titleName(game)}. This one is large, so it takes a moment."
+        } else {
+            "Copying the selected ${titleName(game)} file(s)…"
+        }
         // The worker is shared across configuration changes so a rotation does
         // not abort an import halfway through.
         importJob = worker.submit {
@@ -240,7 +247,7 @@ class MainActivity : ComponentActivity() {
                     if (next != null && outcome is StepwiseGameImporter.Outcome.Installed) {
                         pendingGame = game
                         pendingStep = next
-                        filePicker.launch(next.mimeTypes ?: arrayOf("*/*"))
+                        filePicker.launch(ANY_FILE)
                     }
                 }
             } catch (failure: Exception) {
@@ -290,6 +297,13 @@ class MainActivity : ComponentActivity() {
         internal const val EXTRA_LAUNCH_FAILURE_TITLE = "launch_failure_title"
         internal const val EXTRA_LAUNCH_FAILURE_REASON = "launch_failure_reason"
         internal const val EXTRA_LAUNCH_FAILURE_LOG = "launch_failure_log"
+
+        /**
+         * .dat and .ttc have no registered MIME type worth filtering on, and a
+         * filter would hide real game files, so the picker offers anything and the
+         * importer decides by name.
+         */
+        private val ANY_FILE = arrayOf("*/*")
         private const val STARTER_ANNOUNCEMENT =
             "Open a title to import its data. No game data is bundled with this app."
 

@@ -14,10 +14,15 @@ internal class GameRegistry(context: Context) {
             required != null && required.all { wanted -> Th06ImportRules.matchingArchiveName(names, wanted) != null }
         }
         "th07" -> {
+            // th07.dat and the font decide whether the engine can start. Music is
+            // asked for separately and stays optional, so it must not gate Play.
             val files = File(root, gameId).listFiles()?.filter { it.isFile }.orEmpty()
-            Th07ImportRules.satisfiedRequiredFiles(files.map { it.name }) { name ->
-                files.firstOrNull { it.name == name }?.length()
-            } != null
+            val names = files.map { it.name }
+            val launchFiles = listOf(Th07ImportRules.gameFile, Th07ImportRules.fontFile)
+            launchFiles.all { required ->
+                val actual = Th07ImportRules.matchingName(names, required)
+                actual != null && (files.firstOrNull { it.name == actual }?.length() ?: 0L) > 0L
+            }
         }
         else -> false
     }

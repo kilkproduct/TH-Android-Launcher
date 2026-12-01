@@ -25,7 +25,6 @@ internal object Th07InstallValidation {
     }
 
     private const val PBG4_MAGIC = "PBG4"
-    private const val BGM_MAGIC = 0x5641575aL
 
     fun inspect(root: File): Outcome {
         val files = root.listFiles()?.filter { it.isFile }.orEmpty()
@@ -54,11 +53,9 @@ internal object Th07InstallValidation {
                     "and not a demo, translation patch, or another Touhou game's folder."
             )
         }
-        if (!hasBgmHeader(resolved.getValue("thbgm.dat"))) {
-            return Outcome.Rejected(
-                "thbgm.dat is not a TH07 1.00b music archive. Check that you selected the original game folder."
-            )
-        }
+        // thbgm.dat is imported as its own optional step, so a malformed or
+        // absent music archive must not reject the install; the engine runs
+        // silently without it.
         if (!hasFontMagic(resolved.getValue("msgothic.ttc"))) {
             return Outcome.Rejected(
                 "msgothic.ttc is not a valid font file. TH07 1.00b needs its original msgothic.ttc; do not rename another font to that name."
@@ -99,10 +96,6 @@ internal object Th07InstallValidation {
         return entryCount in 1..100_000L && tableOffset in 16L until fileLength
     }
 
-    private fun hasBgmHeader(file: File): Boolean {
-        val header = readHeader(file, 12) ?: return false
-        return le32(header, 0) == BGM_MAGIC && le32(header, 4) == 1L && le32(header, 8) == 0x700L
-    }
 
     private fun hasFontMagic(file: File): Boolean {
         val signature = readHeader(file, 4) ?: return false

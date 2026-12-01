@@ -17,11 +17,11 @@ internal object Th07ImportRules {
     val fontFile = "msgothic.ttc"
 
     /**
-     * Files the engine needs at launch; each must be present and non-empty.
-     * Kept as one list so the readiness gate and the import stay in agreement,
-     * but the picker asks for them one at a time in this order.
+     * What the engine needs to start, each present and non-empty. Music is
+     * deliberately absent: the picker asks for it separately and the engine runs
+     * silently without it, so it must never block Play.
      */
-    val requiredFiles: List<String> = listOf(gameFile, fontFile, musicFile)
+    val requiredFiles: List<String> = listOf(gameFile, fontFile)
 
     fun matchingName(names: List<String>, expected: String): String? {
         val matches = names.filter { it.equals(expected, ignoreCase = true) }

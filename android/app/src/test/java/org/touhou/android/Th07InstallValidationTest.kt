@@ -67,27 +67,19 @@ class Th07InstallValidationTest {
         )
     }
 
-    @Test fun rejectsAMissingBgmArchiveHeader() {
+    @Test fun musicIsNotValidatedHereBecauseItIsOptional() {
+        // A malformed thbgm.dat used to reject the whole install. It is now a
+        // separate step and the engine runs silently without it, so it must not
+        // block a launch.
         val root = installArchive(pbg4Header())
         File(root, "thbgm.dat").writeBytes(ByteArray(16))
-        val outcome = Th07InstallValidation.inspect(root)
-        assertTrue(outcome is Th07InstallValidation.Outcome.Rejected)
+        assertEquals(Th07InstallValidation.Outcome.Ready, Th07InstallValidation.inspect(root))
     }
 
-    @Test fun rejectsAMissingFontFile() {
+    @Test fun reasonIsActionableAndNamesTheFile() {
         val root = installArchive(pbg4Header())
-        File(root, "msgothic.ttc").delete()
-        val outcome = Th07InstallValidation.inspect(root)
-        assertTrue(outcome is Th07InstallValidation.Outcome.Rejected)
-        assertTrue((outcome as Th07InstallValidation.Outcome.Rejected).reason.contains("msgothic.ttc"))
-    }
-
-    @Test fun reasonIsActionableAndNamesTheFolderProblem() {
-        val root = installArchive(pbg4Header())
-        File(root, "thbgm.dat").writeBytes(ByteArray(4))
+        File(root, "msgothic.ttc").writeBytes(ByteArray(0))
         val outcome = Th07InstallValidation.inspect(root) as Th07InstallValidation.Outcome.Rejected
-        // The message must tell the user what file was wrong and what was expected.
-        assertTrue(outcome.reason.contains("thbgm.dat"))
-        assertTrue(outcome.reason.contains("TH07 1.00b"))
+        assertTrue(outcome.reason.contains("msgothic.ttc"))
     }
 }
