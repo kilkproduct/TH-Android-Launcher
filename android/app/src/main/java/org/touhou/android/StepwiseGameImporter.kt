@@ -98,10 +98,11 @@ internal class StepwiseGameImporter(
     }
 
     private fun wrongFileMessage(gameId: String, name: String): String = when (gameId) {
-        "th06" -> "\"$name\" is not something Scarlet Devil Devil uses. Select the CM, ED, IN, MD, " +
+        "th06" -> "\"$name\" is not something Embodiment of Scarlet Devil uses. Select the CM, ED, IN, MD, " +
             "ST or TL archive, or thbgm.dat."
         else -> "\"$name\" is not something Perfect Cherry Blossom uses. Select th07.dat, " +
-            "${Th07ImportRules.fontFile}, or ${Th07ImportRules.musicFile}."
+            "${Th07ImportRules.fontFile}, or ${Th07ImportRules.musicFile}. " +
+            "Music is optional and can be added later."
     }
 
     private fun displayName(uri: Uri): String {

@@ -11,6 +11,7 @@ A single native Android app (`org.touhou.android`) with a Kotlin launcher and is
 - [Engine integration guide](docs/engine-integration-guide.md)
 - [Native Android architecture](docs/android-native-architecture.md)
 - [Audio and music findings](docs/audio-and-music.md)
+- [Translations](docs/translations.md)
 - [Game compatibility matrix](docs/game-compatibility-matrix.md)
 - [TH06 port notes](docs/games/th06/port-notes.md) · [TH06 import guide](docs/import/th06.md)
 - [TH07 port notes](docs/games/th07/port-notes.md) · [TH07 import guide](docs/import/th07.md)
@@ -19,4 +20,4 @@ A single native Android app (`org.touhou.android`) with a Kotlin launcher and is
 - [Signed release workflow](docs/release.md)
 - [Third-party notices](licenses/THIRD_PARTY_NOTICES.md) and [dependency inventory](licenses/dependencies.json)
 
-The launcher, SAF importers and native engine integrations are separate responsibilities. No original game data, fonts, saves, replays, translations or derived game assets are bundled or downloaded. Users provide their own game files. The currently configured release APK includes only `arm64-v8a`, because this is the only ABI with prior CI evidence for the integrated TH07 native stack. See the catalogue and testing records before treating any game as playable.
+The launcher, SAF importers and native engine integrations are separate responsibilities. No original game data, fonts, saves, replays or derived game assets are bundled or downloaded. Users provide their own game files. Optional English translations are fetched from [Touhou Patch Center](https://www.thpatch.net/) by an **Install English translation** button on a title's page; the app downloads the patch's game-data archives and replaces the copies the engine loads, so no third-party code runs inside the app. Patch content is CC BY-SA 4.0 and credited in the app; nothing is bundled in the APK. The currently configured release APK includes only `arm64-v8a`, because this is the only ABI with prior CI evidence for the integrated TH07 native stack. See the catalogue and testing records before treating any game as playable.

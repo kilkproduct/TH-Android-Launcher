@@ -1,0 +1,118 @@
+package org.touhou.android
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * Manifest parsing is the part that decides whether a translation installs
+ * correctly or scribbles files the engine never reads, so it is pinned here with
+ * realistic thcrap shapes rather than invented ones.
+ */
+class ThcrapPatchTest {
+
+    @Test
+    fun `parses a patch manifest with game and dependency declarations`() {
+        val patch = ThcrapPatch.parse(
+            "thpatch",
+            "lang_en",
+            """
+            {
+              "id": "lang_en",
+              "title": "English",
+              "games": ["th06", "th07"],
+              "dependencies": ["nmlgc/base_tsa"],
+              "files": ["紅魔郷TL.dat", "KOUMAKYO_ED.dat"]
+            }
+            """.trimIndent()
+        )
+
+        assertNotNull(patch)
+        patch!!
+        assertEquals("lang_en", patch.id)
+        assertEquals("thpatch", patch.repository)
+        assertEquals("English", patch.title)
+        assertTrue(patch.supports("th06"))
+        assertTrue(patch.supports("TH07"))
+        assertEquals(listOf("nmlgc/base_tsa"), patch.dependencies)
+        assertEquals(listOf("紅魔郷TL.dat", "KOUMAKYO_ED.dat"), patch.files)
+    }
+
+    @Test
+    fun `a patch that declares no games is assumed to apply`() {
+        // Plenty of manifests omit "games" and rely on the files they ship.
+        val patch = ThcrapPatch.parse("nmlgc", "base_tsa", """{"id":"base_tsa"}""")
+        assertNotNull(patch)
+        assertTrue(patch!!.supports("th06"))
+    }
+
+    @Test
+    fun `a patch declaring other games is not applied`() {
+        val patch = ThcrapPatch.parse("x", "y", """{"id":"y","games":["th10"]}""")!!
+        assertFalse(patch.supports("th06"))
+    }
+
+    @Test
+    fun `broken manifests are rejected instead of guessed at`() {
+        assertNull(ThcrapPatch.parse("x", "y", "this is not json"))
+        assertNull(ThcrapPatch.parse("x", "y", ""))
+        assertNull(ThcrapPatch.parse("x", "y", """{"id": }"""))
+    }
+
+    @Test
+    fun `a manifest without an id falls back to the folder name`() {
+        val patch = ThcrapPatch.parse("thpatch", "lang_en", """{"title":"English"}""")!!
+        assertEquals("lang_en", patch.id)
+    }
+
+    @Test
+    fun `only archive files the engine opens are installable`() {
+        val patch = ThcrapPatch.parse(
+            "thpatch", "lang_en",
+            """{"id":"lang_en","files":["紅魔郷TL.dat","patch.js","th06.png","readme.txt","KOUMAKYO_ED.dat"]}"""
+        )!!
+        assertEquals(
+            listOf("紅魔郷TL.dat", "KOUMAKYO_ED.dat"),
+            PatchInstallPlan.installableFiles("th06", patch)
+        )
+    }
+
+    @Test
+    fun `a patch file takes the name of the archive already installed`() {
+        val installed = listOf("紅魔郷CM.dat", "紅魔郷TL.dat")
+        // The patch ships the English spelling; the install uses the Japanese one.
+        assertEquals(
+            "紅魔郷TL.dat",
+            PatchInstallPlan.installedNameFor("th06", "KOUMAKYO_TL.dat", installed)
+        )
+        // A role with nothing installed keeps the patch's own name.
+        assertEquals(
+            "KOUMAKYO_ED.dat",
+            PatchInstallPlan.installedNameFor("th06", "KOUMAKYO_ED.dat", installed)
+        )
+        // Non-archive files have no role, so there is nowhere safe to put them.
+        assertNull(PatchInstallPlan.installedNameFor("th06", "patch.js", installed))
+    }
+
+    @Test
+    fun `a manifest that lists no files has nothing to install`() {
+        // null means "the whole folder is the patch" in thcrap terms, which this
+        // app cannot interpret: fetching a folder is not something HTTP offers.
+        // Reporting nothing loadable is the honest answer, and it is reported
+        // rather than treated as an empty successful install.
+        val patch = ThcrapPatch.parse("thpatch", "lang_en", """{"id":"lang_en"}""")!!
+        assertNull(patch.files)
+        assertTrue(PatchInstallPlan.installableFiles("th06", patch).isEmpty())
+    }
+
+    @Test
+    fun `th07 translations are reported unsupported rather than silently ignored`() {
+        // TH07 keeps its text inside th07.dat, so shadowing files cannot translate
+        // it; saying so is better than installing files that change nothing.
+        assertTrue(PatchInstallPlan.supportedFor("th06"))
+        assertFalse(PatchInstallPlan.supportedFor("th07"))
+    }
+}

@@ -73,6 +73,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import java.io.File
 import java.lang.ref.WeakReference
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -97,6 +98,8 @@ class MainActivity : ComponentActivity() {
 
     private var th06Installed by mutableStateOf(false)
     private var th07Installed by mutableStateOf(false)
+    /** Set while a translation is being downloaded and written. */
+    private var translatingGame by mutableStateOf<String?>(null)
     private var announcement by mutableStateOf(STARTER_ANNOUNCEMENT)
     private var darkTheme by mutableStateOf(true)
 
@@ -127,6 +130,7 @@ class MainActivity : ComponentActivity() {
                     th06Installed = th06Installed,
                     th07Installed = th07Installed,
                     importingGame = importingGame,
+                    translatingGame = translatingGame,
                     announcement = announcement,
                     darkTheme = darkTheme,
                     onDarkThemeChanged = { enabled ->
@@ -134,7 +138,8 @@ class MainActivity : ComponentActivity() {
                         preferences.edit().putBoolean(DARK_THEME, enabled).apply()
                     },
                     onImport = ::requestImport,
-                    onPlay = ::launchGame
+                    onPlay = ::launchGame,
+                    onTranslate = ::installTranslation
                 )
             }
         }
@@ -271,6 +276,50 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /**
+     * Fetches the English patch for [gameId] and writes it over the installed
+     * archives, then re-checks the install so Play reflects what is on disk.
+     */
+    private fun installTranslation(gameId: String) {
+        if (translatingGame != null || importingGame != null) return
+        if (!PatchInstallPlan.supportedFor(gameId)) {
+            announcement = "Translations are not available for ${titleName(gameId)}: its text " +
+                "lives inside ${titleName(gameId)}'s own data, which cannot be replaced file by file."
+            return
+        }
+        translatingGame = gameId
+        announcement = "Contacting Touhou Patch Center for the English patch…"
+        worker.submit {
+            val installer = TranslationInstaller(File(filesDir, "games"))
+            val result = runCatching {
+                val offer = installer.offersFor(gameId).firstOrNull()
+                    ?: error("Touhou Patch Center lists no English patch this game can load")
+                val patch = installer.patch(offer.repository, offer.patchId)
+                installer.install(gameId, patch) { message ->
+                    publish { announcement = "$message for ${titleName(gameId)}…" }
+                }
+            }
+            publish {
+                translatingGame = null
+                refreshGameStates()
+                announcement = result.fold(
+                    onSuccess = { names ->
+                        if (names.isEmpty()) {
+                            "The translation changed no files."
+                        } else {
+                            "English translation installed (${names.joinToString(", ")})."
+                        }
+                    },
+                    onFailure = { failure ->
+                        "Could not install the translation: " +
+                            (failure.message ?: failure.javaClass.simpleName) +
+                            " Nothing was changed."
+                    }
+                )
+            }
+        }
+    }
+
     private fun publish(update: MainActivity.() -> Unit) {
         val target = listener?.get() ?: return
         target.runOnUiThread { target.update() }
@@ -398,11 +447,13 @@ private fun TouhouApp(
     th06Installed: Boolean,
     th07Installed: Boolean,
     importingGame: String?,
+    translatingGame: String?,
     announcement: String,
     darkTheme: Boolean,
     onDarkThemeChanged: (Boolean) -> Unit,
     onImport: (String) -> Unit,
-    onPlay: (String) -> Unit
+    onPlay: (String) -> Unit,
+    onTranslate: (String) -> Unit
 ) {
     var destinationName by rememberSaveable { mutableStateOf(Destination.Home.name) }
     var selectedGame by rememberSaveable { mutableStateOf<String?>(null) }
@@ -501,9 +552,11 @@ private fun TouhouApp(
                         gameId = game,
                         installed = if (game == "th06") th06Installed else th07Installed,
                         isImporting = importingGame == game,
-                        statusOverride = if (importingGame == null) announcement else null,
+                        isTranslating = translatingGame == game,
+                        statusOverride = if (importingGame == null && translatingGame == null) announcement else null,
                         onImport = onImport,
-                        onPlay = onPlay
+                        onPlay = onPlay,
+                        onTranslate = onTranslate
                     )
                 } else when (destination) {
                     Destination.Home -> TitleRow(th06Installed, th07Installed, onOpenGame = { selectedGame = it })
@@ -595,9 +648,11 @@ private fun TitlePage(
     gameId: String,
     installed: Boolean,
     isImporting: Boolean,
+    isTranslating: Boolean,
     statusOverride: String?,
     onImport: (String) -> Unit,
-    onPlay: (String) -> Unit
+    onPlay: (String) -> Unit,
+    onTranslate: (String) -> Unit
 ) {
     Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
         Box(
@@ -646,13 +701,27 @@ private fun TitlePage(
             }
             OutlinedButton(
                 onClick = { onImport(gameId) },
-                enabled = !isImporting,
+                enabled = !isImporting && !isTranslating,
                 shape = ButtonShape,
                 // Full width when it is the only control on the row.
                 modifier = if (playableTitle(gameId)) Modifier.weight(1f).height(44.dp)
                 else Modifier.fillMaxWidth().height(44.dp)
             ) {
                 Text(if (installed) "Add missing files" else "Select game files")
+            }
+        }
+
+        // Translations are only offered where they can actually change what the
+        // game displays; elsewhere the control is absent rather than disabled so
+        // it never implies a feature that will not work.
+        if (installed && PatchInstallPlan.supportedFor(gameId)) {
+            OutlinedButton(
+                onClick = { onTranslate(gameId) },
+                enabled = !isImporting && !isTranslating,
+                shape = ButtonShape,
+                modifier = Modifier.fillMaxWidth().height(44.dp)
+            ) {
+                Text(if (isTranslating) "Installing translation…" else "Install English translation")
             }
         }
 
@@ -669,6 +738,22 @@ private fun TitlePage(
                 )
                 Text(
                     "Copying and validating files. Keep the app open.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            isTranslating -> Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }
+            ) {
+                CircularProgressIndicator(
+                    Modifier.size(18.dp).semantics { contentDescription = "Translation install in progress" },
+                    strokeWidth = 2.dp
+                )
+                Text(
+                    "Downloading the English patch from Touhou Patch Center and replacing this " +
+                        "game's text archives.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

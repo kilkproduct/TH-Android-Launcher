@@ -14,6 +14,11 @@ The current app integrates a native Kotlin launcher, TH06 data-import/PBG3 valid
   - SDL2's Java glue is compiled from a build-tree copy whose package is rewritten to `org.libsdl.app.sdl2`, because SDL3's glue already occupies `org.libsdl.app` for TH07. No source is modified in the submodule itself.
 - **Other TH07 runtime components:** miniaudio, `stb_image`, and related upstream source dependencies remain part of the pinned engine source as indicated by its notices. The exact legal attribution and completeness must be confirmed from the pinned submodule before publishing a distributable build.
 
+## Downloaded at the user's request, not bundled
+
+- **Touhou Patch Center translation patches:** fetched over HTTPS from `https://srv.thpatch.net` only when the user presses **Install English translation**. Patch content is published by Touhou Patch Center under **CC BY-SA 4.0**; the app stores it in private storage and does not redistribute it. No patch code (thcrap DLL) is loaded — only game-data archives are replaced. See [docs/translations.md](../docs/translations.md).
+  - The exact licence of each individually downloaded patch must still be confirmed from its own repository metadata before any redistribution; attribution is by repository name (`thpatch/lang_en`, `nmlgc/base_tsa`).
+
 ## Discovery candidates, not integrated dependencies
 
 - `CNTianQi233/th06-sdl2` remains a discovery candidate; it is **not** linked. It was not chosen because it builds 32-bit only (`-m32`, `abiFilters armeabi-v7a`) whereas the packaged ABI is `arm64-v8a`.

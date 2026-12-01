@@ -1,0 +1,60 @@
+# Translations
+
+The launcher can install an English translation for a title from
+[Touhou Patch Center](https://www.thpatch.net/). It is an explicit action on a
+title's page — **Install English translation** — never automatic, and never
+bundled with the app.
+
+## What the button does
+
+1. Fetches the patch manifest from the Touhou Patch Center content server
+   (`https://srv.thpatch.net/<repository>/<patch>/patch.js`).
+2. Reads the manifest with `ThcrapPatch.parse`, rejecting anything that is not a
+   well-formed manifest rather than guessing.
+3. Keeps only the files the engine will actually open — for TH06, the
+   `*CM.dat`…`*TL.dat` archives (`PatchInstallPlan.installableFiles`).
+4. Downloads each file over HTTPS, writes it to `.incoming-<name>`, then renames
+   it over the installed archive (`TranslationInstaller.install`). An interrupted
+   download therefore leaves the original archive intact.
+5. Names each installed file after the archive already present, so a patch that
+   ships `KOUMAKYO_TL.dat` replaces an install whose file is `紅魔郷TL.dat`
+   instead of adding a second candidate for the same role
+   (`PatchInstallPlan.installedNameFor`).
+
+The game directory is not otherwise touched: the manifest, patch metadata and
+images are fetched or skipped, never written into the install.
+
+## Why replacement rather than thcrap
+
+thcrap translates the Windows games by loading a DLL into the running process and
+patching code and text in memory. That mechanism is x86 Windows-only and cannot
+work in this arm64 native port. What a patch also ships is replacement game
+data, and the engine already resolves archive names case-insensitively with
+aliases, so overwriting the archives the engine opens is enough. No engine change
+is involved, and no third-party code executes inside the app.
+
+## What is supported, and what is not
+
+| Title | Data-file translation | Why |
+| --- | --- | --- |
+| TH06 | Yes | Dialogue is in the TL archive and endings in ED; both are separate files the engine opens. |
+| TH07 | No, and the button is not shown | TH07 keeps its script inside `th07.dat`, so shadowing files cannot change the text. Offering a button that installs nothing useful would be worse than not offering it. |
+
+`PatchInstallPlan.supportedFor` is the single gate for both the UI and the
+installer, so the two cannot disagree.
+
+## Licensing
+
+Patch content is published under CC BY-SA 4.0. It is downloaded by the user's
+request, stored in the app's private data directory, and credited here and in the
+README. The APK ships none of it.
+
+## Verification status
+
+`ThcrapPatchTest` and `TranslationInstallerTest` pin manifest parsing, file
+selection, name mapping, atomic replacement, refusal to install into a game that
+was never imported, refusal of patches with nothing loadable, and the fact that a
+failed download leaves the original archive untouched. They run against a stub
+server, so they prove the pipeline's behaviour, not that a specific live patch
+installs. No install from the live server has been exercised in CI, and the
+resulting translation has not been viewed in the running game on a device.

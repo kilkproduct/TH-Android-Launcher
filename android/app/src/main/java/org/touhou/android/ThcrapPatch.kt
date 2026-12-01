@@ -1,0 +1,137 @@
+package org.touhou.android
+
+import org.json.JSONObject
+
+/**
+ * One installed thcrap-style translation patch, as it appears on disk.
+ *
+ * Touhou Patch Center publishes translations as a *patch*: a `patch.js` manifest
+ * plus files named after the paths the game itself opens (for TH06,
+ * `紅魔郷TL.dat` or `KOUMAKYO_TL.dat`). Installing a translation therefore means
+ * fetching those files and shadowing the game's own copies, which is why this
+ * parses rather than copies: the manifest decides what to fetch.
+ */
+internal data class ThcrapPatch(
+    /** Patch id, e.g. `lang_en`. */
+    val id: String,
+    /** Repository the patch came from, e.g. `thpatch`. */
+    val repository: String,
+    /** Human description from the manifest, shown before installing. */
+    val title: String,
+    /** Game ids the patch declares support for, lower case (`th06`, `th07`). */
+    val games: Set<String>,
+    /** Other patches this one needs first. */
+    val dependencies: List<String>,
+    /**
+     * Paths the patch ships, as its manifest lists them, or `null` when the
+     * manifest lists none (thcrap then treats the whole folder as the patch).
+     */
+    val files: List<String>?
+) {
+
+    /** Whether this patch says it supports [gameId]. */
+    fun supports(gameId: String): Boolean = games.isEmpty() || games.any { it.equals(gameId, ignoreCase = true) }
+
+    companion object {
+        /**
+         * Parses a `patch.js` manifest.
+         *
+         * thcrap manifests are JSON objects with varying shapes; only the fields
+         * this app can honour are read, and an unsupported but well-formed
+         * manifest is still accepted so a patch that merely lists files works.
+         * Anything that is not JSON is rejected, because guessing at a broken
+         * manifest would install files the patch author never meant to ship.
+         */
+        fun parse(repositoryId: String, fallbackId: String, text: String): ThcrapPatch? {
+            val json = runCatching { JSONObject(text) }.getOrNull() ?: return null
+            val id = json.optString("id").ifBlank { fallbackId }
+            val title = json.optString("title").ifBlank { id }
+            val games = mutableSetOf<String>()
+            json.optJSONArray("games")?.let { array ->
+                for (i in 0 until array.length()) {
+                    array.optString(i).takeIf { it.isNotBlank() }?.let { games += it.lowercase() }
+                }
+            }
+            val dependencies = mutableListOf<String>()
+            json.optJSONArray("dependencies")?.let { array ->
+                for (i in 0 until array.length()) {
+                    array.optString(i).takeIf { it.isNotBlank() }?.let { dependencies += it }
+                }
+            }
+            // An explicit list, or null meaning "everything in the folder". The
+            // distinction matters: an empty list would install nothing silently.
+            val files = json.optJSONArray("files")?.let { array ->
+                val listed = mutableListOf<String>()
+                for (i in 0 until array.length()) {
+                    array.optString(i).takeIf { it.isNotBlank() }?.let { listed += it }
+                }
+                listed
+            }
+            return ThcrapPatch(
+                id = id,
+                repository = repositoryId,
+                title = title,
+                games = games,
+                dependencies = dependencies,
+                files = files
+            )
+        }
+    }
+}
+
+/**
+ * Which patch files belong to which game, and where they go.
+ *
+ * The patch directory is mirrored onto the game directory: a file the patch
+ * calls `紅魔郷TL.dat` is the TL archive. That is also how the engine's own name
+ * resolution already works, so an installed patch needs no engine change.
+ */
+internal object PatchInstallPlan {
+
+    /**
+     * Archive roles a translation replaces. TH06's dialogue lives in the TL
+     * archive and its endings in ED; TH07 keeps both in th07.dat, so nothing is
+     * shadowed there and the patch is reported as unsupported rather than
+     * silently doing nothing.
+     */
+    private val th06Roles = listOf("CM", "ED", "IN", "MD", "ST", "TL")
+
+    /** Whether a translation patch can actually change what this title displays. */
+    fun supportedFor(gameId: String): Boolean = gameId == "th06"
+
+    /**
+     * Patch file paths that should be installed over the game's own files.
+     *
+     * Only files the engine will open are mapped: archive names.
+     * Patch metadata (`patch.js`, `repo.js`, images the patch keeps for its own
+     * bookkeeping) is not copied, because writing it into the game directory
+     * would leave files the engine never reads.
+     */
+    fun installableFiles(gameId: String, patch: ThcrapPatch): List<String> {
+        val files = patch.files ?: return emptyList()
+        return when (gameId) {
+            "th06" -> files.filter { path ->
+                val base = path.substringAfterLast('/')
+                th06Roles.any { role -> base.endsWith("$role.dat", ignoreCase = true) } ||
+                    base.endsWith("$gameId.dat", ignoreCase = true)
+            }
+            else -> emptyList()
+        }
+    }
+
+    /**
+     * The name a patch file must take on disk so the engine picks it up.
+     *
+     * The patch and the retail install do not agree on spelling — a patch may
+     * ship `KOUMAKYO_TL.dat` for an install whose file is `紅魔郷TL.dat`. The
+     * installed copy therefore takes the *existing* file's name, so the engine
+     * opens the patched data instead of finding two candidates for one role.
+     */
+    fun installedNameFor(gameId: String, patchFilePath: String, existingNames: List<String>): String? {
+        val base = patchFilePath.substringAfterLast('/')
+        val role = Th06ImportRules.roleOf(base) ?: return null
+        existingNames.firstOrNull { Th06ImportRules.roleOf(it) == role }?.let { return it }
+        // Nothing of that role installed yet: keep the patch's own spelling.
+        return base
+    }
+}
