@@ -1,80 +1,104 @@
-# TH06 port notes — Phase 1 investigation
+# TH06 port notes
 
-**Implementation state:** import/PBG3 validation only. **There is no TH06 engine in this app**, and the launcher intentionally offers no Play action for TH06.
+**Implementation state:** the real engine is integrated and builds for
+`arm64-v8a`. **Device acceptance has not happened** — no launch, gameplay, or
+audio verification on a physical device is recorded. Treat build success as
+build success, not as a playable game.
 
-## Why the previous "engine" was removed
+## What runs
 
-An earlier revision of this branch shipped `android/app/src/main/cpp/th06/` (`sim.cpp`, `renderer.cpp`, `data.cpp`, `main.cpp`) and a `libth06main.so`, described as a TH06 gameplay engine. That description did not survive inspection:
-
-- `renderer.cpp` drew the whole game out of `SDL_RenderFillRect` rectangles, `drawCircle`, `drawDiamond` and a triangle ship. It contained no texture loading, no ANM reader, no image decoding and no reference to the archives at all.
-- The only archive-derived values reaching the screen were an FNV fingerprint, per-archive entry counts and a list of entry names used as a debug label.
-- `sim.cpp` owned its own invented danmaku rules, stages and enemies rather than executing the game's ECL scripts.
-- Consequently a user who imported their own Scarlet Devil Devil data saw circles, not Touhou. That is a fabricated game and it has been deleted along with its host tests, its CMake targets, `Th06GameActivity` and its APK requirement.
-
-Passing `th06_sim` mutation tests were evidence about the simulation's own rules; they were never evidence that TH06 ran.
-
-## What remains for TH06
+The app now builds the actual Scarlet Devil Devil engine:
+[`GensokyoClub/th06`](https://github.com/GensokyoClub/th06) branch `portable`,
+pinned at `1c8ad17d8169ad955c56ee4fb52f86b6f0152e08`, in
+`android/app/src/main/cpp/th06-upstream`. That is the decompilation's own
+cross-platform fork, so gameplay comes from the game's ECL scripts and ANM
+sprites read out of the user's imported PBG3 archives — not from anything
+written for this app.
 
 | Piece | Location | Status |
 |---|---|---|
-| Six-role archive resolution | `Th06ImportRules.kt` | Suffix-based, case-insensitive, TOLOL/TOTOL fallback preference; unit-tested |
-| PBG3 structural + `ver0102.dat` check | `pbg3_validator.cpp` | Bit-exact match to the reference `${IPbg3Parser}`; host-tested |
-| Transactional import | `TransactionalGameImporter` / `Th06Importer` | Atomic swap, rollback, size/depth limits |
-| Gameplay engine | — | **Absent.** No Play action is shown. |
+| Engine (ECL, ANM, gameplay, render) | `th06-upstream` submodule | Upstream, unmodified |
+| Android storage layer | `th06_android_storage.cpp` | Written here; 9 host checks pass |
+| `Embeds.hpp` shader header | generated at configure time | Matches premake's output |
+| SDL2/SDL2_image/SDL2_ttf/FreeType | pinned submodules | Built from source |
+| SDL2 Java glue under `org.libsdl.app.sdl2` | `java/org/libsdl/app/sdl2/` | Repackaged (see below) |
+| Import / PBG3 validation | `Th06ImportRules.kt`, `pbg3_validator.cpp` | Unchanged |
 
-## Engine options and blockers
+## Why the earlier "engine" was replaced
 
-Two real TH06 implementations exist and both were re-checked while removing the simulation:
+A previous revision shipped `th06/sim.cpp` and `renderer.cpp` and called it a
+TH06 engine. It drew the game from `SDL_RenderFillRect` rectangles and a
+triangle ship, invented its own danmaku and stages, and used the archives only
+for an FNV fingerprint and an entry-name label. A user who imported real data
+saw circles. That code is deleted; this engine replaces it.
 
-- `CNTianQi233/th06-sdl2` (ships an Android app module and a GLES2 renderer) — 32-bit by design: its CMake forces `-m32` and its Android Gradle config uses `abiFilters 'armeabi-v7a'` with the comment that the game file format requires `sizeof(void*) == 4`.
-- `GensokyoClub/th06` `portable` branch (the decompilation's portable fork, SDL2 + a GLES2 `WebGL` backend) — modern and 64-bit friendly, but it has **no Android target at all** (no Android/EGL code, premake-only build), so integration means writing the platform layer: storage access, GLES surface/context, touch→`TouhouButton` mapping, audio, lifecycle.
+## 64-bit viability, as measured rather than assumed
 
-The packaging constraint is the deciding factor. This project ships `arm64-v8a` only (`AGENTS.md`), while the most complete TH06 port builds `armeabi-v7a` only. Integrating it therefore needs one of:
+- All 43 engine translation units compile as C++20 for x86_64, and the whole
+  engine links with `-Wl,--no-undefined`, which is the constraint Android
+  enforces and glibc hosts do not.
+- The engine's on-disk and runtime structures are already pointer-size
+  independent; the earlier concern about 4-byte pointers applied to
+  `CNTianQi233/th06-sdl2`, not to this fork. The only `long` in the file layer
+  is `FileAbstraction::GetSize`'s `ftell` result, and `long` is 64-bit under
+  LP64 on arm64 as well.
+- CI builds the arm64 APK and the APK check confirms `libth06main.so` is
+  packaged.
 
-1. a real 64-bit port of the `th06-sdl2` tree (its ReplayData/ECL/struct layout work is non-trivial), then an arm64 build with device evidence; or
-2. an `armeabi-v7a` product flavour, which widens the packaged ABI and must be justified with build and runtime evidence; or
-3. a first-party Android platform layer for the 64-bit `portable` fork.
+## Android plumbing the fork does not ship
 
-None of these is done, so TH06 stays import-only. Import success must never be presented as playability.
+1. **Storage.** Android has no writable working directory, so
+   `th06_android_storage.cpp` implements the four `FileSystem` entry points:
+   reads resolve under the imported data root, writes under the private save
+   root, and absolute paths or subdirectory escapes are refused. The fork's
+   `FileSystem.cpp` is excluded to avoid duplicate symbols.
+2. **Shaders.** premake embeds `ff.vert`/`ff.frag`; Android has no premake, so
+   `th06_gen_embeds.cmake` generates the same `static char` arrays. The element
+   type matters: `unsigned char` fails to compile in the GLES backend.
+3. **SDL2 package collision.** SDL2's JNI hard-codes `org/libsdl/app/*`, which
+   SDL3's glue already occupies for TH07. The build compiles SDL2 from a
+   configure-time copy whose `SDL_android.c` names `org/libsdl/app/sdl2/*`,
+   matching the relocated Java files. The pinned submodule stays pristine.
+4. **FreeType collision.** Both SDL_ttf stacks vendor FreeType, and CMake target
+   names are global, so the second `add_subdirectory()` collided on `freetype`.
+   The build-tree copy of SDL2_ttf reuses the FreeType TH07 already builds.
+5. **Library name.** TH07's target is literally named `main`. TH06's engine is
+   `th06main`, so both can exist; `Th06GameActivity` lists it last so
+   `SDLActivity.getMainSharedObject()` resolves the engine, whose entry point is
+   exported as `SDL_main`.
+6. **FixedFunctionGL.** Compiled even though a GLES2 context cannot run its
+   GL 1.x path, because `GameWindow.cpp` takes its address for the backend
+   table and omitting it leaves an undefined symbol. WebGL (GLES2) is first in
+   the backend list, so it is never selected on Android.
 
-## Audited source pins
+## Licence consequence
 
-- Primary SDL2 candidate: `CNTianQi233/th06-sdl2`, commit `01642ba2690a6ab559e29268f5e1c1ed322e9e82`.
-- Reconstructed/reference source: `GensokyoClub/th06`, commit `52ee51b5fdefdbbcd1710cdcc0bc14178bdcc7b8`.
-- Both repository licenses were inspected at the pinned checkout: CC0-1.0. TH06 commercial game data is not part of either project license and is never redistributed here.
-- Candidate includes a GLES renderer and an Android touch plan. Its Android CMake refers to `android/SDL2_src`, `SDL2_image_src` and `SDL2_mixer_src`, which are absent from the shallow checkout; the Detours and munit submodules were uninitialized. This is not a reproducible dependency setup.
+This engine is **GPL-3.0**, and it is linked into the shipped APK. Publishing a
+binary built from this tree obliges the distributor to convey the complete
+corresponding source under GPL-3.0. See `licenses/THIRD_PARTY_NOTICES.md`.
 
-## Runtime file requirements established from source
+## Runtime file requirements
 
-`src/i18n.tpl` selects the language-specific archive names and `src/Supervisor.cpp`, `src/GameManager.cpp`, `src/MainMenu.cpp`, and `src/Ending.cpp` load these roles:
+`src/i18n.tpl` selects language-specific archive names, and
+`Supervisor.cpp`, `GameManager.cpp`, `MainMenu.cpp` and `Ending.cpp` load six
+roles. The importer validates all six at the selected root and requires PBG3
+structure plus the `ver0102.dat` entry (`GAME_VERSION` is `0x102`):
 
-| Role | Japanese name in the pinned candidate | English name in the pinned candidate | Source use |
-|---|---|---|---|
-| CM | `紅魔郷CM.dat` | `KOUMAKYO_CM.dat` | GameManager initialization |
-| ED | `紅魔郷ED.DAT` | `KOUMAKYO_ED.dat` | Ending |
-| IN | `紅魔郷IN.dat` | `KOUMAKYO_IN.dat` | Supervisor startup |
-| MD | `紅魔郷MD.dat` | `KOUMAKYO_MD.dat` | Supervisor after startup |
-| ST | `紅魔郷ST.dat` | `KOUMAKYO_ST.dat` | GameManager initialization |
-| TL | `紅魔郷TL.dat` | `KOUMAKYO_TL.dat` | Main menu |
+| Role | Japanese | English |
+|---|---|---|
+| CM | `紅魔郷CM.dat` | `KOUMAKYO_CM.dat` |
+| ED | `紅魔郷ED.DAT` | `KOUMAKYO_ED.dat` |
+| IN | `紅魔郷IN.dat` | `KOUMAKYO_IN.dat` |
+| MD | `紅魔郷MD.dat` | `KOUMAKYO_MD.dat` |
+| ST | `紅魔郷ST.dat` | `KOUMAKYO_ST.dat` |
+| TL | `紅魔郷TL.dat` | `KOUMAKYO_TL.dat` |
 
-`Supervisor::LoadPbg3` checks for an entry named `ver0102.dat`; `GAME_VERSION` is `0x102`. The new importer therefore validates all six suffix roles at the selected installation root and requires each archive to pass PBG3 structural bounds and contain that version entry. This is a conservative import preflight, not proof every archive entry is intact or that the game will run. Other raw files/audio outside those archives, translation overlays and modifications are not yet characterized as launch requirements.
+## Still open
 
-## Input, rendering and lifecycle findings
-
-- The source contains `Controller::GetInput`, SDL finger event handling in `GameWindow.cpp`, `AndroidTouchInput.cpp`, and `android/app/src/main/java/com/th06/game/CompatTouchOverlay.java`. The dedicated `ANDROID_TOUCH_PORT_PLAN.md` describes desired touch-to-button mapping/menu support; a plan and source hooks do not constitute device-verified behavior.
-- GLES2 is an available renderer candidate, but renderer initialization, context-loss handling, touch calibration/aspect scaling, audio focus/suspension, Android back behavior, and full app pause/resume require end-to-end port work.
-- The source `main.cpp` owns an event/render loop and initializes desktop-oriented sound/window systems. This cannot be called directly from the launcher until engine startup/shutdown and Android lifecycle ownership are separated.
-- No device/emulator was available here. There is no evidence for a successful launch, controls, audio, full route, or ending.
-
-## ARM64 and native layout blocker
-
-The candidate CMake unconditionally supplies `-m32` for GCC/Clang and says its data/layout relies on 4-byte pointers. It cannot be made arm64-safe by deleting that flag or disabling assertions. `ReplayData.hpp` documents wire structures that remain byte-identical across pointer sizes and has size/offset assertions; many gameplay structs have legacy size assertions used in diff/match configurations. ECL, archive and gameplay state code also contains pointer-sized runtime relationships and offset-to-pointer conversions. Those need case-by-case source tracing: archive file offsets are not inherently bad, but serialized offsets must never become truncated process pointers.
-
-Required before integration:
-
-1. Map every serialized/runtime field and cast involved in startup, PBG3, ECL, ANM, stage, replay and gameplay state.
-2. Use fixed-width integer offsets/IDs in file/network schemas; bounds-check before mapping to an in-process pointer.
-3. Add ABI-specific assertions and ARM64 unit/fuzz tests for binary readers. Preserve source assertions instead of changing them to unconditional true.
-4. Remove x86-only compile flags only after all source assumptions are corrected and verify a true arm64 link.
-
-No truncation, 32-bit-only workaround or pointer reinterpretation is accepted. Consequently this phase's APK is intentionally an infrastructure app and not a playable TH06 port.
+- **Nothing is verified on a device.** Launch, touch input, audio, pause/resume
+  and a full route all remain unproven.
+- Touch mapping onto the engine's button model is not calibrated; the engine has
+  no Android input code.
+- Audio uses the fork's default MIDI path with an Android stub; music playback is
+  unverified and may be silent.
+- 16 KiB page alignment is applied to the engine link; the APK check asserts it.

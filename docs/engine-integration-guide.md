@@ -21,4 +21,4 @@ The launcher is shared; engines remain title-specific. Never assume archive form
 
 ## Current implementation boundary
 
-TH06 has import/PBG3 validation only and no gameplay engine; a previously present simulation was removed because it did not run the imported game. The upstream TH06 decompilation is 32-bit-only (`sizeof(void*) == 4`), so integrating it needs either an `armeabi-v7a` build or a 64-bit port. TH07's pinned C++/SDL3 engine is integrated; its ARM64 CI package evidence is historical and no device gameplay/audio is verified. TH08 remains blocked until the pre-Phase-3 gates pass.
+TH06 has import/PBG3 validation plus the real decompilation's portable fork (`GensokyoClub/th06`, GPL-3.0, pinned) built against SDL2 for `arm64-v8a`; a previously present simulation was removed because it did not run the imported game. The 32-bit-only constraint belongs to `CNTianQi233/th06-sdl2`, not to this fork, which is 64-bit clean. TH07's pinned C++/SDL3 engine is integrated; its ARM64 CI package evidence is historical and no device gameplay/audio is verified. TH08 remains blocked until the pre-Phase-3 gates pass.
