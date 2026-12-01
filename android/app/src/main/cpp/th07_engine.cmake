@@ -59,6 +59,10 @@ set(TH07_ERROR_SOURCE "${TH07_ROOT}/src/GameErrorContext.cpp")
 file(READ "${TH07_ERROR_SOURCE}" TH07_ERROR_TEXT)
 # `this->m_ShowMessageBox = true;` appears only in Fatal(), so the anchor cannot
 # silently land in Log() the way the shared va_start preamble would.
+#
+# Bracket arguments do not interpret escapes: the newline below is literal, and
+# writing "\n" inside the brackets searches for a backslash followed by "n" and
+# never matches — which is exactly how this patch first failed to apply.
 set(TH07_FATAL_ANCHOR [=[    this->m_ShowMessageBox = true;
     return fmt;]=])
 string(FIND "${TH07_ERROR_TEXT}" "${TH07_FATAL_ANCHOR}" TH07_FATAL_OFFSET)
