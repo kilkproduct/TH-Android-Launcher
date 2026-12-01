@@ -108,6 +108,10 @@ if(TH07_AUDIO_HEADER_OFFSET EQUAL -1)
     message(FATAL_ERROR "Pinned TH07 main.cpp changed; review the audio-focus adapter include")
 endif()
 string(REPLACE "${TH07_AUDIO_HEADER_ANCHOR}" "${TH07_AUDIO_HEADER_ANCHOR}\n#include \"th07_android_audio_focus.hpp\"" TH07_MAIN_TEXT "${TH07_MAIN_TEXT}")
+
+# The launch-failure reset inserted into SDL_AppInit below needs its declaration;
+# without it C++ rejects the call as undeclared.
+string(REPLACE "${TH07_AUDIO_HEADER_ANCHOR}" "${TH07_AUDIO_HEADER_ANCHOR}\n#include \"th07_android_failure.hpp\"" TH07_MAIN_TEXT "${TH07_MAIN_TEXT}")
 set(TH07_INIT_ANCHOR [=[SDL_AppResult SDL_AppInit(void **appstate, int argc, char **argv)
 {]=])
 string(FIND "${TH07_MAIN_TEXT}" "${TH07_INIT_ANCHOR}" TH07_INIT_OFFSET)
