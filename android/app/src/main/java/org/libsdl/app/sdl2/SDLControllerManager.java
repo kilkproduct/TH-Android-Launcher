@@ -1,10 +1,6 @@
 package org.libsdl.app.sdl2;
 
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.Comparator;
-import java.util.List;
-
+import android.annotation.SuppressLint;
 import android.content.Context;
 import android.os.Build;
 import android.os.VibrationEffect;
@@ -14,6 +10,11 @@ import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.List;
 
 
 public class SDLControllerManager
@@ -471,6 +472,9 @@ class SDLJoystickHandler_API19 extends SDLJoystickHandler_API16 {
 }
 
 class SDLHapticHandler_API26 extends SDLHapticHandler {
+    // The app declares android.permission.VIBRATE, which covers this; lint's
+    // MissingPermission check cannot see through the manifest here.
+    @SuppressLint("MissingPermission")
     @Override
     public void run(int device_id, float intensity, int length) {
         SDLHaptic haptic = getHaptic(device_id);
@@ -516,6 +520,7 @@ class SDLHapticHandler {
         mHaptics = new ArrayList<SDLHaptic>();
     }
 
+    @SuppressLint("MissingPermission")
     public void run(int device_id, float intensity, int length) {
         SDLHaptic haptic = getHaptic(device_id);
         if (haptic != null) {
@@ -523,6 +528,7 @@ class SDLHapticHandler {
         }
     }
 
+    @SuppressLint("MissingPermission")
     public void stop(int device_id) {
         SDLHaptic haptic = getHaptic(device_id);
         if (haptic != null) {

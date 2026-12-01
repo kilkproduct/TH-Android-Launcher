@@ -116,6 +116,17 @@ jobs:
             fi
             # Keep only the compiler's own message lines, drop the Gradle
             # stack-trace noise that used to consume the whole annotation.
+            # Lint reports list the offending file:line; surface a slice of them.
+            lint_report=$(find android/app/build/reports -name 'lint-results*.txt' 2>/dev/null | head -n 1)
+            if [[ -n "$lint_report" && -f "$lint_report" ]]; then
+              {
+                echo '### Android lint'
+                echo '```text'
+                grep -E ':[0-9]+: Error:' "$lint_report" | cut -c1-200 | head -n 40
+                echo '```'
+              } >> "$GITHUB_STEP_SUMMARY"
+            fi
+
             diagnostics=$(grep -Ein 'fatal error:|^e: file:|Unresolved reference|Type mismatch|Expecting|Cannot infer|Overload resolution ambiguity|None of the following|No value passed|Too many arguments|^FAILED:|ninja: |CMake Error|undefined reference to|No such file or directory|lint error|Lint found' "$RUNNER_TEMP/android-gradle.log" | cut -c1-220 | head -n 12 || true)
             if [[ -n "$diagnostics" ]]; then
               {
