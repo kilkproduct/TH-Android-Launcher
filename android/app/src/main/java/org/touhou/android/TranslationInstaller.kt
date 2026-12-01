@@ -94,7 +94,7 @@ internal class TranslationInstaller(
             val targetName = PatchInstallPlan.installedNameFor(gameId, path, existing)
                 ?: continue
             progress.report("Downloading $targetName")
-            val bytes = read("$patch.pathPrefix$path")
+            val bytes = read("${patch.pathPrefix}$path")
             val target = File(gameDir, targetName)
             val temp = File(gameDir, ".incoming-$targetName")
             temp.writeBytes(bytes)

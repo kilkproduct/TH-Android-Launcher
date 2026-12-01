@@ -120,8 +120,8 @@ class ThcrapPatchTest {
         // The engine accepts CM.dat and ED.DAT style names; a patch may ship
         // either, so installation must not depend on which the author chose.
         for (role in listOf("CM", "ED", "IN", "MD", "ST", "TL")) {
-            assertEquals(role, PatchInstallPlan.roleOfArchive("game_$role.dat"))
-            assertEquals(role, PatchInstallPlan.roleOfArchive("game_$role.DAT"))
+            assertEquals(role, PatchInstallPlan.roleOfArchive("game_${role}.dat"))
+            assertEquals(role, PatchInstallPlan.roleOfArchive("game_${role}.DAT"))
             assertEquals(role, PatchInstallPlan.roleOfArchive("folder/game_${role.lowercase()}.Dat"))
         }
         assertNull(PatchInstallPlan.roleOfArchive("thbgm.dat"))

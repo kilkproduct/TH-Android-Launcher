@@ -108,8 +108,8 @@ internal object PatchInstallPlan {
      */
     fun roleOfArchive(name: String): String? {
         val base = name.substringAfterLast('/')
-        th06Roles.firstOrNull { base.endsWith("$it.dat") }?.let { return it }
-        th06Roles.firstOrNull { base.endsWith("$it.dat", ignoreCase = true) }?.let { return it }
+        th06Roles.firstOrNull { base.endsWith("${it}.dat") }?.let { return it }
+        th06Roles.firstOrNull { base.endsWith("${it}.dat", ignoreCase = true) }?.let { return it }
         return null
     }
 
