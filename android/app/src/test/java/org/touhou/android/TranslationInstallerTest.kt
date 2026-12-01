@@ -25,7 +25,7 @@ class TranslationInstallerTest {
           "id": "lang_en",
           "title": "English",
           "games": ["th06"],
-          "files": ["紅魔郷TL.dat", "KOUMAKYO_ED.dat"]
+          "files": ["KOUMAKYO_TL.dat", "TH06_ED.dat"]
         }
     """.trimIndent()
 
@@ -46,14 +46,18 @@ class TranslationInstallerTest {
         return dir
     }
 
+    // Fixtures use ASCII archive names on purpose. The host filesystem in CI does
+    // not necessarily use UTF-8 for file names, so a non-ASCII fixture would be
+    // testing the runner's locale; Android itself always stores names as UTF-8 and
+    // non-ASCII mapping is pinned with plain strings in ThcrapPatchTest instead.
     @Test
     fun `installs patch archives over the files the engine opens`() {
-        val root = gameWith("紅魔郷TL.dat", "紅魔郷ED.dat", "紅魔郷CM.dat")
+        val root = gameWith("KOUMAKYO_TL.dat", "KOUMAKYO_ED.DAT", "KOUMAKYO_CM.dat")
         val server = StubServer(
             mapOf(
                 "thpatch/lang_en/patch.js" to manifest,
-                "thpatch/lang_en/紅魔郷TL.dat" to "translated-tl",
-                "thpatch/lang_en/KOUMAKYO_ED.dat" to "translated-ed"
+                "thpatch/lang_en/KOUMAKYO_TL.dat" to "translated-tl",
+                "thpatch/lang_en/TH06_ED.dat" to "translated-ed"
             )
         )
         val installer = TranslationInstaller(root, open = server::open)
@@ -61,10 +65,12 @@ class TranslationInstallerTest {
         val patch = installer.patch("thpatch", "lang_en")
         val installed = installer.install("th06", patch)
 
-        assertEquals(listOf("紅魔郷TL.dat", "紅魔郷ED.dat"), installed)
-        assertEquals("translated-tl", File(root, "th06/紅魔郷TL.dat").readText())
-        assertEquals("translated-ed", File(root, "th06/紅魔郷ED.dat").readText())
-        assertEquals("original", File(root, "th06/紅魔郷CM.dat").readText())
+        // The ED file keeps the spelling already on disk, so the engine finds one
+        // archive per role rather than two candidates.
+        assertEquals(listOf("KOUMAKYO_TL.dat", "KOUMAKYO_ED.DAT"), installed)
+        assertEquals("translated-tl", File(root, "th06/KOUMAKYO_TL.dat").readText())
+        assertEquals("translated-ed", File(root, "th06/KOUMAKYO_ED.DAT").readText())
+        assertEquals("original", File(root, "th06/KOUMAKYO_CM.dat").readText())
         // The manifest is fetched, never written into the game directory.
         assertFalse(File(root, "th06/patch.js").exists())
         assertNull(root.listFiles()?.firstOrNull { it.name.startsWith(".incoming") })
@@ -72,7 +78,7 @@ class TranslationInstallerTest {
 
     @Test
     fun `a failed download leaves the original archive untouched`() {
-        val root = gameWith("紅魔郷TL.dat")
+        val root = gameWith("KOUMAKYO_TL.dat")
         val server = StubServer(
             mapOf("thpatch/lang_en/patch.js" to manifest) // archive bodies missing
         )
@@ -80,8 +86,8 @@ class TranslationInstallerTest {
 
         val failure = runCatching { installer.install("th06", installer.patch("thpatch", "lang_en")) }
         assertTrue(failure.isFailure)
-        assertEquals("original", File(root, "th06/紅魔郷TL.dat").readText())
-        assertFalse(File(root, "th06/.incoming-紅魔郷TL.dat").exists())
+        assertEquals("original", File(root, "th06/KOUMAKYO_TL.dat").readText())
+        assertFalse(File(root, "th06/.incoming-KOUMAKYO_TL.dat").exists())
     }
 
     @Test
@@ -97,7 +103,7 @@ class TranslationInstallerTest {
 
     @Test
     fun `a patch that ships nothing loadable is reported, not installed`() {
-        val root = gameWith("紅魔郷TL.dat")
+        val root = gameWith("KOUMAKYO_TL.dat")
         val server = StubServer(
             mapOf("thpatch/lang_en/patch.js" to """{"id":"lang_en","games":["th06"],"files":["readme.txt"]}""")
         )
@@ -109,7 +115,7 @@ class TranslationInstallerTest {
 
     @Test
     fun `unreadable manifests are not offered`() {
-        val root = gameWith("紅魔郷TL.dat")
+        val root = gameWith("KOUMAKYO_TL.dat")
         val server = StubServer(
             mapOf(
                 "thpatch/lang_en/patch.js" to manifest,
