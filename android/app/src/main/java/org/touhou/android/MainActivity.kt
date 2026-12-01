@@ -182,7 +182,7 @@ class MainActivity : ComponentActivity() {
                             "Launch it to confirm gameplay; device verification is still pending."
                     } else {
                         "${titleName(game)} files validated: ${result.first} archives. " +
-                            "There is no playable TH06 engine in this app yet."
+                            "This title has no integrated engine, so it cannot be launched."
                     }
                     refreshGameStates()
                 }
@@ -554,8 +554,9 @@ private fun TitlePage(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            // TH06 has no integrated engine, so it must not offer a Play
-            // control that could only ever launch something invented.
+            // Both shipped titles now have an integrated engine; the guard stays
+            // so a title without one cannot offer a Play control that would only
+            // ever launch something invented.
             if (playableTitle(gameId)) {
                 Button(
                     onClick = { onPlay(gameId) },
