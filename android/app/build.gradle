@@ -78,4 +78,8 @@ dependencies {
     implementation 'androidx.compose.material:material-icons-extended'
     debugImplementation 'androidx.compose.ui:ui-tooling'
     testImplementation 'junit:junit:4.13.2'
+    // Android's org.json is a stub under unit tests that returns defaults instead
+    // of parsing, so array and object fields could not be tested at all. This
+    // supplies the real implementation with the same API.
+    testImplementation 'org.json:json:20240303'
 }
