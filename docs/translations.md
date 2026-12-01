@@ -58,9 +58,26 @@ README. The APK ships none of it.
 ## Verification status
 
 `ThcrapPatchTest` and `TranslationInstallerTest` pin manifest parsing, the
-generated listing's format, file selection, name mapping, atomic replacement, refusal to install into a game that
-was never imported, refusal of patches with nothing loadable, and the fact that a
-failed download leaves the original archive untouched. They run against a stub
-server, so they prove the pipeline's behaviour, not that a specific live patch
-installs. No install from the live server has been exercised in CI, and the
-resulting translation has not been viewed in the running game on a device.
+generated listing's format, file selection, name mapping, atomic replacement,
+refusal to install into a game that was never imported, refusal of patches with
+nothing loadable, and the fact that a failed download leaves the original archive
+untouched. They run against a stub server, so they prove the pipeline's behaviour,
+not that a specific live patch installs.
+
+### Unverified against the live server
+
+The sandbox this was written in cannot reach `srv.thpatch.net`, so the exact shape
+of `patch.js` and `files.js` for `thpatch/lang_en` was never observed. The code
+accepts either source and tolerates either being informative or silent, but two
+things remain assumptions:
+
+- that the folder is reached at `<repository>/<id>/` on the content server;
+- that TH06 translation data exists there as whole replacement `.dat` archives,
+  rather than only as byte patches applied in memory to a Windows process.
+
+If the first is wrong the button reports a fetch error instead of installing
+anything wrong. If the second is wrong it reports "ships no files this game can
+load" and writes nothing. Neither can corrupt an existing install, because the game
+directory is only written through a temporary file and a rename after a successful
+download. Confirming both against the live server, and then loading the result in
+the game on a device, is the remaining step.
