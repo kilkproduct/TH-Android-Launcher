@@ -29,8 +29,17 @@ internal class StepwiseGameImporter(
 ) {
 
     sealed class Outcome {
-        /** Files were installed; [names] are their on-disk names. */
-        data class Installed(val bytes: Long, val names: List<String>) : Outcome()
+        /**
+         * Files were installed; [names] are their on-disk names. [remaining] is
+         * null when the title can now start, and otherwise says what is still
+         * missing. A partial install is kept — deleting what the player already
+         * found would mean re-selecting it on the next step.
+         */
+        data class Installed(
+            val bytes: Long,
+            val names: List<String>,
+            val remaining: String? = null
+        ) : Outcome()
 
         /** Nothing was kept. [reason] is shown to the player as-is. */
         data class Rejected(val reason: String) : Outcome()
@@ -77,8 +86,8 @@ internal class StepwiseGameImporter(
             throw failure
         }
 
-        ImportSteps.launchProblem(gameId, installedNames(gameId))?.let { return reject(kept, it) }
-        return Outcome.Installed(bytes, kept.map { it.name })
+        val remaining = ImportSteps.launchProblem(gameId, installedNames(gameId))
+        return Outcome.Installed(bytes, kept.map { it.name }, remaining)
     }
 
     fun stepsFor(gameId: String): List<ImportSteps.Step> = ImportSteps.pending(gameId, installedNames(gameId))
@@ -92,9 +101,15 @@ internal class StepwiseGameImporter(
 
     private fun gameDirectory(gameId: String) = File(File(filesDir, "games"), gameId)
 
+    /**
+     * Refuses the whole selection and removes anything this selection already
+     * copied. All-or-nothing keeps a partially applied selection from looking
+     * like a completed step; the message says so, because files that were in the
+     * picker and are now gone would otherwise be a surprise.
+     */
     private fun reject(staged: List<File>, reason: String): Outcome {
         staged.forEach { it.delete() }
-        return Outcome.Rejected(reason)
+        return Outcome.Rejected("$reason Nothing from this selection was kept.")
     }
 
     private fun wrongFileMessage(gameId: String, name: String): String = when (gameId) {

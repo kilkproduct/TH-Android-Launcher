@@ -2,6 +2,7 @@ package org.touhou.android
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -47,6 +48,17 @@ class ImportStepsTest {
         assertNull(ImportSteps.launchProblem("th06", six))
         // Music stays uninstalled, so the step remains — but it never blocks Play.
         assertFalse(six.any { Th06ImportRules.isMusicArchive(it) })
+    }
+
+    @Test
+    fun `remaining is reported as a message, not as a rejection`() {
+        // The importer used to turn "not finished yet" into Outcome.Rejected, which
+        // deleted the files the player had just selected. What is left to do must
+        // be describable while the imported files stay installed.
+        val problem = ImportSteps.launchProblem("th06", listOf("紅魔郷CM.dat"))
+        assertNotNull("a partial install must state what is missing", problem)
+        assertTrue(problem!!.contains("Still needed"))
+        assertNull(ImportSteps.launchProblem("th06", six))
     }
 
     @Test

@@ -232,10 +232,13 @@ class MainActivity : ComponentActivity() {
                             val next = StepwiseGameImporter(contentResolver, filesDir)
                                 .stepsFor(game)
                                 .firstOrNull()
+                            val kept = outcome.names.joinToString(", ")
                             if (next == null) {
-                                "${titleName(game)} data installed (${outcome.names.joinToString(", ")})."
+                                "${titleName(game)} data installed ($kept)."
                             } else {
-                                "Installed ${outcome.names.joinToString(", ")}. Next: ${next.prompt}"
+                                // A partial selection is kept, not thrown away, so say
+                                // so before asking for the rest.
+                                "Installed $kept. ${outcome.remaining.orEmpty()} Next: ${next.prompt}"
                             }
                         }
                         is StepwiseGameImporter.Outcome.Rejected -> {
@@ -259,7 +262,7 @@ class MainActivity : ComponentActivity() {
                 publish {
                     announcement = "Could not install ${titleName(game)}. " +
                         (failure.message ?: failure.javaClass.simpleName) +
-                        " Files already imported were kept."
+                        " Files from earlier steps were kept."
                     refreshGameStates()
                 }
             } finally {
