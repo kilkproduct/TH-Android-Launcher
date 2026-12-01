@@ -86,7 +86,28 @@ set(SDL2TTF_HARFBUZZ OFF CACHE BOOL "" FORCE)
 if(NOT DEFINED CMAKE_POLICY_VERSION_MINIMUM)
     set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
 endif()
-add_subdirectory("${TH06_SDL2_TTF_ROOT}" "${CMAKE_CURRENT_BINARY_DIR}/th06-sdl2-ttf" EXCLUDE_FROM_ALL)
+# SDL2_ttf vendors FreeType and adds it unconditionally, but TH07's SDL_ttf has
+# already created the global `freetype` target from its own vendored copy; CMake
+# target names are global, so the second add_subdirectory() collides. Patch this
+# build-tree copy to reuse the existing FreeType. As with SDL_android.c, the
+# pinned submodule is left untouched.
+set(TH06_SDL2_TTF_PATCHED "${CMAKE_CURRENT_BINARY_DIR}/th06-sdl2-ttf-src")
+file(REMOVE_RECURSE "${TH06_SDL2_TTF_PATCHED}")
+file(COPY "${TH06_SDL2_TTF_ROOT}/" DESTINATION "${TH06_SDL2_TTF_PATCHED}")
+set(_th06_ttf_cmake "${TH06_SDL2_TTF_PATCHED}/CMakeLists.txt")
+file(READ "${_th06_ttf_cmake}" _th06_ttf_text)
+string(REPLACE
+    "if(SDL2TTF_FREETYPE)\n    if(SDL2TTF_FREETYPE_VENDORED)"
+    "if(SDL2TTF_FREETYPE)\n    if(TARGET Freetype::Freetype AND SDL2TTF_FREETYPE_VENDORED)\n        message(STATUS \"Reusing the FreeType already built for TH07\")\n    elseif(SDL2TTF_FREETYPE_VENDORED)"
+    _th06_ttf_patched "${_th06_ttf_text}")
+if(_th06_ttf_patched STREQUAL _th06_ttf_text)
+    message(FATAL_ERROR
+        "Could not patch SDL2_ttf's CMakeLists.txt at ${_th06_ttf_cmake} to reuse "
+        "an existing FreeType. The pinned revision changed; re-check the "
+        "SDL2TTF_FREETYPE_VENDORED block.")
+endif()
+file(WRITE "${_th06_ttf_cmake}" "${_th06_ttf_patched}")
+add_subdirectory("${TH06_SDL2_TTF_PATCHED}" "${CMAKE_CURRENT_BINARY_DIR}/th06-sdl2-ttf" EXCLUDE_FROM_ALL)
 
 # ------------------------------------------------------------------- Embeds.hpp
 # premake5 embeds the fixed-function shaders; Android builds do not run premake,
