@@ -88,7 +88,9 @@ import java.util.concurrent.Future
  */
 class MainActivity : ComponentActivity() {
     private var pendingGame: String? = null
-    private var importingGame: String? = null
+
+    /** Observable so the title page can show progress while a copy runs. */
+    private var importingGame by mutableStateOf<String?>(null)
     private lateinit var folderPicker: ActivityResultLauncher<Uri?>
 
     private var th06Installed by mutableStateOf(false)

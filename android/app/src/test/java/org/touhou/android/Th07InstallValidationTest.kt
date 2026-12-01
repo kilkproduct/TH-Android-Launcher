@@ -21,14 +21,20 @@ class Th07InstallValidationTest {
 
     private fun tempDir(): File = Files.createTempDirectory("th07-validate-test").toFile()
 
-    /** Minimal PBG4 header the pinned loader accepts: magic, count, table offset, table size. */
-    private fun pbg4Header(): ByteArray =
-        ByteBuffer.allocate(16).order(ByteOrder.LITTLE_ENDIAN)
+    /**
+     * Minimal but plausible PBG4 file: the fixed 16-byte header followed by
+     * enough filler that the entry-table offset genuinely lands inside the
+     * file, which is what the engine's own open check requires.
+     */
+    private fun pbg4Header(): ByteArray {
+        val header = ByteBuffer.allocate(16).order(ByteOrder.LITTLE_ENDIAN)
             .put("PBG4".toByteArray(Charsets.US_ASCII))
             .putInt(3)          // entry count
             .putInt(0x40)       // file table offset
             .putInt(0x20)       // decompressed table size
             .array()
+        return header + ByteArray(0x100 - header.size)
+    }
 
     private fun bgmArchive(): ByteArray =
         ByteBuffer.allocate(16).order(ByteOrder.LITTLE_ENDIAN)
@@ -53,7 +59,7 @@ class Th07InstallValidationTest {
     }
 
     @Test fun rejectsAFileThatIsNotPbg4() {
-        val root = installArchive("NOPE".toByteArray(Charsets.US_ASCII) + ByteArray(12))
+        val root = installArchive("NOPE".toByteArray(Charsets.US_ASCII) + ByteArray(0x100 - 4))
         val outcome = Th07InstallValidation.inspect(root)
         assertTrue("expected a rejection, got $outcome", outcome is Th07InstallValidation.Outcome.Rejected)
         assertTrue(

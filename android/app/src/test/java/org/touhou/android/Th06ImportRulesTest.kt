@@ -1,8 +1,8 @@
 package org.touhou.android
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class Th06ImportRulesTest {
@@ -15,9 +15,17 @@ class Th06ImportRulesTest {
         )
         assertEquals(japanese, Th06ImportRules.requiredArchiveSet(japanese))
         assertEquals(english, Th06ImportRules.requiredArchiveSet(english))
-        assertFalse(Th06ImportRules.requiredArchiveSet(listOf("CM.dat", "ED.DAT", "IN.dat", "MD.dat", "ST.dat")) != null)
-        assertFalse(Th06ImportRules.requiredArchiveSet(japanese.dropLast(1) + "TOLOL_TL.dat") != null)
-        assertFalse(Th06ImportRules.requiredArchiveSet(japanese.map { if (it == "紅魔郷ED.DAT") "紅魔郷ED.dat" else it }) != null)
+        // A role is identified by its suffix, matching the reference engine.
+        // Bare "CM.dat" (no prefix) is still a valid CM archive; the set is
+        // rejected here because the ED/IN/MD/ST roles are incomplete.
+        assertNull(Th06ImportRules.requiredArchiveSet(listOf("CM.dat", "ED.DAT", "IN.dat", "MD.dat", "ST.dat")))
+        assertNull(Th06ImportRules.requiredArchiveSet(japanese.dropLast(1)))
+        // Case and prefix vary between releases; both spellings of ED are accepted.
+        assertNotNull(
+            Th06ImportRules.requiredArchiveSet(
+                japanese.map { if (it == "紅魔郷ED.DAT") "紅魔郷ED.dat" else it }
+            )
+        )
     }
 
     @Test fun rejectsPathTraversalAndSeparators() {

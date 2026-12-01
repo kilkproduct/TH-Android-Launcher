@@ -1,10 +1,8 @@
 package org.touhou.android
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
+import org.junit.Assert.assertNotNull
 import org.junit.Test
-import java.io.File
-import java.nio.file.Files
 
 /**
  * TH06 install-name resolution must match what the engine can actually find.
@@ -16,8 +14,6 @@ import java.nio.file.Files
  * Japanese and English canonical sets, and reject only genuine ambiguity.
  */
 class Th06InstallValidationTest {
-
-    private fun tempDir(): File = Files.createTempDirectory("th06-names-test").toFile()
 
     @Test fun acceptsTheDocumentedJapaneseSet() {
         val names = listOf("紅魔郷CM.dat", "紅魔郷ED.DAT", "紅魔郷IN.dat", "紅魔郷MD.dat", "紅魔郷ST.dat", "紅魔郷TL.dat")
@@ -73,6 +69,6 @@ class Th06InstallValidationTest {
             "紅魔郷CM.dat", "紅魔郷ED.DAT", "紅魔郷IN.dat", "紅魔郷MD.dat", "紅魔郷ST.dat", "紅魔郷TL.dat",
             "stage01.ecl", "enemy.anm"
         )
-        assertTrue(Th06ImportRules.requiredArchiveSet(names) != null)
+        assertNotNull(Th06ImportRules.requiredArchiveSet(names))
     }
 }

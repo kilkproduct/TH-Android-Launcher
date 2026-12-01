@@ -67,7 +67,24 @@ jobs:
               tail -n 80 "$RUNNER_TEMP/android-gradle.log"
               echo '```'
             } >> "$GITHUB_STEP_SUMMARY"
-            diagnostics=$(grep -Ein -B 2 -A 3 'fatal error:|error:|e: file:|Unresolved reference|Type mismatch|Expecting|Cannot infer|Overload resolution ambiguity|None of the following|No value passed|Too many arguments|FAILED:|ninja:|CMake Error|undefined reference|No such file or directory' "$RUNNER_TEMP/android-gradle.log" | tail -n 70 || true)
+            # Unit-test failures are the likeliest cause and are printed by
+            # Gradle as a "<test> FAILED" line followed by the assertion text.
+            # Surface those first: they are short, so they survive the
+            # annotation size limit that truncates a raw stack trace.
+            tests=$(grep -En 'FAILED$|^[a-zA-Z0-9_.]+ > .* FAILED|AssertionError|expected:<|junit.framework|There were failing tests' "$RUNNER_TEMP/android-gradle.log" | head -n 25 || true)
+            if [[ -n "$tests" ]]; then
+              {
+                echo '### Failing unit tests'
+                echo '```text'
+                printf '%s\n' "$tests"
+                echo '```'
+              } >> "$GITHUB_STEP_SUMMARY"
+              test_excerpt=$(printf '%s' "$tests" | tr '\n' ' ' | sed 's/%/%25/g; s/\r/%0D/g' | cut -c1-900)
+              printf '::error title=Failing unit tests::%s\n' "$test_excerpt"
+            fi
+            # Keep only the compiler's own message lines, drop the Gradle
+            # stack-trace noise that used to consume the whole annotation.
+            diagnostics=$(grep -Ein 'fatal error:|^e: file:|Unresolved reference|Type mismatch|Expecting|Cannot infer|Overload resolution ambiguity|None of the following|No value passed|Too many arguments|^FAILED:|ninja: |CMake Error|undefined reference to|No such file or directory|lint error|Lint found' "$RUNNER_TEMP/android-gradle.log" | cut -c1-220 | head -n 12 || true)
             if [[ -n "$diagnostics" ]]; then
               {
                 echo '### Compiler/native diagnostics'
@@ -78,8 +95,18 @@ jobs:
               excerpt=$(printf '%s' "$diagnostics" | tr '\n' ' ' | sed 's/%/%25/g; s/\r/%0D/g')
               printf '::error title=Native diagnostics::%s\n' "$excerpt"
             fi
-            excerpt=$(tail -n 45 "$RUNNER_TEMP/android-gradle.log" | tr '\n' ' ' | sed 's/%/%25/g; s/\r/%0D/g')
+            excerpt=$(tail -n 45 "$RUNNER_TEMP/android-gradle.log" | tr '\n' ' ' | sed 's/%/%25/g; s/\r/%0D/g' | cut -c1-900)
             printf '::error title=Gradle failure excerpt::%s\n' "$excerpt"
+            # What did Gradle stop on? Names the failing task without noise.
+            task=$(grep -E '^> Task .*(FAILED|failed)$|Execution failed for task' "$RUNNER_TEMP/android-gradle.log" | tail -n 5 | cut -c1-220 || true)
+            if [[ -n "$task" ]]; then
+              {
+                echo '### Failing Gradle task'
+                echo '```text'
+                printf '%s\n' "$task"
+                echo '```'
+              } >> "$GITHUB_STEP_SUMMARY"
+            fi
           fi
       - name: Verify ARM64 debug APK ABI, data exclusion and 16 KiB ELF page alignment
         run: bash scripts/check-apk.sh android/app/build/outputs/apk/debug/app-debug.apk arm64-v8a
