@@ -127,8 +127,28 @@ through `g_GfxBackend->SetViewport`, so the configure-time patch rewrites
 calls beside it). `WIDTH_RESOLUTION_SCALE` is deliberately *not* changed:
 `AnmManager::TakeScreenshot` allocates its readback buffer from it, so raising the
 scale would overrun that buffer. Every patch fails configuration if its anchor
-moves, and the patched file is compiled by a host syntax check against the real
-pinned headers in CI.
+moves, and the patched file is compiled by the Android build itself, so a patch
+that stopped compiling against the pinned sources would fail CI rather than reach
+a device.
+
+Two consequences of the patched file being a *copy* in the build tree, both of
+which cost a failed CI run to learn:
+
+- The copy sits in a directory of its own, holding no headers. Its includes --
+  `WebGL.hpp` and the rest -- must reach the originals in `src/graphics`, which is
+  on the include path. Copying those headers beside it would give each of them a
+  second path, and `#pragma once` identifies a file by path: the copy of
+  `GfxInterface.hpp` reached through `WebGL.hpp` and the original reached through
+  `GameWindow.hpp` would both be included and `DepthFunc` would be defined twice.
+- A quoted include of a header that lives only in this app, such as
+  `th06_android_viewport_api.hpp`, cannot rely on the include path: it is not added
+  for that file. The header is linked in next to the copy instead.
+
+The GL side is `th06_android_viewport.cpp`. The scissor it sets for the 4:3 area
+applies to the engine's own `glClear` as well, so that clear is confined to the
+letterboxed rectangle; the bars are therefore repainted on every frame in
+`SwapBuffers`, as two narrow scissored strips. Painting them once and relying on
+them to persist leaves the bars showing whatever the first frame put there.
 
 ## Why the game sat on the title screen and played the demo
 
