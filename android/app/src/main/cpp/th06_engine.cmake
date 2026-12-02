@@ -326,6 +326,13 @@ add_custom_target(th06_embeds DEPENDS "${TH06_EMBEDS_HEADER}")
 #    demo is skipped: the menu waits for them. A session nobody touches keeps the
 #    desktop behaviour, which is what a keyboard user who walked away expects.
 #
+#    There are two ways in and both are patched. STATE_PRE_INPUT is the one that runs
+#    on a cold start; STATE_MAIN_MENU is the one the menu returns to, which is what a
+#    player reaches after leaving the Options screen -- and choosing options for more
+#    than twelve seconds is exactly how a real player triggers this. The second check
+#    is anchored on the `load_menu_rpy:` label so it cannot be confused with the
+#    first, which has no label after it.
+#
 # 2. Menu navigation by tap. The engine moves a cursor with the arrow keys and confirms
 #    with TH_BUTTON_SELECTMENU (ENTER|SHOOT). The joystick presses the arrow keys, so
 #    the only missing piece is confirm: a tap presses and releases SHOOT without moving,
@@ -358,6 +365,33 @@ string(REPLACE "${TH06_DEMO_ANCHOR}"
             goto load_menu_rpy;
         }]=]
     TH06_INPUT_MENU "${TH06_INPUT_MENU}")
+
+# The same idle check in STATE_MAIN_MENU, told apart by the label that follows it.
+set(TH06_DEMO_ANCHOR_2 [=[        if (720 <= menu->idleFrames)
+        {
+        load_menu_rpy:]=])
+string(FIND "${TH06_INPUT_MENU}" "${TH06_DEMO_ANCHOR_2}" TH06_DEMO_OFFSET_2)
+if(TH06_DEMO_OFFSET_2 EQUAL -1)
+    message(FATAL_ERROR "Pinned TH06 MainMenu state-menu idle-demo path changed; review the Android demo-skip patch")
+endif()
+string(REPLACE "${TH06_DEMO_ANCHOR_2}"
+    [=[        if (720 <= menu->idleFrames && !th06_android_touch_has_input())
+        {
+        load_menu_rpy:]=]
+    TH06_INPUT_MENU "${TH06_INPUT_MENU}")
+
+# Both idle checks must now be guarded. Counting them is how a missing patch shows up
+# as a configure error rather than as a demo that appears on a phone.
+string(REGEX MATCHALL "720 <= menu->idleFrames" TH06_IDLE_FOUND "${TH06_INPUT_MENU}")
+list(LENGTH TH06_IDLE_FOUND TH06_IDLE_COUNT)
+string(REGEX MATCHALL "720 <= menu->idleFrames && !th06_android_touch_has_input\\(\\)" TH06_IDLE_GUARDED "${TH06_INPUT_MENU}")
+list(LENGTH TH06_IDLE_GUARDED TH06_IDLE_GUARDED_COUNT)
+if(NOT TH06_IDLE_COUNT EQUAL TH06_IDLE_GUARDED_COUNT)
+    message(FATAL_ERROR "TH06 has ${TH06_IDLE_COUNT} idle-demo checks but only ${TH06_IDLE_GUARDED_COUNT} are guarded; review the Android demo-skip patch")
+endif()
+if(NOT TH06_IDLE_COUNT EQUAL 2)
+    message(FATAL_ERROR "Expected 2 idle-demo checks in TH06 MainMenu.cpp, found ${TH06_IDLE_COUNT}; review the Android demo-skip patch")
+endif()
 
 # 2. SHOOT alone confirms, on every screen that asks for it.
 #
