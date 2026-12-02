@@ -21,6 +21,11 @@ class Th06GameActivity : SDLActivity() {
     override fun onCreate(savedInstanceState: android.os.Bundle?) {
         // Storage roots must be known before the engine's main() opens any file.
         saveRoot.mkdirs()
+        // The font the engine opens is a file in its own directory. If the app has
+        // a copy but this title does not -- imported before the font was installed
+        // -- put it there now, before the engine looks. Cheap when it is already in
+        // place, and the last moment at which it can be fixed without a restart.
+        FontStore.installInto("th06", filesDir)
         Th06Native.setStoragePaths(File(filesDir, "games/th06").absolutePath, saveRoot.absolutePath)
         // Marks this launch as starting. The handler installed above records a
         // crash against it, which is the only way a native stop reaches the

@@ -21,6 +21,10 @@ public final class Th07GameActivity extends SDLActivity {
 
     @Override
     protected void onCreate(Bundle state) {
+        // The engine opens msgothic.ttc from its own game directory. If the app has
+        // a copy but this title does not -- imported before the font was installed
+        // -- put it there before the engine looks.
+        FontStore.INSTANCE.installInto("th07", getFilesDir());
         super.onCreate(state);
         audioManager = (AudioManager) getSystemService(AUDIO_SERVICE);
         AudioAttributes attributes = new AudioAttributes.Builder()

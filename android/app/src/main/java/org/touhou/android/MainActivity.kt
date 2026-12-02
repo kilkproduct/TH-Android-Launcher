@@ -50,11 +50,13 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -95,9 +97,37 @@ class MainActivity : ComponentActivity() {
     private var importingGame by mutableStateOf<String?>(null)
     /** Set while a folder pick is outstanding. */
     private lateinit var folderPicker: ActivityResultLauncher<Uri?>
-    /** Set while a font pick is outstanding; holds the title it is for. */
+    /**
+     * Where a picked font is headed: a title id, or null for the app-wide install
+     * the first-launch screen performs before any game exists.
+     */
     private var pendingFontGame: String? = null
+    /** True while the pick is the first-launch screen's, which installs app-wide. */
+    private var pendingFontIsSetup = false
     private lateinit var fontPicker: ActivityResultLauncher<Array<String>>
+    /** Folder picker for "look in a folder" on the font screen. */
+    private lateinit var fontFolderPicker: ActivityResultLauncher<Uri?>
+    private lateinit var fontPermissionRequest: ActivityResultLauncher<Array<String>>
+
+    /** Whether the app-level font is in place; the first-launch screen depends on it. */
+    private var appFontInstalled by mutableStateOf(false)
+    /** The first-launch screen is shown until it is finished or dismissed. */
+    private var fontSetupVisible by mutableStateOf(false)
+    /** Latest storage search, or null before one has run. */
+    private var fontScan by mutableStateOf<DeviceFontScan.Result?>(null)
+    /** True while a storage search is running. */
+    private var scanningForFont by mutableStateOf(false)
+    /** Set when the player chose to continue without the font. */
+    private var fontSetupDismissed by mutableStateOf(false)
+    /** Why the last install attempt on the first-launch screen failed. */
+    private var fontSetupError by mutableStateOf<String?>(null)
+    /**
+     * Set when the launcher has a message the player must not miss — a game that
+     * would not start, or a crash. The library is shown instead of an open title
+     * page while it is set, because a reason buried behind a page is a reason not
+     * seen.
+     */
+    private var showMessageOverTitle by mutableStateOf(false)
 
     private var th06Installed by mutableStateOf(false)
     private var th07Installed by mutableStateOf(false)
@@ -131,14 +161,35 @@ class MainActivity : ComponentActivity() {
         // font/*, and a filter would hide the very file being asked for.
         fontPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             val game = pendingFontGame
+            val isSetup = pendingFontIsSetup
             pendingFontGame = null
-            if (uri == null || game == null) return@registerForActivityResult
-            installFont(uri, game)
+            pendingFontIsSetup = false
+            if (uri == null) return@registerForActivityResult
+            if (isSetup) installFontForSetup(uri) else if (game != null) installFont(uri, game)
+        }
+        // The route that works on every Android version: the grant covers
+        // everything below the chosen folder, which shared storage does not on
+        // Android 13 and later.
+        fontFolderPicker = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
+            if (tree == null) return@registerForActivityResult
+            scanFolderForFont(tree)
+        }
+        fontPermissionRequest = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+            // Whatever was answered, run the search again: a refusal changes what
+            // the search can see, and the screen must say which answer it got.
+            startFontScan()
         }
         val preferences = getSharedPreferences(PREFERENCES, MODE_PRIVATE)
         darkTheme = preferences.getBoolean(DARK_THEME, true)
+        fontSetupDismissed = preferences.getBoolean(FONT_SETUP_DISMISSED, false)
         listener = WeakReference(this)
         refreshGameStates()
+        backfillFonts()
+        // Checked once, at startup: the screen is for a first launch, not for
+        // every return to the launcher.
+        if (FontSetupState.screen(appFontInstalled, fontSetupDismissed) == FontSetupState.Screen.ASK) {
+            beginFontSetup()
+        }
         setContent {
             TouhouTheme(darkTheme = darkTheme) {
                 TouhouApp(
@@ -157,7 +208,16 @@ class MainActivity : ComponentActivity() {
                     onImport = ::requestImport,
                     onPlay = ::launchGame,
                     onTranslate = ::installTranslation,
-                    onInstallFont = ::requestFont
+                    onInstallFont = ::requestFont,
+                    showMessageOverTitle = showMessageOverTitle,
+                    onMessageSeen = { showMessageOverTitle = false },
+                    fontSetup = fontSetupState,
+                    onSetupPermission = ::requestFontStoragePermission,
+                    onSetupScan = ::startFontScan,
+                    onSetupPickFolder = ::requestFontFolderScan,
+                    onSetupPickFile = ::requestFontForSetup,
+                    onSetupInstallFound = ::installFoundFont,
+                    onSetupSkip = ::dismissFontSetup
                 )
             }
         }
@@ -179,6 +239,7 @@ class MainActivity : ComponentActivity() {
         val root = File(filesDir, TH06_SAVE_DIRECTORY)
         val note = LaunchCrashNote.consume(root) ?: return
         announcement = LaunchCrashNote.describe(note)
+        showMessageOverTitle = true
     }
 
     /**
@@ -191,6 +252,8 @@ class MainActivity : ComponentActivity() {
         // read as a typo on the only screen that explains the failure.
         val reason = intent.getStringExtra(EXTRA_LAUNCH_FAILURE_REASON).orEmpty().trim()
         val log = intent.getStringExtra(EXTRA_LAUNCH_FAILURE_LOG)
+        // The reason has to be the first thing read after a game that stopped.
+        showMessageOverTitle = true
         announcement = "$title could not start. $reason" +
             if (log != null) " (log: $log)" else ""
         // Consume it, so a rotation does not replay a failure that is over.
@@ -207,6 +270,7 @@ class MainActivity : ComponentActivity() {
         // only path by which "Play closed the app" reaches the screen.
         reportCrashNote()
         refreshGameStates()
+        backfillFonts()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -217,6 +281,170 @@ class MainActivity : ComponentActivity() {
     private fun launchGame(gameId: String) {
         val target = if (gameId == "th06") Th06GameActivity::class.java else Th07GameActivity::class.java
         startActivity(Intent(this, target))
+    }
+
+    /**
+     * Everything the first-launch font screen needs, as one value.
+     *
+     * Built here rather than in the composable so the decision rules stay in
+     * [FontSetupState], where they are tested, and the UI only renders what it is
+     * given.
+     */
+    private val fontSetupState: FontSetupUi
+        get() = FontSetupUi(
+            visible = fontSetupVisible,
+            message = FontSetupState.message(fontScan),
+            installLabel = FontSetupState.installLabel(FontSetupState.message(fontScan)),
+            foundUri = (fontScan as? DeviceFontScan.Result.Found)?.uri,
+            showPermission = FontSetupState.shouldRequestPermission(
+                DeviceFontScan.storagePermission(),
+                DeviceFontScan.hasStorageAccess(this)
+            ),
+            scanning = scanningForFont,
+            error = fontSetupError
+        )
+
+    /**
+     * The first screen: look for the font before asking for anything.
+     *
+     * Run once at startup when the app has no font. The search is attempted
+     * without asking for permission first, because the media database is readable
+     * without it; only when that finds nothing and the permission would widen the
+     * search does the screen offer to ask.
+     */
+    private fun beginFontSetup() {
+        if (!appFontInstalled) {
+            fontSetupVisible = true
+            startFontScan()
+        }
+    }
+
+    /** Runs the storage search off the main thread, then reports what it found. */
+    private fun startFontScan() {
+        if (scanningForFont) return
+        scanningForFont = true
+        worker.submit {
+            val result = runCatching { DeviceFontScan.find(applicationContext) }
+                .getOrElse { DeviceFontScan.Result.NotFound(searchedSharedStorage = false) }
+            publish {
+                fontScan = result
+                scanningForFont = false
+            }
+        }
+    }
+
+    /**
+     * Asks for the permission that widens the search, when one exists.
+     *
+     * On Android 13 and later no permission grants a shared-storage file search, so
+     * the screen does not claim otherwise; it goes straight to choosing a folder,
+     * which needs no permission at all.
+     */
+    private fun requestFontStoragePermission() {
+        val permission = DeviceFontScan.storagePermission()
+        if (permission == null) {
+            requestFontFolderScan()
+            return
+        }
+        fontPermissionRequest.launch(arrayOf(permission))
+    }
+
+    /** Asks for a folder to search for the font; works without any permission. */
+    private fun requestFontFolderScan() {
+        fontFolderPicker.launch(null)
+    }
+
+    private fun scanFolderForFont(tree: Uri) {
+        scanningForFont = true
+        worker.submit {
+            val found = runCatching { DeviceFontScan.findInTree(applicationContext, tree) }.getOrNull()
+            publish {
+                fontScan = if (found != null) {
+                    DeviceFontScan.Result.Found(found, "the folder you chose")
+                } else {
+                    // A chosen folder that holds no font is a complete answer for
+                    // that folder, and the screen says so without blaming storage.
+                    DeviceFontScan.Result.NotFound(searchedSharedStorage = true)
+                }
+                scanningForFont = false
+            }
+        }
+    }
+
+    /** The first-launch screen's own file pick: installs app-wide, before any game. */
+    private fun requestFontForSetup() {
+        pendingFontIsSetup = true
+        pendingFontGame = null
+        fontPicker.launch(arrayOf("*/*"))
+    }
+
+    private fun installFoundFont(uri: Uri) {
+        installFontForSetup(uri)
+    }
+
+    /**
+     * Installs a picked font for the app and for every title that has game data.
+     *
+     * The player is only taken off the screen when the install actually worked: a
+     * failure has to leave the screen up, with the reason in front of them.
+     */
+    private fun installFontForSetup(uri: Uri) {
+        scanningForFont = true
+        worker.submit {
+            val displayName = runCatching {
+                contentResolver
+                    .query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                    ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
+            }.getOrNull()
+            // The titles that already have game data get the file straight away;
+            // the app-level copy covers every import that comes later.
+            val targets = listOf("th06", "th07").filter { GameRegistry(this).isImported(it) }
+            val outcome = FontInstaller(contentResolver).install(uri, displayName, targets, filesDir)
+            publish {
+                scanningForFont = false
+                when (outcome) {
+                    is FontInstaller.Outcome.Installed -> {
+                        fontScan = null
+                        fontSetupError = null
+                        finishFontSetup(outcome.notice)
+                    }
+                    is FontInstaller.Outcome.Rejected -> {
+                        // Kept on the screen rather than in the launcher's message
+                        // line, which the screen covers: a reason the player
+                        // cannot see is why they cannot try again.
+                        fontSetupError = outcome.reason
+                        fontSetupVisible = true
+                        fontScan = DeviceFontScan.Result.NotFound(searchedSharedStorage = false)
+                    }
+                }
+                refreshGameStates()
+            }
+        }
+    }
+
+    /** Closes the screen and says what happened, in the launcher's own message area. */
+    private fun finishFontSetup(notice: String) {
+        fontSetupVisible = false
+        appFontInstalled = FontStore.isInstalled(filesDir)
+        announcement = notice
+    }
+
+    /**
+     * The player chose to continue without the font.
+     *
+     * Remembered so the screen is not shown again on every start. Play still works
+     * up to the point the engine needs the font, and the failure then names it —
+     * which is a more useful prompt than the same screen every launch.
+     */
+    private fun dismissFontSetup() {
+        fontSetupVisible = false
+        fontSetupDismissed = true
+        getSharedPreferences(PREFERENCES, MODE_PRIVATE)
+            .edit()
+            .putBoolean(FONT_SETUP_DISMISSED, true)
+            .apply()
+        announcement = "No font installed. ${FontStore.FILE_NAME} is needed before a game can run; " +
+            "install it from a title's page when you are ready."
     }
 
     /**
@@ -235,6 +463,13 @@ class MainActivity : ComponentActivity() {
         fontPicker.launch(arrayOf("*/*"))
     }
 
+    /**
+     * A font the player picked from a title's page.
+     *
+     * Kept separate from the first-launch install only in what it says: both write
+     * the app's copy, so a font installed for one title is also there for a title
+     * imported later.
+     */
     private fun installFont(uri: Uri, gameId: String) {
         importingGame = gameId
         announcement = "Installing the font for ${titleName(gameId)}…"
@@ -242,6 +477,8 @@ class MainActivity : ComponentActivity() {
             try {
                 // Only a title that already has game data: a font in an empty
                 // directory would leave the launcher claiming more than is there.
+                // The app-level copy is written either way, so the pick is not
+                // wasted when the game is imported afterwards.
                 val targets = listOf(gameId).filter { GameRegistry(this).isImported(it) }
                 val displayName = runCatching {
                     contentResolver
@@ -416,6 +653,31 @@ class MainActivity : ComponentActivity() {
         // that would otherwise stop at startup succeed, so it gets its own state.
         th06FontInstalled = registry.hasFont("th06")
         th07FontInstalled = registry.hasFont("th07")
+        // The app-level copy is separate from the per-title ones: it is what a
+        // game imported later receives, and what the first-launch screen checks.
+        appFontInstalled = FontStore.isInstalled(filesDir)
+    }
+
+    /**
+     * Gives the app's font to any title that has game data but no font.
+     *
+     * Runs on the worker because it copies the file: `msgothic.ttc` is around ten
+     * megabytes, and this is called from `onResume`, where blocking the main
+     * thread would be felt. In the steady state it is a size comparison per title,
+     * because a copy that is already the same size is left alone.
+     *
+     * This is what makes a font installed before a game reach that game: the game
+     * activity also checks before the engine starts, but that only runs when the
+     * player presses Play.
+     */
+    private fun backfillFonts() {
+        if (!FontStore.isInstalled(filesDir)) return
+        worker.submit {
+            val copied = runCatching { FontStore.installIntoAll(filesDir) }.getOrDefault(emptyList())
+            if (copied.isNotEmpty()) {
+                publish { refreshGameStates() }
+            }
+        }
     }
 
     override fun onDestroy() {
@@ -429,6 +691,8 @@ class MainActivity : ComponentActivity() {
     companion object {
         private const val PREFERENCES = "launcher_preferences"
         private const val DARK_THEME = "dark_theme"
+        /** Set when the player chose to continue without the font. */
+        private const val FONT_SETUP_DISMISSED = "font_setup_dismissed"
         private const val STATE_PENDING_GAME = "pending_game"
         // Public because Th07GameActivity is Java, and `internal` Kotlin members
         // are not visible to Java sources compiled in the same module. A `const`
@@ -545,12 +809,29 @@ private fun TouhouApp(
     onImport: (String) -> Unit,
     onPlay: (String) -> Unit,
     onTranslate: (String) -> Unit,
-    onInstallFont: (String) -> Unit
+    onInstallFont: (String) -> Unit,
+    showMessageOverTitle: Boolean,
+    onMessageSeen: () -> Unit,
+    fontSetup: FontSetupUi,
+    onSetupPermission: () -> Unit,
+    onSetupScan: () -> Unit,
+    onSetupPickFolder: () -> Unit,
+    onSetupPickFile: () -> Unit,
+    onSetupInstallFound: (Uri) -> Unit,
+    onSetupSkip: () -> Unit
 ) {
     var destinationName by rememberSaveable { mutableStateOf(Destination.Home.name) }
     var selectedGame by rememberSaveable { mutableStateOf<String?>(null) }
     val destination = Destination.valueOf(destinationName)
     BackHandler(enabled = selectedGame != null) { selectedGame = null }
+    // A failed launch arrives with the title page possibly still open; close it so
+    // the reason is on screen rather than behind a page.
+    LaunchedEffect(showMessageOverTitle) {
+        if (showMessageOverTitle) {
+            selectedGame = null
+            onMessageSeen()
+        }
+    }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -639,7 +920,19 @@ private fun TouhouApp(
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 val game = selectedGame
-                if (game != null) {
+                if (fontSetup.visible) {
+                    // Shown in place of the library rather than over it: a first
+                    // launch should have one thing to do, not a dialog on top of
+                    // controls that cannot be used yet.
+                    FontSetupScreen(
+                        setup = fontSetup,
+                        onPermission = onSetupPermission,
+                        onScanFolder = onSetupPickFolder,
+                        onPickFile = onSetupPickFile,
+                        onInstallFound = onSetupInstallFound,
+                        onSkip = onSetupSkip
+                    )
+                } else if (game != null) {
                     TitlePage(
                         gameId = game,
                         installed = if (game == "th06") th06Installed else th07Installed,
@@ -652,10 +945,20 @@ private fun TouhouApp(
                         onTranslate = onTranslate,
                         onInstallFont = onInstallFont
                     )
-                } else when (destination) {
-                    Destination.Home -> TitleRow(th06Installed, th07Installed, onOpenGame = { selectedGame = it })
-                    Destination.Library -> TitleRow(th06Installed, th07Installed, onOpenGame = { selectedGame = it })
-                    Destination.Settings -> SettingsScreen(darkTheme, onDarkThemeChanged)
+                } else {
+                    when (destination) {
+                        Destination.Home, Destination.Library -> TitleRow(
+                            th06Installed,
+                            th07Installed,
+                            onOpenGame = { selectedGame = it }
+                        )
+                        Destination.Settings -> SettingsScreen(darkTheme, onDarkThemeChanged)
+                    }
+                    // The launcher's messages used to be rendered only on a title
+                    // page, so anything said while the library was showing -- above
+                    // all why a game had just stopped -- was never on screen at all.
+                    // Shown here, on the screen the app opens on.
+                    StatusLine(announcement)
                 }
             }
         }
@@ -728,6 +1031,210 @@ private fun PosterTile(
             color = Color.White.copy(alpha = 0.82f),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+/**
+ * What the first-launch font screen is told to show.
+ *
+ * A plain value rather than a set of flags: the screen has one job, and every
+ * combination it can render is decided in [FontSetupState] where it is tested.
+ */
+private data class FontSetupUi(
+    val visible: Boolean,
+    val message: FontSetupState.ScanMessage,
+    val installLabel: String,
+    /** A readable copy the search found, if any. */
+    val foundUri: Uri?,
+    val showPermission: Boolean,
+    val scanning: Boolean,
+    /** A failure to show in place, such as a file that was not a font. */
+    val error: String?
+)
+
+/**
+ * The launcher's current message.
+ *
+ * A single composable used by both the library and a title page: previously each
+ * had its own copy, and the library had none, which is why a message about a game
+ * that had just stopped was invisible on the screen the app opens on.
+ */
+@Composable
+private fun StatusLine(message: String) {
+    if (message.isBlank()) return
+    Text(
+        message,
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .semantics { liveRegion = LiveRegionMode.Polite }
+    )
+}
+
+// ---------------------------------------------------------------------------
+// First launch: the font every title needs, found or installed before anything
+// ---------------------------------------------------------------------------
+
+/**
+ * The one screen shown before the library on a first launch without the font.
+ *
+ * Both engines draw all of their text with `msgothic.ttc` and refuse to start
+ * without it, and Windows keeps that file in `C:\Windows\Fonts` rather than
+ * beside the game — so a correctly imported game can still stop at startup. The
+ * screen exists to remove that dead end before it happens: it looks for a copy
+ * already on the device, and offers both a folder to search and a file to pick.
+ *
+ * It is deliberately not a gate. "Continue without it" is always available,
+ * because the font may be somewhere the app cannot see, and a first screen that
+ * cannot be left is worse than a launch that explains itself later.
+ */
+@Composable
+private fun FontSetupScreen(
+    setup: FontSetupUi,
+    onPermission: () -> Unit,
+    onScanFolder: () -> Unit,
+    onPickFile: () -> Unit,
+    onInstallFound: (Uri) -> Unit,
+    onSkip: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .widthIn(max = 640.dp)
+            .verticalScroll(rememberScrollState())
+            .padding(24.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        Text(
+            "One file before you start",
+            style = MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.SemiBold
+        )
+        Text(
+            "Both games draw their text with a font called ${FontStore.FILE_NAME}, which ships with " +
+                "Windows rather than with the games. Without it a game starts and then stops again " +
+                "with nothing on screen, so it is worth getting in place first.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Text(
+            "On a PC it is in C:\\Windows\\Fonts. Copy it to this device, or point the app at it " +
+                "wherever it already is.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+
+        Card(
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+            shape = MaterialTheme.shapes.medium
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text("Look for it on this device", style = MaterialTheme.typography.titleSmall)
+                if (setup.scanning) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                        Text("Searching…", style = MaterialTheme.typography.bodyMedium)
+                    }
+                } else {
+                    Text(
+                        when (setup.message) {
+                            FontSetupState.ScanMessage.NOT_LOOKED -> "Not searched yet."
+                            FontSetupState.ScanMessage.FOUND_ON_DEVICE ->
+                                "Found a copy on this device. Nothing else is needed."
+                            FontSetupState.ScanMessage.NOT_FOUND ->
+                                "No copy in the places this app can read. It may still be elsewhere " +
+                                    "on the device, for example inside another app's storage."
+                            FontSetupState.ScanMessage.NOT_FOUND_LOOKED_PARTIALLY ->
+                                "The app is not allowed to look through this device's files, so this " +
+                                    "is not a complete answer. Choosing a folder below searches it " +
+                                    "without any permission."
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                    )
+                }
+            }
+        }
+
+        if (setup.error != null) {
+            Surface(
+                color = MaterialTheme.colorScheme.errorContainer,
+                shape = MaterialTheme.shapes.small,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    setup.error,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onErrorContainer,
+                    modifier = Modifier
+                        .padding(12.dp)
+                        .semantics { liveRegion = LiveRegionMode.Polite }
+                )
+            }
+        }
+
+        // The found copy first: it is the shortest route to a working install.
+        if (setup.foundUri != null && !setup.scanning) {
+            Button(
+                onClick = { onInstallFound(setup.foundUri) },
+                shape = ButtonShape,
+                modifier = Modifier.fillMaxWidth().height(48.dp)
+            ) {
+                Text("Install the copy found on this device", fontWeight = FontWeight.SemiBold)
+            }
+        }
+
+        OutlinedButton(
+            onClick = onScanFolder,
+            enabled = !setup.scanning,
+            shape = ButtonShape,
+            modifier = Modifier.fillMaxWidth().height(48.dp)
+        ) {
+            Text("Search a folder")
+        }
+
+        if (setup.showPermission) {
+            OutlinedButton(
+                onClick = onPermission,
+                enabled = !setup.scanning,
+                shape = ButtonShape,
+                modifier = Modifier.fillMaxWidth().height(48.dp)
+            ) {
+                Text("Allow file access, then search this device")
+            }
+        }
+
+        Button(
+            onClick = onPickFile,
+            enabled = !setup.scanning,
+            shape = ButtonShape,
+            modifier = Modifier.fillMaxWidth().height(48.dp)
+        ) {
+            Text(setup.installLabel, fontWeight = FontWeight.SemiBold)
+        }
+
+        TextButton(
+            onClick = onSkip,
+            enabled = !setup.scanning,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text("Continue without it")
+        }
+        Text(
+            "A game cannot run without the font, so it will need installing before Play works. " +
+                "You can do it later from the game's page.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
 }
