@@ -1,0 +1,126 @@
+package org.touhou.android
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * The folder import has to accept the folders real installs actually have and
+ * refuse the ones that cannot work, with a reason that says what to do. Both
+ * halves are pinned here.
+ */
+class FolderImportTest {
+
+    private val th06Folder = listOf(
+        "紅魔郷CM.DAT", "紅魔郷ED.DAT", "紅魔郷IN.DAT",
+        "紅魔郷MD.DAT", "紅魔郷ST.DAT", "紅魔郷TL.DAT",
+        "thbgm.dat", "readme.txt", "custom.exe"
+    )
+
+    private fun ready(result: FolderImport.Result): FolderImport.Result.Ready {
+        assertTrue("expected the folder to be accepted, got $result", result is FolderImport.Result.Ready)
+        return result as FolderImport.Result.Ready
+    }
+
+    private fun rejection(result: FolderImport.Result): String {
+        assertTrue("expected the folder to be refused, got $result", result is FolderImport.Result.Rejection)
+        return (result as FolderImport.Result.Rejection).reason
+    }
+
+    @Test
+    fun `a complete th06 folder needs one pick and copies six archives plus music`() {
+        val plan = ready(FolderImport.plan("th06", th06Folder)).plan
+        val roles = plan.map { it.role }
+        assertEquals(listOf("CM", "ED", "IN", "MD", "ST", "TL", "music"), roles)
+        // Nothing else in the folder is copied: the engine never opens a readme.
+        assertEquals(7, plan.size)
+        assertTrue(plan.none { it.sourceName == "readme.txt" || it.sourceName == "custom.exe" })
+    }
+
+    @Test
+    fun `music is copied when present and never required`() {
+        val withoutMusic = th06Folder - "thbgm.dat"
+        val plan = ready(FolderImport.plan("th06", withoutMusic)).plan
+        assertEquals(6, plan.size)
+        assertFalse(plan.any { it.role == ImportSteps.STEP_MUSIC })
+    }
+
+    @Test
+    fun `a folder with a missing archive is refused and names it`() {
+        val reason = rejection(FolderImport.plan("th06", th06Folder - "紅魔郷TL.DAT"))
+        assertTrue(reason, reason.contains("TL"))
+        assertTrue(reason, reason.contains("folder"))
+    }
+
+    @Test
+    fun `the english and prefixed spellings are accepted the same way`() {
+        val english = listOf(
+            "KOUMAKYO_CM.dat", "KOUMAKYO_ED.dat", "KOUMAKYO_IN.dat",
+            "KOUMAKYO_MD.dat", "KOUMAKYO_ST.dat", "KOUMAKYO_TL.dat", "THBGM.DAT"
+        )
+        val plan = ready(FolderImport.plan("th06", english)).plan
+        assertEquals(7, plan.size)
+        // Files keep their own spelling so the archive the engine opens matches
+        // what is on disk.
+        assertTrue(plan.contains(FolderImport.Plan("TL", "KOUMAKYO_TL.dat", "KOUMAKYO_TL.dat")))
+    }
+
+    @Test
+    fun `a folder of files that are not archives is refused rather than installed`() {
+        val names = listOf(
+            "紅魔郷CM.DAT", "紅魔郷ED.DAT", "紅魔郷IN.DAT",
+            "紅魔郷MD.DAT", "紅魔郷ST.DAT", "紅魔郷TL.DAT"
+        )
+        val reason = rejection(FolderImport.plan("th06", names, unreadable = names.toSet()))
+        assertTrue(reason, reason.contains("CM"))
+        assertTrue(reason, reason.lowercase().contains("complete"))
+    }
+
+    @Test
+    fun `one damaged archive does not block a folder that can still be imported`() {
+        // Refusing the whole folder over a file the engine may not need would make
+        // an otherwise playable install unimportable.
+        val plan = ready(
+            FolderImport.plan("th06", th06Folder, unreadable = setOf("紅魔郷ED.DAT"))
+        ).plan
+        assertEquals(7, plan.size)
+    }
+
+    @Test
+    fun `th07 needs its archive and font but not its music`() {
+        val plan = ready(FolderImport.plan("th07", listOf("th07.dat", "msgothic.ttc"))).plan
+        assertEquals(listOf("game", "font"), plan.map { it.role })
+        assertFalse(plan.any { it.role == ImportSteps.STEP_MUSIC })
+    }
+
+    @Test
+    fun `th07 music is picked up when it is there`() {
+        val plan = ready(FolderImport.plan("th07", listOf("th07.dat", "msgothic.ttc", "thbgm.dat"))).plan
+        assertEquals(listOf("game", "font", "music"), plan.map { it.role })
+    }
+
+    @Test
+    fun `a th07 folder without the font says which file to add`() {
+        val reason = rejection(FolderImport.plan("th07", listOf("th07.dat")))
+        assertTrue(reason, reason.contains("msgothic.ttc"))
+        assertTrue(reason, reason.contains("fonts folder"))
+    }
+
+    @Test
+    fun `a th07 folder without the game archive names th07 dat`() {
+        val reason = rejection(FolderImport.plan("th07", listOf("msgothic.ttc", "thbgm.dat")))
+        assertTrue(reason, reason.contains("th07.dat"))
+    }
+
+    @Test
+    fun `an empty or unreadable folder is refused`() {
+        assertTrue(rejection(FolderImport.plan("th06", emptyList())).contains("folder"))
+        assertTrue(rejection(FolderImport.plan("th07", emptyList())).contains("folder"))
+    }
+
+    @Test
+    fun `an unknown title is inert`() {
+        assertTrue(FolderImport.plan("th08", listOf("th08.dat")) is FolderImport.Result.Rejection)
+    }
+}

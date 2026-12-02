@@ -1,0 +1,96 @@
+package org.touhou.android
+
+/**
+ * What a folder selection has to contain, and what to say when it does not.
+ *
+ * The launcher asks for one folder instead of a sequence of individual files:
+ * a real install already has everything in one place, and asking for six
+ * archives one at a time was friction with no benefit. Only the files the engine
+ * cannot start without are required — music is picked up when it is present and
+ * never blocks Play, because the engine runs silently without it.
+ *
+ * Kept free of Android types so the rules can be unit-tested on the JVM. The
+ * copy itself, and the archive-integrity check, live in [FolderGameImporter].
+ */
+internal object FolderImport {
+
+    /** One file the importer will copy, and where it goes. */
+    data class Plan(
+        /** Role key: TH06 CM/ED/IN/MD/ST/TL, or TH07 `game`/`font`/`music`. */
+        val role: String,
+        /** File name inside the folder. */
+        val sourceName: String,
+        /** Name to write in the game directory. */
+        val targetName: String
+    )
+
+    /** Outcome of inspecting a folder: what to copy, or why it cannot be used. */
+    sealed class Result {
+        data class Ready(val plan: List<Plan>) : Result()
+        data class Rejection(val reason: String) : Result()
+    }
+
+    /**
+     * Builds the copy plan for [gameId] from the names present in the folder.
+     *
+     * [unreadable] names `.dat` files the caller found not to be readable PBG3
+     * archives. They are still counted by name — the name is what the engine
+     * matches — but a folder made only of such files is refused with a message
+     * naming them, instead of installing something the engine cannot open.
+     */
+    fun plan(gameId: String, names: List<String>, unreadable: Set<String> = emptySet()): Result =
+        when (gameId) {
+            "th06" -> th06Plan(names, unreadable)
+            "th07" -> th07Plan(names)
+            else -> Result.Rejection("$gameId is not an importable title.")
+        }
+
+    private fun th06Plan(names: List<String>, unreadable: Set<String>): Result {
+        // Th06ImportRules already resolves exactly one file per role, prefers a
+        // primary archive over a TOLOL_* mirror, and refuses a role two files
+        // claim. Reusing it keeps the import and the launch gate from disagreeing
+        // about what is installed.
+        val resolved = Th06ImportRules.requiredArchiveSet(names)
+            ?: return Result.Rejection(
+                Th06ImportRules.describeProblem(names) +
+                    " Pick the folder that holds your TH06 install."
+            )
+
+        // Names line up but the bytes do not: refuse rather than install
+        // something the engine will fail to open with no explanation.
+        val broken = resolved.filter { it in unreadable }
+        if (broken.size == resolved.size) {
+            return Result.Rejection(
+                "None of the archive files here can be read as TH06 archives " +
+                    "(${broken.joinToString(", ")}). Check that the copy is complete."
+            )
+        }
+
+        val plan = resolved.map { name -> Plan(Th06ImportRules.roleOf(name).orEmpty(), name, name) }
+        return Result.Ready(plan + optionalMusic(names, Th06ImportRules::isMusicArchive))
+    }
+
+    private fun th07Plan(names: List<String>): Result {
+        val game = names.firstOrNull { it.equals(Th07ImportRules.gameFile, ignoreCase = true) }
+            ?: return Result.Rejection(
+                "This folder has no ${Th07ImportRules.gameFile}. Pick the folder that contains your TH07 game files."
+            )
+        val font = names.firstOrNull { Th07ImportRules.isFontFile(it) }
+            ?: return Result.Rejection(
+                "This folder has no ${Th07ImportRules.fontFile}, the MS Gothic font the engine needs for " +
+                    "its menu text. It is in your Windows fonts folder; copy it next to th07.dat and retry."
+            )
+        val plan = mutableListOf(Plan("game", game, game), Plan(ImportSteps.STEP_FONT, font, font))
+        return Result.Ready(plan + optionalMusic(names, Th07ImportRules::isMusicFile))
+    }
+
+    /**
+     * The music file, when the folder has one. Music is optional: the engine runs
+     * silently without it, so its absence is never a rejection. Sorted so a folder
+     * with two spellings of the same file still produces the same plan.
+     */
+    private fun optionalMusic(names: List<String>, matches: (String) -> Boolean): List<Plan> {
+        val music = names.sorted().firstOrNull(matches) ?: return emptyList()
+        return listOf(Plan(ImportSteps.STEP_MUSIC, music, music))
+    }
+}

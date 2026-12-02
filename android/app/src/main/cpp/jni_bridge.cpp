@@ -1,4 +1,5 @@
 #include "pbg3_validator.hpp"
+#include "th06_android_storage_extra.hpp"
 #include "pbg4_validator.hpp"
 #include <string>
 #include <jni.h>
@@ -8,6 +9,7 @@
 #include <unistd.h>
 #include <cstdint>
 #include <limits>
+#include <vector>
 
 extern "C" JNIEXPORT jboolean JNICALL
 Java_org_touhou_android_Pbg3Native_hasVersionEntry(JNIEnv* env, jobject, jstring path) {
@@ -32,6 +34,49 @@ Java_org_touhou_android_Pbg3Native_hasVersionEntry(JNIEnv* env, jobject, jstring
         static_cast<const std::uint8_t*>(mapping),length,"ver0102.dat");
     munmap(mapping,length);
     return valid ? JNI_TRUE : JNI_FALSE;
+}
+
+// Reads a PBG3 archive's index and returns the entry names, so the importer can
+// tell which role an archive fills from its contents instead of from its file
+// name. A real install has files called th06c_CM.DAT, 紅魔郷IN.DAT and TOLOL_TL.DAT;
+// trusting the name means a mis-named copy is refused, and a rename silently
+// shifts which archive a role loads. Returns an empty array when the file is not
+// a readable PBG3 archive (or is larger than the bounded read).
+extern "C" JNIEXPORT jobjectArray JNICALL
+Java_org_touhou_android_Pbg3Native_indexEntryNames(JNIEnv* env, jobject, jstring path) {
+    jclass stringClass = env->FindClass("java/lang/String");
+    jobjectArray empty = env->NewObjectArray(0, stringClass, nullptr);
+    if (path == nullptr) return empty;
+    const char* utf = env->GetStringUTFChars(path, nullptr);
+    if (utf == nullptr) return empty;
+    const int fd = open(utf, O_RDONLY | O_CLOEXEC);
+    env->ReleaseStringUTFChars(path, utf);
+    if (fd < 0) return empty;
+    struct stat info{};
+    if (fstat(fd, &info) != 0 || info.st_size <= 0 ||
+        static_cast<std::uint64_t>(info.st_size) > 512ULL * 1024ULL * 1024ULL ||
+        static_cast<std::uint64_t>(info.st_size) > std::numeric_limits<std::size_t>::max()) {
+        close(fd);
+        return empty;
+    }
+    const auto length = static_cast<std::size_t>(info.st_size);
+    void* mapping = mmap(nullptr, length, PROT_READ, MAP_PRIVATE, fd, 0);
+    close(fd);
+    if (mapping == MAP_FAILED) return empty;
+
+    std::vector<th06::importcheck::ArchiveEntry> entries;
+    const bool parsed = th06::importcheck::read_archive_entries(
+        static_cast<const std::uint8_t*>(mapping), length, entries);
+    munmap(mapping, length);
+    if (!parsed) return empty;
+
+    jobjectArray names = env->NewObjectArray(static_cast<jsize>(entries.size()), stringClass, nullptr);
+    for (std::size_t i = 0; i < entries.size(); ++i) {
+        jstring name = env->NewStringUTF(entries[i].name.c_str());
+        env->SetObjectArrayElement(names, static_cast<jsize>(i), name);
+        env->DeleteLocalRef(name);
+    }
+    return names;
 }
 
 extern "C" JNIEXPORT jboolean JNICALL
@@ -84,6 +129,16 @@ Java_org_touhou_android_Th06Native_setStoragePaths(JNIEnv* env, jobject, jstring
         }
     }
     th06_android_storage_set_paths(data.c_str(), save.c_str());
+}
+
+// The engine's own fatal message for this launch, or an empty string.
+// Declared in org.touhou.android.Th06Native. Covers the failures that are not a
+// missing file -- no usable GL context, a corrupt config, the font failing to
+// open -- which otherwise close the activity with nothing on screen.
+extern "C" JNIEXPORT jstring JNICALL
+Java_org_touhou_android_Th06Native_lastFatalMessage(JNIEnv* env, jobject) {
+    const char* message = th06_android_fatal_message();
+    return env->NewStringUTF(message != nullptr ? message : "");
 }
 
 // The first required game file that failed to open, or an empty string.

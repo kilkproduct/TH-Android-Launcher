@@ -109,6 +109,92 @@ endif()
 file(WRITE "${_th06_ttf_cmake}" "${_th06_ttf_patched}")
 add_subdirectory("${TH06_SDL2_TTF_PATCHED}" "${CMAKE_CURRENT_BINARY_DIR}/th06-sdl2-ttf" EXCLUDE_FROM_ALL)
 
+# ------------------------------------------------------- storage-adapter bypass
+# Two places in the engine open files with a bare relative path, which the
+# storage adapter cannot intercept because they never reach FileSystem:
+#
+#   * TextHelper::CreateTextBuffer() calls TTF_OpenFont("msgothic.ttc"). On
+#     Android the process working directory is "/", so the font is never found,
+#     the redistributable fallback is not shipped either, and the engine calls
+#     Fatal() and returns from main() -- the app closes with no game visible.
+#   * SoundPlayer::LoadWav() uses SDL_RWFromFile(path) for bgm/th06_*.wav.
+#
+# Rewrite both to ask the adapter where the file lives. Do not edit the pinned
+# submodule: this is a checked configure-time source patch, like the TH07 LZSS
+# and GameErrorContext ones, and configuration fails if either anchor moves.
+set(TH06_TEXT_HELPER_SOURCE "${TH06_ROOT}/src/TextHelper.cpp")
+file(READ "${TH06_TEXT_HELPER_SOURCE}" TH06_TEXT_HELPER_TEXT)
+set(TH06_FONT_ANCHOR "TTF_OpenFont(TH_PRIMARY_FONT_FILENAME, 10)")
+string(FIND "${TH06_TEXT_HELPER_TEXT}" "${TH06_FONT_ANCHOR}" TH06_FONT_OFFSET)
+if(TH06_FONT_OFFSET EQUAL -1)
+    message(FATAL_ERROR "Pinned TH06 TextHelper font load changed; review the Android font path patch")
+endif()
+# .c_str() because TTF_OpenFont takes a const char* while the adapter returns a
+# std::string (it has to build the resolved name).
+string(REPLACE "TTF_OpenFont(TH_PRIMARY_FONT_FILENAME, 10)"
+    "TTF_OpenFont(FileSystem::ResolveDataPath(TH_PRIMARY_FONT_FILENAME).c_str(), 10)"
+    TH06_TEXT_HELPER_ANDROID "${TH06_TEXT_HELPER_TEXT}")
+string(REPLACE "TTF_OpenFont(TH_FALLBACK_FONT_FILENAME, 10)"
+    "TTF_OpenFont(FileSystem::ResolveDataPath(TH_FALLBACK_FONT_FILENAME).c_str(), 10)"
+    TH06_TEXT_HELPER_ANDROID "${TH06_TEXT_HELPER_ANDROID}")
+set(TH06_HELPER_INCLUDE_ANCHOR "#include \"TextHelper.hpp\"")
+string(FIND "${TH06_TEXT_HELPER_ANDROID}" "${TH06_HELPER_INCLUDE_ANCHOR}" TH06_HELPER_INCLUDE_OFFSET)
+if(TH06_HELPER_INCLUDE_OFFSET EQUAL -1)
+    message(FATAL_ERROR "Pinned TH06 TextHelper include block changed")
+endif()
+string(REPLACE "${TH06_HELPER_INCLUDE_ANCHOR}" "${TH06_HELPER_INCLUDE_ANCHOR}
+#include \"FileSystem.hpp\"
+#include \"th06_android_storage_extra.hpp\"" TH06_TEXT_HELPER_ANDROID "${TH06_TEXT_HELPER_ANDROID}")
+set(TH06_TEXT_HELPER_COPY "${CMAKE_CURRENT_BINARY_DIR}/th06-text-helper-android.cpp")
+file(WRITE "${TH06_TEXT_HELPER_COPY}" "${TH06_TEXT_HELPER_ANDROID}")
+
+set(TH06_SOUND_SOURCE "${TH06_ROOT}/src/SoundPlayer.cpp")
+file(READ "${TH06_SOUND_SOURCE}" TH06_SOUND_TEXT)
+set(TH06_WAV_ANCHOR "fileStream = SDL_RWFromFile(path, \"r\");")
+string(FIND "${TH06_SOUND_TEXT}" "${TH06_WAV_ANCHOR}" TH06_WAV_OFFSET)
+if(TH06_WAV_OFFSET EQUAL -1)
+    message(FATAL_ERROR "Pinned TH06 wave load changed; review the Android audio path patch")
+endif()
+string(REPLACE "${TH06_WAV_ANCHOR}"
+    "fileStream = SDL_RWFromFile(FileSystem::ResolveDataPath(path).c_str(), \"r\");"
+    TH06_SOUND_ANDROID "${TH06_SOUND_TEXT}")
+set(TH06_SOUND_INCLUDE_ANCHOR "#include \"SoundPlayer.hpp\"")
+string(FIND "${TH06_SOUND_ANDROID}" "${TH06_SOUND_INCLUDE_ANCHOR}" TH06_SOUND_INCLUDE_OFFSET)
+if(TH06_SOUND_INCLUDE_OFFSET EQUAL -1)
+    message(FATAL_ERROR "Pinned TH06 SoundPlayer include block changed")
+endif()
+string(REPLACE "${TH06_SOUND_INCLUDE_ANCHOR}" "${TH06_SOUND_INCLUDE_ANCHOR}
+#include \"th06_android_storage_extra.hpp\"" TH06_SOUND_ANDROID "${TH06_SOUND_ANDROID}")
+set(TH06_SOUND_COPY "${CMAKE_CURRENT_BINARY_DIR}/th06-sound-player-android.cpp")
+file(WRITE "${TH06_SOUND_COPY}" "${TH06_SOUND_ANDROID}")
+
+# --------------------------------------------------- GameErrorContext::Fatal()
+# Fatal() is how every unrecoverable startup failure ends: a missing archive, no
+# usable GL context, the font failing to open. Upstream writes the message to
+# log.txt and main() returns, so on Android the activity simply closes and the
+# player is left with no explanation. Record the message so the launcher can show
+# it. Keep this a separate copy rather than editing the pinned submodule.
+set(TH06_ERROR_SOURCE "${TH06_ROOT}/src/GameErrorContext.cpp")
+file(READ "${TH06_ERROR_SOURCE}" TH06_ERROR_TEXT)
+# The va_start/vsnprintf preamble is shared with Log(), so anchor on the tail.
+set(TH06_ERROR_ANCHOR "    va_end(args);\n\n    this->m_ShowMessageBox = true;")
+string(FIND "${TH06_ERROR_TEXT}" "${TH06_ERROR_ANCHOR}" TH06_ERROR_OFFSET)
+if(TH06_ERROR_OFFSET EQUAL -1)
+    message(FATAL_ERROR "Pinned TH06 GameErrorContext::Fatal changed; review the Android failure-report patch")
+endif()
+string(REPLACE "${TH06_ERROR_ANCHOR}"
+    "    va_end(args);\n\n    th06_android_record_fatal(tmpBuffer);\n\n    this->m_ShowMessageBox = true;"
+    TH06_ERROR_ANDROID "${TH06_ERROR_TEXT}")
+set(TH06_ERROR_INCLUDE_ANCHOR "#include \"GameErrorContext.hpp\"")
+string(FIND "${TH06_ERROR_ANDROID}" "${TH06_ERROR_INCLUDE_ANCHOR}" TH06_ERROR_INCLUDE_OFFSET)
+if(TH06_ERROR_INCLUDE_OFFSET EQUAL -1)
+    message(FATAL_ERROR "Pinned TH06 GameErrorContext include block changed")
+endif()
+string(REPLACE "${TH06_ERROR_INCLUDE_ANCHOR}" "${TH06_ERROR_INCLUDE_ANCHOR}
+#include \"th06_android_storage_extra.hpp\"" TH06_ERROR_ANDROID "${TH06_ERROR_ANDROID}")
+set(TH06_ERROR_COPY "${CMAKE_CURRENT_BINARY_DIR}/th06-game-error-context-android.cpp")
+file(WRITE "${TH06_ERROR_COPY}" "${TH06_ERROR_ANDROID}")
+
 # ------------------------------------------------------------------- Embeds.hpp
 # premake5 embeds the fixed-function shaders; Android builds do not run premake,
 # so generate the same header (as `static char`, which createShader expects).
@@ -142,7 +228,7 @@ set(TH06_SOURCES
     "${TH06_ROOT}/src/Ending.cpp"
     "${TH06_ROOT}/src/EnemyEclInstr.cpp"
     "${TH06_ROOT}/src/EnemyManager.cpp"
-    "${TH06_ROOT}/src/GameErrorContext.cpp"
+    "${TH06_ERROR_COPY}"
     "${TH06_ROOT}/src/GameManager.cpp"
     "${TH06_ROOT}/src/GameWindow.cpp"
     "${TH06_ROOT}/src/Gui.cpp"
@@ -155,10 +241,10 @@ set(TH06_SOURCES
     "${TH06_ROOT}/src/ResultScreen.cpp"
     "${TH06_ROOT}/src/Rng.cpp"
     "${TH06_ROOT}/src/ScreenEffect.cpp"
-    "${TH06_ROOT}/src/SoundPlayer.cpp"
+    "${TH06_SOUND_COPY}"
     "${TH06_ROOT}/src/Stage.cpp"
     "${TH06_ROOT}/src/Supervisor.cpp"
-    "${TH06_ROOT}/src/TextHelper.cpp"
+    "${TH06_TEXT_HELPER_COPY}"
     "${TH06_ROOT}/src/ZunMath.cpp"
     "${TH06_ROOT}/src/utils.cpp"
     "${TH06_ROOT}/src/ZunTimer.cpp"

@@ -26,6 +26,7 @@
 #include <vector>
 
 #include "pbg3/Pbg3Archive.hpp"
+#include "th06_android_storage_extra.hpp"
 #include "utils.hpp"
 
 u32 g_LastFileSize;
@@ -151,6 +152,17 @@ void IndexDataRoot()
 // with the requested stem. Ties are deliberately not resolved: two candidates
 // for one role (a real archive plus a TOLOL mirror) means the install is
 // ambiguous, and guessing could open the wrong archive.
+std::string ResolveDataFileName(const char *relative);
+
+// Same lookup, but rebuilds the index first. The cache is only invalidated when
+// the data root changes, so without this a file that appears after the first
+// lookup (a translation installed while the app runs, or a test that writes its
+// fixtures in stages) can never be found.
+void InvalidateDataIndex()
+{
+    g_indexedRoot.clear();
+}
+
 std::string ResolveDataFileName(const char *relative)
 {
     if (relative == nullptr || relative[0] == '\0')
@@ -299,13 +311,81 @@ void ReportMissing(const char *kind, const char *requested, const std::string &r
 }
 } // namespace
 
-// Called from the JNI layer before the engine's main() runs. Visibility default
-// is required because the JNI bridge lives in libth06_validation.so, not here.
+// Absolute path of a read-only game file, for the few engine call sites that
+// open a file directly instead of going through FopenUTF8/OpenPath (the TTF font
+// and the WAV header). Without this they pass a bare relative name, which on
+// Android resolves against "/" and always fails -- the font failure aborts
+// startup, which is what made Play look like it simply closed the app.
+//
+// The result is the resolved on-disk spelling, so an install whose font is named
+// MSGOTHIC.TTC still loads. An empty string means no data root is configured; the
+// caller then fails the same way it would have before, with the missing file
+// reported through the usual channel.
+std::string FileSystem::ResolveDataPath(const char *filepath)
+{
+    if (filepath == nullptr || filepath[0] == '\0' || g_dataRoot.empty())
+    {
+        return {};
+    }
+    const std::filesystem::path requested(filepath);
+    if (requested.is_absolute() || HasParentTraversal(requested))
+    {
+        return {};
+    }
+    if (requested.has_parent_path())
+    {
+        // A path with directories (bgm/th06_01.wav) is not part of the archive
+        // index; resolve it directly under the data root.
+        return (g_dataRoot / requested).lexically_normal().string();
+    }
+    return (g_dataRoot / ResolveDataFileName(filepath)).lexically_normal().string();
+}
+
+// Visibility default is required because the entry points below are called from
+// libth06_validation.so (the JNI bridge), not from this library.
 #if defined(__GNUC__)
 #define TH06_EXPORT __attribute__((visibility("default")))
 #else
 #define TH06_EXPORT
 #endif
+
+// The engine's first fatal message for this launch.
+//
+// A missing archive is now recorded with its name, but startup can also fail for
+// reasons that are not a file: no usable GL context, a corrupt config, the font
+// failing to load. Those all end in GameErrorContext::Fatal, which upstream only
+// writes to a log file nobody on Android can read, and then returns from main()
+// so the activity simply closes. Keeping the message lets the launcher say what
+// happened instead of leaving the player with a window that vanished.
+static char g_fatalMessage[512];
+
+extern "C" TH06_EXPORT const char *th06_android_fatal_message(void)
+{
+    return g_fatalMessage;
+}
+
+extern "C" TH06_EXPORT void th06_android_record_fatal(const char *message)
+{
+    if (g_fatalMessage[0] != '\0' || message == nullptr)
+    {
+        // Only the first failure is kept: later ones are consequences of it.
+        return;
+    }
+    // Engine messages are multi-line and often only meaningful next to the path
+    // they tried. Keep the first line, trimmed, so the launcher can show one
+    // sentence rather than a stack of diagnostics.
+    std::size_t length = 0;
+    while (message[length] != '\0' && message[length] != '\n' && length + 1 < sizeof(g_fatalMessage))
+    {
+        g_fatalMessage[length] = message[length];
+        ++length;
+    }
+    while (length > 0 && (g_fatalMessage[length - 1] == '\r' || g_fatalMessage[length - 1] == ' '))
+    {
+        --length;
+    }
+    g_fatalMessage[length] = '\0';
+}
 
 // Returns the first required file that failed to open since the last reset, or
 // an empty string. Consumed once so a later successful launch is not blamed for
@@ -322,6 +402,7 @@ extern "C" TH06_EXPORT void th06_android_storage_set_paths(const char *dataRoot,
     g_dataIndex.clear();
     g_indexedRoot.clear();
     g_requiredFailure[0] = '\0';
+    g_fatalMessage[0] = '\0';
     if (!g_saveRoot.empty())
     {
         std::error_code ignored;
@@ -339,6 +420,8 @@ FILE *FileSystem::FopenUTF8(const char *filepath, const char *mode)
     // answers a request for 紅魔郷IN.DAT. Writes are never remapped.
     const std::string dataName = writing ? std::string() : ResolveDataFileName(filepath);
     const std::filesystem::path resolved = writing ? Resolve(g_saveRoot, filepath) : Resolve(g_dataRoot, dataName.c_str());
+    // Kept for the failure message, which must name the path actually tried.
+    std::filesystem::path resolvedForReport = resolved;
     if (resolved.empty())
     {
         ReportMissing(writing ? "write path" : "file", filepath, {});
@@ -350,9 +433,23 @@ FILE *FileSystem::FopenUTF8(const char *filepath, const char *mode)
         std::filesystem::create_directories(resolved.parent_path(), ignored);
     }
     FILE *handle = std::fopen(resolved.string().c_str(), mode);
+    if (handle == nullptr && !writing)
+    {
+        // The index may predate the file: a translation installed while this
+        // process is alive, or a copy that finished after the first lookup. Rescan
+        // once and retry, so a stale index cannot masquerade as a missing archive.
+        InvalidateDataIndex();
+        const std::filesystem::path retried =
+            Resolve(g_dataRoot, ResolveDataFileName(filepath).c_str());
+        if (!retried.empty())
+        {
+            handle = std::fopen(retried.string().c_str(), mode);
+            resolvedForReport = retried;
+        }
+    }
     if (handle == nullptr)
     {
-        ReportMissing(writing ? "write path" : "file", filepath, resolved.string());
+        ReportMissing(writing ? "write path" : "file", filepath, resolvedForReport.string());
         if (!writing && IsRequiredResource(filepath))
         {
             RecordRequiredFailure(filepath);

@@ -17,8 +17,11 @@ GfxInterface *g_GfxBackend = nullptr;
 
 #include "pbg3_test_fixture.hpp"
 #include "pbg3/Pbg3Archive.hpp"
+#include "th06_android_storage_extra.hpp"
 
 extern "C" void th06_android_storage_set_paths(const char*, const char*);
+extern "C" void th06_android_record_fatal(const char*);
+extern "C" const char* th06_android_fatal_message(void);
 extern Pbg3Archive **g_Pbg3Archives;
 extern u32 g_LastFileSize;
 extern "C" const char *th06_android_storage_failure(void);
@@ -59,6 +62,38 @@ int main() {
     std::filesystem::create_directories(dataRoot);
     std::filesystem::create_directories(saveRoot);
     th06_android_storage_set_paths(dataRoot.c_str(), saveRoot.c_str());
+
+    // 3b. The font and the WAV header are opened directly, not through the file
+    //     abstraction, so they need an absolute path. A bare relative name here
+    //     is what made the font fail to load, which aborts startup before any
+    //     frame is drawn: the app appeared to close when Play was pressed.
+    {
+        const std::string font = "MSGOTHIC.TTC";
+        {
+            std::FILE* handle = std::fopen((dataRoot + "/" + font).c_str(), "wb");
+            check(handle != nullptr, "test font file created");
+            if (handle != nullptr) {
+                std::fputs("font-bytes", handle);
+                std::fclose(handle);
+            }
+        }
+        const std::string resolved = FileSystem::ResolveDataPath("msgothic.ttc");
+        check(!resolved.empty(), "font path resolves instead of staying relative");
+        check(resolved.front() == '/', "font path is absolute");
+        check(resolved.find(dataRoot) == 0, "font path is inside the imported data root");
+        check(resolved.find(font) != std::string::npos,
+              "font path uses the name present on disk");
+        check(std::fopen(resolved.c_str(), "rb") != nullptr, "resolved font path opens");
+
+        // The WAV is loaded with a directory component, so it resolves directly
+        // under the data root rather than through the archive-name index.
+        const std::string wav = FileSystem::ResolveDataPath("bgm/th06_01.wav");
+        check(wav.find(dataRoot) == 0 && wav.find("bgm/th06_01.wav") != std::string::npos,
+              "wav path resolves under the data root");
+        check(FileSystem::ResolveDataPath("../escape.ttf").empty(), "font path traversal refused");
+        check(FileSystem::ResolveDataPath("/etc/passwd").empty(), "absolute font path refused");
+    }
+
 
     // Build a real PBG3 archive: header (padded to a byte boundary, then to the
     // table offset), then the entry table at that exact byte offset.
@@ -185,6 +220,24 @@ int main() {
         check(FileSystem::OpenPath("bgm/th06_01.mid", 0) == nullptr, "missing midi opens as absent");
         check(std::strlen(th06_android_storage_failure()) == 0,
               "missing music is not treated as a startup failure");
+    }
+
+    // 3c. A failure that is not a missing file still has to reach the screen.
+    //     The engine reports those through GameErrorContext::Fatal, which upstream
+    //     only writes to log.txt before main() returns and the activity closes.
+    {
+        th06_android_storage_set_paths(dataRoot.c_str(), saveRoot.c_str());
+        check(std::string(th06_android_fatal_message()).empty(), "no fatal message before a failure");
+        th06_android_record_fatal("error : \u30c7\u30fc\u30bf\u30d5\u30a1\u30a4\u30eb\u304c\u5b58\u5728\u3057\u307e\u305b\u3093\r\nsecond line\n");
+        const std::string first = th06_android_fatal_message();
+        check(!first.empty(), "fatal message is recorded");
+        check(first.find('\n') == std::string::npos, "only the first line is kept");
+        check(first.find('\r') == std::string::npos, "trailing carriage return is trimmed");
+        th06_android_record_fatal("a later, less useful message");
+        check(std::string(th06_android_fatal_message()) == first, "the first message wins");
+        // A fresh launch must not inherit the previous launch's failure.
+        th06_android_storage_set_paths(dataRoot.c_str(), saveRoot.c_str());
+        check(std::string(th06_android_fatal_message()).empty(), "a new launch clears the message");
     }
 
     // 4. Traversal and absolute paths are refused.

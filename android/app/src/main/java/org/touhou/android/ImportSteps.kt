@@ -1,88 +1,18 @@
 package org.touhou.android
 
 /**
- * What the launcher asks the player to select, and in what order.
+ * The role each installed file fills, and whether a title can start.
  *
- * Kept free of Android types so the sequence can be unit-tested on the JVM: the
- * rules themselves are the thing most likely to be wrong (asking for music
- * before the game, re-asking for something already installed, treating a partial
- * selection as an error).
+ * Kept free of Android types so the rules can be unit-tested on the JVM. This is
+ * what the folder picker and the launcher's installed-check share: the folder
+ * import decides what to copy, and [GameRegistry] decides whether what is there
+ * is enough to launch.
  */
 internal object ImportSteps {
 
     const val STEP_ARCHIVES = "archives"
     const val STEP_MUSIC = "music"
     const val STEP_FONT = "font"
-
-    /** One thing the launcher asks the player to select. */
-    data class Step(
-        /** Stable key, persisted so a rotation does not lose the step. */
-        val key: String,
-        /** Shown to the player above the picker. */
-        val prompt: String,
-        /** True when the step accepts several files in one selection. */
-        val multiple: Boolean
-    )
-
-    /**
-     * Steps still outstanding for a title, given what is already installed.
-     * A completed step is never asked for again, so an interrupted import resumes
-     * instead of restarting, and re-running it fills only the gaps.
-     */
-    fun pending(gameId: String, installed: List<String>): List<Step> = when (gameId) {
-        "th06" -> buildList {
-            val missing = Th06ImportRules.missingRoles(installed)
-            if (missing.isNotEmpty()) {
-                add(
-                    Step(
-                        STEP_ARCHIVES,
-                        "Select your game's archive files. Still needed: ${missing.joinToString(", ")}. " +
-                            "You can select several at once, or one at a time.",
-                        multiple = true
-                    )
-                )
-            }
-            if (installed.none { Th06ImportRules.isMusicArchive(it) }) {
-                add(
-                    Step(
-                        STEP_MUSIC,
-                        "Select thbgm.dat for the background music. It ships beside the game " +
-                            "executable, not inside the archives.",
-                        multiple = false
-                    )
-                )
-            }
-        }
-        "th07" -> when {
-            installed.none { Th07ImportRules.matchingName(installed, Th07ImportRules.gameFile) != null } ->
-                listOf(
-                    Step(
-                        STEP_ARCHIVES,
-                        "Select th07.dat. You can include the font file in the same selection.",
-                        multiple = true
-                    )
-                )
-            installed.none { Th07ImportRules.matchingName(installed, Th07ImportRules.fontFile) != null } ->
-                listOf(
-                    Step(
-                        STEP_FONT,
-                        "Select ${Th07ImportRules.fontFile}, the MS Gothic font the engine needs for " +
-                            "menu text. It is in your Windows fonts folder.",
-                        multiple = false
-                    )
-                )
-            installed.none { Th07ImportRules.isMusicFile(it) } ->
-                listOf(
-                    Step(
-                        STEP_MUSIC,
-                        "Select ${Th07ImportRules.musicFile} for the background music.",
-                        multiple = false
-                    )
-                )
-            else -> emptyList()
-        }
-        else -> emptyList()
-    }
 
     /**
      * Whether the title can start with exactly these files.

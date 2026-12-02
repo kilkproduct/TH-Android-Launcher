@@ -18,4 +18,12 @@ internal object Th06Native {
      * the activity with no explanation on screen.
      */
     external fun lastLaunchFailure(): String
+
+    /**
+     * The engine's own fatal message for this launch, or an empty string. Covers
+     * failures that are not a missing file — no usable GL context, a corrupt
+     * config, the font failing to open — which would otherwise close the activity
+     * with nothing on screen to explain why.
+     */
+    external fun lastFatalMessage(): String
 }

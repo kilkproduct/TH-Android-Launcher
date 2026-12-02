@@ -29,30 +29,33 @@ class Th06GameActivity : SDLActivity() {
 
     /**
      * The engine returns from `main()` when it cannot start — a missing archive,
-     * a corrupt config, or no usable GL context — and SDLActivity then finishes
-     * this activity. To the player that is "Play just closes".
+     * a corrupt config, no usable GL context, the font failing to open — and
+     * SDLActivity then finishes this activity. To the player that is "Play just
+     * closes".
      *
-     * The storage adapter records exactly which required file failed, so the
-     * launcher can say so instead of leaving an unexplained exit. Music and sound
-     * effects never set that flag: they are optional, so their absence must not
-     * be reported as a failure to start.
+     * Two sources of truth are checked, in order of specificity:
+     *  - the storage adapter knows exactly which required file failed to open;
+     *  - the engine's own Fatal() message explains everything else.
+     * Music and sound effects never set either, because they are optional: their
+     * absence must not be reported as a failure to start.
      */
     override fun onDestroy() {
         super.onDestroy()
         val missing = runCatching { Th06Native.lastLaunchFailure() }.getOrDefault("")
-        if (missing.isEmpty()) return
+        // The engine never returns from a healthy session, so anything recorded
+        // here happened on the way in.
+        val fatal = runCatching { Th06Native.lastFatalMessage() }.getOrDefault("")
+        if (missing.isEmpty() && fatal.isEmpty()) return
+        val reason = when {
+            missing.isNotEmpty() -> "The engine needed $missing but could not open it. Re-import that file."
+            else -> "The engine could not start. It reported: $fatal"
+        }
         startActivity(
             Intent(this, MainActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                .putExtra(MainActivity.EXTRA_LAUNCH_FAILURE_TITLE, "Embodiment of Scarlet Devil")
-                .putExtra(MainActivity.EXTRA_LAUNCH_FAILURE_REASON, describe(missing))
+                .putExtra(MainActivity.EXTRA_LAUNCH_FAILURE_TITLE, "TH06")
+                .putExtra(MainActivity.EXTRA_LAUNCH_FAILURE_REASON, reason)
                 .putExtra(MainActivity.EXTRA_LAUNCH_FAILURE_LOG, File(saveRoot, "log.txt").absolutePath)
         )
     }
-
-    // The adapter only records archives the engine cannot start without, so the
-    // message never has to hedge about music: a missing thbgm.dat is not a
-    // failure and cannot reach here.
-    private fun describe(missing: String): String =
-        "The engine needed $missing but could not open it. Re-import that file."
 }
