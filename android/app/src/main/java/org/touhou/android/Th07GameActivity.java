@@ -82,8 +82,9 @@ public final class Th07GameActivity extends SDLActivity {
 
         Intent intent = new Intent(this, MainActivity.class)
                 .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                .putExtra(MainActivity.EXTRA_LAUNCH_FAILURE_TITLE, "Perfect Cherry Blossom")
-                .putExtra(MainActivity.EXTRA_LAUNCH_FAILURE_REASON, failure);
+                .putExtra(MainActivity.EXTRA_LAUNCH_FAILURE_TITLE, "TH07")
+                .putExtra(MainActivity.EXTRA_LAUNCH_FAILURE_REASON,
+                        "The engine could not start. It reported: " + failure);
         startActivity(intent);
     }
 

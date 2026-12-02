@@ -154,10 +154,13 @@ class MainActivity : ComponentActivity() {
      */
     private fun showLaunchFailure(intent: Intent?) {
         val title = intent?.getStringExtra(EXTRA_LAUNCH_FAILURE_TITLE) ?: return
-        val reason = intent.getStringExtra(EXTRA_LAUNCH_FAILURE_REASON).orEmpty()
+        // The reason may already end in a full stop; joining it without one would
+        // read as a typo on the only screen that explains the failure.
+        val reason = intent.getStringExtra(EXTRA_LAUNCH_FAILURE_REASON).orEmpty().trim()
         val log = intent.getStringExtra(EXTRA_LAUNCH_FAILURE_LOG)
-        announcement = "${title} could not start: $reason" +
+        announcement = "$title could not start. $reason" +
             if (log != null) " (log: $log)" else ""
+        // Consume it, so a rotation does not replay a failure that is over.
         intent.removeExtra(EXTRA_LAUNCH_FAILURE_TITLE)
     }
 
