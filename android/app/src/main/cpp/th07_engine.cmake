@@ -8,8 +8,52 @@ if(NOT EXISTS "${TH07_ROOT}/src/main.cpp")
 endif()
 
 # Shared pinned-SDL3 configuration (SDL, SDL_image, SDL_ttf) for all engines.
-include(${CMAKE_CURRENT_LIST_DIR}/sdl3_build.cmake)
 
+set(TH07_SOURCES
+    "${TH07_ROOT}/src/AnmManager.cpp"
+    "${TH07_ROOT}/src/AnmVm.cpp"
+    "${TH07_ROOT}/src/AsciiManager.cpp"
+    "${TH07_ROOT}/src/BombData.cpp"
+    "${TH07_ROOT}/src/BulletManager.cpp"
+    "${TH07_ROOT}/src/Chain.cpp"
+    "${TH07_ROOT}/src/Controller.cpp"
+    "${TH07_ROOT}/src/EclManager.cpp"
+    "${TH07_ROOT}/src/EffectManager.cpp"
+    "${TH07_ROOT}/src/Ending.cpp"
+    "${TH07_ROOT}/src/EnemyEclInstr.cpp"
+    "${TH07_ROOT}/src/EnemyManager.cpp"
+    "${TH07_ROOT}/src/GameManager.cpp"
+    "${TH07_ROOT}/src/GameWindow.cpp"
+    "${TH07_ROOT}/src/Gui.cpp"
+    "${TH07_ROOT}/src/ItemManager.cpp"
+    "${TH07_ROOT}/src/MainMenu.cpp"
+    "${TH07_ROOT}/src/MidiOutput.cpp"
+    "${TH07_ROOT}/src/MusicRoom.cpp"
+    # Player.cpp is not here: the analog-movement patch below writes
+    # th07-player-android.cpp, which is appended in its place.
+    "${TH07_ROOT}/src/ReplayManager.cpp"
+    "${TH07_ROOT}/src/ResultScreen.cpp"
+    "${TH07_ROOT}/src/Rng.cpp"
+    "${TH07_ROOT}/src/ScreenEffect.cpp"
+    "${TH07_ROOT}/src/SoundPlayer.cpp"
+    "${TH07_ROOT}/src/Stage.cpp"
+    # Supervisor.cpp is not here: the optional-music patch below writes
+    # th07-supervisor-android.cpp, which is appended in its place. Listing both would
+    # define g_Supervisor twice and fail at link, which is exactly what it did.
+    "${TH07_ROOT}/src/TextHelper.cpp"
+    # Touch.cpp is not here either: the board's stick is merged into
+    # Touch::GetPlayerDelta by the patch below, which appends the result.
+    "${TH07_ROOT}/src/graphics/Gles.cpp"
+    "${TH07_ROOT}/src/pbg4/Pbg4Archive.cpp"
+    "${TH07_ROOT}/src/pbg4/Pbg4File.cpp"
+    "${TH07_ROOT}/src/sj2utf8/sj2utf8.cpp"
+    "${TH07_ROOT}/src/utils.cpp"
+    "${CMAKE_CURRENT_LIST_DIR}/th07_android_filesystem.cpp"
+    "${CMAKE_CURRENT_LIST_DIR}/android_move_vector.cpp"
+    "${CMAKE_CURRENT_LIST_DIR}/th07_android_audio_focus.cpp"
+    "${CMAKE_CURRENT_LIST_DIR}/th07_android_failure.cpp"
+)
+include(${CMAKE_CURRENT_LIST_DIR}/sdl3_build.cmake)
 
 # ----------------------------------------------- the player follows any direction
 # TH07 moves with eight button combinations, and its own touch handling only responds to
@@ -60,6 +104,10 @@ string(REPLACE "${TH07_PLAYER_INCLUDE}" "${TH07_PLAYER_INCLUDE}\n#include \"andr
 
 set(TH07_PLAYER_COPY "${CMAKE_CURRENT_BINARY_DIR}/th07-player-android.cpp")
 file(WRITE "${TH07_PLAYER_COPY}" "${TH07_PLAYER_TEXT}")
+# Appended here, not named in the list at the top: `set()` expands its arguments
+# immediately, so an earlier reference would be an empty string and the file would be
+# silently dropped from the build.
+list(APPEND TH07_SOURCES "${TH07_PLAYER_COPY}")
 
 set(TH07_TOUCH_SOURCE "${TH07_ROOT}/src/Touch.cpp")
 file(READ "${TH07_TOUCH_SOURCE}" TH07_TOUCH_TEXT)
@@ -100,6 +148,8 @@ string(REPLACE "${TH07_TOUCH_INCLUDE}" "${TH07_TOUCH_INCLUDE}\n#include \"androi
 
 set(TH07_TOUCH_COPY "${CMAKE_CURRENT_BINARY_DIR}/th07-touch-android.cpp")
 file(WRITE "${TH07_TOUCH_COPY}" "${TH07_TOUCH_TEXT}")
+list(APPEND TH07_SOURCES "${TH07_TOUCH_COPY}")
+
 
 # A failed startup must be reportable. The engine buffers fatal messages in
 # g_GameErrorContext and only writes them to log.txt after the run returns, so
@@ -275,56 +325,6 @@ string(REPLACE "${TH07_AUDIO_SHUTDOWN_ANCHOR}" "    th07_android_audio_shutdown(
 set(TH07_MAIN_COPY "${CMAKE_CURRENT_BINARY_DIR}/th07-main-android.cpp")
 file(WRITE "${TH07_MAIN_COPY}" "${TH07_MAIN_ANDROID}")
 list(APPEND TH07_SOURCES "${TH07_MAIN_COPY}")
-
-# The source list is set here rather than at the top because two of its entries are the
-# patched copies written by the blocks above: `set()` expands its arguments immediately,
-# so naming them earlier would substitute empty strings and drop both files from the
-# build. That is what happened -- Touch.cpp vanished and libmain.so failed to link
-# on Touch::FingerDown.
-set(TH07_SOURCES
-    "${TH07_ROOT}/src/AnmManager.cpp"
-    "${TH07_ROOT}/src/AnmVm.cpp"
-    "${TH07_ROOT}/src/AsciiManager.cpp"
-    "${TH07_ROOT}/src/BombData.cpp"
-    "${TH07_ROOT}/src/BulletManager.cpp"
-    "${TH07_ROOT}/src/Chain.cpp"
-    "${TH07_ROOT}/src/Controller.cpp"
-    "${TH07_ROOT}/src/EclManager.cpp"
-    "${TH07_ROOT}/src/EffectManager.cpp"
-    "${TH07_ROOT}/src/Ending.cpp"
-    "${TH07_ROOT}/src/EnemyEclInstr.cpp"
-    "${TH07_ROOT}/src/EnemyManager.cpp"
-    "${TH07_ROOT}/src/GameManager.cpp"
-    "${TH07_ROOT}/src/GameWindow.cpp"
-    "${TH07_ROOT}/src/Gui.cpp"
-    "${TH07_ROOT}/src/ItemManager.cpp"
-    "${TH07_ROOT}/src/MainMenu.cpp"
-    "${TH07_ROOT}/src/MidiOutput.cpp"
-    "${TH07_ROOT}/src/MusicRoom.cpp"
-    # The analog-movement patch writes th07-player-android.cpp in its place.
-    "${TH07_PLAYER_COPY}"
-    "${TH07_ROOT}/src/ReplayManager.cpp"
-    "${TH07_ROOT}/src/ResultScreen.cpp"
-    "${TH07_ROOT}/src/Rng.cpp"
-    "${TH07_ROOT}/src/ScreenEffect.cpp"
-    "${TH07_ROOT}/src/SoundPlayer.cpp"
-    "${TH07_ROOT}/src/Stage.cpp"
-    # Supervisor.cpp is not here: the optional-music patch below writes
-    # th07-supervisor-android.cpp, which is appended in its place. Listing both would
-    # define g_Supervisor twice and fail at link, which is exactly what it did.
-    "${TH07_ROOT}/src/TextHelper.cpp"
-    # The board's stick merges into Touch::GetPlayerDelta; see the patch above.
-    "${TH07_TOUCH_COPY}"
-    "${TH07_ROOT}/src/graphics/Gles.cpp"
-    "${TH07_ROOT}/src/pbg4/Pbg4Archive.cpp"
-    "${TH07_ROOT}/src/pbg4/Pbg4File.cpp"
-    "${TH07_ROOT}/src/sj2utf8/sj2utf8.cpp"
-    "${TH07_ROOT}/src/utils.cpp"
-    "${CMAKE_CURRENT_LIST_DIR}/th07_android_filesystem.cpp"
-    "${CMAKE_CURRENT_LIST_DIR}/android_move_vector.cpp"
-    "${CMAKE_CURRENT_LIST_DIR}/th07_android_audio_focus.cpp"
-    "${CMAKE_CURRENT_LIST_DIR}/th07_android_failure.cpp"
-)
 
 add_library(main SHARED ${TH07_SOURCES})
 target_include_directories(main PRIVATE "${TH07_ROOT}/src" "${TH07_ROOT}/src/pbg4" "${CMAKE_CURRENT_LIST_DIR}")
