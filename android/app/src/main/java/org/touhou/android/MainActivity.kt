@@ -1,5 +1,7 @@
 package org.touhou.android
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -59,6 +61,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -69,8 +72,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -81,6 +84,8 @@ import java.lang.ref.WeakReference
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
+import kotlin.coroutines.resume
+import kotlinx.coroutines.suspendCancellableCoroutine
 
 /**
  * Kotlin/Compose owns launcher and Android coordination; the native engine
@@ -140,9 +145,18 @@ class MainActivity : ComponentActivity() {
     private var translatingGame by mutableStateOf<String?>(null)
     private var announcement by mutableStateOf(STARTER_ANNOUNCEMENT)
     private var darkTheme by mutableStateOf(true)
+    /**
+     * Set once a launch failed, so the message can be copied.
+     *
+     * Kept separately from [announcement] because the crash note and the intent
+     * extras are consumed as they are read: rebuilding the report later would find
+     * nothing to rebuild it from. Null while the current message is not a failure.
+     */
+    private var launchReport by mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        installCrashHandler()
         pendingGame = savedInstanceState?.getString(STATE_PENDING_GAME)
         importingGame = activeImport
         // One folder, one pick. A real install already has the archives, music
@@ -220,6 +234,8 @@ class MainActivity : ComponentActivity() {
                     onInstallFont = ::requestFont,
                     showMessageOverTitle = showMessageOverTitle,
                     onMessageSeen = { showMessageOverTitle = false },
+                    currentReport = launchReport,
+                    onCopyLog = { copyLaunchReport() },
                     fontSetup = fontSetupState,
                     onSetupPermission = ::requestFontStoragePermission,
                     onSetupScan = ::startFontScan,
@@ -246,9 +262,145 @@ class MainActivity : ComponentActivity() {
      */
     private fun reportCrashNote() {
         val root = File(filesDir, TH06_SAVE_DIRECTORY)
-        val note = LaunchCrashNote.consume(root) ?: return
+        // Read before consume(), which deletes the marker along with the note.
+        val sessionNeverEnded = LaunchCrashNote.sessionWasStarting(root)
+        val note = LaunchCrashNote.consume(root)
+        if (note == null) {
+            // No signal record, but a session that never finished: the process died
+            // some other way, such as a managed exception or a kill. The report was
+            // already composed when that happened, so it is shown as it stands
+            // rather than rebuilt from files that may no longer say anything.
+            if (!sessionNeverEnded || launchReport != null) return
+            val stored = LaunchReport.last(filesDir) ?: return
+            announcement = LaunchReport.summary(stored)
+            launchReport = stored
+            showMessageOverTitle = true
+            return
+        }
         announcement = LaunchCrashNote.describe(note)
         showMessageOverTitle = true
+        // The note is already deleted by consume(), so the report is the only copy
+        // left: built now, and kept on disk so it outlives the app that crashed.
+        publishLaunchReport(title = "TH06", reason = announcement, crashNote = note)
+    }
+
+    /**
+     * Builds the copyable report for a failed launch, and remembers it.
+     *
+     * Called at the moment of failure rather than when the button is pressed,
+     * because everything it reads is one-shot: the crash note is deleted as it is
+     * read, and the log is written by an engine that is no longer running.
+     */
+    private fun publishLaunchReport(title: String, reason: String, crashNote: String?, extraLog: File? = null) {
+        // Captured here: the worker may run after the activity is gone, and reading
+        // these from it then would be reaching into a dead instance.
+        val storage = filesDir
+        val saveRoot = File(storage, "saves/${title.lowercase()}")
+        val dataRoot = File(storage, "games/${title.lowercase()}")
+        val version = appVersion()
+        val platform = platformSummary()
+        worker.submit {
+            // Composed here rather than on the main thread because it reads the
+            // engine's log, which can be large; the message on screen does not wait
+            // for it.
+            val report = LaunchReport.compose(
+                title = title,
+                reason = reason,
+                crashNote = crashNote,
+                appVersion = version,
+                platform = platform,
+                dataDirectory = dataRoot,
+                saveDirectory = saveRoot,
+                logs = LaunchReport.logsFor(saveRoot, extraLog)
+            )
+            runCatching { LaunchReport.store(storage, report) }
+            publish { launchReport = report }
+        }
+    }
+
+    /**
+     * Records a crash that no other path sees, so the next start can report it.
+     *
+     * The native handler covers signals inside the engine. A managed exception —
+     * a JNI bridge that throws, a library that fails to load — kills the process
+     * without `onDestroy` and without a signal this app handles, and before this
+     * existed it left nothing behind at all: exactly the "it just closes" report.
+     *
+     * Deliberately narrow: the report keeps the exception's own text and the stack
+     * frames, and then the previous handler runs. Nothing here changes whether the
+     * app crashes, only whether anyone can find out why.
+     */
+    private fun installCrashHandler() {
+        val existing = Thread.getDefaultUncaughtExceptionHandler()
+        if (existing is CrashHandler) return
+        val filesRoot = filesDir
+        val version = appVersion()
+        val platform = platformSummary()
+        Thread.setDefaultUncaughtExceptionHandler(CrashHandler(existing, filesRoot, version, platform))
+    }
+
+    private class CrashHandler(
+        private val previous: Thread.UncaughtExceptionHandler?,
+        private val filesDir: File,
+        private val appVersion: String,
+        private val platform: String
+    ) : Thread.UncaughtExceptionHandler {
+        override fun uncaughtException(thread: Thread, error: Throwable) {
+            // Never let reporting replace the crash: a second failure here would
+            // hide the original and the report would explain the wrong thing.
+            runCatching {
+                val trace = error.stackTraceToString()
+                LaunchReport.store(
+                    filesDir,
+                    LaunchReport.compose(
+                        title = "The app",
+                        reason = "Uncaught ${error.javaClass.name}: ${error.message ?: "no message"}",
+                        crashNote = trace,
+                        appVersion = appVersion,
+                        platform = platform,
+                        dataDirectory = File(filesDir, "games"),
+                        saveDirectory = File(filesDir, "saves"),
+                        logs = LaunchReport.logsFor(File(filesDir, "saves/th06"), null) +
+                            LaunchReport.logsFor(File(filesDir, "saves/th07"), null)
+                    )
+                )
+            }
+            previous?.uncaughtException(thread, error)
+        }
+    }
+
+    /**
+     * Puts the last failure report on the clipboard.
+     *
+     * The report itself was composed when the launch failed; this only copies it.
+     * On Android 13 and later the system shows its own confirmation, and before
+     * that this app has nothing to show one with, so the caller's button label is
+     * the feedback on every version rather than only some.
+     */
+    private fun copyLaunchReport() {
+        val report = launchReport ?: return
+        val clipboard = getSystemService(ClipboardManager::class.java)
+        if (clipboard == null) {
+            announcement = "Could not reach the clipboard on this device."
+            return
+        }
+        clipboard.setPrimaryClip(ClipData.newPlainText("Launch error", report))
+    }
+
+    /** What the report says about the device, on one line. */
+    private fun platformSummary(): String =
+        "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL} / Android " +
+            "${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT}, " +
+            "${android.os.Build.SUPPORTED_ABIS.joinToString(",")})"
+
+    /** Version name and code, so a report says which build it came from. */
+    private fun appVersion(): String = try {
+        val info = packageManager.getPackageInfo(packageName, 0)
+        val name = info.versionName ?: "?"
+        val code = if (android.os.Build.VERSION.SDK_INT >= 28) info.longVersionCode else 0L
+        "v$name ($code)"
+    } catch (failure: Exception) {
+        "unknown"
     }
 
     /**
@@ -263,8 +415,11 @@ class MainActivity : ComponentActivity() {
         val log = intent.getStringExtra(EXTRA_LAUNCH_FAILURE_LOG)
         // The reason has to be the first thing read after a game that stopped.
         showMessageOverTitle = true
-        announcement = "$title could not start. $reason" +
-            if (log != null) " (log: $log)" else ""
+        // No longer names the log path: it is in private storage, where a phone
+        // user cannot reach it. The copy button puts its contents on the clipboard
+        // instead, which is the only form of that path anyone can act on.
+        announcement = "$title could not start. $reason"
+        publishLaunchReport(title = title, reason = reason, crashNote = null, extraLog = log?.let { File(it) })
         // Consume it, so a rotation does not replay a failure that is over.
         intent.removeExtra(EXTRA_LAUNCH_FAILURE_TITLE)
     }
@@ -288,6 +443,11 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun launchGame(gameId: String) {
+        // A previous failure's report is cleared here, not when the button is
+        // pressed: if this launch fails it builds its own, and if it succeeds the
+        // button must not offer to copy the last one.
+        launchReport = null
+        runCatching { File(filesDir, LaunchReport.FILE_NAME).delete() }
         val target = if (gameId == "th06") Th06GameActivity::class.java else Th07GameActivity::class.java
         startActivity(Intent(this, target))
     }
@@ -862,6 +1022,9 @@ private fun TouhouApp(
     onInstallFont: (String) -> Unit,
     showMessageOverTitle: Boolean,
     onMessageSeen: () -> Unit,
+    /** The report for the message on screen, when there is one. */
+    currentReport: String?,
+    onCopyLog: () -> Unit,
     fontSetup: FontSetupUi,
     onSetupPermission: () -> Unit,
     onSetupScan: () -> Unit,
@@ -990,6 +1153,8 @@ private fun TouhouApp(
                         isImporting = importingGame == game,
                         isTranslating = translatingGame == game,
                         statusOverride = if (importingGame == null && translatingGame == null) announcement else null,
+                        currentReport = currentReport,
+                        onCopyLog = onCopyLog,
                         onImport = onImport,
                         onPlay = onPlay,
                         onTranslate = onTranslate,
@@ -1009,6 +1174,12 @@ private fun TouhouApp(
                     // all why a game had just stopped -- was never on screen at all.
                     // Shown here, on the screen the app opens on.
                     StatusLine(announcement)
+                    CopyLogButton(
+                        // Keyed to the message, so a report that arrives after a
+                        // newer message does not offer itself as that message's log.
+                        visible = LaunchReport.shouldOffer(announcement, currentReport),
+                        onCopy = onCopyLog
+                    )
                 }
             }
         }
@@ -1122,6 +1293,49 @@ private fun StatusLine(message: String) {
             .padding(horizontal = 16.dp, vertical = 12.dp)
             .semantics { liveRegion = LiveRegionMode.Polite }
     )
+}
+
+/** How long the copied confirmation stays on the button before it resets. */
+private const val COPIED_LABEL_MILLIS = 2_000L
+
+/**
+ * The one control that turns "it crashed" into something reportable.
+ *
+ * Present only when the message on screen is a failure with a report behind it, so
+ * it never appears beside an ordinary message and never copies a stale report. The
+ * confirmation is a short change of the button's own label rather than a toast: the
+ * thing to paste is already on the clipboard at that point, and the label is where
+ * the player is already looking.
+ */
+@Composable
+private fun CopyLogButton(visible: Boolean, onCopy: () -> Unit) {
+    if (!visible) return
+    var copied by remember { mutableStateOf(false) }
+    // Resets after a moment so a second copy works. The delay is a suspended
+    // continuation rather than a coroutine `delay`: this module does not otherwise
+    // depend on kotlinx-coroutines, and the effect's own cancellation means the
+    // pending callback cannot touch a screen that has already closed.
+    LaunchedEffect(copied) {
+        if (!copied) return@LaunchedEffect
+        suspendCancellableCoroutine<Unit> { resume ->
+            android.os.Handler(android.os.Looper.getMainLooper())
+                .postDelayed({ if (resume.isActive) resume.resume(Unit) }, COPIED_LABEL_MILLIS)
+        }
+        copied = false
+    }
+    OutlinedButton(
+        onClick = {
+            onCopy()
+            copied = true
+        },
+        shape = ButtonShape,
+        modifier = Modifier.fillMaxWidth().height(44.dp)
+    ) {
+        Text(
+            if (copied) "Error log copied to clipboard" else "Copy error log",
+            fontWeight = FontWeight.SemiBold
+        )
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1308,6 +1522,9 @@ private fun TitlePage(
     isImporting: Boolean,
     isTranslating: Boolean,
     statusOverride: String?,
+    /** The report for the message on screen, when there is one. */
+    currentReport: String?,
+    onCopyLog: () -> Unit,
     onImport: (String) -> Unit,
     onPlay: (String) -> Unit,
     onTranslate: (String) -> Unit,
@@ -1438,12 +1655,18 @@ private fun TitlePage(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            statusOverride != null -> Text(
-                statusOverride,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
-            )
+            statusOverride != null -> {
+                Text(
+                    statusOverride,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                )
+                CopyLogButton(
+                    visible = LaunchReport.shouldOffer(statusOverride, currentReport),
+                    onCopy = onCopyLog
+                )
+            }
             !installed -> Text(
                 "No game data installed. Select the folder that contains your own copy of this " +
                     "game's files. Music is used if it is in the folder and never required.",

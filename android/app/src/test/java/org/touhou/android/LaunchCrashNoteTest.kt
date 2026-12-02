@@ -1,5 +1,6 @@
 package org.touhou.android
 
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -58,6 +59,26 @@ class LaunchCrashNoteTest {
         sessionStarted()
         crash("   \n ")
         assertNull(LaunchCrashNote.consume(root))
+    }
+
+    @Test
+    fun `a marker left behind means a session never finished`() {
+        // This is how a death no signal handler saw is told apart from an ordinary
+        // start: the marker is only written when a game session begins, and only
+        // removed when it ends cleanly.
+        assertFalse(LaunchCrashNote.sessionWasStarting(root))
+        sessionStarted()
+        assertTrue(LaunchCrashNote.sessionWasStarting(root))
+    }
+
+    @Test
+    fun `consuming a note clears the marker as well`() {
+        // A stale marker with no note would suppress the next report, so both go
+        // together.
+        sessionStarted()
+        crash("engine crashed: SIGSEGV at 0x0")
+        LaunchCrashNote.consume(root)
+        assertFalse(LaunchCrashNote.sessionWasStarting(root))
     }
 
     @Test

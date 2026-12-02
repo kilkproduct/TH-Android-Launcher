@@ -50,6 +50,15 @@ internal object LaunchCrashNote {
     }
 
     /**
+     * Whether a game session was starting and never ended.
+     *
+     * Read before [consume], which clears the marker: a launch that dies without
+     * the signal handler running still leaves this behind, which is how that case
+     * is told apart from an ordinary start.
+     */
+    fun sessionWasStarting(saveRoot: File): Boolean = File(saveRoot, SESSION_FILE).isFile
+
+    /**
      * The sentence shown to the player for [note].
      *
      * Says what happened and, where the crash makes it likely, what to do about
