@@ -318,6 +318,137 @@ add_custom_command(
     VERBATIM)
 add_custom_target(th06_embeds DEPENDS "${TH06_EMBEDS_HEADER}")
 
+# ------------------------------------------------- the framebuffer is not 640x480
+# On Android the engine drew a 640x480 image in the corner of the screen. Two
+# separate facts combine to do that, and both are in the pinned sources:
+#
+#   * GameWindow.hpp's GAME_WINDOW_*_REAL default to 640x480, so the scale macros
+#     are 1 and ZunViewport::Set() calls glViewport(0, 0, 640, 480) for the
+#     full-screen viewport on every frame.
+#   * SDL2's Android driver ignores the size handed to SDL_CreateWindow and sizes
+#     the window to the real surface ("window->w = Android_SurfaceWidth" in
+#     SDL_androidwindow.c), so the framebuffer is the whole screen, not 640x480.
+#
+# The result is a correctly drawn, correctly paced 640x480 game in the bottom-left
+# corner of a 2412x1080 display. The mapping that fixes it -- the largest centred
+# 4:3 area of the drawable, with the bars left black -- is in
+# th06_android_viewport.hpp, which is host-tested.
+#
+# Only one engine function needs changing. Every engine viewport, without
+# exception, is set through g_GfxBackend->SetViewport (ZunViewport::Set in
+# ZunMath.cpp), so WebGL::SetViewport is the single choke point: the fixed 640x480
+# rectangle arrives there from every caller, including the pause menu's and the
+# aspect-select screen's narrower ones. Patching that one function keeps the
+# GfxInterface abstraction intact -- FixedFunctionGL and Software keep their own
+# behaviour -- and needs no change to the pinned engine's geometry.
+#
+# WIDTH_RESOLUTION_SCALE is deliberately left alone. AnmManager::TakeScreenshot
+# allocates its readback buffer from it (AnmManager.cpp, "width *
+# WIDTH_RESOLUTION_SCALE"), so raising the scale would overrun that buffer. The
+# mapping lives in the GL calls instead.
+set(TH06_WEBGL_SOURCE "${TH06_ROOT}/src/graphics/WebGL.cpp")
+file(READ "${TH06_WEBGL_SOURCE}" TH06_WEBGL_TEXT)
+# Create(): remember the window where every later GL call can find it, and set up
+# the initial mapping before the first frame draws.
+set(TH06_WEBGL_CREATE_ANCHOR "    SDL_GL_SetSwapInterval(1);")
+if(NOT TH06_WEBGL_TEXT MATCHES "SDL_GL_SetSwapInterval")
+    message(FATAL_ERROR "Pinned TH06 WebGL::Create changed; review the Android viewport patch")
+endif()
+string(REPLACE "${TH06_WEBGL_CREATE_ANCHOR}"
+    "    SDL_GL_SetSwapInterval(1);\n\n    // Android: the surface is the whole screen, so map 640x480 onto it.\n    th06_android_display_set_window(window);\n    th06_android_display_refresh(window);"
+    TH06_WEBGL_PATCHED "${TH06_WEBGL_TEXT}")
+# SetViewport(): every viewport goes through the mapping.
+set(TH06_WEBGL_VIEWPORT_ANCHOR [=[void WebGL::SetViewport(i32 x, i32 y, i32 width, i32 height)
+{
+    g_glFuncTable.glViewport(x, y, width, height);
+}]=])
+if(NOT TH06_WEBGL_PATCHED MATCHES "void WebGL::SetViewport")
+    message(FATAL_ERROR "Pinned TH06 WebGL::SetViewport changed; review the Android viewport patch")
+endif()
+string(REPLACE "${TH06_WEBGL_VIEWPORT_ANCHOR}"
+    "void WebGL::SetViewport(i32 x, i32 y, i32 width, i32 height)\n{\n    // Android: engine coordinates in, framebuffer coordinates out.\n    th06_android_display_map_viewport(this->window, x, y, width, height);\n}"
+    TH06_WEBGL_PATCHED "${TH06_WEBGL_PATCHED}")
+string(FIND "${TH06_WEBGL_PATCHED}" "th06_android_display_map_viewport(this->window" TH06_MAP_OFFSET)
+if(TH06_MAP_OFFSET EQUAL -1)
+    message(FATAL_ERROR "TH06 WebGL::SetViewport anchor not found; the pinned revision changed")
+endif()
+# GetViewport(): reads back in engine coordinates, so the engine's own round trips
+# keep working (AnmManager's screenshot path sets a 640x480 viewport and reads it).
+set(TH06_WEBGL_GETVIEWPORT_ANCHOR [=[void WebGL::GetViewport(u32 *viewport)
+{
+    g_glFuncTable.glGetIntegerv(GL_VIEWPORT, (GLint *)viewport);
+}]=])
+string(REPLACE "${TH06_WEBGL_GETVIEWPORT_ANCHOR}"
+    "void WebGL::GetViewport(u32 *viewport)\n{\n    th06_android_display_get_viewport(this->window, (int *)viewport);\n}"
+    TH06_WEBGL_PATCHED "${TH06_WEBGL_PATCHED}")
+if(NOT TH06_WEBGL_PATCHED MATCHES "th06_android_display_get_viewport")
+    message(FATAL_ERROR "TH06 WebGL::GetViewport anchor not found; the pinned revision changed")
+endif()
+# ReadPixels(): the screenshot path reads back an engine-space rectangle, so it
+# needs the same translation. Identity mapping leaves it byte-for-byte unchanged.
+set(TH06_WEBGL_READPIXELS_ANCHOR [=[void WebGL::ReadPixels(i32 x, i32 y, i32 width, i32 height, const void *pixels)
+{
+    g_glFuncTable.glReadPixels(x, y, width, height, GL_RGBA, GL_UNSIGNED_BYTE, (void *)pixels);
+}]=])
+string(REPLACE "${TH06_WEBGL_READPIXELS_ANCHOR}"
+    "void WebGL::ReadPixels(i32 x, i32 y, i32 width, i32 height, const void *pixels)\n{\n    th06_android_display_read_pixels(this->window, x, y, width, height, (void *)pixels);\n}"
+    TH06_WEBGL_PATCHED "${TH06_WEBGL_PATCHED}")
+if(NOT TH06_WEBGL_PATCHED MATCHES "th06_android_display_read_pixels")
+    message(FATAL_ERROR "TH06 WebGL::ReadPixels anchor not found; the pinned revision changed")
+endif()
+# SwapBuffers(): paint the letterbox bars before presenting, when the engine has
+# not already cleared the whole framebuffer itself.
+set(TH06_WEBGL_SWAP_ANCHOR [=[void WebGL::SwapBuffers()
+{
+    SDL_GL_SwapWindow(window);
+}]=])
+if(NOT TH06_WEBGL_PATCHED MATCHES "void WebGL::SwapBuffers")
+    message(FATAL_ERROR "Pinned TH06 WebGL::SwapBuffers changed; review the Android viewport patch")
+endif()
+string(REPLACE "${TH06_WEBGL_SWAP_ANCHOR}"
+    "void WebGL::SwapBuffers()\n{\n    // Android: repaint the letterbox bars before presenting.\n    th06_android_display_prepare_present(window);\n    SDL_GL_SwapWindow(window);\n    th06_android_display_end_frame(window);\n}"
+    TH06_WEBGL_PATCHED "${TH06_WEBGL_PATCHED}")
+if(NOT TH06_WEBGL_PATCHED MATCHES "th06_android_display_prepare_present")
+    message(FATAL_ERROR "TH06 WebGL::SwapBuffers anchor not found; the pinned revision changed")
+endif()
+# Clear(): measure the drawable before a clear, because the very first one happens
+# before the engine has set any viewport -- ScreenEffect::SetViewport calls
+# Clear() then Set(). Without this the first frame would clear a stale rectangle.
+set(TH06_WEBGL_CLEAR_ANCHOR [=[void WebGL::Clear(u32 clearBits)
+{
+]=])
+# string(FIND) with -1 for "absent", not if(... MATCHES ...): MATCHES treats the
+# parentheses in a C++ signature as a regex group, so the guard passes for text that
+# string(REPLACE) cannot then find. That combination fails silently, which on a
+# patched engine means the fix is not applied.
+string(FIND "${TH06_WEBGL_PATCHED}" "${TH06_WEBGL_CLEAR_ANCHOR}" TH06_CLEAR_OFFSET)
+if(TH06_CLEAR_OFFSET EQUAL -1)
+    message(FATAL_ERROR "Pinned TH06 WebGL::Clear changed; review the Android viewport patch")
+endif()
+string(REPLACE "${TH06_WEBGL_CLEAR_ANCHOR}"
+    "void WebGL::Clear(u32 clearBits)\n{\n    // Android: the framebuffer may have changed size since the last frame.\n    th06_android_display_refresh(this->window);\n"
+    TH06_WEBGL_PATCHED "${TH06_WEBGL_PATCHED}")
+string(FIND "${TH06_WEBGL_PATCHED}" "th06_android_display_refresh(this->window)" TH06_CLEAR_PATCHED)
+if(TH06_CLEAR_PATCHED EQUAL -1)
+    message(FATAL_ERROR "TH06 WebGL::Clear body was not patched; review the Android viewport patch")
+endif()
+# WebGL.cpp includes its own header first; that is the stable anchor for adding the
+# declaration header, and it must come after SDL's types are in scope (WebGL.hpp
+# pulls in SDL).
+string(FIND "${TH06_WEBGL_PATCHED}" "#include \"WebGL.hpp\"" TH06_WEBGL_INCLUDE_OFFSET)
+if(TH06_WEBGL_INCLUDE_OFFSET EQUAL -1)
+    message(FATAL_ERROR "WebGL.cpp no longer includes WebGL.hpp; review the Android viewport patch")
+endif()
+string(REPLACE "#include \"WebGL.hpp\""
+    "#include \"WebGL.hpp\"\n#include \"th06_android_viewport_api.hpp\""
+    TH06_WEBGL_PATCHED "${TH06_WEBGL_PATCHED}")
+string(FIND "${TH06_WEBGL_PATCHED}" "th06_android_viewport_api.hpp" TH06_WEBGL_API_INCLUDED)
+if(TH06_WEBGL_API_INCLUDED EQUAL -1)
+    message(FATAL_ERROR "Could not add the Android viewport header to WebGL.cpp")
+endif()
+set(TH06_WEBGL_COPY "${CMAKE_CURRENT_BINARY_DIR}/th06-webgl-android.cpp")
+file(WRITE "${TH06_WEBGL_COPY}" "${TH06_WEBGL_PATCHED}")
+
 # ------------------------------------------------------------------- the engine
 # Mirror upstream's premake file list exactly; keep the platform MIDI selection
 # explicit, since the fork otherwise picks ALSA on Linux-like hosts.
@@ -358,7 +489,7 @@ set(TH06_SOURCES
     "${TH06_ROOT}/src/main.cpp"
     "${TH06_ROOT}/src/graphics/FixedFunctionGL.cpp"
     "${TH06_ROOT}/src/graphics/GLFunc.cpp"
-    "${TH06_ROOT}/src/graphics/WebGL.cpp"
+    "${TH06_WEBGL_COPY}"
     "${TH06_ROOT}/src/graphics/Software.cpp"
     "${TH06_ROOT}/src/pbg3/FileAbstraction.cpp"
     "${TH06_ROOT}/src/pbg3/IPbg3Parser.cpp"
@@ -370,6 +501,8 @@ set(TH06_SOURCES
     # FileSystem entry points as the fork's FileSystem.cpp, which is therefore
     # excluded above (otherwise the symbols would collide).
     "${CMAKE_CURRENT_LIST_DIR}/th06_android_storage.cpp"
+    # Android display mapping: letterboxing and the GL call sites above.
+    "${CMAKE_CURRENT_LIST_DIR}/th06_android_viewport.cpp"
 )
 
 # FixedFunctionGL is compiled even though a GLES2 context cannot run its GL 1.x

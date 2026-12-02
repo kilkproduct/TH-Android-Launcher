@@ -23,6 +23,8 @@ written for this app.
 | SDL2/SDL2_image/SDL2_ttf/FreeType | pinned submodules | Built from source |
 | SDL2 Java glue under `org.libsdl.app.sdl2` | `java/org/libsdl/app/sdl2/` | Repackaged (see below) |
 | Import / PBG3 validation | `Th06ImportRules.kt`, `pbg3_validator.cpp` | Unchanged |
+| Display mapping | `th06_android_viewport.*` | Written here; host-tested |
+| On-screen controls | `TouchBoard.kt`, `TouchBoardView.kt` | Written here; host-tested |
 
 ## Why the earlier "engine" was replaced
 
@@ -94,6 +96,62 @@ saw circles. That code is deleted; this engine replaces it.
    table and omitting it leaves an undefined symbol. WebGL (GLES2) is first in
    the backend list, so it is never selected on Android.
 
+## Why the game appeared in the corner of the screen
+
+A device report showed a correctly drawn, correctly paced 640x480 image in the
+bottom-left corner of a 2412x1080 phone. Two facts in the pinned sources combine
+to do that, and neither is a bug on its own:
+
+- `GameWindow.hpp` hard-codes `GAME_WINDOW_WIDTH/HEIGHT` as 640x480 and only uses
+  the "real" size for the letterbox arithmetic, defaulting it to the same value.
+  The scale macros are therefore 1, and `ZunViewport::Set()` calls
+  `glViewport(0, 0, 640, 480)` for the full-screen viewport on every frame.
+- SDL2's Android video driver ignores the size passed to `SDL_CreateWindow` and
+  sizes the window to the real surface (`SDL_androidwindow.c`: `window->w =
+  Android_SurfaceWidth`), so the framebuffer is the whole screen.
+
+The engine already contains the letterbox maths (`VIEWPORT_WIDTH`, `VIEWPORT_OFF_X`
+and the scale macros), but with a 640x480 "real" size it is the identity, so the
+game is drawn into the corner of a much larger framebuffer.
+
+`th06_android_viewport.hpp` maps the engine's fixed 640x480 rectangle onto the
+largest centred 4:3 area of the drawable and leaves the rest black. It is pure
+arithmetic and host-tested (`th06_android_viewport_test`), including that the
+result never escapes the drawable at any size, that engine-space bands tile the
+mapped area without seams, and that a native 640x480 drawable is an exact
+identity.
+
+Only one engine function needed patching: every viewport in the engine reaches GL
+through `g_GfxBackend->SetViewport`, so the configure-time patch rewrites
+`WebGL::SetViewport` (and the `GetViewport`/`ReadPixels`/`SwapBuffers`/`Clear`
+calls beside it). `WIDTH_RESOLUTION_SCALE` is deliberately *not* changed:
+`AnmManager::TakeScreenshot` allocates its readback buffer from it, so raising the
+scale would overrun that buffer. Every patch fails configuration if its anchor
+moves, and the patched file is compiled by a host syntax check against the real
+pinned headers in CI.
+
+## Why the game sat on the title screen and played the demo
+
+`main.cpp`'s event loop handles `SDL_QUIT` and nothing else (`SDL_Keyboard` is
+*outside* the loop, so this is not event-driven input either). The engine's only
+input path is `Controller::GetInput`, which polls `SDL_GetKeyboardState()` and,
+if one is open, a game controller. There is no touch or mouse handling anywhere in
+the engine; the `SDL_MOUSEBUTTONDOWN` code in `src/Config/` belongs to a desktop
+configuration utility this app does not build.
+
+On a phone nothing therefore ever set a button: the title screen's attract demo
+played forever and Play could not start a game.
+
+`TouchBoard.kt` and `TouchBoardView.kt` add an on-screen d-pad, A/B/FOCUS/PAUSE
+and deliver them through SDL's own Java glue (`SDLActivity.onNativeKeyDown/Up`),
+which is what `SDL_GetKeyboardState` reads. Keyboard rather than a synthetic
+controller for one reason: the engine's keyboard mapping is a bitmask, so Return
+can mean `TH_BUTTON_ENTER` (title screen) *and* Z can mean `TH_BUTTON_SHOOT`,
+while a controller button can only be one action. SDL2 applies an injected key to
+the keyboard state whether or not the window has focus, which is what the engine
+polls. The control geometry is host-tested (no overlap on any supported aspect
+ratio, the centre of the screen left clear, two fingers holding two controls).
+
 ## Licence consequence
 
 This engine is **GPL-3.0**, and it is linked into the shipped APK. Publishing a
@@ -126,12 +184,16 @@ covers the rest.
 
 ## Still open
 
-- **Nothing is verified on a device.** The font and fatal-message fixes were
-  validated by replaying the configure-time patch and compiling the result, not
-  by launching the game. Launch, touch input, audio, pause/resume and a full
-  route all remain unproven.
-- Touch mapping onto the engine's button model is not calibrated; the engine has
-  no Android input code.
+- **Nothing is verified on a device.** The font, fatal-message, viewport and input
+  fixes were validated by replaying the configure-time patches, compiling the
+  patched sources, and running the host tests, not by launching the game on a
+  phone. Launch, the mapped display, touch input, audio, pause/resume and a full
+  route all remain unproven until someone plays it.
+- The touch layout is a first calibration. It is tested for overlap and reach on
+  every supported aspect ratio, but whether the buttons are comfortable under a
+  thumb, and how they should be resized or repositioned, needs a device session.
+- The on-screen board is always visible. A hide option, and an opacity setting,
+  are not implemented.
 - Audio uses the fork's default MIDI path with an Android stub; music playback is
   unverified and may be silent.
 - 16 KiB page alignment is applied to the engine link; the APK check asserts it.

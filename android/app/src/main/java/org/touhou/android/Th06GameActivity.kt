@@ -1,6 +1,9 @@
 package org.touhou.android
 
 import android.content.Intent
+import android.view.View
+import android.view.ViewGroup
+import android.widget.RelativeLayout
 import java.io.File
 import org.libsdl.app.sdl2.SDLActivity
 
@@ -39,7 +42,50 @@ class Th06GameActivity : SDLActivity() {
             // every one of those checks this flag before touching native code.
             SDLActivity.mBrokenLibraries = true
             reportLaunchFailure(failure)
+            return
         }
+        goFullscreen()
+        attachTouchBoard()
+    }
+
+    /**
+     * Gives the game the whole screen.
+     *
+     * This is not only cosmetic. SDL sizes its surface to the display, and the engine
+     * letterboxes its fixed 640x480 drawing area inside whatever it is given, so
+     * every pixel the system bars take is a pixel the game has to shrink into. On a
+     * phone that had the bars showing, the game was drawn in the corner of a smaller
+     * area than it needed.
+     *
+     * Done through SDL's own window-style message rather than the window flags
+     * directly, so SDL's `mFullscreenModeActive` bookkeeping stays correct and it
+     * keeps re-hiding the bars when the system shows them again.
+     */
+    private fun goFullscreen() {
+        runCatching { SDLActivity.setWindowStyle(true) }
+    }
+
+    /**
+     * Puts the on-screen controls over SDL's surface.
+     *
+     * SDL builds its own `RelativeLayout` and puts the surface in it; adding the
+     * board to that same layout after `super.onCreate` is the only way to layer a
+     * view over a `SurfaceView` without replacing SDL's composition. The engine has
+     * no touch handling of its own (its `Controller::GetInput` polls a keyboard and a
+     * gamepad), so without this board a phone can reach the title screen and no
+     * further: the attract demo plays and Play never starts a game.
+     */
+    private fun attachTouchBoard() {
+        val root = SDLActivity.mLayout ?: return
+        val board = TouchBoardView(this)
+        board.id = View.generateViewId()
+        root.addView(
+            board,
+            RelativeLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
     }
 
     /**
@@ -127,6 +173,21 @@ class Th06GameActivity : SDLActivity() {
      * failure, so the first report wins.
      */
     private var failureReported = false
+
+    override fun onPause() {
+        // A finger down when the app goes away would otherwise leave that key held
+        // in SDL's keyboard state, and the engine would come back to a game where the
+        // player is still shooting.
+        releaseTouchKeys()
+        super.onPause()
+    }
+
+    private fun releaseTouchKeys() {
+        val root = SDLActivity.mLayout ?: return
+        for (index in 0 until root.childCount) {
+            (root.getChildAt(index) as? TouchBoardView)?.releaseAll()
+        }
+    }
 
     /**
      * The engine returns from `main()` when it cannot start — a missing archive,

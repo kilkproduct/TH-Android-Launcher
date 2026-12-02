@@ -87,3 +87,13 @@ target_compile_options(th06_android_storage_test PRIVATE -fsigned-char -Wall -We
 # type declarations, and neither calls into SDL2 itself.
 target_link_libraries(th06_android_storage_test PRIVATE m)
 add_test(NAME th06_android_storage COMMAND th06_android_storage_test)
+
+# The TH06 on-screen display mapping. Pure arithmetic, and the thing that decides
+# where the game appears on a phone: a device report showed a 640x480 image in the
+# corner of a 2412x1080 screen. No SDL2, no GL, no Android headers.
+add_executable(th06_android_viewport_test
+    ../android/app/src/main/cpp/th06_android_viewport_test.cpp)
+target_include_directories(th06_android_viewport_test PRIVATE ../android/app/src/main/cpp)
+target_compile_features(th06_android_viewport_test PRIVATE cxx_std_17)
+target_compile_options(th06_android_viewport_test PRIVATE -Wall -Wextra -Werror -Wconversion -Wsign-conversion -UNDEBUG)
+add_test(NAME th06_android_viewport COMMAND th06_android_viewport_test)
