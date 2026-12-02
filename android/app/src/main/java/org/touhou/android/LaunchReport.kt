@@ -215,17 +215,38 @@ internal object LaunchReport {
         val reason = if (reasonAt >= 0) {
             lines.drop(reasonAt + 1)
                 .map { it.trim() }
-                .firstOrNull { it.isNotEmpty() && !it.all { character -> character == '-' } }
+                .firstOrNull { it.isNotEmpty() && !isRuleOrHeading(it) }
         } else {
             null
         }
-        val title = lines.firstOrNull()?.trim().orEmpty()
+        // Not the headings themselves: a truncated report starts with "TH06 could
+        // not start" and then a section rule, and showing "Reason" as the title
+        // would tell the player nothing.
+        val title = lines
+            .map { it.trim() }
+            .firstOrNull { it.isNotEmpty() && !isRuleOrHeading(it) }
+            .orEmpty()
         return when {
-            reason.isNullOrEmpty() -> "Something stopped. Tap Copy error log to get the details."
+            // A report always has a Reason section, because this app writes them.
+            // Anything else is a file that was edited or truncated, and showing its
+            // own first line beats a sentence that says nothing about it.
+            reason.isNullOrEmpty() && title.isEmpty() ->
+                "Something stopped. Tap Copy error log to get the details."
+            reason.isNullOrEmpty() -> title
             title.isEmpty() -> reason
             else -> "$title. $reason"
         }
     }
+
+    /**
+     * True for a line that is structure rather than content.
+     *
+     * A report's section headings and their rules carry no information on their
+     * own, so taking one as the reason would show the player the word "Reason"
+     * instead of what went wrong.
+     */
+    private fun isRuleOrHeading(line: String): Boolean =
+        line == "Reason" || line.all { character -> character == '-' || character == '=' }
 
     /**
      * Whether the launcher should offer to copy a report right now.

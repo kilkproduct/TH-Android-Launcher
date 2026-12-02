@@ -125,6 +125,17 @@ class LaunchReportTest {
     }
 
     @Test
+    fun `a truncated report shows its title rather than a heading`() {
+        // Never "Reason" on its own: that is structure, and it would be the only
+        // thing the player saw about the failure.
+        assertEquals("TH06 could not start", LaunchReport.summary("TH06 could not start\n=====\n"))
+        assertEquals(
+            "Something stopped. Tap Copy error log to get the details.",
+            LaunchReport.summary("Reason\n------\n")
+        )
+    }
+
+    @Test
     fun `a report with no reason heading still yields something to show`() {
         // Nothing here should ever produce an empty message: the button would then
         // sit under a blank line with no hint that anything failed.
