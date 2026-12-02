@@ -19,7 +19,7 @@ The project does not impose `engine_contract.h`'s separate tick/render surface A
 
 The local native filesystem adapter replaces only the platform filesystem glue at build time:
 
-- Game assets: `filesDir/games/th07/` (the importer-validated `th07.dat` and `msgothic.ttc`; `thbgm.dat` is optional and added separately).
+- Game assets: `filesDir/games/th07/` (the importer-validated `th07.dat` and `msgothic.ttc`; `thbgm.dat` is optional). One folder is selected and everything needed is copied out of it; music is taken when the folder has it and never blocks Play.
 - Mutable config, score, replays and screenshots: `filesDir/saves/th07/`, separate from the replaceable imported data.
 - No external-storage API or desktop fallback is used by this Android adapter.
 
