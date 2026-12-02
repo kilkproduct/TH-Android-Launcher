@@ -290,11 +290,22 @@ class MainActivity : ComponentActivity() {
      * [FontSetupState], where they are tested, and the UI only renders what it is
      * given.
      */
+    /** The latest search, reduced to the facts the screen's wording depends on. */
+    private val scanMessage: FontSetupState.ScanMessage
+        get() {
+            val result = fontScan
+            return FontSetupState.message(
+                searchFinished = result != null,
+                found = result is DeviceFontScan.Result.Found,
+                searchedSharedStorage = (result as? DeviceFontScan.Result.NotFound)?.searchedSharedStorage ?: false
+            )
+        }
+
     private val fontSetupState: FontSetupUi
         get() = FontSetupUi(
             visible = fontSetupVisible,
-            message = FontSetupState.message(fontScan),
-            installLabel = FontSetupState.installLabel(FontSetupState.message(fontScan)),
+            message = scanMessage,
+            installLabel = FontSetupState.installLabel(scanMessage),
             foundUri = (fontScan as? DeviceFontScan.Result.Found)?.uri,
             showPermission = FontSetupState.shouldRequestPermission(
                 DeviceFontScan.storagePermission(),

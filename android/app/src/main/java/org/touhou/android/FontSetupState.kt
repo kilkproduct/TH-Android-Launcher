@@ -48,28 +48,30 @@ internal object FontSetupState {
     /**
      * Whether the first-launch screen is shown.
      *
-     * [permanentlyDismissed] is only ever set by the player, and only after a font
-     * is in place: Play works without a second reminder, and nagging someone who
-     * has already said "later" is worse than letting the launch failure speak.
+     * [permanentlyDismissed] means the player chose to continue without the font,
+     * so the screen stays away whether or not the font later arrives: showing it
+     * again would overrule a decision they already made, and installing it is
+     * still possible from a title's page.
      */
     fun screen(fontInstalled: Boolean, permanentlyDismissed: Boolean): Screen = when {
-        fontInstalled && permanentlyDismissed -> Screen.NOT_NEEDED
+        permanentlyDismissed -> Screen.NOT_NEEDED
         fontInstalled -> Screen.NOT_NEEDED
         else -> Screen.ASK
     }
 
     /**
-     * The message for [result], where null means no search has completed yet.
+     * The message for a finished search.
      *
-     * A found copy is always reported as found, because that is the one result
-     * that lets the player finish in one tap.
+     * [searchFinished] is false before any search has completed. A found copy is
+     * always reported as found, because that is the one result that lets the
+     * player finish in one tap; only a miss has to be qualified by how much of the
+     * device the search could see.
      */
-    fun message(result: DeviceFontScan.Result?): ScanMessage = when (result) {
-        null -> ScanMessage.NOT_LOOKED
-        is DeviceFontScan.Result.Found -> ScanMessage.FOUND_ON_DEVICE
-        is DeviceFontScan.Result.NotFound ->
-            if (result.searchedSharedStorage) ScanMessage.NOT_FOUND
-            else ScanMessage.NOT_FOUND_LOOKED_PARTIALLY
+    fun message(searchFinished: Boolean, found: Boolean, searchedSharedStorage: Boolean): ScanMessage = when {
+        !searchFinished -> ScanMessage.NOT_LOOKED
+        found -> ScanMessage.FOUND_ON_DEVICE
+        searchedSharedStorage -> ScanMessage.NOT_FOUND
+        else -> ScanMessage.NOT_FOUND_LOOKED_PARTIALLY
     }
 
     /**

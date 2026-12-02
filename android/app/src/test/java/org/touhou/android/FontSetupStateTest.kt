@@ -12,9 +12,6 @@ import org.junit.Test
  */
 class FontSetupStateTest {
 
-    private fun notFound(searched: Boolean) =
-        DeviceFontScan.Result.NotFound(searchedSharedStorage = searched)
-
     @Test
     fun `the screen is shown only when the font is missing`() {
         assertEquals(
@@ -39,16 +36,18 @@ class FontSetupStateTest {
 
     @Test
     fun `no search yet is not reported as not found`() {
-        assertEquals(FontSetupState.ScanMessage.NOT_LOOKED, FontSetupState.message(null))
+        assertEquals(
+            FontSetupState.ScanMessage.NOT_LOOKED,
+            FontSetupState.message(searchFinished = false, found = false, searchedSharedStorage = false)
+        )
     }
 
     @Test
     fun `a copy on the device is reported as found`() {
-        val found = DeviceFontScan.Result.Found(
-            uri = android.net.Uri.EMPTY,
-            displayPath = "Download/msgothic.ttc"
+        assertEquals(
+            FontSetupState.ScanMessage.FOUND_ON_DEVICE,
+            FontSetupState.message(searchFinished = true, found = true, searchedSharedStorage = false)
         )
-        assertEquals(FontSetupState.ScanMessage.FOUND_ON_DEVICE, FontSetupState.message(found))
     }
 
     @Test
@@ -57,11 +56,11 @@ class FontSetupStateTest {
         // "not found" there would be a claim it cannot support.
         assertEquals(
             FontSetupState.ScanMessage.NOT_FOUND_LOOKED_PARTIALLY,
-            FontSetupState.message(notFound(false))
+            FontSetupState.message(searchFinished = true, found = false, searchedSharedStorage = false)
         )
         assertEquals(
             FontSetupState.ScanMessage.NOT_FOUND,
-            FontSetupState.message(notFound(true))
+            FontSetupState.message(searchFinished = true, found = false, searchedSharedStorage = true)
         )
     }
 
