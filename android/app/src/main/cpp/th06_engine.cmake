@@ -439,6 +439,8 @@ string(FIND "${TH06_WEBGL_PATCHED}" "#include \"WebGL.hpp\"" TH06_WEBGL_INCLUDE_
 if(TH06_WEBGL_INCLUDE_OFFSET EQUAL -1)
     message(FATAL_ERROR "WebGL.cpp no longer includes WebGL.hpp; review the Android viewport patch")
 endif()
+# Declarations for the display mapping, included after WebGL.hpp so SDL's types are
+# already in scope. The header itself is linked in beside the copy below.
 string(REPLACE "#include \"WebGL.hpp\""
     "#include \"WebGL.hpp\"\n#include \"th06_android_viewport_api.hpp\""
     TH06_WEBGL_PATCHED "${TH06_WEBGL_PATCHED}")
@@ -446,6 +448,7 @@ string(FIND "${TH06_WEBGL_PATCHED}" "th06_android_viewport_api.hpp" TH06_WEBGL_A
 if(TH06_WEBGL_API_INCLUDED EQUAL -1)
     message(FATAL_ERROR "Could not add the Android viewport header to WebGL.cpp")
 endif()
+
 # The patched copy goes into its own source directory, not the build root. WebGL.cpp
 # includes its neighbours as "WebGL.hpp", which resolves relative to the including
 # file, so a copy anywhere else fails to compile with 'WebGL.hpp' file not found.
@@ -457,6 +460,13 @@ file(GLOB TH06_GRAPHICS_HEADERS "${TH06_ROOT}/src/graphics/*.hpp")
 foreach(_th06_graphics_header IN LISTS TH06_GRAPHICS_HEADERS)
     file(COPY "${_th06_graphics_header}" DESTINATION "${TH06_GRAPHICS_COPY_DIR}")
 endforeach()
+# The declaration header is linked in beside the copy rather than reached through an
+# include path: the path would have to be added per target, and a relative climb would
+# depend on the depth of the build directory. Neither failure mode is worth carrying.
+file(CREATE_LINK
+    "${CMAKE_CURRENT_LIST_DIR}/th06_android_viewport_api.hpp"
+    "${TH06_GRAPHICS_COPY_DIR}/th06_android_viewport_api.hpp"
+    SYMBOLIC COPY_ON_ERROR)
 set(TH06_WEBGL_COPY "${TH06_GRAPHICS_COPY_DIR}/WebGL.cpp")
 file(WRITE "${TH06_WEBGL_COPY}" "${TH06_WEBGL_PATCHED}")
 
