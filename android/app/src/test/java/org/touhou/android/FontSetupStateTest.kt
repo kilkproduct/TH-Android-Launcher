@@ -12,7 +12,8 @@ import org.junit.Test
  */
 class FontSetupStateTest {
 
-    private fun notFound(searched: Boolean) = DeviceFontScan.Result.NotFound(searched)
+    private fun notFound(searched: Boolean) =
+        DeviceFontScan.Result.NotFound(searchedSharedStorage = searched)
 
     @Test
     fun `the screen is shown only when the font is missing`() {
