@@ -109,13 +109,38 @@ for expectation in "${jni_expectations[@]}"; do
   for abi in "${expected_abis[@]}"; do
     library="$work/lib/$abi/lib$owner.so"
     # The symbol must be defined (T) and exported, not merely referenced.
-    readelf --wide --dyn-syms "$library" 2>/dev/null |
-      awk '$4 == "FUNC" && $7 != "UND" {print $8}' |
-      grep -qxF "$symbol" || {
-        echo "lib$owner.so for $abi does not export $symbol" >&2
-        echo "  $class_path.$method would throw UnsatisfiedLinkError at runtime." >&2
-        exit 1
-      }
+    #
+    # This is one awk pass over the whole table, not "readelf | awk | grep -q".
+    # A real .so exports enough symbols to overflow a pipe buffer, so a "grep -q"
+    # consumer stops at the first match while the producer still has bytes to write;
+    # the producer then dies of SIGPIPE and "set -o pipefail" reports the pipeline
+    # as failed for a symbol that was found. That is a false negative -- it fails a
+    # correct APK, and it does so intermittently depending on buffering. Reading the
+    # whole table removes both the race and the dependency on table size.
+    #
+    # The name is compared with any "@version" suffix stripped, so a toolchain that
+    # emits versioned dynamic symbols cannot hide a symbol that is really there.
+    if ! readelf --wide --dyn-syms "$library" 2>/dev/null |
+      awk -v want="$symbol" '
+        { name = $8; sub(/@.*/, "", name) }
+        $4 == "FUNC" && $7 != "UND" { exported++; if (name == want) found = 1 }
+        END { exit(found ? 0 : 1) }
+      '; then
+      echo "lib$owner.so for $abi does not export $symbol" >&2
+      echo "  $class_path.$method would throw UnsatisfiedLinkError at runtime." >&2
+      # Show which JNI entry points this library *does* export. That is the whole
+      # question at stake here, and it is small enough to read in a CI log.
+      seen=$(readelf --wide --dyn-syms "$library" 2>/dev/null |
+        awk '$4 == "FUNC" && $7 != "UND" { sub(/@.*/, "", $8); if ($8 ~ /^Java_/) print $8 }' |
+        sort || true)
+      if [[ -n "$seen" ]]; then
+        echo "  JNI entry points this library does export:" >&2
+        printf '    %s\n' $seen >&2
+      else
+        echo "  This library exports no JNI entry points at all." >&2
+      fi
+      exit 1
+    fi
   done
 done
 
