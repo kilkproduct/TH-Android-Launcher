@@ -61,7 +61,40 @@ if(_th06_android_patched STREQUAL _th06_android_text)
         "(${_th06_sdl_android_c}, ${_th06_android_text} bytes). The pinned SDL2 "
         "revision changed; re-check that org/libsdl/app/ is still hard-coded.")
 endif()
+string(REPLACE "org_libsdl_app" "org_libsdl_app_sdl2" _th06_android_patched "${_th06_android_patched}")
 file(WRITE "${_th06_sdl_android_c}" "${_th06_android_patched}")
+
+# The same rewrite, one file further. SDL_android.c registers most of its natives
+# by class name at runtime, which is why patching its package strings was enough --
+# but the HID code exports plain Java_org_libsdl_app_HIDDeviceManager_* symbols,
+# which no class-name registration can redirect. Miss this and
+# HIDDeviceManager.HIDDeviceRegisterCallback() throws UnsatisfiedLinkError inside
+# SDLActivity.onCreate, so the game never loads: the activity closes with no window
+# and no log, which reads as "Play does nothing".
+#
+# The prefix here is spelled with underscores because it is pasted into a symbol
+# name, and it is rewritten to a *third* name rather than to org_libsdl_app_sdl2's
+# Java spelling: SDL3's own library exports the org_libsdl_app_HIDDeviceManager_*
+# set for TH07, and libmain.so is already loaded in that process. Two libraries
+# exporting one symbol name is resolved by whichever the linker bound first, so
+# SDL2 must not share it.
+set(_th06_hid_source "${TH06_SDL2_PATCHED}/src/hidapi/android/hid.cpp")
+if(NOT EXISTS "${_th06_hid_source}")
+    message(FATAL_ERROR
+        "SDL2's HID source is missing at ${_th06_hid_source}. The pinned SDL2 "
+        "revision changed; re-check where the HIDDeviceManager natives live.")
+endif()
+file(READ "${_th06_hid_source}" _th06_hid_text)
+string(REPLACE "#define SDL_JAVA_PREFIX                                 org_libsdl_app"
+       "#define SDL_JAVA_PREFIX                                 org_libsdl_app_sdl2"
+       _th06_hid_patched "${_th06_hid_text}")
+if(_th06_hid_patched STREQUAL _th06_hid_text)
+    message(FATAL_ERROR
+        "SDL2's HID Java prefix was not found in hid.cpp. It must be rewritten to "
+        "match the org.libsdl.app.sdl2 Java glue, or TH06's HIDDeviceManager will "
+        "fail to bind its natives at startup.")
+endif()
+file(WRITE "${_th06_hid_source}" "${_th06_hid_patched}")
 
 add_subdirectory("${TH06_SDL2_PATCHED}" "${CMAKE_CURRENT_BINARY_DIR}/th06-sdl2" EXCLUDE_FROM_ALL)
 
