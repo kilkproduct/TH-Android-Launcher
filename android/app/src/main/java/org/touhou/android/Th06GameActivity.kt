@@ -77,7 +77,7 @@ class Th06GameActivity : SDLActivity() {
      */
     private fun attachTouchBoard() {
         val root = SDLActivity.mLayout ?: return
-        val board = TouchBoardView(this)
+        val board = TouchBoardView(this, handedness())
         board.id = View.generateViewId()
         root.addView(
             board,
@@ -86,6 +86,23 @@ class Th06GameActivity : SDLActivity() {
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
         )
+    }
+
+    /**
+     * Which side the buttons go on, from the launcher's settings.
+     *
+     * Read here rather than passed in through an Intent: the setting is a preference
+     * about this player, not about a particular launch, so reading it keeps the launch
+     * path free of an argument that could disagree with the setting.
+     */
+    private fun handedness(): TouchBoard.Handedness {
+        val stored = getSharedPreferences(TouchPreferences.FILE, MODE_PRIVATE)
+            .getString(TouchPreferences.HANDEDNESS, null)
+        return if (TouchPreferences.isLeftHanded(stored)) {
+            TouchBoard.Handedness.LEFT
+        } else {
+            TouchBoard.Handedness.RIGHT
+        }
     }
 
     /**

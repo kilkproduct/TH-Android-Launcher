@@ -265,9 +265,6 @@ string(REPLACE "${TH06_MENU_REPLAY_ANCHOR}"
                 g_GameErrorContext.Fatal(\"error : replay menu failed to load\");
                 g_Supervisor.curState = SUPERVISOR_STATE_EXITSUCCESS;"
     TH06_MENU_TEXT "${TH06_MENU_TEXT}")
-set(TH06_MENU_COPY "${CMAKE_CURRENT_BINARY_DIR}/th06-main-menu-android.cpp")
-file(WRITE "${TH06_MENU_COPY}" "${TH06_MENU_TEXT}")
-
 # ------------------------------------------------- GameErrorContext::Log() errors
 # Not every failure is Fatal(). These paths log and then leave with
 # SUPERVISOR_STATE_EXITSUCCESS -- a clean exit, so nothing tells the player who
@@ -317,6 +314,103 @@ add_custom_command(
     COMMENT "Generating TH06 Embeds.hpp"
     VERBATIM)
 add_custom_target(th06_embeds DEPENDS "${TH06_EMBEDS_HEADER}")
+
+# ---------------------------------------- no attract demo, and a joystick for menus
+# Two edits to MainMenu.cpp and one to AsciiManager.cpp. All three are about input a
+# phone needs and a keyboard did not.
+#
+# 1. The attract demo. After 720 frames -- twelve seconds -- with no input, the title
+#    screen jumps to `load_menu_rpy` and plays data/demo/demo00.rpy. That replay is not
+#    in every copy of the game, so a player who did not touch the screen got a demo, or
+#    a failure, instead of the menu. Once the player has touched the screen at all the
+#    demo is skipped: the menu waits for them. A session nobody touches keeps the
+#    desktop behaviour, which is what a keyboard user who walked away expects.
+#
+# 2. Menu navigation by tap. The engine moves a cursor with the arrow keys and confirms
+#    with TH_BUTTON_SELECTMENU (ENTER|SHOOT). The joystick presses the arrow keys, so
+#    the only missing piece is confirm: a tap presses and releases SHOOT without moving,
+#    which never confirmed anything. The three screens a player navigates by tapping are
+#    the title, difficulty and character screens, and each gains SHOOT as a confirm.
+#    Nothing else changes, so no screen that worked before stops working.
+#
+# 3. The pause menu. TH_BUTTON_MENU opens it from GameManager and closes it from
+#    StageMenu, which works on a keyboard where Escape means both. A phone's pause
+#    button must be able to redraw the menu while it is open, so on Android the
+#    close-on-Escape is skipped; the menu keeps its own "return to game" option, which
+#    is confirmed with SHOOT and is how a phone leaves it.
+# Continues the patched copy the failure-report section above already made: that
+# section writes th06-main-menu-android.cpp, and this one patches the same text further,
+# so there is exactly one copy of the file and one write.
+set(TH06_INPUT_MENU "${TH06_MENU_TEXT}")
+
+# 1. Skip the attract demo once the screen has been touched.
+set(TH06_DEMO_ANCHOR [=[        if (720 <= menu->idleFrames)
+        {
+            goto load_menu_rpy;
+        }]=])
+string(FIND "${TH06_INPUT_MENU}" "${TH06_DEMO_ANCHOR}" TH06_DEMO_OFFSET)
+if(TH06_DEMO_OFFSET EQUAL -1)
+    message(FATAL_ERROR "Pinned TH06 MainMenu idle-demo path changed; review the Android demo-skip patch")
+endif()
+string(REPLACE "${TH06_DEMO_ANCHOR}"
+    [=[        if (720 <= menu->idleFrames && !th06_android_touch_has_input())
+        {
+            goto load_menu_rpy;
+        }]=]
+    TH06_INPUT_MENU "${TH06_INPUT_MENU}")
+
+# 2. SHOOT alone confirms in those three menus.
+set(TH06_SELECT_CHECKS [=[WAS_PRESSED(TH_BUTTON_SELECTMENU)]=])
+string(FIND "${TH06_INPUT_MENU}" "${TH06_SELECT_CHECKS}" TH06_SELECT_OFFSET)
+if(TH06_SELECT_OFFSET EQUAL -1)
+    message(FATAL_ERROR "Pinned TH06 MainMenu SELECTMENU checks changed; review the Android tap-confirm patch")
+endif()
+string(REPLACE "${TH06_SELECT_CHECKS}"
+    [=[(WAS_PRESSED(TH_BUTTON_SELECTMENU) || WAS_PRESSED(TH_BUTTON_SHOOT))]=]
+    TH06_INPUT_MENU "${TH06_INPUT_MENU}")
+
+# 3. The pause menu keeps one way out: its own.
+set(TH06_PAUSE_SOURCE "${TH06_ROOT}/src/AsciiManager.cpp")
+file(READ "${TH06_PAUSE_SOURCE}" TH06_INPUT_PAUSE)
+set(TH06_PAUSE_ANCHOR [=[i32 StageMenu::OnUpdateGameMenu()
+{
+    i32 vmIdx;
+
+    if (WAS_PRESSED(TH_BUTTON_MENU))]=])
+string(FIND "${TH06_INPUT_PAUSE}" "${TH06_PAUSE_ANCHOR}" TH06_PAUSE_OFFSET)
+if(TH06_PAUSE_OFFSET EQUAL -1)
+    message(FATAL_ERROR "Pinned TH06 StageMenu::OnUpdateGameMenu changed; review the Android pause-menu patch")
+endif()
+string(REPLACE "${TH06_PAUSE_ANCHOR}"
+    [=[i32 StageMenu::OnUpdateGameMenu()
+{
+    i32 vmIdx;
+
+    // Android: Escape closed this menu as well as opening it, so a phone's pause
+    // button could not redraw it. "return to game" below is confirmed with SHOOT and
+    // remains the way out. Only this one call site is disabled.
+    if (false && WAS_PRESSED(TH_BUTTON_MENU))]=]
+    TH06_INPUT_PAUSE "${TH06_INPUT_PAUSE}")
+
+# Both patched files call the one new function in th06_android_touch.cpp.
+foreach(_th06_input_var TH06_INPUT_MENU TH06_INPUT_PAUSE)
+    set(_th06_input_head "#include \"MainMenu.hpp\"")
+    if(_th06_input_var STREQUAL "TH06_INPUT_PAUSE")
+        set(_th06_input_head "#include \"AsciiManager.hpp\"")
+    endif()
+    if(NOT ${_th06_input_var} MATCHES "th06_android_touch.hpp")
+        string(REPLACE "${_th06_input_head}" "${_th06_input_head}\n#include \"th06_android_touch.hpp\""
+            ${_th06_input_var} "${${_th06_input_var}}")
+    endif()
+    string(FIND "${${_th06_input_var}}" "th06_android_touch.hpp" _th06_input_ok)
+    if(_th06_input_ok EQUAL -1)
+        message(FATAL_ERROR "Could not add the Android touch header to ${_th06_input_var}")
+    endif()
+endforeach()
+set(TH06_MENU_COPY "${CMAKE_CURRENT_BINARY_DIR}/th06-main-menu-android.cpp")
+file(WRITE "${TH06_MENU_COPY}" "${TH06_INPUT_MENU}")
+set(TH06_PAUSE_COPY "${CMAKE_CURRENT_BINARY_DIR}/th06-ascii-manager-android.cpp")
+file(WRITE "${TH06_PAUSE_COPY}" "${TH06_INPUT_PAUSE}")
 
 # ------------------------------------------------- the framebuffer is not 640x480
 # On Android the engine drew a 640x480 image in the corner of the screen. Two
@@ -490,6 +584,8 @@ set(TH06_SOURCES
     "${TH06_ROOT}/src/ItemManager.cpp"
     # Patched copy: reports its two clean-exit failures to the launcher.
     "${TH06_MENU_COPY}"
+    "${TH06_PAUSE_COPY}"
+    "${CMAKE_CURRENT_LIST_DIR}/th06_android_touch.cpp"
     "${TH06_ROOT}/src/MidiOutput.cpp"
     "${TH06_ROOT}/src/MusicRoom.cpp"
     "${TH06_ROOT}/src/Player.cpp"

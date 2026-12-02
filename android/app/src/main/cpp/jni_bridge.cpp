@@ -1,6 +1,7 @@
 #include "pbg3_validator.hpp"
 #include "th06_android_crash.hpp"
 #include "th06_android_storage_extra.hpp"
+#include "th06_android_touch.hpp"
 #include "pbg4_validator.hpp"
 #include <string>
 #include <jni.h>
@@ -147,6 +148,16 @@ Java_org_touhou_android_Th06Native_beginSession(JNIEnv*, jobject) {
 extern "C" JNIEXPORT void JNICALL
 Java_org_touhou_android_Th06Native_endSession(JNIEnv*, jobject) {
     th06_android_crash_end_session();
+}
+
+// Records that the player has touched the screen. Declared in
+// org.touhou.android.Th06Native and called by the on-screen board on the first
+// finger down. The engine's title screen skips its twelve-second attract demo once
+// this is set; without it a player reading the menu looked idle and the demo took
+// the screen away from them.
+extern "C" JNIEXPORT void JNICALL
+Java_org_touhou_android_Th06Native_noteTouch(JNIEnv*, jobject) {
+    th06_android_touch_note_input();
 }
 
 // The engine's own fatal message for this launch, or an empty string.

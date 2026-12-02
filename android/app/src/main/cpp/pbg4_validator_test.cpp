@@ -60,6 +60,11 @@ std::vector<std::uint8_t> validArchive(const std::string& secondName = "thbgm.fm
 }
 }
 int main() {
+    // An archive with no thbgm.fmt is still a TH07 archive. The bundled copy of the
+    // game has no track table, and requiring one refused a game that plays. A second
+    // archive entry is all the validator can legitimately require.
+    const auto noMusicTable = validArchive("stg1bgm.dat");
+    assert(th07::importcheck::has_supported_game_version(noMusicTable.data(), noMusicTable.size()));
     const auto archive = validArchive();
     assert(th07::importcheck::has_supported_game_version(archive.data(), archive.size()));
     const auto traversal = validArchive("../escape");

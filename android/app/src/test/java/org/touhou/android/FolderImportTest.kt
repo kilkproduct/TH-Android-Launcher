@@ -188,14 +188,20 @@ class FolderImportTest {
     }
 
     @Test
-    fun `th07 music without its table is refused with the name of the file`() {
-        // Installing the archive alone reports music and then fails to start,
-        // which is the silent close this work is about. Say which file is missing.
-        val reason = rejection(
+    fun `th07 music without its table is not installed and the game still starts`() {
+        // The table is what turns the archive into playable tracks, so an archive with
+        // no table is not music. It used to be refused outright, on the grounds that
+        // the engine could not start without bgm/thbgm.fmt -- true until the engine was
+        // patched to run without music, and wrong now. Refusing the folder would block
+        // a game that plays perfectly well.
+        val plan = ready(
             FolderImport.plan("th07", listOf("th07.dat", "msgothic.ttc", "thbgm.dat"))
+        ).plan
+        assertEquals(listOf("game", "font"), plan.map { it.role })
+        assertTrue(
+            "an archive with no table must not be installed as music",
+            plan.none { it.sourceName == "thbgm.dat" }
         )
-        assertTrue(reason, reason.contains("thbgm.fmt"))
-        assertTrue(reason, reason.contains("bgm/"))
     }
 
     @Test

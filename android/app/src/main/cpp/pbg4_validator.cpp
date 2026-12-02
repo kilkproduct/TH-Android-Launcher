@@ -109,7 +109,6 @@ bool has_supported_game_version(const std::uint8_t* b, std::size_t n) noexcept {
     std::uint32_t previousOffset = 0;
     std::uint64_t expandedTotal = 0;
     bool found = false;
-    bool foundBgmFormat = false;
     for (std::uint32_t i = 0; i < count; ++i) {
         if (pos >= table.size()) return false;
         const std::size_t start = pos;
@@ -133,10 +132,12 @@ bool has_supported_game_version(const std::uint8_t* b, std::size_t n) noexcept {
         }
         if (name == "thbgm.fmt") {
             if (unpacked < 0x68U || unpacked > 64U * 1024U || unpacked % 0x34U != 0U) return false;
-            foundBgmFormat = true;
         }
     }
-    if (pos != table.size() || !found || !foundBgmFormat || entries.back().offset >= tableOffset) return false;
+    // thbgm.fmt is validated when it is there, but it is not required. The copy of the
+    // game that ships without a track table has no such entry, and refusing it made a
+    // game that plays (silently) look like a corrupt archive.
+    if (pos != table.size() || !found || entries.back().offset >= tableOffset) return false;
     // Validate all data ranges using the next entry offset (the archive has no explicit final-size field).
     for (std::size_t i = 0; i < entries.size(); ++i) {
         const std::uint32_t end = (i + 1U < entries.size()) ? entries[i + 1U].offset : tableOffset;

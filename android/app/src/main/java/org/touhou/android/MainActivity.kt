@@ -145,6 +145,8 @@ class MainActivity : ComponentActivity() {
     private var translatingGame by mutableStateOf<String?>(null)
     private var announcement by mutableStateOf(STARTER_ANNOUNCEMENT)
     private var darkTheme by mutableStateOf(true)
+    /** Which side the in-game buttons go on. Read by Th06GameActivity. */
+    private var leftHanded by mutableStateOf(false)
     /**
      * Set once a launch failed, so the message can be copied.
      *
@@ -197,6 +199,7 @@ class MainActivity : ComponentActivity() {
         }
         val preferences = getSharedPreferences(PREFERENCES, MODE_PRIVATE)
         darkTheme = preferences.getBoolean(DARK_THEME, true)
+        leftHanded = TouchPreferences.isLeftHanded(preferences.getString(TouchPreferences.HANDEDNESS, null))
         fontSetupDismissed = preferences.getBoolean(FONT_SETUP_DISMISSED, false)
         bundledFontAvailable = BundledFont.isAvailable(assets)
         listener = WeakReference(this)
@@ -227,6 +230,13 @@ class MainActivity : ComponentActivity() {
                     onDarkThemeChanged = { enabled ->
                         darkTheme = enabled
                         preferences.edit().putBoolean(DARK_THEME, enabled).apply()
+                    },
+                    leftHanded = leftHanded,
+                    onLeftHandedChanged = { left ->
+                        leftHanded = left
+                        preferences.edit()
+                            .putString(TouchPreferences.HANDEDNESS, TouchPreferences.valueFor(left))
+                            .apply()
                     },
                     onImport = ::requestImport,
                     onPlay = ::launchGame,
@@ -1016,6 +1026,9 @@ private fun TouhouApp(
     announcement: String,
     darkTheme: Boolean,
     onDarkThemeChanged: (Boolean) -> Unit,
+    /** True when the on-screen game buttons go on the left. */
+    leftHanded: Boolean,
+    onLeftHandedChanged: (Boolean) -> Unit,
     onImport: (String) -> Unit,
     onPlay: (String) -> Unit,
     onTranslate: (String) -> Unit,
@@ -1167,7 +1180,12 @@ private fun TouhouApp(
                             th07Installed,
                             onOpenGame = { selectedGame = it }
                         )
-                        Destination.Settings -> SettingsScreen(darkTheme, onDarkThemeChanged)
+                        Destination.Settings -> SettingsScreen(
+                            darkTheme = darkTheme,
+                            onDarkThemeChanged = onDarkThemeChanged,
+                            leftHanded = leftHanded,
+                            onLeftHandedChanged = onLeftHandedChanged
+                        )
                     }
                     // The launcher's messages used to be rendered only on a title
                     // page, so anything said while the library was showing -- above
@@ -1695,7 +1713,12 @@ private fun TitlePage(
 // ---------------------------------------------------------------------------
 
 @Composable
-private fun SettingsScreen(darkTheme: Boolean, onDarkThemeChanged: (Boolean) -> Unit) {
+private fun SettingsScreen(
+    darkTheme: Boolean,
+    onDarkThemeChanged: (Boolean) -> Unit,
+    leftHanded: Boolean,
+    onLeftHandedChanged: (Boolean) -> Unit
+) {
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -1725,6 +1748,23 @@ private fun SettingsScreen(darkTheme: Boolean, onDarkThemeChanged: (Boolean) -> 
                     DarkAppearanceToggle(checked = darkTheme, onCheckedChange = onDarkThemeChanged)
                 }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("Left-handed controls", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "Puts the on-screen buttons on the left. The joystick is the whole " +
+                                "screen either way, so the other thumb still steers.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    LeftHandedToggle(checked = leftHanded, onCheckedChange = onLeftHandedChanged)
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Text(
                     "Game data is imported from a folder you choose and copied into private app storage. " +
                         "No copyrighted game files are bundled or downloaded.",
@@ -1732,6 +1772,52 @@ private fun SettingsScreen(darkTheme: Boolean, onDarkThemeChanged: (Boolean) -> 
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
+        }
+    }
+}
+
+/**
+ * The left-handed switch.
+ *
+ * Deliberately the same widget as [DarkAppearanceToggle] and made the same way: a
+ * 48dp toggleable box with a switch role and an accessible name, so TalkBack announces
+ * a switch and the touch target is the platform minimum rather than the drawn track.
+ */
+@Composable
+private fun LeftHandedToggle(checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    Box(
+        modifier = Modifier
+            .size(48.dp)
+            .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange)
+            .semantics { contentDescription = "Left-handed controls" },
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(24.dp)
+                .clip(ButtonShape)
+                .background(
+                    if (checked) MaterialTheme.colorScheme.secondary
+                    else MaterialTheme.colorScheme.surfaceVariant
+                )
+                .border(
+                    width = 1.dp,
+                    color = if (checked) MaterialTheme.colorScheme.secondary
+                    else MaterialTheme.colorScheme.outline,
+                    shape = ButtonShape
+                ),
+            contentAlignment = if (checked) Alignment.CenterEnd else Alignment.CenterStart
+        ) {
+            Box(
+                Modifier
+                    .padding(horizontal = 4.dp)
+                    .size(16.dp)
+                    .background(
+                        if (checked) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                        ComponentShape
+                    )
+            )
         }
     }
 }

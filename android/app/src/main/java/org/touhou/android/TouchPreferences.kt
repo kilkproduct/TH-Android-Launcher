@@ -1,0 +1,29 @@
+package org.touhou.android
+
+/**
+ * The on-screen control preferences, and the names they are stored under.
+ *
+ * Kept in one place because two activities and one Compose screen read them: the
+ * launcher writes the setting, and the game activity reads it when it builds the
+ * board. A literal repeated in three files is a literal that eventually disagrees
+ * with itself, which here would mean a setting that looks saved and never applies.
+ */
+internal object TouchPreferences {
+    /** The preferences file the launcher already owns. */
+    const val FILE = "launcher_preferences"
+
+    /** Which side the buttons go on. */
+    const val HANDEDNESS = "touch_handedness"
+
+    /** The value of [HANDEDNESS] for a left-handed player. */
+    const val LEFT = "left"
+
+    /** The value of [HANDEDNESS] for a right-handed player, which is the default. */
+    const val RIGHT = "right"
+
+    /** True when the stored value means left-handed. Anything else is right-handed. */
+    fun isLeftHanded(storedValue: String?): Boolean = storedValue == LEFT
+
+    /** What to store for a choice. */
+    fun valueFor(leftHanded: Boolean): String = if (leftHanded) LEFT else RIGHT
+}

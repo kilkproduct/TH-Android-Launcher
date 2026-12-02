@@ -60,6 +60,16 @@ internal object Th06Native {
     external fun lastFatalMessage(): String
 
     /**
+     * Records that the player has touched the screen, once.
+     *
+     * The engine's title screen starts its attract demo after twelve seconds with no
+     * input at all. On a phone a player reading the menu produces exactly that, so the
+     * demo could take the screen before they had chosen anything. After the first touch
+     * the engine skips the demo entirely and waits for them.
+     */
+    external fun noteTouch()
+
+    /**
      * Marks the session as starting, so a native crash is attributed to this
      * launch. Installed together with the crash handlers by
      * [setStoragePaths].

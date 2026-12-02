@@ -98,6 +98,45 @@ set(TH07_LZSS_COPY "${CMAKE_CURRENT_BINARY_DIR}/th07-lzss-android.cpp")
 file(WRITE "${TH07_LZSS_COPY}" "${TH07_LZSS_ANDROID}")
 list(APPEND TH07_SOURCES "${TH07_LZSS_COPY}")
 
+# -------------------------------------------- music is optional, and says so when off
+# Supervisor::AddedCallback treats a missing bgm/thbgm.fmt as fatal:
+#
+#     if (g_SoundPlayer.LoadFmt("bgm/thbgm.fmt")) { Log(...); return ZUN_ERROR; }
+#
+# so a copy of the game whose audio was never shipped -- or whose folder simply has
+# no music -- cannot start at all, even though only `th07.dat` is needed to play.
+# Every later music path is already guarded: SoundPlayer::LoadBGM returns early on
+# MUSIC_OFF, and ReopenBGM is only reached from it or from AUDIO_START when
+# preloadBgm is set. So turning music off when the table is absent is the whole fix.
+#
+# The message itself is recorded in main.cpp, not here: this file's Log() writes to
+# log.txt, which nothing on Android reads. main.cpp can reach the failure recorder
+# that the launcher's copyable report is built from.
+set(TH07_SUP_SOURCE "${TH07_ROOT}/src/Supervisor.cpp")
+file(READ "${TH07_SUP_SOURCE}" TH07_SUP_TEXT)
+set(TH07_BGM_ANCHOR [=[    if (g_SoundPlayer.LoadFmt("bgm/thbgm.fmt"))
+    {
+        g_GameErrorContext.Log("error : BGM の初期化に失敗しました\n");
+        return ZUN_ERROR;
+    }]=])
+string(FIND "${TH07_SUP_TEXT}" "${TH07_BGM_ANCHOR}" TH07_BGM_OFFSET)
+if(TH07_BGM_OFFSET EQUAL -1)
+    message(FATAL_ERROR "Pinned TH07 Supervisor::AddedCallback BGM setup changed; review the optional-music patch")
+endif()
+string(REPLACE "${TH07_BGM_ANCHOR}"
+    [=[    if (g_SoundPlayer.LoadFmt("bgm/thbgm.fmt"))
+    {
+        // Android: a missing track table used to be fatal, so a copy of the game
+        // without bgm/thbgm.fmt could not start at all even though only th07.dat is
+        // needed to play. Run silently; main.cpp records why, for the launcher.
+        g_Supervisor.cfg.musicMode = MUSIC_OFF;
+        g_Supervisor.cfg.preloadBgm = 0;
+    }]=]
+    TH07_SUP_ANDROID "${TH07_SUP_TEXT}")
+set(TH07_SUP_COPY "${CMAKE_CURRENT_BINARY_DIR}/th07-supervisor-android.cpp")
+file(WRITE "${TH07_SUP_COPY}" "${TH07_SUP_ANDROID}")
+list(APPEND TH07_SOURCES "${TH07_SUP_COPY}")
+
 # Android lifecycle stops miniaudio's device while the SDL activity is backgrounded.
 # Do not edit the submodule: use a checked, exact source patch at configure time.
 set(TH07_MAIN_SOURCE "${TH07_ROOT}/src/main.cpp")
@@ -108,6 +147,25 @@ if(TH07_AUDIO_HEADER_OFFSET EQUAL -1)
     message(FATAL_ERROR "Pinned TH07 main.cpp changed; review the audio-focus adapter include")
 endif()
 string(REPLACE "${TH07_AUDIO_HEADER_ANCHOR}" "${TH07_AUDIO_HEADER_ANCHOR}\n#include \"th07_android_audio_focus.hpp\"" TH07_MAIN_TEXT "${TH07_MAIN_TEXT}")
+
+# A game that starts without music must say so, and the launcher's copyable report is
+# built from the failure recorder. Recorded here rather than in Supervisor.cpp because
+# this file can see both the configuration and the recorder, and because a launch that
+# runs is the only place the "started" part of the message can be true.
+set(TH07_MUSIC_NOTICE_ANCHOR [=[    renderRes = g_Supervisor.RegisterChain();]=])
+string(FIND "${TH07_MAIN_TEXT}" "${TH07_MUSIC_NOTICE_ANCHOR}" TH07_MUSIC_NOTICE_OFFSET)
+if(TH07_MUSIC_NOTICE_OFFSET EQUAL -1)
+    message(FATAL_ERROR "Pinned TH07 main.cpp startup sequence changed; review the music-notice patch")
+endif()
+string(REPLACE "${TH07_MUSIC_NOTICE_ANCHOR}"
+    [=[    // Android: the game is about to run. If music was switched off because the track
+    // table is missing, say so -- the launcher shows this and can copy it.
+    if (g_Supervisor.cfg.musicMode == MUSIC_OFF)
+    {
+        th07_android_failure_record("The game started without music: bgm/thbgm.fmt was not found.");
+    }
+    renderRes = g_Supervisor.RegisterChain();]=]
+    TH07_MAIN_TEXT "${TH07_MAIN_TEXT}")
 
 # The launch-failure reset inserted into SDL_AppInit below needs its declaration;
 # without it C++ rejects the call as undeclared.

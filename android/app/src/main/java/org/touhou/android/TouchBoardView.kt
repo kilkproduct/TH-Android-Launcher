@@ -16,35 +16,47 @@ import org.libsdl.app.sdl2.SDLActivity
  * polls.
  *
  * The engine reads `SDL_GetKeyboardState()`, so a touch becomes `onNativeKeyDown` /
- * `onNativeKeyUp` on SDL's own Java glue: no new JNI, no engine patch, and no change
- * to how the game reads input. The alternative -- synthesising a game controller --
- * was rejected because the engine's controller mapping allows one action per
- * button, and the title screen and gameplay need the same button to mean different
- * things ([TouchBoard] explains the detail).
+ * `onNativeKeyUp` on SDL's own Java glue: no new JNI for input, no engine patch to
+ * how the game reads a key. [TouchBoard] holds the geometry and the rules; this class
+ * only draws them and forwards events.
  *
- * The view is transparent and sits over SDL's surface. It only consumes touches
- * that land on a control, so the rest of the screen still reaches the engine (and a
- * future menu that wants a tap is not blocked by an invisible layer).
+ * The view is transparent and sits over SDL's surface, and it consumes every touch:
+ * the whole screen is the joystick. Only the buttons and the dead zone around them do
+ * something else, which is what [TouchBoard.steersAt] decides.
  */
 @SuppressLint("ViewConstructor") // Only ever built by Th06GameActivity, with these arguments.
-internal class TouchBoardView(context: Context) : View(context) {
+internal class TouchBoardView(
+    context: Context,
+    var handedness: TouchBoard.Handedness = TouchBoard.Handedness.RIGHT,
+) : View(context) {
 
     private val presses = TouchBoard.Presses()
+    private val autoShoot = TouchBoard.AutoShoot()
 
     /** Keys this view currently holds down, so a release is always matched. */
     private val downKeys = LinkedHashSet<SdlKey>()
 
+    /** Tells the engine the screen has been touched, once, so it skips the demo. */
+    private var touchReported = false
+
     private val fill = Paint().apply {
         isAntiAlias = true
-        color = Color.argb(0x40, 0xFF, 0xFF, 0xFF)
+        color = Color.argb(0x33, 0xFF, 0xFF, 0xFF)
         style = Paint.Style.FILL
     }
 
-    /** Held controls are brighter: with no haptics on most phones, this is the only
+    /** Held buttons are brighter: with no haptics on most phones, this is the only
      * confirmation the player gets that a press registered. */
     private val heldFill = Paint().apply {
         isAntiAlias = true
         color = Color.argb(0x80, 0xFF, 0xD0, 0x60)
+        style = Paint.Style.FILL
+    }
+
+    /** Auto shoot stays lit while it is on, so the player can see why they are firing. */
+    private val latchedFill = Paint().apply {
+        isAntiAlias = true
+        color = Color.argb(0x90, 0x80, 0xD0, 0xFF)
         style = Paint.Style.FILL
     }
 
@@ -60,6 +72,20 @@ internal class TouchBoardView(context: Context) : View(context) {
         color = Color.argb(0xC0, 0xFF, 0xFF, 0xFF)
         textAlign = Paint.Align.CENTER
         typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+    }
+
+    /** The joystick's own feedback: where the thumb landed, and how far it has moved. */
+    private val stickRing = Paint().apply {
+        isAntiAlias = true
+        color = Color.argb(0x40, 0xFF, 0xFF, 0xFF)
+        style = Paint.Style.STROKE
+        strokeWidth = 2f
+    }
+
+    private val stickKnob = Paint().apply {
+        isAntiAlias = true
+        color = Color.argb(0x60, 0xFF, 0xFF, 0xFF)
+        style = Paint.Style.FILL
     }
 
     init {
@@ -78,22 +104,49 @@ internal class TouchBoardView(context: Context) : View(context) {
         if (boardWidth <= 0f || boardHeight <= 0f) return
 
         val held = presses.held()
-        val rect = RectF()
-        for (control in TouchBoard.controls) {
-            val r = TouchBoard.rect(control, boardWidth, boardHeight)
-            rect.set(r[0], r[1], r[2], r[3])
-            // Inset slightly so neighbouring cells read as separate buttons while
-            // the touch area stays contiguous: a finger between two cells still
-            // lands on one of them rather than in a dead gap. Proportional, so a
-            // small board cannot inset a cell into nothing.
-            val inset = minOf(4f, rect.width() / 8f, rect.height() / 8f)
-            rect.inset(inset, inset)
-            canvas.drawRoundRect(rect, 18f, 18f, if (control in held) heldFill else fill)
-            canvas.drawRoundRect(rect, 18f, 18f, stroke)
+        drawStick(canvas, boardHeight)
 
-            label.textSize = (rect.height() * 0.34f).coerceIn(20f, 64f)
-            canvas.drawText(control.label, rect.centerX(), rect.centerY() + label.textSize * 0.36f, label)
+        val round = RectF()
+        for (control in TouchBoard.controls) {
+            val r = TouchBoard.rect(control, boardWidth, boardHeight, handedness)
+            if (control.isCornerButton) {
+                // Square with rounded corners: it is a system key, not a game button,
+                // and it has to read as different from the circles at a glance.
+                round.set(r[0], r[1], r[2], r[3])
+                val corner = minOf(r[2] - r[0], r[3] - r[1]) * 0.25f
+                canvas.drawRoundRect(round, corner, corner, fill)
+                canvas.drawRoundRect(round, corner, corner, stroke)
+                label.textSize = ((r[2] - r[0]) * 0.4f).coerceIn(14f, 48f)
+                canvas.drawText(
+                    control.label,
+                    (r[0] + r[2]) / 2f,
+                    (r[1] + r[3]) / 2f + label.textSize * 0.36f,
+                    label
+                )
+                continue
+            }
+            val radius = minOf(r[2] - r[0], r[3] - r[1]) / 2f
+            val cx = (r[0] + r[2]) / 2f
+            val cy = (r[1] + r[3]) / 2f
+            val paint = when {
+                control in held -> heldFill
+                control.name == "AUTO" && autoShoot.engaged -> latchedFill
+                else -> fill
+            }
+            canvas.drawCircle(cx, cy, radius, paint)
+            canvas.drawCircle(cx, cy, radius, stroke)
+            label.textSize = (radius * 0.9f).coerceIn(18f, 64f)
+            canvas.drawText(control.label, cx, cy + label.textSize * 0.36f, label)
         }
+    }
+
+    private fun drawStick(canvas: Canvas, boardHeight: Float) {
+        val stick = presses.steering() ?: return
+        // Scaled off the height like everything else, so the ring is the same size in
+        // fingers on every screen.
+        val reach = boardHeight * 0.10f
+        canvas.drawCircle(stick.originX, stick.originY, reach, stickRing)
+        canvas.drawCircle(stick.originX, stick.originY, reach * 0.28f, stickKnob)
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
@@ -101,42 +154,16 @@ internal class TouchBoardView(context: Context) : View(context) {
         val boardHeight = height.toFloat()
         if (boardWidth <= 0f || boardHeight <= 0f) return false
 
+        reportTouch()
+
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
-                val index = event.actionIndex
-                // Only a touch that starts on a control is the board's gesture. The
-                // rest of the screen belongs to SDL, and claiming it would break any
-                // future menu that wants a tap.
-                if (!press(
-                        event.getPointerId(index),
-                        event.getX(index),
-                        event.getY(index),
-                        boardWidth,
-                        boardHeight
-                    )
-                ) {
-                    return false
-                }
+                update(event, boardWidth, boardHeight, latchAutoShoot = true)
             }
             MotionEvent.ACTION_MOVE -> {
-                // Each finger is re-resolved, not just the one that moved: a finger
-                // slides from one cell to another and both must be updated.
-                //
-                // Only once the board is already handling this gesture, though. A
-                // MOVE arriving for a gesture that started elsewhere, or one that
-                // returned false above and was then dispatched again, must not press
-                // a key: the player would see a button light up from a drag that was
-                // never theirs.
-                if (presses.held().isEmpty()) return false
-                for (index in 0 until event.pointerCount) {
-                    press(
-                        event.getPointerId(index),
-                        event.getX(index),
-                        event.getY(index),
-                        boardWidth,
-                        boardHeight
-                    )
-                }
+                // Every finger is re-resolved, not just the one that moved: a finger
+                // slides from one button to another and both must be updated.
+                update(event, boardWidth, boardHeight, latchAutoShoot = false)
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP, MotionEvent.ACTION_CANCEL -> {
                 // Cancel releases every pointer: Android sends it when a system
@@ -155,24 +182,72 @@ internal class TouchBoardView(context: Context) : View(context) {
         return true
     }
 
-    private fun press(pointerId: Int, x: Float, y: Float, boardWidth: Float, boardHeight: Float): Boolean {
-        val hits = presses.move(pointerId, x, y, boardWidth, boardHeight)
+    /**
+     * Tells the engine the player has touched the screen.
+     *
+     * The engine's title screen starts its attract demo after twelve seconds with no
+     * input, and a player reading the menu produces exactly that. Reported once, on the
+     * first event, from the thread that already owns the view: the engine only reads a
+     * one-way flag. A missing library is tolerated rather than crashing the board --
+     * the demo is not worth a broken game.
+     */
+    private fun reportTouch() {
+        if (touchReported) return
+        touchReported = true
+        runCatching { Th06Native.noteTouch() }
+    }
+
+    /**
+     * Re-resolves every finger on the board.
+     *
+     * All pointers, not just the one in the action: on ACTION_POINTER_DOWN the new
+     * finger arrives while the existing ones stay where they are, and their buttons
+     * must stay held.
+     */
+    private fun update(event: MotionEvent, boardWidth: Float, boardHeight: Float, latchAutoShoot: Boolean) {
+        if (event.pointerCount == 0) return
+        val index = event.actionIndex.coerceIn(0, event.pointerCount - 1)
+        // A tap on A latches auto shoot on the way down, once, before the wanted set
+        // is computed: it is a toggle, not a held key.
+        if (latchAutoShoot && TouchBoard.hitTest(
+                TouchBoard.control("AUTO"),
+                event.getX(index),
+                event.getY(index),
+                boardWidth,
+                boardHeight,
+                handedness
+            )
+        ) {
+            autoShoot.toggle()
+        }
+
+        for (i in 0 until event.pointerCount) {
+            val id = event.getPointerId(i)
+            val x = event.getX(i)
+            val y = event.getY(i)
+            presses.move(id, x, y, boardWidth, boardHeight, handedness)
+            presses.direction(id, x, y, boardWidth)
+        }
         syncKeys()
-        return hits.isNotEmpty()
     }
 
     /**
      * Makes the SDL keyboard state match what the fingers are holding.
      *
-     * Only differences are sent, so a finger that stays on one cell does not
+     * Only differences are sent, so a finger that stays on one button does not
      * re-press its key 60 times a second; SDL would treat those repeats as key-down
      * repeats and the engine's menus would scroll.
      */
     private fun syncKeys() {
-        val wanted = presses.held().flatMap { TouchBoard.keysFor(it) }.toSet()
+        val wanted = LinkedHashSet(TouchBoard.wantedKeys(presses.held(), autoShoot.engaged))
+        wanted.addAll(presses.heldDirection().keys)
 
-        for (key in wanted) {
-            if (downKeys.add(key)) {
+        // Ordered by the enum rather than by a set, so the order keys are pressed in is
+        // deterministic: a diagonal must not sometimes press up-then-left and sometimes
+        // left-then-up, because the engine reads both as its own diagonal but the log
+        // would be unreadable.
+        for (key in SdlKey.entries) {
+            if (key in wanted && downKeys.add(key)) {
                 SDLActivity.onNativeKeyDown(key.androidKeyCode)
             }
         }

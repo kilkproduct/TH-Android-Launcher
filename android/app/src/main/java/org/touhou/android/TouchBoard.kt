@@ -6,87 +6,100 @@ package org.touhou.android
  * The engine polls input; it is never told about an event. `Controller::GetInput`
  * reads `SDL_GetKeyboardState()` for its keyboard half and, if a game controller
  * were open, the controller's buttons and stick. It has no touch or mouse path at
- * all, so on a phone the title screen receives no button, the attract demo plays
- * forever, and Play cannot leave the title screen.
+ * all, so the board turns a finger into a synthetic SDL key press rather than
+ * patching the engine's input logic. Keyboard is the channel because the engine's
+ * keyboard mapping is a bitmask -- the same key can mean two things at once
+ * (`GetInput` sets ENTER from Return and BOMB from X independently), while the
+ * controller mapping is one button per action and cannot be both.
  *
- * So the controls are delivered as input the engine already reads: the board turns
- * a finger into a synthetic SDL key press rather than patching the engine's input
- * logic. Keyboard is the channel, for one reason that matters:
+ * Two things live here, and they are deliberately separate:
  *
- *  - The engine's keyboard mapping is a bitmask -- the same key can mean two things
- *    at once (`GetInput` sets ENTER from Return and BOMB from X independently),
- *    while the controller mapping is one button per action and cannot be both.
- *    On the title screen A must be Enter ("start"), in play it must be Bomb.
- *  - SDL2 applies an injected key to the keyboard state whether or not the window
- *    holds focus (`SDL_SendKeyboardKeyInternal` sets `keystate` unconditionally),
- *    which is exactly what the engine polls.
+ *  - **The joystick.** A touch that is not on a button steers, anywhere on the
+ *    screen, relative to where that finger landed. Relative, because absolute would
+ *    mean a thumb near the bottom of the screen always moves down.
+ *  - **The buttons.** Four circles for the right thumb (or the left, in left-handed
+ *    mode), plus a small pause button in the top corner.
  *
  * This file deliberately imports no Android type: [TouchBoardView] owns the views
  * and calls these pure functions, and the tests run on the JVM.
  */
 internal object TouchBoard {
 
-    /** One on-screen button. */
+    /** How much of a diagonal counts as diagonal, as a fraction of the other axis. */
+    private const val DIAGONAL_RATIO = 0.45f
+
+    /** How far a thumb must travel before it counts as a direction, in dp. */
+    internal const val STICK_DEAD_ZONE_DP = 6f
+
+    /**
+     * How far around the buttons a thumb does not steer, in dp.
+     *
+     * Wide enough for a thumb to rest beside a button without drifting the player
+     * into a bullet, narrow enough that the joystick is still the whole screen.
+     */
+    internal const val DEAD_ZONE_DP = 56f
+
+    /** Which side the buttons are on. The joystick covers the screen either way. */
+    internal enum class Handedness { RIGHT, LEFT }
+
+    /** A direction the joystick can report. Diagonals are their two component bits. */
+    internal enum class Direction(val keys: List<SdlKey>) {
+        NONE(emptyList()),
+        UP(listOf(SdlKey.KEYCODE_DPAD_UP)),
+        DOWN(listOf(SdlKey.KEYCODE_DPAD_DOWN)),
+        LEFT(listOf(SdlKey.KEYCODE_DPAD_LEFT)),
+        RIGHT(listOf(SdlKey.KEYCODE_DPAD_RIGHT)),
+        UP_LEFT(listOf(SdlKey.KEYCODE_DPAD_UP, SdlKey.KEYCODE_DPAD_LEFT)),
+        UP_RIGHT(listOf(SdlKey.KEYCODE_DPAD_UP, SdlKey.KEYCODE_DPAD_RIGHT)),
+        DOWN_LEFT(listOf(SdlKey.KEYCODE_DPAD_DOWN, SdlKey.KEYCODE_DPAD_LEFT)),
+        DOWN_RIGHT(listOf(SdlKey.KEYCODE_DPAD_DOWN, SdlKey.KEYCODE_DPAD_RIGHT)),
+    }
+
+    /** One on-screen button: a circle, positioned by the layout below. */
     internal class Control(
         val name: String,
         val label: String,
         val keys: List<SdlKey>,
-        /** Which pad it belongs to; [Pad.cells] positions it inside that pad. */
-        val pad: Pad,
-        /** Column and row inside the pad's grid, 0-based. */
+        /** Column and row in the button cluster, 0-based, and its size in cells. */
         val column: Int,
         val row: Int,
         val columnSpan: Int = 1,
         val rowSpan: Int = 1,
+        /** True for the small pause button, which is positioned on its own. */
+        val isCornerButton: Boolean = false,
     )
 
     /**
-     * A region of the board, in fractions of the whole board.
+     * The button cluster, as fractions of the screen's *height*.
      *
-     * The pads are deliberately separate rather than one full-screen layer with
-     * absolute cells: on a 20:9 phone one big grid puts the d-pad and the action
-     * buttons on top of each other in the middle of the screen, and the game was
-     * unplayable before it was even visible. Two pads that share the board by
-     * thirds keep the thumbs apart at any aspect ratio.
+     * Sized from the height because that is the smaller dimension in landscape: a
+     * layout derived from the width would put buttons the size of a fist on a tall
+     * screen and a pea on a wide one.
      */
-    internal enum class Pad(val left: Float, val top: Float, val right: Float, val bottom: Float,
-                            val columns: Int, val rows: Int) {
-        /** Left thumb: a diamond of four cells. */
-        DIRECTIONS(0.02f, 0.42f, 0.30f, 0.98f, 3, 3),
+    private const val CLUSTER_WIDTH_FRACTION = 0.46f
+    private const val CLUSTER_HEIGHT_FRACTION = 0.52f
 
-        /** Right thumb: the two big action buttons, stacked. */
-        ACTIONS(0.66f, 0.42f, 0.98f, 0.98f, 2, 2),
+    /** The cluster hugs its side of the screen: this much of the height as a margin. */
+    private const val CLUSTER_MARGIN_FRACTION = 0.02f
 
-        /**
-         * Upper right: the two controls that are not needed in the middle of a
-         * dodging manoeuvre, so they sit above the action cluster where a thumb
-         * reaches them without leaving the buttons.
-         */
-        SYSTEM(0.62f, 0.03f, 0.98f, 0.30f, 2, 1),
-    }
+    /** The pause button: a small square in the top corner, clear of the cluster. */
+    private const val PAUSE_SIZE_FRACTION = 0.11f
+    private const val PAUSE_MARGIN_FRACTION = 0.02f
 
     internal val controls: List<Control> = listOf(
-        // D-pad. Centre and corners stay empty, which gives the four directions a
-        // diamond shape and an unmistakable dead zone in the middle; a diagonal is
-        // two adjacent cells held at once, and the engine reads UP_LEFT from that
-        // for free because it is a bitmask.
-        Control("UP", "▲", listOf(SdlKey.KEYCODE_DPAD_UP), Pad.DIRECTIONS, column = 1, row = 0),
-        Control("DOWN", "▼", listOf(SdlKey.KEYCODE_DPAD_DOWN), Pad.DIRECTIONS, column = 1, row = 2),
-        Control("LEFT", "◀", listOf(SdlKey.KEYCODE_DPAD_LEFT), Pad.DIRECTIONS, column = 0, row = 1),
-        Control("RIGHT", "▶", listOf(SdlKey.KEYCODE_DPAD_RIGHT), Pad.DIRECTIONS, column = 2, row = 1),
-
-        // Title screen: Enter. Play: shoot. The engine reads Return as ENTER and Z as
-        // SHOOT, and both are needed because the title screen has nothing else.
-        Control("SHOOT", "A", listOf(SdlKey.KEYCODE_BUTTON_A, SdlKey.KEYCODE_Z), Pad.ACTIONS, column = 0, row = 0,
-            columnSpan = 2),
-        // Play: bomb. Menus: back, because TH_BUTTON_BOMB is half of RETURNMENU.
-        Control("BOMB", "B", listOf(SdlKey.KEYCODE_BUTTON_B, SdlKey.KEYCODE_X), Pad.ACTIONS, column = 0, row = 1,
-            columnSpan = 2),
-
-        // TH_BUTTON_FOCUS is Shift; TH_BUTTON_MENU is Escape.
-        Control("FOCUS", "FOCUS", listOf(SdlKey.KEYCODE_BUTTON_L1, SdlKey.KEYCODE_SHIFT_LEFT), Pad.SYSTEM,
-            column = 0, row = 0),
-        Control("PAUSE", "❚❚", listOf(SdlKey.KEYCODE_ESCAPE), Pad.SYSTEM, column = 1, row = 0),
+        // The right thumb's four. Focus and bomb sit on the outer edge, where a thumb
+        // rests; shoot is the widest and closest to the middle, because it is held for
+        // the whole game.
+        Control("FOCUS", "F", listOf(SdlKey.KEYCODE_SHIFT_LEFT), column = 0, row = 0),
+        Control("SHOOT", "S", listOf(SdlKey.KEYCODE_Z, SdlKey.KEYCODE_S, SdlKey.KEYCODE_X),
+            column = 1, row = 0, columnSpan = 2),
+        Control("BOMB", "B", listOf(SdlKey.KEYCODE_BUTTON_B, SdlKey.KEYCODE_X),
+            column = 0, row = 1, columnSpan = 2),
+        Control("AUTO", "A", listOf(SdlKey.KEYCODE_Z, SdlKey.KEYCODE_S),
+            column = 2, row = 1),
+        // Sits in the top corner, out of both thumbs' way.
+        Control("PAUSE", "II", listOf(SdlKey.KEYCODE_ESCAPE),
+            column = 0, row = 0, isCornerButton = true),
     )
 
     internal fun control(name: String): Control = controls.first { it.name == name }
@@ -95,17 +108,66 @@ internal object TouchBoard {
     internal fun keysFor(control: Control): List<SdlKey> = control.keys
 
     /**
+     * A latched "hold shoot" for the A button.
+     *
+     * The engine has no auto-fire, and holding a button with a thumb for a whole
+     * stage is the main thing a touchscreen makes worse than a keyboard. A tap turns
+     * it on, another tap turns it off, and the key is folded into the wanted set on
+     * every sync so it survives its own button being released.
+     */
+    internal class AutoShoot {
+        var engaged: Boolean = false
+            private set
+
+        /** Flips the latch and reports its new state. */
+        fun toggle(): Boolean {
+            engaged = !engaged
+            return engaged
+        }
+    }
+
+    /**
+     * Every key that should be down, given the buttons held and whether auto shoot
+     * is on.
+     *
+     * A single place for this matters: `TouchBoardView` computes it after every
+     * event, and a latch that is not folded in here would be released the moment the
+     * A button's finger lifted.
+     */
+    internal fun wantedKeys(held: Set<Control>, autoShoot: Boolean): Set<SdlKey> {
+        val keys = LinkedHashSet<SdlKey>()
+        for (control in held) keys.addAll(control.keys)
+        if (autoShoot) keys.addAll(control("AUTO").keys)
+        return keys
+    }
+
+    /**
      * The rectangle a control occupies on a board of [width] x [height] pixels.
      *
      * Returned as four floats so the same arithmetic serves the view's layout and
-     * the hit test in [Presses]; no Android type is involved.
+     * the hit test in [Presses]; no Android type is involved. Buttons are drawn as
+     * circles inscribed in these rectangles.
      */
-    internal fun rect(control: Control, width: Float, height: Float): FloatArray {
-        val pad = control.pad
-        val cellWidth = (pad.right - pad.left) * width / pad.columns
-        val cellHeight = (pad.bottom - pad.top) * height / pad.rows
-        val left = pad.left * width + control.column * cellWidth
-        val top = pad.top * height + control.row * cellHeight
+    internal fun rect(control: Control, width: Float, height: Float, handedness: Handedness): FloatArray {
+        if (control.isCornerButton) {
+            val size = height * PAUSE_SIZE_FRACTION
+            val margin = height * PAUSE_MARGIN_FRACTION
+            val left = if (handedness == Handedness.RIGHT) width - margin - size else margin
+            // Top of the screen, in the coordinate space the view uses (y down).
+            return floatArrayOf(left, margin, left + size, margin + size)
+        }
+
+        val clusterWidth = height * CLUSTER_WIDTH_FRACTION
+        val clusterHeight = height * CLUSTER_HEIGHT_FRACTION
+        val margin = height * CLUSTER_MARGIN_FRACTION
+        val clusterLeft = if (handedness == Handedness.RIGHT) width - margin - clusterWidth else margin
+        // Bottom of the screen: the thumbs rest low. The pause button owns the top.
+        val clusterTop = height - margin - clusterHeight
+
+        val cellWidth = clusterWidth / 3f
+        val cellHeight = clusterHeight / 2f
+        val left = clusterLeft + control.column * cellWidth
+        val top = clusterTop + control.row * cellHeight
         return floatArrayOf(
             left,
             top,
@@ -115,25 +177,158 @@ internal object TouchBoard {
     }
 
     /** True when the point is inside the control's rectangle on that board. */
-    internal fun hitTest(control: Control, x: Float, y: Float, width: Float, height: Float): Boolean {
-        val r = rect(control, width, height)
+    internal fun hitTest(
+        control: Control,
+        x: Float,
+        y: Float,
+        width: Float,
+        height: Float,
+        handedness: Handedness,
+    ): Boolean {
+        val r = rect(control, width, height, handedness)
         return x >= r[0] && x < r[2] && y >= r[1] && y < r[3]
     }
 
+    /** The button under the point, if any. */
+    internal fun buttonAt(x: Float, y: Float, width: Float, height: Float, handedness: Handedness): Control? =
+        controls.firstOrNull { hitTest(it, x, y, width, height, handedness) }
+
     /**
-     * The set of controls under each finger.
+     * True when a touch at this point should steer the player.
      *
-     * A board is multi-touch: holding a direction and pressing A at once is the
-     * commonest thing a player does, and a single-pointer model would cancel the
-     * movement. Each pointer is resolved independently, and a pointer in the gap
-     * between the pads simply contributes nothing.
+     * Not on a button, and not within the dead zone around the cluster. [alreadySteering]
+     * is the finger that already owns the joystick: it keeps steering even over a
+     * button, so a thumb that dodges along the edge of the pad does not start shooting.
+     */
+    internal fun steersAt(
+        x: Float,
+        y: Float,
+        width: Float,
+        height: Float,
+        handedness: Handedness,
+        held: Set<Control>,
+        alreadySteering: Boolean = false,
+    ): Boolean {
+        if (alreadySteering) return true
+        if (buttonAt(x, y, width, height, handedness) != null) return false
+        return !inDeadZone(x, y, width, height, handedness)
+    }
+
+    /** The area around the buttons where a resting thumb does not steer. */
+    internal fun inDeadZone(x: Float, y: Float, width: Float, height: Float, handedness: Handedness): Boolean {
+        // The dead zone is measured in fingers, not pixels: a fraction of the height,
+        // like the layout itself, so it is the same size on every screen.
+        val zone = height * DEAD_ZONE_DP / 360f
+        val pauseSize = height * PAUSE_SIZE_FRACTION
+        val pauseMargin = height * PAUSE_MARGIN_FRACTION
+        val pauseLeft = if (handedness == Handedness.RIGHT) width - pauseMargin - pauseSize else pauseMargin
+        val nearPause = if (handedness == Handedness.RIGHT) {
+            x >= pauseLeft - zone
+        } else {
+            x <= pauseLeft + pauseSize + zone
+        }
+        if (nearPause && y <= pauseMargin + pauseSize + zone) return true
+
+        val clusterWidth = height * CLUSTER_WIDTH_FRACTION
+        val clusterHeight = height * CLUSTER_HEIGHT_FRACTION
+        val margin = height * CLUSTER_MARGIN_FRACTION
+        val clusterLeft = if (handedness == Handedness.RIGHT) width - margin - clusterWidth else margin
+        val clusterTop = height - margin - clusterHeight
+        return x >= clusterLeft - zone && x <= clusterLeft + clusterWidth + zone &&
+            y >= clusterTop - zone && y <= height
+    }
+
+    /**
+     * The direction from the stick's origin to the thumb.
+     *
+     * The origin is where the finger touched down, not the centre of the screen, so
+     * the thumb steers from wherever it is comfortable. A press exactly on the
+     * origin is [Direction.NONE].
+     */
+    internal fun directionOf(originX: Float, originY: Float, x: Float, y: Float, screenWidth: Float): Direction {
+        val dx = x - originX
+        val dy = y - originY
+        val deadZone = screenWidth * STICK_DEAD_ZONE_DP / 360f
+        val absX = kotlin.math.abs(dx)
+        val absY = kotlin.math.abs(dy)
+        if (absX < deadZone && absY < deadZone) return Direction.NONE
+
+        val horizontal = when {
+            dx <= -deadZone -> -1
+            dx >= deadZone -> 1
+            else -> 0
+        }
+        val vertical = when {
+            dy <= -deadZone -> -1
+            dy >= deadZone -> 1
+            else -> 0
+        }
+        if (horizontal == 0 && vertical == 0) return Direction.NONE
+
+        // A thumb slightly off one axis must not be diagonal: only a clear lean in
+        // both is. A diagonal is two directions at once, which is slower than one, so
+        // it must be deliberate.
+        val diagonal = horizontal != 0 && vertical != 0 &&
+            minOf(absX, absY) >= maxOf(absX, absY) * DIAGONAL_RATIO
+        return when {
+            diagonal && vertical < 0 && horizontal < 0 -> Direction.UP_LEFT
+            diagonal && vertical < 0 && horizontal > 0 -> Direction.UP_RIGHT
+            diagonal && vertical > 0 && horizontal < 0 -> Direction.DOWN_LEFT
+            diagonal && vertical > 0 && horizontal > 0 -> Direction.DOWN_RIGHT
+            vertical < 0 -> Direction.UP
+            vertical > 0 -> Direction.DOWN
+            horizontal < 0 -> Direction.LEFT
+            else -> Direction.RIGHT
+        }
+    }
+
+    /**
+     * The keys the joystick presses for a direction.
+     *
+     * Empty for [Direction.NONE]; one key for a straight direction, two for a
+     * diagonal, because the engine reads diagonals as two bits at once.
+     */
+    internal fun directionKeys(originX: Float, originY: Float, x: Float, y: Float, screenWidth: Float): List<SdlKey> =
+        directionOf(originX, originY, x, y, screenWidth).keys
+
+    /** A finger currently steering, and where it touched down. */
+    internal class Stick(val pointerId: Int, val originX: Float, val originY: Float)
+
+    /**
+     * Which finger is where, for one board.
+     *
+     * Multi-touch is assumed throughout: holding shoot while steering is the
+     * commonest input in the game, so a single-pointer model would drop one of them.
+     * Buttons and the joystick are resolved separately, and the first finger that
+     * claims the joystick keeps it until it lifts -- two thumbs must never fight over
+     * the ship.
      */
     internal class Presses {
         private val byPointer = LinkedHashMap<Int, List<Control>>()
+        private var stick: Stick? = null
+        private val stickDirections = LinkedHashMap<Int, Direction>()
 
-        /** Records where [pointerId] is now; returns what it is on. */
-        fun move(pointerId: Int, x: Float, y: Float, width: Float, height: Float): List<Control> {
-            val hits = TouchBoard.controls.filter { TouchBoard.hitTest(it, x, y, width, height) }
+        /** Records where [pointerId] is now; returns the buttons it is on. */
+        fun move(
+            pointerId: Int,
+            x: Float,
+            y: Float,
+            width: Float,
+            height: Float,
+            handedness: Handedness,
+        ): List<Control> {
+            // Only a finger that finds the joystick empty can claim it.
+            if (stick == null && steersAt(x, y, width, height, handedness, byPointer[pointerId].orEmpty())) {
+                stick = Stick(pointerId, x, y)
+            }
+
+            // A finger that owns the joystick is not on a button, even where one is:
+            // dodging along the edge of the pad must not start shooting.
+            val hits = if (stick?.pointerId == pointerId) {
+                emptyList()
+            } else {
+                controls.filter { hitTest(it, x, y, width, height, handedness) }
+            }
             if (hits.isEmpty()) {
                 byPointer.remove(pointerId)
             } else {
@@ -142,15 +337,41 @@ internal object TouchBoard {
             return hits
         }
 
+        /** The direction the steering finger is holding, or [Direction.NONE]. */
+        fun direction(pointerId: Int, x: Float, y: Float, screenWidth: Float): Direction {
+            val s = stick ?: return Direction.NONE
+            if (s.pointerId != pointerId) return Direction.NONE
+            val d = directionOf(s.originX, s.originY, x, y, screenWidth)
+            if (d == Direction.NONE) stickDirections.remove(pointerId) else stickDirections[pointerId] = d
+            return d
+        }
+
+        /** The direction currently held, whichever finger holds it. */
+        fun heldDirection(): Direction = stickDirections.values.firstOrNull() ?: Direction.NONE
+
+        /** The finger steering, or null. */
+        fun steering(): Stick? = stick
+
+        /** How many fingers the board is tracking: any on the joystick plus any on buttons. */
+        fun count(): Int {
+            val fingers = byPointer.keys.toMutableSet()
+            stick?.let { fingers.add(it.pointerId) }
+            return fingers.size
+        }
+
         fun release(pointerId: Int) {
             byPointer.remove(pointerId)
+            stickDirections.remove(pointerId)
+            if (stick?.pointerId == pointerId) stick = null
         }
 
         fun clear() {
             byPointer.clear()
+            stickDirections.clear()
+            stick = null
         }
 
-        /** Every control currently held by any finger. */
+        /** Every button currently held by any finger. */
         fun held(): Set<Control> = byPointer.values.flatten().toSet()
     }
 }
