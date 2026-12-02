@@ -6,11 +6,15 @@ For the agent picking this up. Written 2026-11-29, at the end of a long session 
 ## What this is
 
 An Android launcher that runs the user's own copies of **TH06** (*Embodiment of Scarlet
-Devil*) and **TH07** (*Perfect Cherry Blossom*) under native SDL. It ships no game data, no
-Mega Man-style "engine" of its own, and no proprietary fonts. TH06 runs the pinned
-`GensokyoClub/th06` decompilation through SDL2. TH07 runs the pinned `some100/th07` fork
-through SDL3. TH08 is not integrated and must stay that way until the documented gates
-authorise it.
+Devil*) and **TH07** (*Perfect Cherry Blossom*) under native SDL. It bundles no game data,
+no invented stand-in engine, and no proprietary fonts: what runs is the pinned upstream
+decompilation and the archives the user imports. TH06 runs the pinned `GensokyoClub/th06`
+port through SDL2. TH07 runs the pinned `some100/th07` fork through SDL3.
+
+TH08 is **not** integrated and must stay that way until gates A–E pass. That is not a
+preference; it is written down in `docs/games/th08/port-notes.md`, and that file also
+explains why the older TH08 plan in `docs/architecture-audit.md` is historical and is not
+authorisation to start.
 
 The launcher (Compose, `MainActivity.kt`) owns library, import, title pages, settings,
 readiness, and failure reporting. The engines own simulation, rendering, frame timing,
@@ -21,7 +25,7 @@ input, and audio. Keep that split.
 | | State |
 |---|---|
 | Branch | `arena/85cd5fe6-touhouandroidnative`, PR #3 open against `main` |
-| CI | Green on both jobs (`android`, `native-tests`) as of `8a8abb3` |
+| CI | Green on both jobs (`android`, `native-tests`) as of `fc9f053` |
 | Device | Both games were confirmed launching and playing by the user |
 | Merge | **Not merged.** Nothing here has been merged or closed |
 
@@ -42,14 +46,46 @@ session is tracked by it.
   Restore the empty gitlinks afterwards or the tree will not be clean.
 - **Engine patches are CMake text substitutions**, so no host test can call them. Verify by
   configuring the relevant `*_engine.cmake` section into a temp dir and compiling the
-  generated `.cpp` with `g++ -fsyntax-only` against the pinned sources. Zero errors on the
-  *whole file* is the only useful signal — upstream flags noise (see below).
+  generated `.cpp` with `g++ -fsyntax-only` against the pinned sources. The useful signal is
+  *no new diagnostics over the unpatched file*, not zero diagnostics: upstream does not
+  compile clean (below).
 - **A green build is not playability.** Device behaviour is the user's report, not ours.
 
-**Upstream code fails strict warning flags.** `th06src/src/Player.cpp` produces 54 errors
-under `-Wconversion -Wsign-conversion` before any patch is applied. Compile patched files
-with `-w` or `-fsyntax-only` and compare against the *unpatched* file's count, or you will
-chase upstream's warnings.
+The two commands worth knowing, since neither is obvious:
+
+```sh
+# Native regression suite (host). Needs the gitlinks populated first -- see above --
+# and pins them back to empty gitlinks afterwards, or the tree is dirty.
+cp -a native /tmp/mirror/native          # mirror the layout the CMakeLists expects
+cmake -S /tmp/mirror/native -B /tmp/vn -DCMAKE_BUILD_TYPE=Debug
+cmake --build /tmp/vn -j4
+ctest --test-dir /tmp/vn --output-on-failure        # expect 8/8
+
+# The channel maths on its own, with the project's own flags, no CMake needed.
+g++ -std=c++17 -Wall -Wextra -Werror -Wconversion -Wsign-conversion -UNDEBUG \
+    -o /tmp/mvtest android/app/src/main/cpp/android_move_vector_test.cpp \
+    android/app/src/main/cpp/android_move_vector.cpp && /tmp/mvtest
+```
+
+CI is a single Gradle invocation, `testDebugUnitTest lintDebug assembleDebug`, run under
+`set -o pipefail`. So a green `android` job means the JVM tests passed, lint passed, the
+ARM64 native build linked, and `scripts/check-apk.sh` verified the APK. Read a failure there
+as "the tests failed" before assuming the build broke.
+
+**Upstream code does not survive strict warning flags.** TH06's `src/Player.cpp` emits 56
+warnings under `-Wall -Wextra -Wconversion -Wsign-conversion` *before* any patch is
+applied, so it becomes 56 errors with `-Werror`. The host tests use those flags because our
+own code is clean under them; the engine is not. Compile a patched engine file with
+`-fsyntax-only` (or `-w`) and compare its count against the unpatched file, never with
+`-Werror`, or you will spend the session on upstream's casts. Reproduce the baseline with:
+
+```sh
+g++ -std=c++17 -Wall -Wextra -Wconversion -Wsign-conversion -fsyntax-only \
+    -I <th06>/src -I <sdl2-include-with-SDL2-prefix> <th06>/src/Player.cpp
+```
+
+It needs an include directory laid out as `SDL2/SDL_video.h`, because the engine includes
+the headers with the `SDL2/` prefix; `native/` builds that shim itself.
 
 ## Traps that cost time here
 
@@ -115,6 +151,27 @@ Engine side:
 - Both patches apply **before** the sprite-animation block, which picks the walk animation
   from the sign of this frame's speed.
 
+## Where a failure message appears
+
+This was reworked last, and the rule is easy to undo by accident. A message is about **one
+game or none**; `messageGame: String?` on `MainActivity` holds which.
+
+- A launch failure, a crash note, and a stored report each set it to the game they came
+  from. `LaunchReport.gameOf` reads it back out of the report's first line
+  (`<NAME> could not start`, matched case-insensitively and only when a space follows, so
+  `TH060` and `TH08` stay unattributed).
+- Attribution shows the message and its copy-log button under that game's poster in
+  `TitleRow`, and on that game's page via `statusOverride`. It is **not** shown on the
+  library line — otherwise opening the other game reports a failure you were not running.
+- `messageGame == null` is the library's own line: import results, translation progress,
+  and failures whose title the build does not recognise. An unrecognised title falls back
+  here on purpose, because attributed messages skip the library line and a bad id would
+  otherwise be shown nowhere.
+
+`TitleRow` takes `statusGame`/`status`/`showCopyLog`/`onCopyLog` for this; `PosterTile` no
+longer takes a `modifier` because each card is now wrapped in a `Column`. Two tests cover
+`gameOf`, including the near-miss titles.
+
 ## What changed most recently, and why
 
 Three rounds of device feedback, in order:
@@ -132,11 +189,19 @@ where this codebase's remaining risk lives, not types.
 
 ## Loose ends
 
-- **The analog feel is uncalibrated.** `FULL_THROW_FRACTION` (*18% of the view's height*)
-  is the only dial for stick sensitivity and for where the stick re-anchors; both go
-  through `fullThrowOf`, so retuning it moves the re-anchor point too. If movement is
-  twitchy or sluggish on the device, that constant is what to change. `CENTRE_DEAD_ZONE_DP`
-  (8 dp) only governs the dead zone around the buttons.
+- **The analog feel is uncalibrated**, and it is tuned in two places that are easy to
+  confuse. The *stick's* geometry is `FULL_THROW_FRACTION` (18% of the view's height) in
+  `TouchBoard.kt`: how far a thumb must travel to reach full throttle, and therefore where
+  the stick re-anchors, since both go through `fullThrowOf`. `CENTRE_DEAD_ZONE_DP` (8 dp)
+  only governs the dead zone around the buttons. The *engine's* sense of it differs per
+  title, and this is worth understanding before touching either: **TH07** multiplies the
+  vector by `ANDROID_STICK_PIXELS` (64.0, in `th07_engine.cmake`) to produce a distance,
+  deliberately larger than any speed the game allows, so the engine's own clamp sets the
+  pace. **TH06** has no such constant: its patch multiplies the game's own orthogonal
+  speed by the vector's length, so the table sets the pace and the stick only supplies
+  direction and fraction. Two different means to the same division of labour. If the ship
+  lurches or feels sluggish, `FULL_THROW_FRACTION` is the shared dial; `ANDROID_STICK_PIXELS`
+  affects TH07 alone, and only matters if it ever drops below the game's top speed.
 - **TH07 music.** It imports `thbgm.dat` only alongside `bgm/thbgm.fmt`; a missing table no
   longer blocks startup. Whether audio actually plays on a device is unverified.
 - **No Compose UI automation exists.** `skills/SOURCE_REVIEW.md` records this as a known
