@@ -15,7 +15,30 @@ expected_sorted=$(printf '%s\n' "${expected_abis[@]}" | sort -u)
   echo "APK ABI set differs: expected [$(tr '\n' ' ' <<< "$expected_sorted")], found [$(tr '\n' ' ' <<< "$actual_abis")]" >&2
   exit 1
 }
-required_libraries=(th06_validation main SDL3 SDL3_image SDL3_ttf)
+# The app promises a working font out of the box. That promise is only true if the
+# file and its licence are really in the APK, so both are checked here rather than
+# trusted to the build.
+required_assets=(
+  assets/font/MPLUS1p-Regular.ttf
+  assets/licenses/MPLUS1p-OFL-1.1.txt
+)
+entries=$(zipinfo -1 "$apk")
+for asset in "${required_assets[@]}"; do
+  grep -qxF "$asset" <<< "$entries" || { echo "APK is missing $asset" >&2; exit 1; }
+done
+# A zero-byte or truncated font would install and then fail exactly like a missing
+# one, which is the failure this font exists to prevent.
+font_size=$(unzip -l "$apk" assets/font/MPLUS1p-Regular.ttf | awk '/MPLUS1p-Regular.ttf/ {print $1}' | head -n 1)
+[[ "$font_size" =~ ^[0-9]+$ ]] || {
+  echo "Could not read the bundled font's size from the APK ($font_size)" >&2
+  exit 1
+}
+(( font_size > 100000 )) || {
+  echo "Bundled font looks truncated ($font_size bytes)" >&2
+  exit 1
+}
+
+required_libraries=(th06_validation main th06main SDL2 SDL2_image SDL2_ttf SDL3 SDL3_image SDL3_ttf)
 for abi in "${expected_abis[@]}"; do
   for library in "${required_libraries[@]}"; do
     grep -q "^lib/$abi/lib$library.so$" <<< "$libs" || {
@@ -24,8 +47,16 @@ for abi in "${expected_abis[@]}"; do
     }
   done
 done
-if zipinfo -1 "$apk" | grep -qiE '\.(dat|pak|ecl|anm|std|end|rpy|ogg|wav|mid|midi|ttc|ttf|otf)$'; then
-  echo 'APK contains a game-data/archive/audio/font file; user-owned data must not be bundled' >&2; exit 1
+# Nothing the player must supply may be bundled: game data, archives, audio, or
+# any font other than the one open-licensed font this app ships on purpose. That
+# font is named explicitly rather than exempted by extension, so a second font
+# cannot slip in unnoticed.
+stray_data=$(zipinfo -1 "$apk" | grep -iE '\.(dat|pak|ecl|anm|std|end|rpy|ogg|wav|mid|midi|ttc|ttf|otf)$' |
+  grep -vxF 'assets/font/MPLUS1p-Regular.ttf' || true)
+if [[ -n "$stray_data" ]]; then
+  echo 'APK contains a game-data/archive/audio/font file; user-owned data must not be bundled:' >&2
+  echo "$stray_data" >&2
+  exit 1
 fi
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -46,6 +77,73 @@ while IFS= read -r entry; do
     (( value >= 16384 )) || { echo "PT_LOAD alignment below 16 KiB in $entry: $align" >&2; exit 1; }
   done <<< "$aligns"
 done <<< "$libs"
+# A JNI method is only found if the library the app *names* exports it. This app
+# has four libraries and a JNI surface spread across two of them, so "the library
+# is packaged" is not the same claim as "the symbol is where it is looked for" --
+# a mismatch here throws UnsatisfiedLinkError, which on a phone means Play closes
+# with nothing on screen. Each entry is: Kotlin/Java class, its declared JNI
+# method, and the library that must implement it.
+#
+# The class -> library mapping mirrors the loadLibrary() calls in the Kotlin: it is
+# the only place that knows which .so to ask, and it is not derivable from the
+# build, so it is written out here and checked against the APK.
+jni_expectations=(
+  # libth06_validation.so holds the bridge (jni_bridge.cpp) and the crash records.
+  "org/touhou/android/Th06Native.setStoragePaths:th06_validation"
+  "org/touhou/android/Th06Native.lastLaunchFailure:th06_validation"
+  "org/touhou/android/Th06Native.lastFatalMessage:th06_validation"
+  "org/touhou/android/Th06Native.beginSession:th06_validation"
+  "org/touhou/android/Th06Native.endSession:th06_validation"
+  "org/touhou/android/Th07Native.hasSupportedGameVersion:th06_validation"
+  "org/touhou/android/Pbg3Native.hasVersionEntry:th06_validation"
+  "org/touhou/android/Pbg3Native.indexEntryNames:th06_validation"
+)
+for expectation in "${jni_expectations[@]}"; do
+  owner=${expectation##*:}
+  member=${expectation%%:*}
+  class_path=${member%.*}
+  method=${member##*.}
+  # JNI name mangling for this surface is just "/" -> "_": no underscores and no
+  # "$" appear in these class names, so the escaped forms do not apply.
+  symbol="Java_${class_path//\//_}_$method"
+  for abi in "${expected_abis[@]}"; do
+    library="$work/lib/$abi/lib$owner.so"
+    # The symbol must be defined (T) and exported, not merely referenced.
+    #
+    # This is one awk pass over the whole table, not "readelf | awk | grep -q".
+    # A real .so exports enough symbols to overflow a pipe buffer, so a "grep -q"
+    # consumer stops at the first match while the producer still has bytes to write;
+    # the producer then dies of SIGPIPE and "set -o pipefail" reports the pipeline
+    # as failed for a symbol that was found. That is a false negative -- it fails a
+    # correct APK, and it does so intermittently depending on buffering. Reading the
+    # whole table removes both the race and the dependency on table size.
+    #
+    # The name is compared with any "@version" suffix stripped, so a toolchain that
+    # emits versioned dynamic symbols cannot hide a symbol that is really there.
+    if ! readelf --wide --dyn-syms "$library" 2>/dev/null |
+      awk -v want="$symbol" '
+        { name = $8; sub(/@.*/, "", name) }
+        $4 == "FUNC" && $7 != "UND" { exported++; if (name == want) found = 1 }
+        END { exit(found ? 0 : 1) }
+      '; then
+      echo "lib$owner.so for $abi does not export $symbol" >&2
+      echo "  $class_path.$method would throw UnsatisfiedLinkError at runtime." >&2
+      # Show which JNI entry points this library *does* export. That is the whole
+      # question at stake here, and it is small enough to read in a CI log.
+      seen=$(readelf --wide --dyn-syms "$library" 2>/dev/null |
+        awk '$4 == "FUNC" && $7 != "UND" { sub(/@.*/, "", $8); if ($8 ~ /^Java_/) print $8 }' |
+        sort || true)
+      if [[ -n "$seen" ]]; then
+        echo "  JNI entry points this library does export:" >&2
+        printf '    %s\n' $seen >&2
+      else
+        echo "  This library exports no JNI entry points at all." >&2
+      fi
+      exit 1
+    fi
+  done
+done
+
 sdk_root=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}
 [[ -n "$sdk_root" ]] || { echo 'ANDROID_HOME/ANDROID_SDK_ROOT is not set' >&2; exit 1; }
 zipalign=$(find "$sdk_root/build-tools" -type f -name zipalign | sort -V | tail -1)

@@ -14,12 +14,32 @@ internal class GameRegistry(context: Context) {
             required != null && required.all { wanted -> Th06ImportRules.matchingArchiveName(names, wanted) != null }
         }
         "th07" -> {
+            // th07.dat alone decides whether the title is installed. Music is asked
+            // for separately, and the font is not the folder's to supply — the app
+            // writes its own before the engine starts — so neither may gate Play.
             val files = File(root, gameId).listFiles()?.filter { it.isFile }.orEmpty()
-            listOf("th07.dat", "thbgm.dat", "msgothic.ttc").all { required ->
-                val match = Th07ImportRules.matchingName(files.map { it.name }, required)
-                match != null && files.singleOrNull { it.name == match }?.isFile == true
-            }
+            val names = files.map { it.name }
+            val actual = Th07ImportRules.matchingName(names, Th07ImportRules.gameFile)
+            actual != null && (files.firstOrNull { it.name == actual }?.length() ?: 0L) > 0L
         }
         else -> false
+    }
+
+    /**
+     * Whether the font a title draws its text with is present and non-empty.
+     *
+     * The engines open a font by name from their own game directory, and they do
+     * not agree on the name: TH07 opens `msgothic.ttc` only, while TH06 opens that
+     * and then its own fallback, where the app's bundled font is given to it. So
+     * every name the title would accept counts, not just the first. Kept separate
+     * from [isImported] because TH06 counts as imported without a font — its
+     * archives are what the import supplies — while a launch still needs one.
+     */
+    fun hasFont(gameId: String): Boolean {
+        val directory = File(root, gameId)
+        return FontInstallRules.namesFor(gameId).any { name ->
+            val font = File(directory, name)
+            font.isFile && font.length() > 0L
+        }
     }
 }

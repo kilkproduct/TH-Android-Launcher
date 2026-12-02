@@ -1,16 +1,43 @@
 # Third-party notices and provenance status
 
-The current app integrates a native Kotlin launcher, TH06 data-import/PBG3 validation code, and the pinned TH07 C++/SDL3 engine. No original Touhou game data, textures, audio, fonts, saves, replays, or translations are included. Users import their own data through Android's document picker. The repository has no top-level license declaration for its authored launcher/importer/adapter code; do not infer a license for those files from any engine's license.
+The current app integrates a native Kotlin launcher, TH06 data-import/PBG3 validation code, and the pinned TH07 C++/SDL3 engine. No original Touhou game data, textures, audio, saves, replays, or translations are included. The one bundled font is a redistributable open-licensed face (see "Bundled in the APK"); the proprietary font the original games used is not included. Users import their own data through Android's document picker. The repository has no top-level license declaration for its authored launcher/importer/adapter code; do not infer a license for those files from any engine's license.
 
-## Integrated engine
+## Integrated engines
 
+- **TH06 engine (GPL-3.0):** [`GensokyoClub/th06`](https://github.com/GensokyoClub/th06) branch `portable`, pinned commit `1c8ad17d8169ad955c56ee4fb52f86b6f0152e08`, submodule path `android/app/src/main/cpp/th06-upstream`. This is the Scarlet Devil Devil decompilation's own cross-platform port; it decodes ANM/ECL from the user's imported PBG3 archives and renders through its GLES2 backend.
+  - **This dependency is GPL-3.0 and the app links it into the shipped APK.** Distributing a binary built from this tree therefore obliges the distributor to provide the complete corresponding source for the whole combined work under GPL-3.0 terms, and to convey the licence text. The launcher code in this repository is not separately licensed; if a binary is published, resolve that before release.
+  - The engine is consumed unmodified as a submodule. The only Android-specific additions maintained here are `th06_android_storage.cpp` (path resolution inside the app's private storage), the generated `Embeds.hpp`, and the SDL2 Java-package repackaging described below.
+  - TH06 has **not** passed device acceptance: no launch, gameplay, or audio verification on a physical device is recorded.
 - **TH07 engine:** [`some100/th07`](https://github.com/some100/th07), pinned commit `7f16bd47c81abb3d10865022dcb722cd3e2cfb08`, submodule path `android/app/src/main/cpp/th07-upstream`. The upstream project and nested vendored dependencies retain their own license notices. CI builds the integrated stack for `arm64-v8a`; this is package/build evidence, not device gameplay or audio acceptance. Review the checked-out upstream license and dependency notices before redistribution.
 - **SDL3, SDL3_image, SDL3_ttf and FreeType:** pinned upstream submodules used by TH07. Their license texts/notices are maintained in the corresponding submodule sources; the app build does not vendor a separate copy outside those pinned sources.
+- **SDL2, SDL2_image, SDL2_ttf and FreeType (TH06 stack):** pinned submodules at `sdl2` (`c98c4fbff6d8f3016a3ce6685bf8f43433c3efcc`, release 2.30.9), `sdl2_image` (`abcf63aa71b4e3ac32120fa9870a6500ddcdcc89`, 2.8.2) and `sdl2_ttf` (`4a318f8dfaa1bb6f10e0c5e54052e25d3c7f3440`, 2.22.0) with its nested FreeType (`12c5e620858bd503731091e9371d06c0a3e7c967`). SDL2 and its satellites are zlib-licensed; FreeType uses the FTL/GPLv2 dual licence. Their notices ship in the pinned sources.
+  - SDL2's Java glue is compiled from a build-tree copy whose package is rewritten to `org.libsdl.app.sdl2`, because SDL3's glue already occupies `org.libsdl.app` for TH07. No source is modified in the submodule itself.
 - **Other TH07 runtime components:** miniaudio, `stb_image`, and related upstream source dependencies remain part of the pinned engine source as indicated by its notices. The exact legal attribution and completeness must be confirmed from the pinned submodule before publishing a distributable build.
+
+## Bundled in the APK
+
+- **M PLUS 1p** (`MPLUS1p-Regular.ttf`, The M+ Project Authors, **SIL Open Font
+  License 1.1**) — shipped at `android/app/src/main/assets/font/` with its licence
+  at `assets/licenses/MPLUS1p-OFL-1.1.txt`, and given to both engines as the font
+  they draw their text with. Chosen for full coverage of the characters the engines
+  use (kanji, full kana, Japanese punctuation, Latin) and because it is
+  redistributable. OFL requires that the licence travel with the font, that the
+  font not be sold on its own, and that any modified version not use the reserved
+  name; this is the unmodified upstream file.
+
+  **MS Gothic (`msgothic.ttc`) is not bundled and cannot be.** It is Microsoft's
+  proprietary font; the TH06 engine's own source calls it "nonfree". The app ships
+  M PLUS 1p instead, and offers to install MS Gothic only from a copy the user
+  supplies on their own device — the app never downloads or redistributes it.
+
+## Downloaded at the user's request, not bundled
+
+- **Touhou Patch Center translation patches:** fetched over HTTPS from `https://srv.thpatch.net` only when the user presses **Install English translation**. Patch content is published by Touhou Patch Center under **CC BY-SA 4.0**; the app stores it in private storage and does not redistribute it. No patch code (thcrap DLL) is loaded — only game-data archives are replaced. See [docs/translations.md](../docs/translations.md).
+  - The exact licence of each individually downloaded patch must still be confirmed from its own repository metadata before any redistribution; attribution is by repository name (`thpatch/lang_en`, `nmlgc/base_tsa`).
 
 ## Discovery candidates, not integrated dependencies
 
-- `CNTianQi233/th06-sdl2` and `GensokyoClub/th06` are source-discovery candidates recorded in [`docs/engine-catalogue.md`](../docs/engine-catalogue.md). They are not linked into this APK. Their licenses/provenance have not been fully cleared for collection use.
+- `CNTianQi233/th06-sdl2` remains a discovery candidate; it is **not** linked. It was not chosen because it builds 32-bit only (`-m32`, `abiFilters armeabi-v7a`) whereas the packaged ABI is `arm64-v8a`.
 - TH08 has no source or runtime integration in this branch. Its previous files were removed because Phase 3 is blocked; historical references in the architecture audit are not current dependencies.
 
 ## Distribution warning

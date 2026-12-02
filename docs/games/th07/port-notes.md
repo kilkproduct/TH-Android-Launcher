@@ -11,6 +11,7 @@ Android startup sequence:
 3. The upstream `SDL_AppInit` initializes config, creates the fullscreen landscape GLES window, sets up game/audio systems, and registers the upstream game chain. The CMake overlay adds an Android audio-ready hook after sound initialization, focus suspend/resume hooks to background/foreground events, and a shutdown gate before releasing miniaudio. `SDL_AppIterate` invokes the upstream game renderer/logic; `SDL_AppEvent` retains upstream SDL input/lifecycle behavior.
 4. SDLActivity owns Android surface/context callbacks. Android background/foreground events retain upstream game pausing/touch-cancel behavior and suspend/resume miniaudio. `Th07GameActivity` brokers Android `AudioManager` focus to the same native device-control path.
 5. SDL callback completion invokes `SDL_AppQuit`, which releases engine/audio resources and writes config; the Activity finishes back to the existing launcher.
+6. If the engine could not start, it called `GameErrorContext::Fatal`, whose first message is recorded by `th07_android_failure.cpp` (a checked configure-time patch on `GameErrorContext.cpp`, like the audio and LZSS ones). `Th07GameActivity.onDestroy` reads it through `nativeLastLaunchFailure()` and hands it to the launcher, so Play never closes without a stated reason. `Log()` warnings (music, sound, gamepads) are deliberately not recorded.
 
 The project does not impose `engine_contract.h`'s separate tick/render surface ABI on this SDL callback engine. The upstream simulation loop remains native; Kotlin only launches the Activity and handles Android audio focus.
 
@@ -18,11 +19,11 @@ The project does not impose `engine_contract.h`'s separate tick/render surface A
 
 The local native filesystem adapter replaces only the platform filesystem glue at build time:
 
-- Game assets: `filesDir/games/th07/` (the importer-validated `th07.dat`, `thbgm.dat`, `msgothic.ttc`).
+- Game assets: `filesDir/games/th07/` (the importer-validated `th07.dat` and `msgothic.ttc`; `thbgm.dat` is optional). One folder is selected and everything needed is copied out of it; music is taken when the folder has it and never blocks Play.
 - Mutable config, score, replays and screenshots: `filesDir/saves/th07/`, separate from the replaceable imported data.
 - No external-storage API or desktop fallback is used by this Android adapter.
 
-`Supervisor::LoadGameData` requires `th07.dat` to be a PBG4 archive containing `th07_0100b.ver`. Its game filesystem looks up `thbgm.fmt`; the importer validates that record-aligned PBG4 payload and the bounded format-name terminator. The source also checks the little-endian THBGMDAT header (`0x5641575a`, version 1, format `0x700`), now checked during import. `msgothic.ttc` is checked for a TrueType/OpenType signature. Every PBG4 index and payload stream is bounds/decompression checked before the atomic import swap. Synthetic PBG4 fixtures are used in CI; no original data is included or needed in CI.
+`Supervisor::LoadGameData` requires `th07.dat` to be a PBG4 archive containing `th07_0100b.ver`. Its game filesystem looks up `thbgm.fmt`; the importer validates that record-aligned PBG4 payload and the bounded format-name terminator. The source also checks the little-endian THBGMDAT header (`0x5641575a`, version 1, format `0x700`); the importer records the file and never rejects an install on it, because music is not a launch requirement. `msgothic.ttc` is checked for a TrueType/OpenType signature. Every PBG4 index and payload stream is bounds/decompression checked before the atomic import swap. Synthetic PBG4 fixtures are used in CI; no original data is included or needed in CI.
 
 The pinned upstream `Lzss::Compress` reinitializes its dictionary for each stream, but `Lzss::Decompress` omitted the corresponding reset. The CMake overlay emits a build-tree copy with the per-stream dictionary initialization restored and fails configuration if the expected upstream anchor changes. This is a format correctness fix; it does not change the engine ABI or simulation timing.
 

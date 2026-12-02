@@ -1,0 +1,276 @@
+package org.touhou.android
+
+import android.content.ContentResolver
+import android.net.Uri
+import android.provider.DocumentsContract
+import java.io.File
+import java.io.IOException
+
+/**
+ * Copies a game folder into the app's private storage in one selection.
+ *
+ * A real install is already one folder: the archives sit next to the executable
+ * and the music sits beside them. Asking for them one at a time was friction
+ * without a benefit, so the launcher opens a folder picker and this copies what
+ * the engine needs out of it.
+ *
+ * Which archive is which is decided by name, because that is what the engine
+ * itself matches on: real installs spell the same archive 紅魔郷IN.DAT,
+ * KOUMAKYO_IN.dat, th06c_IN.DAT or TOLOL_TL.DAT, and all of those are accepted.
+ * The PBG3 index is then read from each copy to catch a file whose name matches
+ * but whose contents are not an archive.
+ *
+ * Only the files the engine cannot start without are required. Music is copied
+ * when it is present and is never asked for separately, because the engine runs
+ * silently without it.
+ */
+internal class FolderGameImporter(private val resolver: ContentResolver) {
+
+    sealed class Outcome {
+        /**
+         * [names] are the files written. [musicIncluded] distinguishes a folder
+         * that had playable music from one that did not, so the launcher can say
+         * which state Play will be in instead of leaving it to be discovered.
+         */
+        data class Installed(
+            val names: List<String>,
+            val musicIncluded: Boolean,
+            /** True when TH06 was installed without the font it draws text with. */
+            val missingFont: Boolean = false
+        ) : Outcome()
+
+        /** Nothing was written. [reason] is shown to the player as-is. */
+        data class Rejected(val reason: String) : Outcome()
+    }
+
+    /**
+     * Imports the folder at [treeUri] for [gameId].
+     *
+     * Everything is copied to a temporary name and only moved into place once the
+     * whole folder has been read, so a failure halfway through cannot leave a
+     * half-installed game that looks complete. A file that is already installed is
+     * left alone unless the folder holds a different copy, so re-opening the
+     * picker costs no copy at all in the common case.
+     */
+    fun import(gameId: String, treeUri: Uri, gamesRoot: File): Outcome {
+        require(gameId == "th06" || gameId == "th07") { "Unsupported title $gameId" }
+        val documents = listFolder(treeUri)
+        if (documents.isEmpty()) {
+            return Outcome.Rejected("That folder is empty or cannot be read. Pick the folder with your game files.")
+        }
+        val candidates = documents.map { FolderImport.Candidate(it.name, it.directory) }
+        val plan = when (val result = FolderImport.planForFolder(gameId, candidates)) {
+            is FolderImport.Result.Rejection -> return Outcome.Rejected(result.reason)
+            is FolderImport.Result.Ready -> result.plan
+        }
+
+        val target = File(File(gamesRoot, "games"), gameId)
+        if (!target.isDirectory && !target.mkdirs()) {
+            throw IOException("Cannot create the private game directory")
+        }
+        // By folder and name: the plan says which file to take, and the same name
+        // can exist both at the top level and in the music folder.
+        val sourceByLocation = documents.associateBy { entry -> entry.directory to entry.name }
+        val existing = target.listFiles()?.filter { it.isFile }?.associateBy { it.name }.orEmpty()
+
+        val staged = mutableListOf<Pair<File, File>>() // temp -> final
+        val kept = mutableListOf<String>()
+        try {
+            for (step in plan) {
+                val location = if (step.directory == ".") step.sourceName else "${step.directory}/${step.sourceName}"
+                val uri = sourceByLocation[step.directory to step.sourceName]?.uri
+                    ?: return discardAndReject(staged, "$location disappeared while it was being read.")
+                val destination = File(target, step.targetName)
+                val offeredSize = sizeOf(uri)
+                val already = existing[step.targetName]
+                if (already != null && already.length() > 0L && already.length() == offeredSize) {
+                    // Same name and same size: the installed copy is already this
+                    // file, so there is nothing to rewrite.
+                    kept += already.name
+                    continue
+                }
+                val temp = File(target, ".incoming-${step.targetName}")
+                // Tracked before the copy starts, so a failure mid-copy still
+                // leaves nothing behind.
+                staged += temp to destination
+                val input = resolver.openInputStream(uri)
+                    ?: return discardAndReject(staged, "$location could not be opened.")
+                input.use { source -> temp.outputStream().use { output -> source.copyTo(output) } }
+            }
+        } catch (failure: Exception) {
+            discard(staged)
+            throw failure
+        }
+
+        val unreadable = if (gameId == "th06") verifyArchives(staged) else emptySet()
+        FolderImport.unreadableReason(plan, unreadable)?.let { reason ->
+            discard(staged)
+            return Outcome.Rejected(reason)
+        }
+
+        // Move into place only now that every file was read and looked at.
+        for ((temp, destination) in staged) {
+            if (destination.exists() && !destination.delete()) {
+                discard(staged)
+                throw IOException("Cannot replace ${destination.name}")
+            }
+            if (!temp.renameTo(destination)) {
+                discard(staged)
+                throw IOException("Cannot install ${destination.name}")
+            }
+        }
+        val installed = kept + staged.map { it.second.name }
+        return Outcome.Installed(
+            names = installed.sorted(),
+            musicIncluded = when (gameId) {
+                // TH06's music is one file per track; TH07's is an archive plus
+                // the table the engine reads before it will start. Reporting
+                // "music installed" for an archive without its table would be a
+                // promise the launch cannot keep.
+                "th06" -> installed.any { Th06ImportRules.isMusicTrack(it) }
+                "th07" -> installed.any { Th07ImportRules.isMusicFile(it) } &&
+                    installed.any { Th07ImportRules.isMusicTableFile(it) }
+                else -> false
+            },
+            missingFont = gameId == "th06" && plan.none { it.role == ImportSteps.STEP_FONT }
+        )
+    }
+
+    /** One file the folder offers: where to read it, and what it is called. */
+    private data class Entry(
+        val uri: Uri,
+        val name: String,
+        /**
+         * Directory it came from, relative to the chosen folder ("." for the
+         * folder itself, "BGM" for its music folder). A file's role depends on
+         * this, because `bgm/th06.wav` is background music while `th06.wav` in
+         * the root is not.
+         */
+        val directory: String
+    )
+
+    /**
+     * The files the chosen folder offers, top level plus its music folder.
+     *
+     * A TH06/TH07 install keeps the archives at the top level and puts the
+     * background music either beside them or in a `BGM`/`bgm` subfolder, where
+     * `bgm/th06.wav` is the track the engine plays by that route. Both layouts
+     * are read, because a folder that has the music in `BGM` is a correct
+     * install and refusing it would be wrong.
+     *
+     * Nothing else is descended into: recursing the whole tree would copy
+     * unrelated subfolders wholesale, and no other folder holds game data.
+     */
+    private fun listFolder(treeUri: Uri): List<Entry> {
+        val rootId = DocumentsContract.getTreeDocumentId(treeUri)
+        val (rootFiles, rootDirectories) = listChildren(treeUri, rootId, ".")
+        val entries = rootFiles.toMutableList()
+        // Only the music folder is entered; everything else is left alone.
+        for (directory in rootDirectories) {
+            if (!isMusicDirectory(directory.name)) continue
+            val docId = DocumentsContract.getDocumentId(directory.uri)
+            entries += listChildren(treeUri, docId, directory.name).first
+        }
+        return entries
+    }
+
+    /**
+     * True for the folder names installs give their music.
+     *
+     * Both titles are read from `bgm/`: TH06 keeps its tracks there as
+     * `th06_NN.wav`, and TH07 keeps `thbgm.fmt` there. A folder that spells it
+     * `music/` is read the same way rather than refused.
+     */
+    private fun isMusicDirectory(name: String): Boolean =
+        name.equals("bgm", ignoreCase = true) || name.equals("music", ignoreCase = true)
+
+    /**
+     * Immediate children of one document, split into files and directories.
+     *
+     * Directories are returned so the caller can decide which ones to enter. A
+     * subfolder is never treated as a file: opening one as an archive would fail
+     * in a way that reads as "your copy is broken".
+     */
+    private fun listChildren(
+        treeUri: Uri,
+        parentId: String,
+        directory: String
+    ): Pair<List<Entry>, List<Entry>> {
+        val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentId)
+        val files = mutableListOf<Entry>()
+        val directories = mutableListOf<Entry>()
+        resolver.query(
+            childrenUri,
+            arrayOf(
+                DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                DocumentsContract.Document.COLUMN_MIME_TYPE
+            ),
+            null,
+            null,
+            null
+        )?.use { cursor ->
+            while (cursor.moveToNext()) {
+                // safeName throws on names that would escape the game directory.
+                // One such entry must not abort the listing of the whole folder,
+                // so it is skipped like any other unusable file.
+                val name = runCatching { Th06ImportRules.safeName(cursor.getString(1).orEmpty()) }
+                    .getOrNull() ?: continue
+                if (name.startsWith(".")) continue
+                val id = cursor.getString(0) ?: continue
+                val uri = DocumentsContract.buildDocumentUriUsingTree(treeUri, id)
+                val entry = Entry(uri, name, directory)
+                if (cursor.getString(2) == DocumentsContract.Document.MIME_TYPE_DIR) {
+                    directories += entry
+                } else {
+                    files += entry
+                }
+            }
+        }
+        return files to directories
+    }
+
+    /**
+     * Which of the staged copies are not readable PBG3 archives.
+     *
+     * Real installs contain files that are not archives at all: a readme, a `.dat`
+     * belonging to another game, a truncated copy. Installing one and letting the
+     * engine fail later turns into an unexplained exit, so the landed copy is
+     * parsed here. This is why the copies are staged first: the check runs on the
+     * file that would actually be installed, without copying anything twice.
+     */
+    private fun verifyArchives(staged: List<Pair<File, File>>): Set<String> {
+        val unreadable = mutableSetOf<String>()
+        for ((temp, destination) in staged) {
+            // Only the six PBG3 role archives are checked. Everything else — the
+            // font, the music tracks, the score file — is not a PBG3 archive and
+            // would read as "unreadable" if it were tested as one.
+            if (Th06ImportRules.roleOf(destination.name) == null) continue
+            val entries = runCatching { Pbg3Native.indexEntryNames(temp.absolutePath) }
+                .getOrDefault(emptyArray())
+            if (entries.isEmpty()) unreadable += destination.name
+        }
+        return unreadable
+    }
+
+    /**
+     * Size of a document without reading it.
+     *
+     * Used only to decide whether an installed copy is already the file being
+     * offered. A null means the size is unknown, which makes the caller copy the
+     * file: guessing "unchanged" from a name alone could keep a stale archive.
+     */
+    private fun sizeOf(uri: Uri): Long? = runCatching {
+        resolver.query(uri, arrayOf(DocumentsContract.Document.COLUMN_SIZE), null, null, null)
+            ?.use { cursor -> if (cursor.moveToFirst() && !cursor.isNull(0)) cursor.getLong(0) else null }
+    }.getOrNull()
+
+    private fun discard(staged: List<Pair<File, File>>) {
+        staged.forEach { it.first.delete() }
+    }
+
+    private fun discardAndReject(staged: List<Pair<File, File>>, reason: String): Outcome {
+        discard(staged)
+        return Outcome.Rejected(reason)
+    }
+}

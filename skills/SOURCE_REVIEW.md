@@ -40,12 +40,24 @@ This is one native Android application, not a web/full-stack system. The launche
 | Superpowers subagent-driven, parallel-agent, worktree, branch-finishing, plugin bootstrap skills | **SKIP** | Arena session/branch rules govern these operations. Subagent/plugin/worktree assumptions are unnecessary or conflict with the fixed branch workflow. |
 | JPeetz agent/marketing/business/compliance/video/data/finance skills; OpenSkills AI/product/marketing/office/release/SRE roles | **SKIP** | Unrelated, duplicative, or disproportionate to this native Android repository. Existing release docs/workflows are project-specific and should not be displaced by a generic release persona. |
 
+| `blader/humanizer` | **ADOPT** | Directly useful: this repository's prose is written by an agent, and its `SKILL.md` names the structural tells to remove. MIT, vendored whole. |
+| `hardikpandya/stop-slop` | **ADOPT** | Overlaps `humanizer` but from a different angle (voice, rhythm, specificity). Both kept because they name different tells; the routing table says to use one per edit rather than both. MIT. |
+| `h3nryprod01/design-taste` | **ADOPT** | A synthesis of three design skills, and the version that includes the anti-slop bans and interaction-state work this project's Compose UI needs. Mixed MIT/Apache-2.0, so its `NOTICE` and both license files were copied. |
+| `pbakaus/impeccable` | **ADOPT (Markdown only)** | The only surveyed third-party text with native Android platform guidance (`reference/android.md`: Material 3, edge-to-edge insets, predictive Back, touch targets). Apache-2.0. Its 1.8 MB executable `scripts/` directory was **not** copied; see *Compatibility adaptations*. |
+| `Nutlope/hallmark` | **ADOPT (Markdown only)** | Structural design critique. Its 5.6 MB `references/themes/` gallery and `scripts/` are web asset material and were skipped. MIT. |
+| `Leonxlnx/taste-skill` | **ADOPT (Markdown only)** | Art direction, layout and motion references. 38 MB of `assets/` and the component `library/` were skipped as web material. MIT. |
+| `phcodesage/anti-slop-atlas` | **ADOPT as index** | No `SKILL.md`; a curated map of frontend anti-slop projects. Vendored as its `README.md` and not routed to as a workflow. CC0. |
+| `zhuyansen/awesome-humanizer-skills` | **ADOPT as index** | Same shape: a catalogue of humanizer projects, not skill text. Vendored as its `README.md`. CC0. |
+| `nextlevelbuilder/ui-ux-pro-max-skill` | **SKIP** | Real UI/UX content, but it is a multi-skill bundle (brand, banner-design, design-system, …) with 155 Markdown files of product/brand/asset guidance. Adding it would duplicate `frontend-design`, `design-taste` and `impeccable` and expand the review surface without covering anything they miss. Reassess if brand or design-system work starts. |
+
 ## Compatibility adaptations
 
 - Canonical skills remain under `skills/`; relative links under `.agents/skills/` make them visible to tools that scan the standard discovery location. `AGENTS.md` still requires explicit complete-file reads because discovery behavior varies by agent.
 - No imported skill requires Claude Code plugins, hooks, slash commands, `Task`, `TodoWrite`, or Claude-only subagents.
 - Superpowers namespace references were changed to local skill names; optional subagent work is performed by the main agent when unavailable.
-- No executable source script was imported. Supporting files are Markdown references only.
+- No executable source script was imported. Supporting files are Markdown references only. This held for the design-skill batch too: `impeccable` and `hallmark` are normally run through a bundled launcher binary (`scripts/impeccable`), and that directory was excluded. Where their text says to run it, read the project context directly instead; the repository has no `PRODUCT.md` or `DESIGN.md` and none was invented.
+- Large third-party repositories were fetched with a sparse checkout so only the skill directory was materialised. `pbakaus/impeccable` is 943 MB and `Nutlope/hallmark` is 233 MB at the repository level; what landed here is 604 KB and 792 KB of Markdown respectively. Nothing unrelated to design was copied.
+- Two of the nine are indexes rather than skills (`anti-slop-atlas`, `awesome-humanizer-skills`). They were fetched rather than cloned, so they carry no pinned commit and can be refreshed by re-fetching their `README.md`.
 - Commands in skills are examples constrained by repository discovery; agents must not guess or run uninspected third-party installers.
 - Project-specific architecture, copyright/data handling, licensing, branch rules, and evidence boundaries take precedence over source advice.
 

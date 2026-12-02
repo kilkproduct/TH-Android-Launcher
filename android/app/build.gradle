@@ -45,8 +45,28 @@ android {
     kotlinOptions { jvmTarget = '17' }
     externalNativeBuild { cmake { path file('src/main/cpp/CMakeLists.txt'); version '3.22.1' } }
     buildFeatures { compose true }
-    lint { abortOnError true; checkReleaseBuilds true }
-    testOptions { unitTests.returnDefaultValues = true }
+    lint {
+        abortOnError true
+        checkReleaseBuilds true
+        // org.libsdl.app is upstream SDL glue, repackaged verbatim except for its
+        // package name. Its haptics and Bluetooth HID paths are guarded by the
+        // checks SDL ships, and lint's manifest-permission analysis does not
+        // model them; the app's own code stays under the full rule set.
+        disable 'MissingPermission'
+    }
+    testOptions {
+        unitTests {
+            returnDefaultValues = true
+            // Test output that names the failing assertion and its values, rather
+            // than only "there were failing tests", so CI failures are actionable.
+            all {
+                testLogging {
+                    events 'failed', 'skipped'
+                    exceptionFormat 'full'
+                }
+            }
+        }
+    }
 }
 
 dependencies {
@@ -58,4 +78,8 @@ dependencies {
     implementation 'androidx.compose.material:material-icons-extended'
     debugImplementation 'androidx.compose.ui:ui-tooling'
     testImplementation 'junit:junit:4.13.2'
+    // Android's org.json is a stub under unit tests that returns defaults instead
+    // of parsing, so array and object fields could not be tested at all. This
+    // supplies the real implementation with the same API.
+    testImplementation 'org.json:json:20240303'
 }

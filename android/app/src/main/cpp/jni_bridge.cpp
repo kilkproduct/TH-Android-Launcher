@@ -1,5 +1,9 @@
 #include "pbg3_validator.hpp"
+#include "th06_android_crash.hpp"
+#include "th06_android_storage_extra.hpp"
+#include "android_move_vector.hpp"
 #include "pbg4_validator.hpp"
+#include <string>
 #include <jni.h>
 #include <fcntl.h>
 #include <sys/mman.h>
@@ -7,6 +11,7 @@
 #include <unistd.h>
 #include <cstdint>
 #include <limits>
+#include <vector>
 
 extern "C" JNIEXPORT jboolean JNICALL
 Java_org_touhou_android_Pbg3Native_hasVersionEntry(JNIEnv* env, jobject, jstring path) {
@@ -33,6 +38,49 @@ Java_org_touhou_android_Pbg3Native_hasVersionEntry(JNIEnv* env, jobject, jstring
     return valid ? JNI_TRUE : JNI_FALSE;
 }
 
+// Reads a PBG3 archive's index and returns the entry names, so the importer can
+// tell which role an archive fills from its contents instead of from its file
+// name. A real install has files called th06c_CM.DAT, 紅魔郷IN.DAT and TOLOL_TL.DAT;
+// trusting the name means a mis-named copy is refused, and a rename silently
+// shifts which archive a role loads. Returns an empty array when the file is not
+// a readable PBG3 archive (or is larger than the bounded read).
+extern "C" JNIEXPORT jobjectArray JNICALL
+Java_org_touhou_android_Pbg3Native_indexEntryNames(JNIEnv* env, jobject, jstring path) {
+    jclass stringClass = env->FindClass("java/lang/String");
+    jobjectArray empty = env->NewObjectArray(0, stringClass, nullptr);
+    if (path == nullptr) return empty;
+    const char* utf = env->GetStringUTFChars(path, nullptr);
+    if (utf == nullptr) return empty;
+    const int fd = open(utf, O_RDONLY | O_CLOEXEC);
+    env->ReleaseStringUTFChars(path, utf);
+    if (fd < 0) return empty;
+    struct stat info{};
+    if (fstat(fd, &info) != 0 || info.st_size <= 0 ||
+        static_cast<std::uint64_t>(info.st_size) > 512ULL * 1024ULL * 1024ULL ||
+        static_cast<std::uint64_t>(info.st_size) > std::numeric_limits<std::size_t>::max()) {
+        close(fd);
+        return empty;
+    }
+    const auto length = static_cast<std::size_t>(info.st_size);
+    void* mapping = mmap(nullptr, length, PROT_READ, MAP_PRIVATE, fd, 0);
+    close(fd);
+    if (mapping == MAP_FAILED) return empty;
+
+    std::vector<th06::importcheck::ArchiveEntry> entries;
+    const bool parsed = th06::importcheck::read_archive_entries(
+        static_cast<const std::uint8_t*>(mapping), length, entries);
+    munmap(mapping, length);
+    if (!parsed) return empty;
+
+    jobjectArray names = env->NewObjectArray(static_cast<jsize>(entries.size()), stringClass, nullptr);
+    for (std::size_t i = 0; i < entries.size(); ++i) {
+        jstring name = env->NewStringUTF(entries[i].name.c_str());
+        env->SetObjectArrayElement(names, static_cast<jsize>(i), name);
+        env->DeleteLocalRef(name);
+    }
+    return names;
+}
+
 extern "C" JNIEXPORT jboolean JNICALL
 Java_org_touhou_android_Th07Native_hasSupportedGameVersion(JNIEnv* env, jobject, jstring path) {
     if (path == nullptr) return JNI_FALSE;
@@ -57,4 +105,88 @@ Java_org_touhou_android_Th07Native_hasSupportedGameVersion(JNIEnv* env, jobject,
         static_cast<const std::uint8_t*>(mapping), length);
     munmap(mapping, length);
     return valid ? JNI_TRUE : JNI_FALSE;
+}
+
+// Points the TH06 engine's storage adapter at the imported data root and the
+// private save root. Declared in org.touhou.android.Th06Native.
+extern "C" void th06_android_storage_set_paths(const char* dataRoot, const char* saveRoot);
+extern "C" const char* th06_android_storage_failure(void);
+
+extern "C" JNIEXPORT void JNICALL
+Java_org_touhou_android_Th06Native_setStoragePaths(JNIEnv* env, jobject, jstring dataRoot, jstring saveRoot) {
+    std::string data;
+    std::string save;
+    if (dataRoot != nullptr) {
+        const char* utf = env->GetStringUTFChars(dataRoot, nullptr);
+        if (utf != nullptr) {
+            data = utf;
+            env->ReleaseStringUTFChars(dataRoot, utf);
+        }
+    }
+    if (saveRoot != nullptr) {
+        const char* utf = env->GetStringUTFChars(saveRoot, nullptr);
+        if (utf != nullptr) {
+            save = utf;
+            env->ReleaseStringUTFChars(saveRoot, utf);
+        }
+    }
+    th06_android_storage_set_paths(data.c_str(), save.c_str());
+    // A crash is only explainable if the handler was installed before the engine
+    // started, so this is the first thing the launch does with the save root.
+    th06_android_crash_install(save.c_str());
+}
+
+// Marks the start of a session, so a native crash is attributed to this launch
+// rather than to a later one. Declared in org.touhou.android.Th06Native.
+extern "C" JNIEXPORT void JNICALL
+Java_org_touhou_android_Th06Native_beginSession(JNIEnv*, jobject) {
+    th06_android_crash_begin_session(nullptr);
+}
+
+// Marks the session as ended, so the absence of a crash note is not read as one.
+// Declared in org.touhou.android.Th06Native.
+extern "C" JNIEXPORT void JNICALL
+Java_org_touhou_android_Th06Native_endSession(JNIEnv*, jobject) {
+    th06_android_crash_end_session();
+}
+
+// Records that the player has touched the screen. Declared in
+// org.touhou.android.Th06Native and called by the on-screen board on the first
+// finger down. The engine's title screen skips its twelve-second attract demo once
+// this is set; without it a player reading the menu looked idle and the demo took
+// the screen away from them.
+extern "C" JNIEXPORT void JNICALL
+Java_org_touhou_android_Th06Native_noteTouch(JNIEnv*, jobject) {
+    android_move_vector_note_touch();
+}
+
+// The direction the on-screen stick is asking the player to walk in.
+//
+// Two floats: x to the right, y down, length the fraction of the game's own top speed.
+// The engine's button model can only say eight directions, so this is how a phone gets
+// "a little to the left". An empty array stops the player, which is also what a
+// released stick sends.
+extern "C" JNIEXPORT void JNICALL
+Java_org_touhou_android_Th06Native_setTouchVector(JNIEnv* env, jobject, jfloat x, jfloat y) {
+    (void)env;
+    android_move_vector_set(x, y);
+}
+
+// The engine's own fatal message for this launch, or an empty string.
+// Declared in org.touhou.android.Th06Native. Covers the failures that are not a
+// missing file -- no usable GL context, a corrupt config, the font failing to
+// open -- which otherwise close the activity with nothing on screen.
+extern "C" JNIEXPORT jstring JNICALL
+Java_org_touhou_android_Th06Native_lastFatalMessage(JNIEnv* env, jobject) {
+    const char* message = th06_android_fatal_message();
+    return env->NewStringUTF(message != nullptr ? message : "");
+}
+
+// The first required game file that failed to open, or an empty string.
+// Declared in org.touhou.android.Th06Native. The launcher shows this instead of
+// letting a failed startup look like the app closing itself.
+extern "C" JNIEXPORT jstring JNICALL
+Java_org_touhou_android_Th06Native_lastLaunchFailure(JNIEnv* env, jobject) {
+    const char* failure = th06_android_storage_failure();
+    return env->NewStringUTF(failure != nullptr ? failure : "");
 }

@@ -167,6 +167,13 @@
       "version": "SDL 3.4.12 at f87239e71e42da91ca317a12eefb82cfbf3393eb",
       "license": "zlib",
       "status": "copied SDLActivity/HID support classes into org.libsdl.app; same app/package; license included"
+    },
+    {
+      "name": "M PLUS 1p (MPLUS1p-Regular.ttf)",
+      "version": "font from @expo-google-fonts/m-plus-1p 0.4.2 (upstream The M+ Project Authors)",
+      "license": "OFL-1.1",
+      "status": "Bundled in the APK at assets/font/, licence at assets/licenses/MPLUS1p-OFL-1.1.txt",
+      "scope": "Font both engines draw all of their text with, given to a title when no font of the user's own is installed. MS Gothic is proprietary and is deliberately not bundled."
     }
   ],
   "game_data": {

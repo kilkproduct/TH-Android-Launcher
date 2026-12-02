@@ -17,3 +17,6 @@ local.properties
 .idea/
 *.iml
 .DS_Store
+
+# Scratch downloads from image search; the cards themselves live in res/drawable-nodpi.
+/image-search/

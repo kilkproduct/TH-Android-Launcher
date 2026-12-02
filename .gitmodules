@@ -1,3 +1,16 @@
 [submodule "android/app/src/main/cpp/th07-upstream"]
 	path = android/app/src/main/cpp/th07-upstream
 	url = https://github.com/some100/th07.git
+[submodule "android/app/src/main/cpp/sdl2"]
+	path = android/app/src/main/cpp/sdl2
+	url = https://github.com/libsdl-org/SDL.git
+[submodule "android/app/src/main/cpp/th06-upstream"]
+	path = android/app/src/main/cpp/th06-upstream
+	url = https://github.com/GensokyoClub/th06.git
+	branch = portable
+[submodule "android/app/src/main/cpp/sdl2_image"]
+	path = android/app/src/main/cpp/sdl2_image
+	url = https://github.com/libsdl-org/SDL_image.git
+[submodule "android/app/src/main/cpp/sdl2_ttf"]
+	path = android/app/src/main/cpp/sdl2_ttf
+	url = https://github.com/libsdl-org/SDL_ttf.git

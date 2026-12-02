@@ -33,9 +33,11 @@ private:
 };
 }
 
-bool has_game_version_archive(const std::uint8_t* data, std::size_t size, std::string_view version_entry) {
+bool read_archive_entries(const std::uint8_t* data, std::size_t size,
+                          std::vector<ArchiveEntry>& out) {
+    out.clear();
     constexpr std::size_t kMaxEntries = 100000U;
-    if (data == nullptr || size < 8U || size > 512U * 1024U * 1024U || version_entry.empty()) return false;
+    if (data == nullptr || size < 8U || size > 512U * 1024U * 1024U) return false;
     Bits bits(data,size);
     std::uint32_t magic{};
     for (unsigned i=0; i<4U; ++i) { std::uint32_t b{}; if (!bits.integer(8U,b)) return false; magic |= b << (i*8U); }
@@ -43,24 +45,33 @@ bool has_game_version_archive(const std::uint8_t* data, std::size_t size, std::s
     std::uint32_t count{}, table{};
     if (!bits.varint(count) || !bits.varint(table) || count == 0U || count > kMaxEntries || table >= size) return false;
     if (!bits.align_byte() || !bits.seek(table)) return false;
-    bool found=false;
     std::uint32_t previous=0;
     for (std::uint32_t i=0; i<count; ++i) {
-        std::uint32_t fields[5]{};
-        for (auto& field : fields) if (!bits.varint(field)) return false;
-        const auto data_offset=fields[3];
-        if (data_offset >= table || (i != 0U && data_offset < previous)) return false;
+        ArchiveEntry entry;
+        for (auto& field : entry.fields) if (!bits.varint(field)) { out.clear(); return false; }
+        const auto data_offset=entry.fields[3];
+        if (data_offset >= table || (i != 0U && data_offset < previous)) { out.clear(); return false; }
         previous=data_offset;
-        std::string name;
         bool terminated=false;
         for (std::size_t j=0; j<256U; ++j) {
-            std::uint8_t c{}; if (!bits.byte(c)) return false;
+            std::uint8_t c{};
+            if (!bits.byte(c)) { out.clear(); return false; }
             if (c == 0U) { terminated=true; break; }
-            name.push_back(static_cast<char>(c));
+            entry.name.push_back(static_cast<char>(c));
         }
-        if (!terminated) return false;
-        if (name == version_entry) found=true;
+        if (!terminated) { out.clear(); return false; }
+        out.push_back(std::move(entry));
     }
-    return found;
+    return true;
+}
+
+bool has_game_version_archive(const std::uint8_t* data, std::size_t size, std::string_view version_entry) {
+    if (version_entry.empty()) return false;
+    std::vector<ArchiveEntry> entries;
+    if (!read_archive_entries(data, size, entries)) return false;
+    for (const ArchiveEntry& entry : entries) {
+        if (entry.name == version_entry) return true;
+    }
+    return false;
 }
 }

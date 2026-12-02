@@ -3,6 +3,21 @@
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
     <uses-feature android:name="android.hardware.gamepad" android:required="false" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Translations are fetched from Touhou Patch Center over HTTPS only. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!--
+      Read-only, and only to look for msgothic.ttc on the device before asking the
+      player to find it: no game data is read from shared storage, because imports
+      go through the folder picker's own grant.
+
+      Capped at Android 12L because the permission no longer exists in a form that
+      widens a file search from Android 13 on, where the app uses a folder grant
+      instead. Without the cap the app would ask for a permission that can never
+      help.
+    -->
+    <uses-permission
+        android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="32" />
     <application android:theme="@style/AppTheme" android:label="Touhou Native" android:allowBackup="false" android:supportsRtl="true" android:hardwareAccelerated="true">
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>
@@ -10,6 +25,13 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <activity
+            android:name=".Th06GameActivity"
+            android:exported="false"
+            android:alwaysRetainTaskState="true"
+            android:screenOrientation="sensorLandscape"
+            android:configChanges="layoutDirection|locale|fontScale|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation"
+            android:preferMinimalPostProcessing="true" />
         <activity
             android:name=".Th07GameActivity"
             android:exported="false"
