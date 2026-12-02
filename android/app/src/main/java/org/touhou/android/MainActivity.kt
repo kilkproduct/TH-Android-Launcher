@@ -121,6 +121,8 @@ class MainActivity : ComponentActivity() {
     private var fontSetupDismissed by mutableStateOf(false)
     /** Why the last install attempt on the first-launch screen failed. */
     private var fontSetupError by mutableStateOf<String?>(null)
+    /** Whether this build actually contains the bundled font. */
+    private var bundledFontAvailable by mutableStateOf(false)
     /**
      * Set when the launcher has a message the player must not miss — a game that
      * would not start, or a crash. The library is shown instead of an open title
@@ -182,12 +184,19 @@ class MainActivity : ComponentActivity() {
         val preferences = getSharedPreferences(PREFERENCES, MODE_PRIVATE)
         darkTheme = preferences.getBoolean(DARK_THEME, true)
         fontSetupDismissed = preferences.getBoolean(FONT_SETUP_DISMISSED, false)
+        bundledFontAvailable = BundledFont.isAvailable(assets)
         listener = WeakReference(this)
         refreshGameStates()
         backfillFonts()
-        // Checked once, at startup: the screen is for a first launch, not for
-        // every return to the launcher.
-        if (FontSetupState.screen(appFontInstalled, fontSetupDismissed) == FontSetupState.Screen.ASK) {
+        // No first-launch gate any more. The app ships a font, so a game always has
+        // one to draw with, and MS Gothic -- which cannot be redistributed -- is a
+        // preference rather than a requirement. The screen is still reachable from
+        // a title's page for a player who wants the original face.
+        //
+        // It is only forced when there is genuinely nothing to draw with: a build
+        // without the bundled font. That cannot happen in a release, but a first
+        // screen that silently assumed it did would be the wrong way to find out.
+        if (needsFontSetup() && !fontSetupDismissed) {
             beginFontSetup()
         }
         setContent {
@@ -441,11 +450,12 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * The player chose to continue without the font.
+     * The player chose to continue without supplying MS Gothic of their own.
      *
-     * Remembered so the screen is not shown again on every start. Play still works
-     * up to the point the engine needs the font, and the failure then names it —
-     * which is a more useful prompt than the same screen every launch.
+     * Remembered so the screen is not shown again on every start. Nothing is
+     * broken by this choice: every game still draws its text with the font the app
+     * ships, and MS Gothic stays available from a title's page if they change
+     * their mind.
      */
     private fun dismissFontSetup() {
         fontSetupVisible = false
@@ -454,8 +464,8 @@ class MainActivity : ComponentActivity() {
             .edit()
             .putBoolean(FONT_SETUP_DISMISSED, true)
             .apply()
-        announcement = "No font installed. ${FontStore.FILE_NAME} is needed before a game can run; " +
-            "install it from a title's page when you are ready."
+        announcement = "Using the font that comes with the app. A game still needs no font of " +
+            "your own; you can add ${FontStore.FILE_NAME} from a title's page at any time."
     }
 
     /**
@@ -568,14 +578,14 @@ class MainActivity : ComponentActivity() {
                                             "music. Add it to the folder and import again to get sound."
                                     )
                                 }
-                                // TH06 draws all its text with this font and cannot
-                                // start without it, but Windows keeps it in the system
-                                // font folder, so it is usually not in the game folder.
+                                // Not a warning any more: the app ships a font, so the
+                                // absence of msgothic.ttc costs nothing. Mentioned only
+                                // because the original face is what some players want.
                                 if (game == "th06" && outcome.missingFont) {
                                     add(
-                                        "The folder had no msgothic.ttc, the font the game draws " +
-                                            "its text with. Copy it from C:\\Windows\\Fonts into the " +
-                                            "game folder and import again, or Play will stop at startup."
+                                        "The folder had no msgothic.ttc, so the text will use the font " +
+                                            "that comes with the app. You can add the original from this " +
+                                            "game's page."
                                     )
                                 }
                             }
@@ -656,6 +666,20 @@ class MainActivity : ComponentActivity() {
         target.runOnUiThread { target.update() }
     }
 
+    /**
+     * True only when nothing can draw text and the app cannot fix it.
+     *
+     * Deliberately not "no font file is present": the bundled font is written
+     * when a title is launched, so testing the files here would show a first
+     * screen for a problem the app solves two seconds later. What matters is
+     * whether *any* working source exists — the app's own copy, which every
+     * imported title receives, or a font already in a title's directory.
+     */
+    private fun needsFontSetup(): Boolean = FontSetupState.offer(
+        fontWorks = appFontInstalled || th06FontInstalled || th07FontInstalled,
+        bundledAvailable = bundledFontAvailable
+    ) == FontSetupState.Offer.REQUIRED
+
     private fun refreshGameStates() {
         val registry = GameRegistry(this)
         th06Installed = registry.isImported("th06")
@@ -682,10 +706,25 @@ class MainActivity : ComponentActivity() {
      * player presses Play.
      */
     private fun backfillFonts() {
-        if (!FontStore.isInstalled(filesDir)) return
+        // Read on the main thread and captured: `assets` and `filesDir` from the
+        // worker would be reaching into the activity at an arbitrary later time.
+        val appCopy = FontStore.isInstalled(filesDir)
+        // Nothing installed and nothing to fall back on: no timer here, but the
+        // title can still receive the bundled font when it is launched, which is
+        // the only moment the engine looks.
+        if (!appCopy && !bundledFontAvailable) return
+        val assetManager = assets
+        val storage = filesDir
         worker.submit {
-            val copied = runCatching { FontStore.installIntoAll(filesDir) }.getOrDefault(emptyList())
-            if (copied.isNotEmpty()) {
+            val before = listOf("th06", "th07").associateWith { GameRegistry(this).hasFont(it) }
+            runCatching {
+                if (appCopy) FontStore.installIntoAll(storage)
+                // A font the player installed wins; the bundled one only fills a
+                // gap, so a game never stops for want of a file the APK contains.
+                BundledFont.installIntoGames(assetManager, storage)
+            }
+            val after = listOf("th06", "th07").associateWith { GameRegistry(this).hasFont(it) }
+            if (before != after) {
                 publish { refreshGameStates() }
             }
         }
@@ -1086,21 +1125,22 @@ private fun StatusLine(message: String) {
 }
 
 // ---------------------------------------------------------------------------
-// First launch: the font every title needs, found or installed before anything
+// The font screen: the original font, offered rather than demanded
 // ---------------------------------------------------------------------------
 
 /**
- * The one screen shown before the library on a first launch without the font.
+ * Where a player adds the original font, if they want it.
  *
- * Both engines draw all of their text with `msgothic.ttc` and refuse to start
- * without it, and Windows keeps that file in `C:\Windows\Fonts` rather than
- * beside the game — so a correctly imported game can still stop at startup. The
- * screen exists to remove that dead end before it happens: it looks for a copy
- * already on the device, and offers both a folder to search and a file to pick.
+ * A game always has a font to draw with, because the app ships one, so this is a
+ * preference screen rather than a gate. It is reachable from a title's page, and
+ * shown at startup only in a build that somehow lacks the bundled font — the one
+ * case where a game really could not start.
  *
- * It is deliberately not a gate. "Continue without it" is always available,
- * because the font may be somewhere the app cannot see, and a first screen that
- * cannot be left is worse than a launch that explains itself later.
+ * The search matters because the font is not part of any game install: Windows
+ * keeps it in `C:\Windows\Fonts`, so people often have it on a PC but not on the
+ * device. It looks for a copy already on the device and offers both a folder to
+ * search and a file to pick. "Continue without it" is always available, because
+ * the font may be somewhere the app cannot see and nothing depends on it.
  */
 @Composable
 private fun FontSetupScreen(
@@ -1122,20 +1162,24 @@ private fun FontSetupScreen(
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         Text(
-            "One file before you start",
+            "The original font (optional)",
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.SemiBold
         )
+        // A game already draws its text with the font this app ships, so this is
+        // offered as a preference and never as a step that must be taken. Saying
+        // otherwise would send people hunting for a file they do not need.
         Text(
-            "Both games draw their text with a font called ${FontStore.FILE_NAME}, which ships with " +
-                "Windows rather than with the games. Without it a game starts and then stops again " +
-                "with nothing on screen, so it is worth getting in place first.",
+            "The games already have a font and run without this. Both were drawn with " +
+                "${FontStore.FILE_NAME} — the font Windows calls MS Gothic — and adding it makes " +
+                "the menus look the way they did originally.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         Text(
-            "On a PC it is in C:\\Windows\\Fonts. Copy it to this device, or point the app at it " +
-                "wherever it already is.",
+            "${FontStore.FILE_NAME} belongs to Microsoft and cannot be included with this app. If " +
+                "you have a Windows PC it is in C:\\Windows\\Fonts; copy it to this device, or " +
+                "point the app at it wherever it already is.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -1244,8 +1288,8 @@ private fun FontSetupScreen(
             Text("Continue without it")
         }
         Text(
-            "A game cannot run without the font, so it will need installing before Play works. " +
-                "You can do it later from the game's page.",
+            "Games run either way. This only changes which font the text is drawn with, and you " +
+                "can do it later from the game's page.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -1326,11 +1370,11 @@ private fun TitlePage(
             }
         }
 
-        // Both engines draw their text with msgothic.ttc, which Windows keeps in
-        // its own font folder rather than beside the game, so a correctly
-        // imported game can still stop at startup for want of it. Offered as its
-        // own control so the game folder does not have to be found again just to
-        // add one file. Shown only once there is a game to install it into.
+        // The games draw their text with MS Gothic, which Windows keeps in its own
+        // font folder rather than beside the game. The app now ships a
+        // redistributable Japanese font, so this is a *choice*: install MS Gothic
+        // to get the original face, or keep the bundled one. Worded as the
+        // preference it is, never as a step the game is waiting for.
         if (installed) {
             OutlinedButton(
                 onClick = { onInstallFont(gameId) },
@@ -1340,8 +1384,8 @@ private fun TitlePage(
             ) {
                 Text(
                     when {
-                        fontInstalled -> "Replace the font"
-                        else -> "Install the font (msgothic.ttc)"
+                        fontInstalled -> "Use a different font (e.g. MS Gothic)"
+                        else -> "Install MS Gothic (optional)"
                     }
                 )
             }

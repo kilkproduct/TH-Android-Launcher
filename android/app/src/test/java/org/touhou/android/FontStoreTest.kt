@@ -56,6 +56,19 @@ class FontStoreTest {
     }
 
     @Test
+    fun `th06 also gets the name its own fallback looks for`() {
+        // TH06 tries msgothic.ttc and then NotoSansJP-Regular.ttf. A font present
+        // only under the first name is not drawn unless real MS Gothic is there,
+        // so both are written for that title.
+        gameDirectory("th06")
+        installAppFont()
+        assertTrue(FontStore.installInto("th06", filesDir))
+        val fallback = File(gameDirectory("th06"), BundledFont.TH06_NAME)
+        assertTrue(fallback.isFile)
+        assertEquals(64L, fallback.length())
+    }
+
+    @Test
     fun `a title without game data is left alone`() {
         // Creating the directory early would make an empty folder look like an
         // installed game.
@@ -81,6 +94,20 @@ class FontStoreTest {
         installAppFont(bytes = 128, fill = 2)
         assertTrue(FontStore.installInto("th06", filesDir))
         assertEquals(128L, File(gameDirectory("th06"), FontStore.FILE_NAME).length())
+    }
+
+    @Test
+    fun `a font the player chose is never overwritten by the bundled one`() {
+        // Any non-empty file wins, however small. A size threshold used to decide
+        // this, which would overwrite a subsetted font the player picked on purpose.
+        val chosen = File(filesDir, "chosen.ttf").apply { writeBytes(ByteArray(200) { 7 }) }
+        assertTrue(BundledFont.isUsable(chosen))
+    }
+
+    @Test
+    fun `an absent or empty font is replaced by the bundled one`() {
+        assertFalse(BundledFont.isUsable(File(filesDir, "missing.ttf")))
+        assertFalse(BundledFont.isUsable(File(filesDir, "empty.ttf").apply { writeBytes(ByteArray(0)) }))
     }
 
     @Test

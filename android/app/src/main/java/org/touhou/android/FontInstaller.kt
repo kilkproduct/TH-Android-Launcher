@@ -40,18 +40,40 @@ internal object FontStore {
     /**
      * Gives the app's copy to [gameId], when that title has a game directory.
      *
+     * Written under both names the engines open, because they disagree: TH07 opens
+     * only `msgothic.ttc`, while TH06 tries that and then its fallback name, so a
+     * font stored only as `msgothic.ttc` would never be drawn by TH06 unless the
+     * real MS Gothic happened to be there too.
+     *
      * Returns true when the title now has the font. A title without game data has
      * nowhere to put it; the copy is not created early, because an empty game
      * directory would then look like an installed game.
      */
     fun installInto(gameId: String, filesDir: File): Boolean {
+        // One list, shared with the check that decides whether a title already has
+        // a font, so the two cannot drift apart.
+        val results = FontInstallRules.namesFor(gameId)
+            .map { name -> copyCanonicalInto(gameId, name, filesDir) }
+        return results.isNotEmpty() && results.all { it }
+    }
+
+    /**
+     * Gives the app's copy to [gameId] under a chosen [name].
+     *
+     * Used when the player installs a font of their own: the engine opens a
+     * specific name, and for TH06 that name is the fallback one, so the file has to
+     * land under it rather than only under the canonical spelling.
+     */
+    fun copyCanonicalInto(gameId: String, name: String, filesDir: File): Boolean {
         val source = canonical(filesDir)
         if (!source.isFile || source.length() == 0L) return false
         val target = File(File(filesDir, "games"), gameId)
         if (!target.isDirectory) return false
-        val destination = File(target, FILE_NAME)
+        val destination = File(target, name)
+        // Already the same bytes: nothing to do. This runs on resume for every
+        // installed title, so a 1.7 MB rewrite each time would be felt.
         if (destination.isFile && destination.length() == source.length()) return true
-        val incoming = File(target, ".incoming-$FILE_NAME")
+        val incoming = File(target, ".incoming-$name")
         return try {
             source.inputStream().use { input -> incoming.outputStream().use { output -> input.copyTo(output) } }
             if (destination.exists() && !destination.delete()) {
@@ -148,7 +170,9 @@ internal class FontInstaller(private val resolver: ContentResolver) {
             )
         }
 
-        val written = gameIds.filter { FontStore.installInto(it, filesDir) }
+        // installInto already writes every name the title opens, so there is
+        // nothing to add afterwards — a second copy would only rewrite the file.
+        val written = gameIds.filter { gameId -> FontStore.installInto(gameId, filesDir) }
         return Outcome.Installed(written, noticeFor(written))
     }
 

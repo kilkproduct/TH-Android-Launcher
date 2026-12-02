@@ -74,6 +74,26 @@ class FontSetupStateTest {
     }
 
     @Test
+    fun `a shipped font removes the requirement`() {
+        // The app cannot redistribute MS Gothic, and a font that works is all a
+        // game needs; MS Gothic is then a preference, not a step.
+        assertEquals(FontSetupState.Offer.OPTIONAL, FontSetupState.offer(fontWorks = true, bundledAvailable = true))
+        assertEquals(FontSetupState.Offer.OPTIONAL, FontSetupState.offer(fontWorks = true, bundledAvailable = false))
+    }
+
+    @Test
+    fun `a shipped font is never announced as missing`() {
+        // The bug this replaces: a first screen that demanded a font the APK
+        // already contains.
+        assertEquals(FontSetupState.Offer.NONE, FontSetupState.offer(fontWorks = false, bundledAvailable = true))
+    }
+
+    @Test
+    fun `without any font at all the step is required`() {
+        assertEquals(FontSetupState.Offer.REQUIRED, FontSetupState.offer(fontWorks = false, bundledAvailable = false))
+    }
+
+    @Test
     fun `the install button says what it will do`() {
         assertEquals(
             "Install the copy found on this device",

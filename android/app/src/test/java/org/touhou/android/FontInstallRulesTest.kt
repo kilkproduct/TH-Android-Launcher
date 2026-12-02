@@ -56,4 +56,17 @@ class FontInstallRulesTest {
         assertNull(FontInstallRules.storedName("msgothic.ttc", zip))
         assertNull(FontInstallRules.storedName("", header(0x74, 0x74, 0x63, 0x66)))
     }
+
+    @Test
+    fun `th06 counts as having a font under its own fallback name`() {
+        // The bug this covers: the bundled font is given to TH06 under the name the
+        // engine falls back to, so checking only msgothic.ttc reported it missing
+        // and kept offering an install the player did not need.
+        assertEquals(listOf("msgothic.ttc", "NotoSansJP-Regular.ttf"), FontInstallRules.namesFor("th06"))
+    }
+
+    @Test
+    fun `th07 has no fallback and only ever opens msgothic`() {
+        assertEquals(listOf("msgothic.ttc"), FontInstallRules.namesFor("th07"))
+    }
 }

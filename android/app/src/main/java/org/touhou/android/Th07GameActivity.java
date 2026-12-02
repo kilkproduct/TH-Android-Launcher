@@ -21,10 +21,12 @@ public final class Th07GameActivity extends SDLActivity {
 
     @Override
     protected void onCreate(Bundle state) {
-        // The engine opens msgothic.ttc from its own game directory. If the app has
-        // a copy but this title does not -- imported before the font was installed
-        // -- put it there before the engine looks.
+        // The engine opens msgothic.ttc from its own game directory and has no
+        // fallback name, so it cannot start without one. The app's copy is a font
+        // the player installed and wins; otherwise the font shipped in the APK is
+        // used, so a game never fails for want of a file the app already contains.
         FontStore.INSTANCE.installInto("th07", getFilesDir());
+        BundledFont.INSTANCE.installInto("th07", BundledFont.TH07_NAME, getAssets(), getFilesDir());
         super.onCreate(state);
         audioManager = (AudioManager) getSystemService(AUDIO_SERVICE);
         AudioAttributes attributes = new AudioAttributes.Builder()

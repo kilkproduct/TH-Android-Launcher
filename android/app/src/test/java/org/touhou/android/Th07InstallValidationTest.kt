@@ -76,6 +76,15 @@ class Th07InstallValidationTest {
         assertEquals(Th07InstallValidation.Outcome.Ready, Th07InstallValidation.inspect(root))
     }
 
+    @Test fun acceptsAFolderWithNoFontAtAll() {
+        // The font used to be required, which refused folders that play perfectly:
+        // the app ships a font and writes it where the engine looks before launch,
+        // so the player does not have to find MS Gothic to import the game.
+        val root = installArchive(pbg4Header())
+        assertTrue(File(root, "msgothic.ttc").delete())
+        assertEquals(Th07InstallValidation.Outcome.Ready, Th07InstallValidation.inspect(root))
+    }
+
     @Test fun reasonIsActionableAndNamesTheFile() {
         val root = installArchive(pbg4Header())
         File(root, "msgothic.ttc").writeBytes(ByteArray(0))

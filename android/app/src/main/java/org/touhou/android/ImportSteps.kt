@@ -17,10 +17,10 @@ internal object ImportSteps {
     /**
      * Whether the title can start with exactly these files.
      *
-     * TH06 needs its six archives; TH07 needs th07.dat and its font. Music is
-     * deliberately not required — the engine runs silently without it — because
-     * blocking a launch on a file the player has not found yet is the kind of
-     * over-strict import this replaces.
+     * TH06 needs its six archives; TH07 needs th07.dat. Music is deliberately not
+     * required — the engine runs silently without it — because blocking a launch
+     * on a file the player has not found yet is the kind of over-strict import
+     * this replaces. The font is not required either: the app supplies one.
      */
     fun launchProblem(gameId: String, installed: List<String>): String? = when (gameId) {
         "th06" -> {
@@ -28,7 +28,10 @@ internal object ImportSteps {
             if (missing.isEmpty()) null else "Still needed: ${missing.map { "$it archive" }.joinToString(", ")}."
         }
         "th07" -> {
-            val missing = listOf(Th07ImportRules.gameFile, Th07ImportRules.fontFile)
+            // The font is not in this list on purpose: the app writes its own copy
+            // before the engine starts, so a missing font is never a reason a game
+            // cannot launch.
+            val missing = listOf(Th07ImportRules.gameFile)
                 .filter { required -> Th07ImportRules.matchingName(installed, required) == null }
             if (missing.isNotEmpty()) "Still needed: ${missing.joinToString(", ")}." else null
         }

@@ -40,6 +40,20 @@ internal object FontInstallRules {
     }
 
     /**
+     * Every name a title can draw its text with, most authoritative first.
+     *
+     * The engines disagree about the name they fall back to, so "does this title
+     * have a font" cannot be answered by looking for one name: TH06 opens
+     * `msgothic.ttc` and then its own fallback, which is where the bundled font is
+     * given to it. Checking only [FILE_NAME] reports TH06 as fontless while it is
+     * happily drawing text, which would keep offering an install that is not needed.
+     */
+    fun namesFor(gameId: String): List<String> = when (gameId) {
+        "th06" -> listOf(FILE_NAME, "NotoSansJP-Regular.ttf")
+        else -> listOf(FILE_NAME)
+    }
+
+    /**
      * The name to store a chosen file under, or null when it is not a font.
      *
      * The name is always [FILE_NAME]: the engine opens that exact name, so a file

@@ -15,6 +15,29 @@ expected_sorted=$(printf '%s\n' "${expected_abis[@]}" | sort -u)
   echo "APK ABI set differs: expected [$(tr '\n' ' ' <<< "$expected_sorted")], found [$(tr '\n' ' ' <<< "$actual_abis")]" >&2
   exit 1
 }
+# The app promises a working font out of the box. That promise is only true if the
+# file and its licence are really in the APK, so both are checked here rather than
+# trusted to the build.
+required_assets=(
+  assets/font/MPLUS1p-Regular.ttf
+  assets/licenses/MPLUS1p-OFL-1.1.txt
+)
+entries=$(zipinfo -1 "$apk")
+for asset in "${required_assets[@]}"; do
+  grep -qxF "$asset" <<< "$entries" || { echo "APK is missing $asset" >&2; exit 1; }
+done
+# A zero-byte or truncated font would install and then fail exactly like a missing
+# one, which is the failure this font exists to prevent.
+font_size=$(unzip -l "$apk" assets/font/MPLUS1p-Regular.ttf | awk '/MPLUS1p-Regular.ttf/ {print $1}' | head -n 1)
+[[ "$font_size" =~ ^[0-9]+$ ]] || {
+  echo "Could not read the bundled font's size from the APK ($font_size)" >&2
+  exit 1
+}
+(( font_size > 100000 )) || {
+  echo "Bundled font looks truncated ($font_size bytes)" >&2
+  exit 1
+}
+
 required_libraries=(th06_validation main th06main SDL2 SDL2_image SDL2_ttf SDL3 SDL3_image SDL3_ttf)
 for abi in "${expected_abis[@]}"; do
   for library in "${required_libraries[@]}"; do
@@ -24,8 +47,16 @@ for abi in "${expected_abis[@]}"; do
     }
   done
 done
-if zipinfo -1 "$apk" | grep -qiE '\.(dat|pak|ecl|anm|std|end|rpy|ogg|wav|mid|midi|ttc|ttf|otf)$'; then
-  echo 'APK contains a game-data/archive/audio/font file; user-owned data must not be bundled' >&2; exit 1
+# Nothing the player must supply may be bundled: game data, archives, audio, or
+# any font other than the one open-licensed font this app ships on purpose. That
+# font is named explicitly rather than exempted by extension, so a second font
+# cannot slip in unnoticed.
+stray_data=$(zipinfo -1 "$apk" | grep -iE '\.(dat|pak|ecl|anm|std|end|rpy|ogg|wav|mid|midi|ttc|ttf|otf)$' |
+  grep -vxF 'assets/font/MPLUS1p-Regular.ttf' || true)
+if [[ -n "$stray_data" ]]; then
+  echo 'APK contains a game-data/archive/audio/font file; user-owned data must not be bundled:' >&2
+  echo "$stray_data" >&2
+  exit 1
 fi
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT

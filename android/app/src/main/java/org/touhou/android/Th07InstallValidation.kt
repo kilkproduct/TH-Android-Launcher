@@ -56,9 +56,16 @@ internal object Th07InstallValidation {
         // thbgm.dat is imported as its own optional step, so a malformed or
         // absent music archive must not reject the install; the engine runs
         // silently without it.
-        if (!hasFontMagic(resolved.getValue("msgothic.ttc"))) {
+        //
+        // The font is checked only when the folder actually has one. Its absence
+        // is not a reason to reject: the app ships a font and writes it where the
+        // engine looks, so a folder without MS Gothic still imports and plays. A
+        // file that *is* there but is not a font is still refused, because the
+        // engine would open it and fail to render rather than fall back.
+        val fontName = Th07ImportRules.matchingName(names, Th07ImportRules.fontFile)
+        if (fontName != null && !hasFontMagic(files.first { it.name == fontName })) {
             return Outcome.Rejected(
-                "msgothic.ttc is not a valid font file. TH07 1.00b needs its original msgothic.ttc; do not rename another font to that name."
+                "${Th07ImportRules.fontFile} is not a valid font file. Delete it from the folder, or replace it with the real one; do not rename another font to that name."
             )
         }
         return Outcome.Ready

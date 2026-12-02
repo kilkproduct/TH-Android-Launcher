@@ -225,11 +225,17 @@ internal object FolderImport {
             ?: return Result.Rejection(
                 "This folder has no ${Th07ImportRules.gameFile}. Pick the folder that contains your TH07 game files."
             )
+        // The font is optional here: the app ships one and writes it where the
+        // engine looks, so refusing a folder without MS Gothic would reject a
+        // folder that plays perfectly. A font in the folder is still taken and
+        // preferred, because it is the original face.
         val font = names.firstOrNull { Th07ImportRules.isFontFile(it) }
-            ?: return Result.Rejection(
-                "This folder has no ${Th07ImportRules.fontFile}, the MS Gothic font the engine needs for " +
-                    "its menu text. It is in your Windows fonts folder; copy it next to th07.dat and retry."
-            )
-        return Result.Ready(listOf(Plan("game", game, game), Plan(ImportSteps.STEP_FONT, font, font)))
+        val plans = buildList {
+            add(Plan("game", game, game))
+            // Not `required`: a launch must never be blocked on it, and the
+            // readiness gate reads this flag.
+            if (font != null) add(Plan(ImportSteps.STEP_FONT, font, font, required = false))
+        }
+        return Result.Ready(plans)
     }
 }

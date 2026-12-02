@@ -29,15 +29,27 @@ internal object Th07ImportRules {
     /** True when a name is the music table, wherever the folder keeps it. */
     fun isMusicTableFile(name: String): Boolean = name.equals(musicTableFile, ignoreCase = true)
 
-    /** Font the engine uses for its menu text; requested only if absent. */
+    /**
+     * Font the engine opens for its menu text.
+     *
+     * The engine has no fallback name, so it looks for exactly this. It is still
+     * not a requirement of the *folder*: the app ships its own font and writes it
+     * under this name before the engine starts, so a folder without one imports
+     * and plays. Only a copy the player supplies — real MS Gothic — is preferred
+     * over the bundled face.
+     */
     val fontFile = "msgothic.ttc"
 
     /**
-     * What the engine needs to start, each present and non-empty. Music is
-     * deliberately absent: the picker asks for it separately and the engine runs
-     * silently without it, so it must never block Play.
+     * What the engine needs from the folder it is imported from, each present and
+     * non-empty.
+     *
+     * Music is deliberately absent: the picker asks for it separately and the
+     * engine runs silently without it, so it must never block Play. The font is
+     * deliberately absent too, for the same reason — the app can always supply
+     * one, so demanding it from the player would refuse a folder that works.
      */
-    val requiredFiles: List<String> = listOf(gameFile, fontFile)
+    val requiredFiles: List<String> = listOf(gameFile)
 
     fun matchingName(names: List<String>, expected: String): String? {
         val matches = names.filter { it.equals(expected, ignoreCase = true) }

@@ -26,6 +26,28 @@ internal object FontSetupState {
         DONE
     }
 
+    /**
+     * What the screen should offer, now that a font ships with the app.
+     *
+     * The screen used to be the only way to get a font, so it had to be shown on
+     * every first launch. It is now about *replacing* the bundled font, which is a
+     * preference rather than a requirement: the bundled one draws every character
+     * the games use, and MS Gothic only looks more like the original.
+     */
+    enum class Offer {
+        /** Nothing to ask: a font works, and the bundled one is as good as it gets. */
+        NONE,
+
+        /**
+         * A font works but the player may prefer the original: offer to install MS
+         * Gothic. Shown from a title's page, never as a first screen.
+         */
+        OPTIONAL,
+
+        /** Nothing usable is installed and the app cannot supply one. Must be fixed. */
+        REQUIRED
+    }
+
     /** The message under the heading, given the latest search result. */
     enum class ScanMessage {
         /** The search never ran, or ran before permission was granted. */
@@ -57,6 +79,26 @@ internal object FontSetupState {
         permanentlyDismissed -> Screen.NOT_NEEDED
         fontInstalled -> Screen.NOT_NEEDED
         else -> Screen.ASK
+    }
+
+    /**
+     * What to offer, given whether a font works for a title and whether the app
+     * ships one.
+     *
+     * [fontWorks] means the title has a font it can open, from any source — the
+     * bundled one, a font the player installed, or MS Gothic they copied across.
+     * [bundledAvailable] means the APK contains one and could therefore always
+     * supply it.
+     *
+     * With a bundled font the requirement disappears: the app cannot ship MS
+     * Gothic, and shipping *a* font means a game never stops for want of one. What
+     * remains is a genuine preference, so it is offered rather than demanded, and
+     * never as the first screen a new player sees.
+     */
+    fun offer(fontWorks: Boolean, bundledAvailable: Boolean): Offer = when {
+        fontWorks -> Offer.OPTIONAL
+        bundledAvailable -> Offer.NONE
+        else -> Offer.REQUIRED
     }
 
     /**

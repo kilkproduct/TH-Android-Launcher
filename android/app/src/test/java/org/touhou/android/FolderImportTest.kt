@@ -165,7 +165,7 @@ class FolderImportTest {
     }
 
     @Test
-    fun `th07 needs its archive and font but not its music`() {
+    fun `th07 takes its archive and an offered font but not its music`() {
         val plan = ready(FolderImport.plan("th07", listOf("th07.dat", "msgothic.ttc"))).plan
         assertEquals(listOf("game", "font"), plan.map { it.role })
         assertFalse(plan.any { it.role == ImportSteps.STEP_MUSIC })
@@ -205,10 +205,20 @@ class FolderImportTest {
     }
 
     @Test
-    fun `a th07 folder without the font says which file to add`() {
-        val reason = rejection(FolderImport.plan("th07", listOf("th07.dat")))
-        assertTrue(reason, reason.contains("msgothic.ttc"))
-        assertTrue(reason, reason.contains("fonts folder"))
+    fun `a th07 folder without the font still imports`() {
+        // It used to be refused, which made a folder that plays perfectly
+        // unusable: the app ships a font and writes it before the engine starts,
+        // so the player need not have MS Gothic at all.
+        val plan = ready(FolderImport.plan("th07", listOf("th07.dat"))).plan
+        assertEquals(listOf("game"), plan.map { it.role })
+    }
+
+    @Test
+    fun `a th07 font in the folder is still taken and preferred`() {
+        // It is the original face, so when it is there the app uses it rather than
+        // its own.
+        val plan = ready(FolderImport.plan("th07", listOf("th07.dat", "msgothic.ttc"))).plan
+        assertEquals(listOf("game", "font"), plan.map { it.role })
     }
 
     @Test

@@ -1,6 +1,6 @@
 # Third-party notices and provenance status
 
-The current app integrates a native Kotlin launcher, TH06 data-import/PBG3 validation code, and the pinned TH07 C++/SDL3 engine. No original Touhou game data, textures, audio, fonts, saves, replays, or translations are included. Users import their own data through Android's document picker. The repository has no top-level license declaration for its authored launcher/importer/adapter code; do not infer a license for those files from any engine's license.
+The current app integrates a native Kotlin launcher, TH06 data-import/PBG3 validation code, and the pinned TH07 C++/SDL3 engine. No original Touhou game data, textures, audio, saves, replays, or translations are included. The one bundled font is a redistributable open-licensed face (see "Bundled in the APK"); the proprietary font the original games used is not included. Users import their own data through Android's document picker. The repository has no top-level license declaration for its authored launcher/importer/adapter code; do not infer a license for those files from any engine's license.
 
 ## Integrated engines
 
@@ -13,6 +13,22 @@ The current app integrates a native Kotlin launcher, TH06 data-import/PBG3 valid
 - **SDL2, SDL2_image, SDL2_ttf and FreeType (TH06 stack):** pinned submodules at `sdl2` (`c98c4fbff6d8f3016a3ce6685bf8f43433c3efcc`, release 2.30.9), `sdl2_image` (`abcf63aa71b4e3ac32120fa9870a6500ddcdcc89`, 2.8.2) and `sdl2_ttf` (`4a318f8dfaa1bb6f10e0c5e54052e25d3c7f3440`, 2.22.0) with its nested FreeType (`12c5e620858bd503731091e9371d06c0a3e7c967`). SDL2 and its satellites are zlib-licensed; FreeType uses the FTL/GPLv2 dual licence. Their notices ship in the pinned sources.
   - SDL2's Java glue is compiled from a build-tree copy whose package is rewritten to `org.libsdl.app.sdl2`, because SDL3's glue already occupies `org.libsdl.app` for TH07. No source is modified in the submodule itself.
 - **Other TH07 runtime components:** miniaudio, `stb_image`, and related upstream source dependencies remain part of the pinned engine source as indicated by its notices. The exact legal attribution and completeness must be confirmed from the pinned submodule before publishing a distributable build.
+
+## Bundled in the APK
+
+- **M PLUS 1p** (`MPLUS1p-Regular.ttf`, The M+ Project Authors, **SIL Open Font
+  License 1.1**) — shipped at `android/app/src/main/assets/font/` with its licence
+  at `assets/licenses/MPLUS1p-OFL-1.1.txt`, and given to both engines as the font
+  they draw their text with. Chosen for full coverage of the characters the engines
+  use (kanji, full kana, Japanese punctuation, Latin) and because it is
+  redistributable. OFL requires that the licence travel with the font, that the
+  font not be sold on its own, and that any modified version not use the reserved
+  name; this is the unmodified upstream file.
+
+  **MS Gothic (`msgothic.ttc`) is not bundled and cannot be.** It is Microsoft's
+  proprietary font; the TH06 engine's own source calls it "nonfree". The app ships
+  M PLUS 1p instead, and offers to install MS Gothic only from a copy the user
+  supplies on their own device — the app never downloads or redistributes it.
 
 ## Downloaded at the user's request, not bundled
 
