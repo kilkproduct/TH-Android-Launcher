@@ -23,13 +23,45 @@ class Th06GameActivity : SDLActivity() {
         // than left to the object's initialiser: an UnsatisfiedLinkError on the
         // first call is reported by the platform as a bare "no implementation"
         // that says nothing about which library was missing.
+        //
+        // prepare() only *decides*; it reports nothing. super.onCreate() is not
+        // optional -- Android throws SuperNotCalledException, another crash on the
+        // very screen that exists to report crashes, if it is skipped -- so it is
+        // reached on every path, and the decision is acted on after it.
+        val failure = prepare()
+        super.onCreate(savedInstanceState)
+        if (failure != null) {
+            // Order matters. SDL's flag decides whether super.onCreate() shows its
+            // own "SDL Error" dialog, and it is cleared again when the libraries
+            // load, so setting it before super would achieve nothing. Setting it
+            // here still stops the engine, because the engine is not started from
+            // onCreate: it starts from surfaceChanged/onWindowFocusChanged, and
+            // every one of those checks this flag before touching native code.
+            SDLActivity.mBrokenLibraries = true
+            reportLaunchFailure(failure)
+        }
+    }
+
+    /**
+     * Everything that must be true before SDLActivity starts the engine's `main()`.
+     *
+     * Returns null when this launch can proceed, or the sentence to show the player
+     * when it cannot. It reports nothing itself: [onCreate] has to run its
+     * superclass first, and that ordering is what keeps a failure from becoming
+     * either a second crash or a second, worse message.
+     *
+     * Every step that can fail natively is wrapped, because an `UnsatisfiedLinkError`
+     * is an `Error` rather than an exception: unhandled, it ends the process and the
+     * player sees Play close with nothing on screen. Both reported crashes looked
+     * exactly like that from the phone.
+     */
+    private fun prepare(): String? {
         val loadFailure = runCatching { Th06Native.load() }.exceptionOrNull()
         if (loadFailure != null) {
-            reportUnavailableLibraries(loadFailure)
-            return
+            return describe("Its native libraries could not be loaded", loadFailure)
         }
         // Storage roots must be known before the engine's main() opens any file.
-        saveRoot.mkdirs()
+        runCatching { saveRoot.mkdirs() }
         // The font the engine opens is a file in its own directory, and the engine
         // cannot start without one. Two sources, in order of preference:
         //
@@ -40,29 +72,44 @@ class Th06GameActivity : SDLActivity() {
         //
         // Both are no-ops when a font is already there, and this is the last moment
         // it can be fixed without a restart.
-        FontStore.installInto("th06", filesDir)
-        BundledFont.installInto("th06", BundledFont.TH06_NAME, assets, filesDir)
-        Th06Native.setStoragePaths(File(filesDir, "games/th06").absolutePath, saveRoot.absolutePath)
+        val fontFailure = runCatching {
+            FontStore.installInto("th06", filesDir)
+            BundledFont.installInto("th06", BundledFont.TH06_NAME, assets, filesDir)
+        }.exceptionOrNull()
+        if (fontFailure != null) {
+            return describe("Its font could not be installed", fontFailure)
+        }
+        val storageFailure = runCatching {
+            Th06Native.setStoragePaths(
+                File(filesDir, "games/th06").absolutePath,
+                saveRoot.absolutePath
+            )
+        }.exceptionOrNull()
+        if (storageFailure != null) {
+            return describe("The engine's storage could not be prepared", storageFailure)
+        }
         // Marks this launch as starting. The handler installed above records a
         // crash against it, which is the only way a native stop reaches the
         // launcher: the process is gone before onDestroy can report anything.
         runCatching { Th06Native.beginSession() }
-        super.onCreate(savedInstanceState)
+        return null
     }
+
+    /** One sentence naming [what] failed, followed by the technical detail. */
+    private fun describe(what: String, failure: Throwable): String =
+        "$what: ${failure.message ?: failure.javaClass.name}"
 
     override fun getLibraries(): Array<String> = arrayOf("SDL2", "SDL2_image", "SDL2_ttf", "th06main")
 
     /**
-     * Says which library could not be loaded, then hands back to the launcher.
+     * Says why the engine never started, then hands back to the launcher.
      *
-     * `UnsatisfiedLinkError` from `System.loadLibrary` names the library; the one
-     * from a missing symbol does not. Both are worth surfacing here, before any of
-     * the engine's own error handling can turn them into a silent close.
+     * Without this the process simply ends and the player sees Play close with
+     * nothing on screen — the failure this whole screen exists to prevent. Every
+     * way out of [onCreate] goes through here, so no way out is silent.
      */
-    private fun reportUnavailableLibraries(failure: Throwable) {
+    private fun reportLaunchFailure(reason: String) {
         failureReported = true
-        val reason = "Its native libraries could not be loaded: " +
-            (failure.message ?: failure.javaClass.name)
         startActivity(
             Intent(this, MainActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
@@ -71,6 +118,15 @@ class Th06GameActivity : SDLActivity() {
         )
         finish()
     }
+
+    /**
+     * True once this instance has reported a reason for not starting.
+     *
+     * `onCreate` returns early when the libraries will not load, and `onDestroy`
+     * runs regardless. Reporting from both would show two different accounts of one
+     * failure, so the first report wins.
+     */
+    private var failureReported = false
 
     /**
      * The engine returns from `main()` when it cannot start — a missing archive,
@@ -84,15 +140,6 @@ class Th06GameActivity : SDLActivity() {
      * Music and sound effects never set either, because they are optional: their
      * absence must not be reported as a failure to start.
      */
-    /**
-     * True once this instance has reported a reason for not starting.
-     *
-     * `onCreate` returns early when the libraries will not load, and `onDestroy`
-     * runs regardless. Reporting from both would show two different accounts of one
-     * failure, so the first report wins.
-     */
-    private var failureReported = false
-
     override fun onDestroy() {
         // Reached when the engine returned from main() and when the player left
         // normally; either way this launch ended, so it is no longer a candidate
