@@ -220,13 +220,25 @@ class MainActivity : ComponentActivity() {
                         is FolderGameImporter.Outcome.Installed -> {
                             refreshGameStates()
                             val list = outcome.names.joinToString(", ")
-                            if (outcome.musicIncluded) {
-                                "${titleName(game)} installed ($list)."
-                            } else {
-                                "${titleName(game)} installed ($list). The folder had no " +
-                                    "thbgm.dat, so the game will start without music. Add it to the " +
-                                    "folder and import again to get sound."
+                            val notices = buildList {
+                                if (!outcome.musicIncluded) {
+                                    add(
+                                        "The folder had no thbgm.dat, so the game will start without " +
+                                            "music. Add it to the folder and import again to get sound."
+                                    )
+                                }
+                                // TH06 draws all its text with this font and cannot
+                                // start without it, but Windows keeps it in the system
+                                // font folder, so it is usually not in the game folder.
+                                if (game == "th06" && outcome.missingFont) {
+                                    add(
+                                        "The folder had no msgothic.ttc, the font the game draws " +
+                                            "its text with. Copy it from C:\\Windows\\Fonts into the " +
+                                            "game folder and import again, or Play will stop at startup."
+                                    )
+                                }
                             }
+                            "${titleName(game)} installed ($list). " + notices.joinToString(" ")
                         }
                         is FolderGameImporter.Outcome.Rejected -> {
                             refreshGameStates()

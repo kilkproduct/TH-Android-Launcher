@@ -34,7 +34,9 @@ internal class FolderGameImporter(private val resolver: ContentResolver) {
          */
         data class Installed(
             val names: List<String>,
-            val musicIncluded: Boolean
+            val musicIncluded: Boolean,
+            /** True when TH06 was installed without the font it draws text with. */
+            val missingFont: Boolean = false
         ) : Outcome()
 
         /** Nothing was written. [reason] is shown to the player as-is. */
@@ -118,7 +120,8 @@ internal class FolderGameImporter(private val resolver: ContentResolver) {
         val installed = kept + staged.map { it.second.name }
         return Outcome.Installed(
             names = installed.sorted(),
-            musicIncluded = plan.any { it.role == ImportSteps.STEP_MUSIC }
+            musicIncluded = plan.any { it.role == ImportSteps.STEP_MUSIC },
+            missingFont = gameId == "th06" && plan.none { it.role == ImportSteps.STEP_FONT }
         )
     }
 

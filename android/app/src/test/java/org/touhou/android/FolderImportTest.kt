@@ -2,6 +2,7 @@ package org.touhou.android
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -34,6 +35,7 @@ class FolderImportTest {
         val plan = ready(FolderImport.plan("th06", th06Folder)).plan
         val roles = plan.map { it.role }
         assertEquals(listOf("CM", "ED", "IN", "MD", "ST", "TL", "music"), roles)
+        assertEquals(6, plan.count { it.required })
         // Nothing else in the folder is copied: the engine never opens a readme.
         assertEquals(7, plan.size)
         assertTrue(plan.none { it.sourceName == "readme.txt" || it.sourceName == "custom.exe" })
@@ -71,8 +73,9 @@ class FolderImportTest {
     fun `a folder of files that are not archives is refused rather than installed`() {
         val plan = ready(FolderImport.plan("th06", th06Folder)).plan
         val reason = FolderImport.unreadableReason(plan, th06Folder.toSet())
-        assertTrue(reason != null && reason.contains("CM"), reason)
-        assertTrue(reason!!.lowercase().contains("complete"))
+        assertNotNull("every archive being unreadable must be refused", reason)
+        assertTrue(reason!!.contains("CM"))
+        assertTrue(reason.lowercase().contains("complete"))
     }
 
     @Test
@@ -90,6 +93,19 @@ class FolderImportTest {
         val plan = ready(FolderImport.plan("th06", th06Folder)).plan
         assertNull(FolderImport.unreadableReason(plan, setOf("thbgm.dat")))
         assertNull(FolderImport.unreadableReason(plan, emptySet()))
+    }
+
+    @Test
+    fun `a th06 font in the folder is taken but never required`() {
+        // TH06 draws its text with MS Gothic, but Windows keeps it in the system
+        // font folder, so requiring it here would refuse most real installs.
+        val withoutFont = ready(FolderImport.plan("th06", th06Folder)).plan
+        assertFalse(withoutFont.any { it.role == ImportSteps.STEP_FONT })
+
+        val withFont = ready(FolderImport.plan("th06", th06Folder + "MSGothic.ttc")).plan
+        val font = withFont.single { it.role == ImportSteps.STEP_FONT }
+        assertFalse("the font must not gate the import", font.required)
+        assertEquals("MSGothic.ttc", font.sourceName)
     }
 
     @Test

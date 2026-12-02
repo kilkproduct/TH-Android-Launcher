@@ -21,7 +21,13 @@ internal object FolderImport {
         /** File name inside the folder. */
         val sourceName: String,
         /** Name to write in the game directory. */
-        val targetName: String
+        val targetName: String,
+        /**
+         * True when the title cannot start without it. Only these decide whether a
+         * folder is usable; the rest are taken when the folder happens to have
+         * them.
+         */
+        val required: Boolean = true
     )
 
     /** Outcome of inspecting a folder: what to copy, or why it cannot be used. */
@@ -55,7 +61,7 @@ internal object FolderImport {
      * with nothing to explain it.
      */
     fun unreadableReason(plan: List<Plan>, unreadable: Set<String>): String? {
-        val required = plan.filter { it.role != ImportSteps.STEP_MUSIC }
+        val required = plan.filter { it.required }
         val archives = required.filter { it.sourceName in unreadable }
         if (archives.isEmpty() || archives.size < required.size) return null
         return "None of the archive files here can be read as TH06 archives " +
@@ -74,8 +80,26 @@ internal object FolderImport {
             )
 
         val plan = resolved.map { name -> Plan(Th06ImportRules.roleOf(name).orEmpty(), name, name) }
-        return Result.Ready(plan + optionalMusic(names, Th06ImportRules::isMusicArchive))
+        return Result.Ready(plan + optionalFont(names) + optionalMusic(names, Th06ImportRules::isMusicArchive))
     }
+
+    /**
+     * The font, when the folder has one.
+     *
+     * TH06 draws its text with MS Gothic and aborts startup when it cannot open
+     * it, but a Windows install keeps the font in C:\Windows\Fonts rather than
+     * beside the game, so requiring it would refuse most real folders. Copy it
+     * when it has been placed next to the archives; otherwise the launch reports
+     * the missing font, which now reaches the screen instead of closing the app.
+     */
+    private fun optionalFont(names: List<String>): List<Plan> {
+        val font = names.sorted().firstOrNull { FONT_NAMES.any { wanted -> it.equals(wanted, true) } }
+            ?: return emptyList()
+        return listOf(Plan(ImportSteps.STEP_FONT, font, font, required = false))
+    }
+
+    /** Font files the engine can use, primary first. */
+    private val FONT_NAMES = listOf("msgothic.ttc", "NotoSansJP-Regular.ttf")
 
     private fun th07Plan(names: List<String>): Result {
         val game = names.firstOrNull { it.equals(Th07ImportRules.gameFile, ignoreCase = true) }
@@ -98,6 +122,6 @@ internal object FolderImport {
      */
     private fun optionalMusic(names: List<String>, matches: (String) -> Boolean): List<Plan> {
         val music = names.sorted().firstOrNull(matches) ?: return emptyList()
-        return listOf(Plan(ImportSteps.STEP_MUSIC, music, music))
+        return listOf(Plan(ImportSteps.STEP_MUSIC, music, music, required = false))
     }
 }
