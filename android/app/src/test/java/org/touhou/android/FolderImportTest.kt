@@ -2,6 +2,7 @@ package org.touhou.android
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -68,23 +69,27 @@ class FolderImportTest {
 
     @Test
     fun `a folder of files that are not archives is refused rather than installed`() {
-        val names = listOf(
-            "紅魔郷CM.DAT", "紅魔郷ED.DAT", "紅魔郷IN.DAT",
-            "紅魔郷MD.DAT", "紅魔郷ST.DAT", "紅魔郷TL.DAT"
-        )
-        val reason = rejection(FolderImport.plan("th06", names, unreadable = names.toSet()))
-        assertTrue(reason, reason.contains("CM"))
-        assertTrue(reason, reason.lowercase().contains("complete"))
+        val plan = ready(FolderImport.plan("th06", th06Folder)).plan
+        val reason = FolderImport.unreadableReason(plan, th06Folder.toSet())
+        assertTrue(reason != null && reason.contains("CM"), reason)
+        assertTrue(reason!!.lowercase().contains("complete"))
     }
 
     @Test
     fun `one damaged archive does not block a folder that can still be imported`() {
-        // Refusing the whole folder over a file the engine may not need would make
-        // an otherwise playable install unimportable.
-        val plan = ready(
-            FolderImport.plan("th06", th06Folder, unreadable = setOf("紅魔郷ED.DAT"))
-        ).plan
-        assertEquals(7, plan.size)
+        // Refusing the whole folder over one bad file would make an otherwise
+        // playable install unimportable.
+        val plan = ready(FolderImport.plan("th06", th06Folder)).plan
+        assertNull(FolderImport.unreadableReason(plan, setOf("紅魔郷ED.DAT")))
+    }
+
+    @Test
+    fun `music is never counted when deciding whether the archives are readable`() {
+        // thbgm.dat is not a PBG3 archive, so it can never be "unreadable" in that
+        // sense; counting it would refuse a good folder that happens to have music.
+        val plan = ready(FolderImport.plan("th06", th06Folder)).plan
+        assertNull(FolderImport.unreadableReason(plan, setOf("thbgm.dat")))
+        assertNull(FolderImport.unreadableReason(plan, emptySet()))
     }
 
     @Test

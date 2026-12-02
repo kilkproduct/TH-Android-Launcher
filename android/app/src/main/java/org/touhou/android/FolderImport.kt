@@ -33,19 +33,36 @@ internal object FolderImport {
     /**
      * Builds the copy plan for [gameId] from the names present in the folder.
      *
-     * [unreadable] names `.dat` files the caller found not to be readable PBG3
-     * archives. They are still counted by name — the name is what the engine
-     * matches — but a folder made only of such files is refused with a message
-     * naming them, instead of installing something the engine cannot open.
+     * Roles are decided by name because that is what the engine itself matches.
+     * Whether the bytes are really archives is a separate question, answered by
+     * [unreadableReason] once the copies exist.
      */
-    fun plan(gameId: String, names: List<String>, unreadable: Set<String> = emptySet()): Result =
+    fun plan(gameId: String, names: List<String>): Result =
         when (gameId) {
-            "th06" -> th06Plan(names, unreadable)
+            "th06" -> th06Plan(names)
             "th07" -> th07Plan(names)
             else -> Result.Rejection("$gameId is not an importable title.")
         }
 
-    private fun th06Plan(names: List<String>, unreadable: Set<String>): Result {
+    /**
+     * Why a planned set of copies cannot work, given which of them could not be
+     * parsed as a PBG3 archive — or null when they can.
+     *
+     * A single unreadable archive is tolerated: the engine may still start, and
+     * refusing a whole folder over one bad file would make a playable install
+     * unimportable. A folder where *every* archive is unreadable is refused,
+     * because the import would otherwise look successful and then fail at launch
+     * with nothing to explain it.
+     */
+    fun unreadableReason(plan: List<Plan>, unreadable: Set<String>): String? {
+        val required = plan.filter { it.role != ImportSteps.STEP_MUSIC }
+        val archives = required.filter { it.sourceName in unreadable }
+        if (archives.isEmpty() || archives.size < required.size) return null
+        return "None of the archive files here can be read as TH06 archives " +
+            "(${archives.joinToString(", ") { it.sourceName }}). Check that the copy is complete."
+    }
+
+    private fun th06Plan(names: List<String>): Result {
         // Th06ImportRules already resolves exactly one file per role, prefers a
         // primary archive over a TOLOL_* mirror, and refuses a role two files
         // claim. Reusing it keeps the import and the launch gate from disagreeing
@@ -55,16 +72,6 @@ internal object FolderImport {
                 Th06ImportRules.describeProblem(names) +
                     " Pick the folder that holds your TH06 install."
             )
-
-        // Names line up but the bytes do not: refuse rather than install
-        // something the engine will fail to open with no explanation.
-        val broken = resolved.filter { it in unreadable }
-        if (broken.size == resolved.size) {
-            return Result.Rejection(
-                "None of the archive files here can be read as TH06 archives " +
-                    "(${broken.joinToString(", ")}). Check that the copy is complete."
-            )
-        }
 
         val plan = resolved.map { name -> Plan(Th06ImportRules.roleOf(name).orEmpty(), name, name) }
         return Result.Ready(plan + optionalMusic(names, Th06ImportRules::isMusicArchive))

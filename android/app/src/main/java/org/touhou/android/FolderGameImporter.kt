@@ -14,18 +14,17 @@ import java.io.IOException
  * without a benefit, so the launcher opens a folder picker and this copies what
  * the engine needs out of it.
  *
- * Archives are identified by their PBG3 index, not their names, because real
- * installs spell the same archive 紅魔郷IN.DAT, KOUMAKYO_IN.dat, th06c_IN.DAT or
- * TOLOL_TL.DAT. When the header cannot be read the name is used as a fallback, so
- * a valid install is never refused merely because it could not be inspected.
+ * Which archive is which is decided by name, because that is what the engine
+ * itself matches on: real installs spell the same archive 紅魔郷IN.DAT,
+ * KOUMAKYO_IN.dat, th06c_IN.DAT or TOLOL_TL.DAT, and all of those are accepted.
+ * The PBG3 index is then read from each copy to catch a file whose name matches
+ * but whose contents are not an archive.
  *
  * Only the files the engine cannot start without are required. Music is copied
  * when it is present and is never asked for separately, because the engine runs
  * silently without it.
  */
-internal class FolderGameImporter(
-    private val resolver: ContentResolver
-) {
+internal class FolderGameImporter(private val resolver: ContentResolver) {
 
     sealed class Outcome {
         /**
@@ -45,9 +44,11 @@ internal class FolderGameImporter(
     /**
      * Imports the folder at [treeUri] for [gameId].
      *
-     * Everything is staged to a temporary name and only moved into place once the
+     * Everything is copied to a temporary name and only moved into place once the
      * whole folder has been read, so a failure halfway through cannot leave a
-     * half-installed game that looks complete.
+     * half-installed game that looks complete. A file that is already installed is
+     * left alone unless the folder holds a different copy, so re-opening the
+     * picker costs no copy at all in the common case.
      */
     fun import(gameId: String, treeUri: Uri, gamesRoot: File): Outcome {
         require(gameId == "th06" || gameId == "th07") { "Unsupported title $gameId" }
@@ -55,52 +56,69 @@ internal class FolderGameImporter(
         if (documents.isEmpty()) {
             return Outcome.Rejected("That folder is empty or cannot be read. Pick the folder with your game files.")
         }
-        val names = documents.map { it.second }
-        // Which role a file fills is decided by its name, which is what the engine
-        // itself matches on. The header check is used to reject a file that only
-        // looks like an archive, rather than to second-guess the role.
-        val unreadable = if (gameId == "th06") unreadableArchives(documents) else emptySet()
-
-        val plan = when (val result = FolderImport.plan(gameId, names, unreadable)) {
+        val plan = when (val result = FolderImport.plan(gameId, documents.map { it.second })) {
             is FolderImport.Result.Rejection -> return Outcome.Rejected(result.reason)
             is FolderImport.Result.Ready -> result.plan
         }
 
         val target = File(File(gamesRoot, "games"), gameId)
-        if (!target.isDirectory && !target.mkdirs()) throw IOException("Cannot create the private game directory")
+        if (!target.isDirectory && !target.mkdirs()) {
+            throw IOException("Cannot create the private game directory")
+        }
+        // By name: the plan names the file to take, and the folder may hold files
+        // the plan leaves alone.
+        val sourceByName = documents.associate { (uri, name) -> name to uri }
+        val existing = target.listFiles()?.filter { it.isFile }?.associateBy { it.name }.orEmpty()
 
-        val byName = documents.toMap()
         val staged = mutableListOf<Pair<File, File>>() // temp -> final
+        val kept = mutableListOf<String>()
         try {
             for (step in plan) {
-                val uri = byName[step.sourceName]
-                    ?: return reject(staged, "${step.sourceName} disappeared while it was being read.")
+                val uri = sourceByName[step.sourceName]
+                    ?: return discardAndReject(staged, "${step.sourceName} disappeared while it was being read.")
+                val destination = File(target, step.targetName)
+                val offeredSize = sizeOf(uri)
+                val already = existing[step.targetName]
+                if (already != null && already.length() > 0L && already.length() == offeredSize) {
+                    // Same name and same size: the installed copy is already this
+                    // file, so there is nothing to rewrite.
+                    kept += already.name
+                    continue
+                }
                 val temp = File(target, ".incoming-${step.targetName}")
-                resolver.openInputStream(uri)?.use { input ->
-                    temp.outputStream().use { output -> input.copyTo(output) }
-                } ?: return reject(staged, "${step.sourceName} could not be opened.")
-                staged += temp to File(target, step.targetName)
+                // Tracked before the copy starts, so a failure mid-copy still
+                // leaves nothing behind.
+                staged += temp to destination
+                val input = resolver.openInputStream(uri)
+                    ?: return discardAndReject(staged, "${step.sourceName} could not be opened.")
+                input.use { source -> temp.outputStream().use { output -> source.copyTo(output) } }
             }
         } catch (failure: Exception) {
-            reject(staged, "")
+            discard(staged)
             throw failure
         }
 
-        // Replace only now that every file was read successfully.
+        val unreadable = if (gameId == "th06") verifyArchives(staged) else emptySet()
+        FolderImport.unreadableReason(plan, unreadable)?.let { reason ->
+            discard(staged)
+            return Outcome.Rejected(reason)
+        }
+
+        // Move into place only now that every file was read and looked at.
         for ((temp, destination) in staged) {
             if (destination.exists() && !destination.delete()) {
-                reject(staged, "")
+                discard(staged)
                 throw IOException("Cannot replace ${destination.name}")
             }
             if (!temp.renameTo(destination)) {
-                reject(staged, "")
+                discard(staged)
                 throw IOException("Cannot install ${destination.name}")
             }
         }
-        val installed = staged.map { it.second.name }
+        val installed = kept + staged.map { it.second.name }
         return Outcome.Installed(
-            names = installed,
-            musicIncluded = installed.any { Th06ImportRules.isMusicArchive(it) || Th07ImportRules.isMusicFile(it) }
+            names = installed.sorted(),
+            musicIncluded = plan.any { it.role == ImportSteps.STEP_MUSIC }
         )
     }
 
@@ -117,7 +135,11 @@ internal class FolderGameImporter(
         val documents = mutableListOf<Pair<Uri, String>>()
         resolver.query(
             childrenUri,
-            arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME),
+            arrayOf(
+                DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                DocumentsContract.Document.COLUMN_MIME_TYPE
+            ),
             null,
             null,
             null
@@ -129,6 +151,10 @@ internal class FolderGameImporter(
                 val name = runCatching { Th06ImportRules.safeName(cursor.getString(1).orEmpty()) }
                     .getOrNull() ?: continue
                 if (name.startsWith(".")) continue
+                // A subfolder is not a game file. It is skipped rather than
+                // copied, because opening it as an archive would fail in a way
+                // that reads as "your copy is broken".
+                if (cursor.getString(2) == DocumentsContract.Document.MIME_TYPE_DIR) continue
                 val id = cursor.getString(0) ?: continue
                 documents += DocumentsContract.buildDocumentUriUsingTree(treeUri, id) to name
             }
@@ -137,46 +163,44 @@ internal class FolderGameImporter(
     }
 
     /**
-     * Names of `.dat` files in the folder that are not readable PBG3 archives.
+     * Which of the staged copies are not readable PBG3 archives.
      *
-     * Real installs contain files that are not archives at all (a readme, a
-     * `.dat` belonging to another game, a truncated copy). Copying one in and
-     * letting the engine fail later turns into an unexplained exit; refusing it
-     * here names the file instead.
+     * Real installs contain files that are not archives at all: a readme, a `.dat`
+     * belonging to another game, a truncated copy. Installing one and letting the
+     * engine fail later turns into an unexplained exit, so the landed copy is
+     * parsed here. This is why the copies are staged first: the check runs on the
+     * file that would actually be installed, without copying anything twice.
      */
-    private fun unreadableArchives(documents: List<Pair<Uri, String>>): Set<String> {
+    private fun verifyArchives(staged: List<Pair<File, File>>): Set<String> {
         val unreadable = mutableSetOf<String>()
-        for ((uri, name) in documents) {
-            if (!name.endsWith(".dat", ignoreCase = true)) continue
-            if (Th06ImportRules.isMusicArchive(name)) continue
-            val entries = runCatching { Pbg3Native.indexEntryNames(materialisedPath(uri)) }.getOrDefault(emptyArray())
-            if (entries.isEmpty()) unreadable += name
+        for ((temp, destination) in staged) {
+            if (!destination.name.endsWith(".dat", ignoreCase = true)) continue
+            if (Th06ImportRules.isMusicArchive(destination.name)) continue
+            val entries = runCatching { Pbg3Native.indexEntryNames(temp.absolutePath) }
+                .getOrDefault(emptyArray())
+            if (entries.isEmpty()) unreadable += destination.name
         }
         return unreadable
     }
 
     /**
-     * PBG3 parsing needs a real path, and a SAF document has none.
+     * Size of a document without reading it.
      *
-     * The engine runs from the app's private directory, which the app may write,
-     * so the file is temporarily copied into the cache purely to read its index
-     * and then deleted. The copy is a header read, not an install: the actual
-     * import below copies straight to the game directory.
+     * Used only to decide whether an installed copy is already the file being
+     * offered. A null means the size is unknown, which makes the caller copy the
+     * file: guessing "unchanged" from a name alone could keep a stale archive.
      */
-    private fun materialisedPath(uri: Uri): String {
-        val scratch = File.createTempFile("pbg3-index", ".bin")
-        try {
-            resolver.openInputStream(uri)?.use { input ->
-                scratch.outputStream().use { output -> input.copyTo(output, bufferSize = 64 * 1024) }
-            } ?: return ""
-            return scratch.absolutePath
-        } finally {
-            scratch.delete()
-        }
+    private fun sizeOf(uri: Uri): Long? = runCatching {
+        resolver.query(uri, arrayOf(DocumentsContract.Document.COLUMN_SIZE), null, null, null)
+            ?.use { cursor -> if (cursor.moveToFirst() && !cursor.isNull(0)) cursor.getLong(0) else null }
+    }.getOrNull()
+
+    private fun discard(staged: List<Pair<File, File>>) {
+        staged.forEach { it.first.delete() }
     }
 
-    private fun reject(staged: List<Pair<File, File>>, reason: String): Outcome {
-        staged.forEach { it.first.delete() }
+    private fun discardAndReject(staged: List<Pair<File, File>>, reason: String): Outcome {
+        discard(staged)
         return Outcome.Rejected(reason)
     }
 }
