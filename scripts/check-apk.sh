@@ -77,6 +77,48 @@ while IFS= read -r entry; do
     (( value >= 16384 )) || { echo "PT_LOAD alignment below 16 KiB in $entry: $align" >&2; exit 1; }
   done <<< "$aligns"
 done <<< "$libs"
+# A JNI method is only found if the library the app *names* exports it. This app
+# has four libraries and a JNI surface spread across two of them, so "the library
+# is packaged" is not the same claim as "the symbol is where it is looked for" --
+# a mismatch here throws UnsatisfiedLinkError, which on a phone means Play closes
+# with nothing on screen. Each entry is: Kotlin/Java class, its declared JNI
+# method, and the library that must implement it.
+#
+# The class -> library mapping mirrors the loadLibrary() calls in the Kotlin: it is
+# the only place that knows which .so to ask, and it is not derivable from the
+# build, so it is written out here and checked against the APK.
+jni_expectations=(
+  # libth06_validation.so holds the bridge (jni_bridge.cpp) and the crash records.
+  "org/touhou/android/Th06Native.setStoragePaths:th06_validation"
+  "org/touhou/android/Th06Native.lastLaunchFailure:th06_validation"
+  "org/touhou/android/Th06Native.lastFatalMessage:th06_validation"
+  "org/touhou/android/Th06Native.beginSession:th06_validation"
+  "org/touhou/android/Th06Native.endSession:th06_validation"
+  "org/touhou/android/Th07Native.hasSupportedGameVersion:th06_validation"
+  "org/touhou/android/Pbg3Native.hasVersionEntry:th06_validation"
+  "org/touhou/android/Pbg3Native.indexEntryNames:th06_validation"
+)
+for expectation in "${jni_expectations[@]}"; do
+  owner=${expectation##*:}
+  member=${expectation%%:*}
+  class_path=${member%.*}
+  method=${member##*.}
+  # JNI name mangling for this surface is just "/" -> "_": no underscores and no
+  # "$" appear in these class names, so the escaped forms do not apply.
+  symbol="Java_${class_path//\//_}_$method"
+  for abi in "${expected_abis[@]}"; do
+    library="$work/lib/$abi/lib$owner.so"
+    # The symbol must be defined (T) and exported, not merely referenced.
+    readelf --wide --dyn-syms "$library" 2>/dev/null |
+      awk '$4 == "FUNC" && $7 != "UND" {print $8}' |
+      grep -qxF "$symbol" || {
+        echo "lib$owner.so for $abi does not export $symbol" >&2
+        echo "  $class_path.$method would throw UnsatisfiedLinkError at runtime." >&2
+        exit 1
+      }
+  done
+done
+
 sdk_root=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}
 [[ -n "$sdk_root" ]] || { echo 'ANDROID_HOME/ANDROID_SDK_ROOT is not set' >&2; exit 1; }
 zipalign=$(find "$sdk_root/build-tools" -type f -name zipalign | sort -V | tail -1)

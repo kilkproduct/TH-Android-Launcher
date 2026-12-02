@@ -19,6 +19,15 @@ class Th06GameActivity : SDLActivity() {
     private val saveRoot: File by lazy { File(filesDir, MainActivity.TH06_SAVE_DIRECTORY) }
 
     override fun onCreate(savedInstanceState: android.os.Bundle?) {
+        // The libraries that implement Th06Native are loaded here, first, rather
+        // than left to the object's initialiser: an UnsatisfiedLinkError on the
+        // first call is reported by the platform as a bare "no implementation"
+        // that says nothing about which library was missing.
+        val loadFailure = runCatching { Th06Native.load() }.exceptionOrNull()
+        if (loadFailure != null) {
+            reportUnavailableLibraries(loadFailure)
+            return
+        }
         // Storage roots must be known before the engine's main() opens any file.
         saveRoot.mkdirs()
         // The font the engine opens is a file in its own directory, and the engine
@@ -44,6 +53,26 @@ class Th06GameActivity : SDLActivity() {
     override fun getLibraries(): Array<String> = arrayOf("SDL2", "SDL2_image", "SDL2_ttf", "th06main")
 
     /**
+     * Says which library could not be loaded, then hands back to the launcher.
+     *
+     * `UnsatisfiedLinkError` from `System.loadLibrary` names the library; the one
+     * from a missing symbol does not. Both are worth surfacing here, before any of
+     * the engine's own error handling can turn them into a silent close.
+     */
+    private fun reportUnavailableLibraries(failure: Throwable) {
+        failureReported = true
+        val reason = "Its native libraries could not be loaded: " +
+            (failure.message ?: failure.javaClass.name)
+        startActivity(
+            Intent(this, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                .putExtra(MainActivity.EXTRA_LAUNCH_FAILURE_TITLE, "TH06")
+                .putExtra(MainActivity.EXTRA_LAUNCH_FAILURE_REASON, reason)
+        )
+        finish()
+    }
+
+    /**
      * The engine returns from `main()` when it cannot start — a missing archive,
      * a corrupt config, no usable GL context, the font failing to open — and
      * SDLActivity then finishes this activity. To the player that is "Play just
@@ -55,10 +84,23 @@ class Th06GameActivity : SDLActivity() {
      * Music and sound effects never set either, because they are optional: their
      * absence must not be reported as a failure to start.
      */
+    /**
+     * True once this instance has reported a reason for not starting.
+     *
+     * `onCreate` returns early when the libraries will not load, and `onDestroy`
+     * runs regardless. Reporting from both would show two different accounts of one
+     * failure, so the first report wins.
+     */
+    private var failureReported = false
+
     override fun onDestroy() {
         // Reached when the engine returned from main() and when the player left
         // normally; either way this launch ended, so it is no longer a candidate
         // for "crashed while starting".
+        if (failureReported) {
+            super.onDestroy()
+            return
+        }
         runCatching { Th06Native.endSession() }
         super.onDestroy()
         val missing = runCatching { Th06Native.lastLaunchFailure() }.getOrDefault("")
@@ -66,6 +108,7 @@ class Th06GameActivity : SDLActivity() {
         // here happened on the way in.
         val fatal = runCatching { Th06Native.lastFatalMessage() }.getOrDefault("")
         if (missing.isEmpty() && fatal.isEmpty()) return
+        failureReported = true
         val reason = when {
             missing.isNotEmpty() -> "The engine needed $missing but could not open it. Re-import that file."
             else -> "The engine could not start. It reported: $fatal"
