@@ -1,6 +1,6 @@
 # Touhou Android Native Collection
 
-A single native Android app (`org.touhou.android`) with a Kotlin launcher and isolated native game engines. TH08 has **not** been integrated. TH07's pinned C++/SDL3 engine and TH06's pinned C++/SDL2 engine are both integrated and both build for `arm64-v8a`. TH06 runs the real Scarlet Devil Devil decompilation's portable fork (`GensokyoClub/th06`, GPL-3.0), so its gameplay comes from the imported archives; a simulation previously presented as a TH06 engine was removed because it drew invented shapes. For both titles, CI proves an ARM64 APK build and static checks only: no game-data device launch, gameplay, or music/SFX playback has been verified, and the launcher says so.
+A single native Android app (`org.touhou.android`) with a Kotlin launcher and isolated native game engines. TH08 has **not** been integrated. TH07's pinned C++/SDL3 engine and TH06's pinned C++/SDL2 engine are both integrated and both build for `arm64-v8a`. TH06 runs the Scarlet Devil decompilation's portable fork (`GensokyoClub/th06`, GPL-3.0), so its gameplay comes from the imported archives; a simulation previously presented as a TH06 engine was removed because it drew invented shapes. Both titles have been launched and played on a physical device. CI independently proves the ARM64 APK build, the JVM tests, lint and the APK's data-exclusion rules, but no automated check covers gameplay, and music/SFX playback has not been separately confirmed.
 
 ## Current work and evidence
 
