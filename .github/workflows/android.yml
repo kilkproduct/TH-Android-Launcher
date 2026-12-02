@@ -92,7 +92,12 @@ jobs:
             # annotation size limit that truncates a raw stack trace.
             # Configure-time CMake failures never reach Gradle's own error text,
             # so capture those and any native compiler diagnostic explicitly.
-            cmake_problems=$(grep -En -A 8 'CMake Error|ninja: build stopped|^[^ ]*error: ' "$RUNNER_TEMP/android-gradle.log" | cut -c1-300 | head -n 40 || true)
+            # The third alternative is a compiler diagnostic the way GCC and Clang
+            # actually print one: "path/file.cpp:12:5: error: ..." -- an absolute
+            # path, so the old '^[^ ]*error: ' never matched it, and a native build
+            # failure then reached the annotations with no reason at all. "fatal
+            # error" and "note:" are covered by the same expression.
+            cmake_problems=$(grep -En -A 8 'CMake Error|ninja: build stopped|(fatal )?error: ' "$RUNNER_TEMP/android-gradle.log" | cut -c1-300 | head -n 40 || true)
             if [[ -n "$cmake_problems" ]]; then
               {
                 echo '### CMake / native diagnostics'
