@@ -216,4 +216,29 @@ class LaunchReportTest {
         assertTrue(LaunchReport.logsFor(null, null).isEmpty())
         assertTrue(LaunchReport.logsFor(File(filesDir, "absent"), null).isEmpty())
     }
+
+    @Test
+    fun `a report says which game it is about`() {
+        // Which game a failure belongs to decides where its message is shown, so it is read
+        // back from the report rather than kept beside it: the report is what survives a
+        // crash, and a sidecar file could be missing or stale.
+        assertEquals("th06", LaunchReport.gameOf(TH06_REPORT))
+        assertEquals("th07", LaunchReport.gameOf(TH07_REPORT))
+        assertEquals("th06", LaunchReport.gameOf("th06 could not start\n=====\n"))
+    }
+
+    @Test
+    fun `a report that names no game is not attributed to one`() {
+        // Better to show an unattributed message on the library than to pin it on the
+        // wrong game, which is the bug this whole check exists to stop.
+        assertNull("an empty report", LaunchReport.gameOf(""))
+        assertNull("a report about the app", LaunchReport.gameOf("Import failed\n============\n"))
+        assertNull("a title that merely starts with the name", LaunchReport.gameOf("TH060 notes\n"))
+        assertNull("an engine this build does not know", LaunchReport.gameOf("TH08 could not start\n"))
+    }
+
+    private companion object {
+        const val TH06_REPORT = "TH06 could not start\n====================\n\nApp:      v1\n"
+        const val TH07_REPORT = "TH07 could not start\n====================\n\nApp:      v1\n"
+    }
 }

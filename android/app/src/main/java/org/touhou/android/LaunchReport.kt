@@ -249,6 +249,34 @@ internal object LaunchReport {
         line == "Reason" || line.all { character -> character == '-' || character == '=' }
 
     /**
+     * Which title a report is about, as an id ("th06"), or null when it does not say.
+     *
+     * A report's first line is always "<title> could not start", and the title there is
+     * the display name the game activity passed in. Read back rather than stored beside
+     * the file: the report is the thing that survives a crash, so it has to carry its own
+     * subject instead of relying on a separate file that could be missing or stale.
+     *
+     * Matched against the titles this build knows, because a report can also be about an
+     * engine that is no longer installed.
+     */
+    fun gameOf(report: String): String? {
+        val heading = report.lineSequence()
+            .map { it.trim() }
+            .firstOrNull { it.isNotEmpty() }
+            ?: return null
+        // The heading is "<NAME> could not start", so the title is followed by a space.
+        // Requiring it keeps a hypothetical "TH060" from matching TH06.
+        for (game in listOf("th06", "th07")) {
+            if (heading.startsWith(game, ignoreCase = true) &&
+                heading.getOrNull(game.length) == ' '
+            ) {
+                return game
+            }
+        }
+        return null
+    }
+
+    /**
      * Whether the launcher should offer to copy a report right now.
      *
      * Only when the report on hand is the one for the message on screen. A report is

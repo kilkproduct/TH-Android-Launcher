@@ -156,6 +156,16 @@ class MainActivity : ComponentActivity() {
      */
     private var launchReport by mutableStateOf<String?>(null)
 
+    /**
+     * Which title the current message is about, or null for a message about the app.
+     *
+     * A failure belongs to one game. Showing it on the library and on every title page
+     * meant a player who opened the other game was told about a crash in a game they were
+     * not running, and offered a log for it. Constrained: the message appears on the
+     * library card of the title it happened to, and on that title's page, and nowhere else.
+     */
+    private var messageGame by mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         installCrashHandler()
@@ -243,6 +253,7 @@ class MainActivity : ComponentActivity() {
                     onTranslate = ::installTranslation,
                     onInstallFont = ::requestFont,
                     showMessageOverTitle = showMessageOverTitle,
+                    messageGame = messageGame,
                     onMessageSeen = { showMessageOverTitle = false },
                     currentReport = launchReport,
                     onCopyLog = { copyLaunchReport() },
@@ -284,10 +295,12 @@ class MainActivity : ComponentActivity() {
             val stored = LaunchReport.last(filesDir) ?: return
             announcement = LaunchReport.summary(stored)
             launchReport = stored
+            messageGame = LaunchReport.gameOf(stored)
             showMessageOverTitle = true
             return
         }
         announcement = LaunchCrashNote.describe(note)
+        messageGame = "th06"
         showMessageOverTitle = true
         // The note is already deleted by consume(), so the report is the only copy
         // left: built now, and kept on disk so it outlives the app that crashed.
@@ -425,6 +438,13 @@ class MainActivity : ComponentActivity() {
         val log = intent.getStringExtra(EXTRA_LAUNCH_FAILURE_LOG)
         // The reason has to be the first thing read after a game that stopped.
         showMessageOverTitle = true
+        // Only attribute it when the message can actually be placed. An id no card
+        // matches would be shown nowhere: the library line is skipped for anything
+        // attributed, so an unknown title falls back to the library, where it is still
+        // read.
+        messageGame = title.lowercase().let { id ->
+            if (id == "th06" || id == "th07") id else null
+        }
         // No longer names the log path: it is in private storage, where a phone
         // user cannot reach it. The copy button puts its contents on the clipboard
         // instead, which is the only form of that path anyone can act on.
@@ -1034,6 +1054,8 @@ private fun TouhouApp(
     onTranslate: (String) -> Unit,
     onInstallFont: (String) -> Unit,
     showMessageOverTitle: Boolean,
+    /** Which title the current message is about, or null for one about the app. */
+    messageGame: String?,
     onMessageSeen: () -> Unit,
     /** The report for the message on screen, when there is one. */
     currentReport: String?,
@@ -1165,7 +1187,15 @@ private fun TouhouApp(
                         fontInstalled = if (game == "th06") th06FontInstalled else th07FontInstalled,
                         isImporting = importingGame == game,
                         isTranslating = translatingGame == game,
-                        statusOverride = if (importingGame == null && translatingGame == null) announcement else null,
+                        statusOverride = if (
+                            importingGame == null &&
+                            translatingGame == null &&
+                            (messageGame == null || messageGame == game)
+                        ) {
+                            announcement
+                        } else {
+                            null
+                        },
                         currentReport = currentReport,
                         onCopyLog = onCopyLog,
                         onImport = onImport,
@@ -1178,6 +1208,10 @@ private fun TouhouApp(
                         Destination.Home, Destination.Library -> TitleRow(
                             th06Installed,
                             th07Installed,
+                            statusGame = messageGame,
+                            status = announcement,
+                            showCopyLog = LaunchReport.shouldOffer(announcement, currentReport),
+                            onCopyLog = onCopyLog,
                             onOpenGame = { selectedGame = it }
                         )
                         Destination.Settings -> SettingsScreen(
@@ -1190,14 +1224,20 @@ private fun TouhouApp(
                     // The launcher's messages used to be rendered only on a title
                     // page, so anything said while the library was showing -- above
                     // all why a game had just stopped -- was never on screen at all.
-                    // Shown here, on the screen the app opens on.
-                    StatusLine(announcement)
-                    CopyLogButton(
-                        // Keyed to the message, so a report that arrives after a
-                        // newer message does not offer itself as that message's log.
-                        visible = LaunchReport.shouldOffer(announcement, currentReport),
-                        onCopy = onCopyLog
-                    )
+                    //
+                    // A message about one game now appears on that game's card instead
+                    // (see TitleRow's status), so it is not shown again here: a player
+                    // opening the other game used to be told about a crash in this one.
+                    // Only messages about the app as a whole land on this line.
+                    if (messageGame == null) {
+                        StatusLine(announcement)
+                        CopyLogButton(
+                            // Keyed to the message, so a report that arrives after a
+                            // newer message does not offer itself as that message's log.
+                            visible = LaunchReport.shouldOffer(announcement, currentReport),
+                            onCopy = onCopyLog
+                        )
+                    }
                 }
             }
         }
@@ -1212,14 +1252,36 @@ private fun TouhouApp(
 private fun TitleRow(
     th06Installed: Boolean,
     th07Installed: Boolean,
+    /** Which title the current message is about, or null for one about the app. */
+    statusGame: String?,
+    status: String,
+    showCopyLog: Boolean,
+    onCopyLog: () -> Unit,
     onOpenGame: (String) -> Unit
 ) {
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        PosterTile("th06", th06Installed, onOpenGame, Modifier.weight(1f))
-        PosterTile("th07", th07Installed, onOpenGame, Modifier.weight(1f))
+        for ((gameId, installed) in listOf("th06" to th06Installed, "th07" to th07Installed)) {
+            Column(Modifier.weight(1f)) {
+                PosterTile(gameId, installed, onOpenGame)
+                // A failure is about one game, so it is shown on that game's card and
+                // nowhere else: a player opening the other game is not told about a
+                // crash they were not running, and is not offered its log.
+                if (statusGame == gameId) {
+                    Text(
+                        status,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .padding(top = 8.dp)
+                            .semantics { liveRegion = LiveRegionMode.Polite }
+                    )
+                    CopyLogButton(visible = showCopyLog, onCopy = onCopyLog)
+                }
+            }
+        }
     }
 }
 
@@ -1227,11 +1289,11 @@ private fun TitleRow(
 private fun PosterTile(
     gameId: String,
     installed: Boolean,
-    onOpenGame: (String) -> Unit,
-    modifier: Modifier = Modifier
+    onOpenGame: (String) -> Unit
 ) {
     Box(
-        modifier = modifier
+        modifier = Modifier
+            .fillMaxWidth()
             .aspectRatio(3f / 4f)
             .clip(CardShape)
             .background(MaterialTheme.colorScheme.surface)
@@ -1692,19 +1754,6 @@ private fun TitlePage(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
-
-        Text(
-            titleSummary(gameId),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        if (installed && playableTitle(gameId)) {
-            Text(
-                "Launching has not been verified on a physical device in this project.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
     }
 }
 
@@ -1865,19 +1914,14 @@ private fun DarkAppearanceToggle(checked: Boolean, onCheckedChange: (Boolean) ->
 // Copy and resources
 // ---------------------------------------------------------------------------
 
+/** True for titles with an integrated engine, i.e. one that can be launched. */
+private fun playableTitle(gameId: String): Boolean = gameId == "th06" || gameId == "th07"
+
 /**
  * Artwork is original art drawn for this project; no official Touhou assets are
  * bundled. The full title is drawn over each poster, so cards no longer carry a
  * separate label block.
  */
-/**
- * True for titles with an actual integrated game engine. Both now run real
- * engines that read the user's imported archives: TH06 the pinned GensokyoClub
- * portable port, TH07 the pinned some100 engine. Neither has passed on-device
- * acceptance yet, which the title page states.
- */
-private fun playableTitle(gameId: String): Boolean = gameId == "th06" || gameId == "th07"
-
 private fun coverResource(gameId: String): Int = when (gameId) {
     "th06" -> R.drawable.th06_poster
     else -> R.drawable.th07_poster
@@ -1901,11 +1945,4 @@ private fun titleSubtitle(gameId: String): String = when (gameId) {
     "th06" -> "Embodiment of Scarlet Devil"
     "th07" -> "Perfect Cherry Blossom"
     else -> ""
-}
-
-private fun titleSummary(gameId: String): String = when (gameId) {
-    "th06" -> "Runs the real TH06 engine (the pinned GensokyoClub portable port) against the six " +
-        "PBG3 archives you import. It has not been accepted on a physical device yet."
-    else -> "A pinned native engine runs the data you import. " +
-        "Android gameplay and music are not yet verified on a device."
 }
