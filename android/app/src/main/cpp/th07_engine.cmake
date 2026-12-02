@@ -37,7 +37,9 @@ set(TH07_SOURCES
     "${TH07_ROOT}/src/ScreenEffect.cpp"
     "${TH07_ROOT}/src/SoundPlayer.cpp"
     "${TH07_ROOT}/src/Stage.cpp"
-    "${TH07_ROOT}/src/Supervisor.cpp"
+    # Supervisor.cpp is not here: the optional-music patch below writes
+    # th07-supervisor-android.cpp, which is appended in its place. Listing both would
+    # define g_Supervisor twice and fail at link, which is exactly what it did.
     "${TH07_ROOT}/src/TextHelper.cpp"
     "${TH07_ROOT}/src/Touch.cpp"
     "${TH07_ROOT}/src/graphics/Gles.cpp"
@@ -133,6 +135,12 @@ string(REPLACE "${TH07_BGM_ANCHOR}"
         g_Supervisor.cfg.preloadBgm = 0;
     }]=]
     TH07_SUP_ANDROID "${TH07_SUP_TEXT}")
+# One oracle, not two: the patched copy must have replaced the upstream file, never
+# been added beside it.
+list(FIND TH07_SOURCES "${TH07_ROOT}/src/Supervisor.cpp" TH07_SUP_DUPLICATE)
+if(NOT TH07_SUP_DUPLICATE EQUAL -1)
+    message(FATAL_ERROR "Supervisor.cpp is listed twice; the patched copy replaces it")
+endif()
 set(TH07_SUP_COPY "${CMAKE_CURRENT_BINARY_DIR}/th07-supervisor-android.cpp")
 file(WRITE "${TH07_SUP_COPY}" "${TH07_SUP_ANDROID}")
 list(APPEND TH07_SOURCES "${TH07_SUP_COPY}")

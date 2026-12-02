@@ -450,6 +450,7 @@ file(WRITE "${TH06_MENU_COPY}" "${TH06_INPUT_MENU}")
 set(TH06_PAUSE_COPY "${CMAKE_CURRENT_BINARY_DIR}/th06-ascii-manager-android.cpp")
 file(WRITE "${TH06_PAUSE_COPY}" "${TH06_INPUT_PAUSE}")
 
+
 # ------------------------------------------------- the framebuffer is not 640x480
 # On Android the engine drew a 640x480 image in the corner of the screen. Two
 # separate facts combine to do that, and both are in the pinned sources:
@@ -604,7 +605,8 @@ file(WRITE "${TH06_WEBGL_COPY}" "${TH06_WEBGL_PATCHED}")
 # explicit, since the fork otherwise picks ALSA on Linux-like hosts.
 set(TH06_SOURCES
     "${TH06_ROOT}/src/AnmManager.cpp"
-    "${TH06_ROOT}/src/AsciiManager.cpp"
+    # AsciiManager.cpp is not here: the touch patch writes th06-ascii-manager-android.cpp,
+    # which is added in its place. Listing both would duplicate every symbol in it.
     "${TH06_ROOT}/src/BombData.cpp"
     "${TH06_ROOT}/src/BulletData.cpp"
     "${TH06_ROOT}/src/BulletManager.cpp"
@@ -662,6 +664,24 @@ set(TH06_SOURCES
 # the file leaves an undefined symbol that Android's link fails on. It resolves
 # every GL entry point through g_glFuncTable, and WebGL (GLES2) is first in the
 # backend list, so it is never selected on Android.
+# Each patched file replaces its upstream source; both define symbols, so listing the
+# original and the copy links twice and fails with "duplicate symbol". That is how the
+# TH07 Supervisor was found, so every patched copy is checked the same way.
+foreach(_th06_patch_pair
+        "${TH06_ROOT}/src/MainMenu.cpp;${TH06_MENU_COPY}"
+        "${TH06_ROOT}/src/AsciiManager.cpp;${TH06_PAUSE_COPY}")
+    list(GET _th06_patch_pair 0 _th06_original)
+    list(GET _th06_patch_pair 1 _th06_copy)
+    list(FIND TH06_SOURCES "${_th06_copy}" _th06_copy_at)
+    list(FIND TH06_SOURCES "${_th06_original}" _th06_original_at)
+    if(_th06_copy_at EQUAL -1)
+        message(FATAL_ERROR "The patched ${_th06_original} is missing from TH06_SOURCES")
+    endif()
+    if(NOT _th06_original_at EQUAL -1)
+        message(FATAL_ERROR "${_th06_original} is listed beside its patched copy; it must be replaced, not joined")
+    endif()
+endforeach()
+
 add_library(th06main SHARED ${TH06_SOURCES})
 add_dependencies(th06main th06_embeds)
 # The engine includes <SDL2/SDL.h>, <SDL2/SDL_image.h> and <SDL2/SDL_ttf.h>,
