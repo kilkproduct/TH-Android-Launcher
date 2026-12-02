@@ -69,7 +69,7 @@ jobs:
             else
               status=$?
             fi
-            if [[ "$attempt" -ge 3 ]] || ! grep -Eqi 'status code (429|5[0-9][0-9])|Too Many Requests|HTTP 5[0-9][0-9]|Could not (GET|HEAD|resolve|download)' "$RUNNER_TEMP/android-gradle.log"; then
+            if [[ "$attempt" -ge 3 ]] || ! grep -Eqi 'status code (429|5[0-9][0-9])|Too Many Requests|HTTP 5[0-9][0-9]|Could not (GET|HEAD|resolve|download|find)|Could not resolve all (files|artifacts)|Read timed out' "$RUNNER_TEMP/android-gradle.log"; then
               exit "$status"
             fi
             echo "Transient dependency repository error; retrying Gradle build ($attempt/3) after backoff."
