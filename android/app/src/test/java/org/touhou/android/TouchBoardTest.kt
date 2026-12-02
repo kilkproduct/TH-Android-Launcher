@@ -649,9 +649,21 @@ class TouchBoardTest {
         val first = TouchBoard.reanchor(500f, 500f, thumbX, 500f, h)
         assertNotNull("a thumb past full throw moves the stick", first)
 
-        // Same thumb, same place, asked again on the next touch event.
+        // Same thumb, same place, asked again on the next touch event. This is the case
+        // that failed once: computing the new centre and measuring back gives a distance
+        // that rounds to a fraction of a pixel either side of full throw, in single
+        // precision it landed just past it, and the stick then "moved" on every event
+        // forever. Hence the tolerance in reanchor rather than a bare `>`.
         val second = TouchBoard.reanchor(first!![0], 500f, thumbX, 500f, h)
         assertNull("the stick settles instead of chasing a resting thumb", second)
+
+        // ...and it stays settled, not just for one event.
+        var centre = first[0]
+        repeat(5) { event ->
+            val again = TouchBoard.reanchor(centre, 500f, thumbX, 500f, h)
+            assertNull("event ${event + 2} must not move a resting stick either", again)
+            if (again != null) centre = again[0]
+        }
 
         assertEquals(
             "the thumb ends up exactly one full throw from the centre",

@@ -253,6 +253,13 @@ internal object TouchBoard {
     internal const val CENTRE_DEAD_ZONE_DP = 8f
 
     /**
+     * How far past full throw the thumb must be before the stick follows, as a fraction.
+     *
+     * Sub-pixel at any realistic board, so it only absorbs rounding — see [reanchor].
+     */
+    internal const val REANCHOR_TOLERANCE = 1f / 1000f
+
+    /**
      * The direction to walk in, as a vector scaled by how far the thumb is out.
      *
      * Returns `[x, y, magnitude]`: x to the right, y down, magnitude the fraction of
@@ -427,10 +434,17 @@ internal object TouchBoard {
      * has room to keep going.
      *
      * Returns null when the stick should stay put, which is the common case: the thumb has
-     * to be *beyond* full throw, not merely at it. That test is also what makes the move
-     * idempotent -- afterwards the thumb is exactly one full throw from the new centre, so
-     * asking again with the thumb where it is changes nothing. A caller that ignores an
-     * unchanged result cannot ratchet the stick across the screen.
+     * to be *beyond* full throw, not merely at it. That is also what makes the move
+     * idempotent -- afterwards the thumb is one full throw from the new centre, so asking
+     * again with the thumb where it is changes nothing, and a stick that is not moving
+     * cannot ratchet across the screen.
+     *
+     * "Beyond" carries a small tolerance, and it is not cosmetic. Computing the new centre
+     * and then measuring back to the thumb rounds to within a fraction of a pixel of full
+     * throw, and in single precision that fraction can land either side of it. Without the
+     * tolerance a resting thumb came out one part in ten million past the line and the
+     * stick "moved" on every touch event forever. A thousandth of a full throw is well
+     * under a pixel on any phone, so it costs nothing and it is what actually settles.
      */
     internal fun reanchor(
         originX: Float,
@@ -443,7 +457,9 @@ internal object TouchBoard {
         val dy = y - originY
         val distance = kotlin.math.sqrt(dx * dx + dy * dy)
         val fullThrow = fullThrowOf(height)
-        if (distance <= fullThrow) return null
+        // A thousandth of a full throw: below any movement a thumb can express, and far
+        // above the rounding error of computing the result and measuring back to it.
+        if (distance <= fullThrow * (1f + REANCHOR_TOLERANCE)) return null
         return floatArrayOf(
             x - dx / distance * fullThrow,
             y - dy / distance * fullThrow,
