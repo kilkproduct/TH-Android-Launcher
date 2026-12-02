@@ -557,4 +557,22 @@ class TouchBoardTest {
         )
     }
 
+    @Test
+    fun `the arrow keys are exactly the four the menus read`() {
+        // The stick presses these, and the pause menu's cursor reads these. If the set
+        // ever grows to include a key the menu treats as a selection, the rule above
+        // would be gating something it does not own.
+        val arrows = TouchBoard.Direction.entries.flatMap { it.keys }.toSet()
+        assertEquals(
+            "the stick must press only the four arrows",
+            setOf(
+                SdlKey.KEYCODE_DPAD_UP,
+                SdlKey.KEYCODE_DPAD_DOWN,
+                SdlKey.KEYCODE_DPAD_LEFT,
+                SdlKey.KEYCODE_DPAD_RIGHT
+            ),
+            arrows
+        )
+    }
+
 }

@@ -221,7 +221,7 @@ internal abstract class TouchBoardView(
                 // The stick is a position, not a key, so releasing the finger has to be
                 // said out loud: without this the engine keeps walking in whatever
                 // direction the finger was last pointing, for the rest of the stage.
-                if (presses.steering() == null) {
+                if (presses.steering() == null || inMenuSession) {
                     onStick(0f, 0f)
                 } else {
                     syncStick(boardHeight, event)
@@ -290,6 +290,15 @@ internal abstract class TouchBoardView(
             onStick(0f, 0f)
             return
         }
+
+        // Inside a pause menu the stick keeps its position but must not move the player:
+        // the engine is showing two menu items, and anything still walking would carry on
+        // behind the menu -- a stage does not stop for it.
+        if (inMenuSession) {
+            onStick(0f, 0f)
+            return
+        }
+
         val index = (0 until event.pointerCount).firstOrNull { event.getPointerId(it) == stick.pointerId }
         if (index == null) {
             // The finger that owns the stick is not in this event: it lifted on an
