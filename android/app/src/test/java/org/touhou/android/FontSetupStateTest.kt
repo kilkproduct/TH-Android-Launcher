@@ -57,11 +57,11 @@ class FontSetupStateTest {
         // "not found" there would be a claim it cannot support.
         assertEquals(
             FontSetupState.ScanMessage.NOT_FOUND_LOOKED_PARTIALLY,
-            FontSetupState.message(notFound(searchedSharedStorage = false))
+            FontSetupState.message(notFound(false))
         )
         assertEquals(
             FontSetupState.ScanMessage.NOT_FOUND,
-            FontSetupState.message(notFound(searchedSharedStorage = true))
+            FontSetupState.message(notFound(true))
         )
     }
 
