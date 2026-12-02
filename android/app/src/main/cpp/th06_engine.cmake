@@ -359,15 +359,53 @@ string(REPLACE "${TH06_DEMO_ANCHOR}"
         }]=]
     TH06_INPUT_MENU "${TH06_INPUT_MENU}")
 
-# 2. SHOOT alone confirms in those three menus.
+# 2. SHOOT alone confirms, on every screen that asks for it.
+#
+# MainMenu has nine SELECTMENU checks and eight are "confirm this choice": title,
+# difficulty, character, shot type, stage, both replay screens and the options menu.
+# All eight gain SHOOT.
+#
+# The ninth is the joystick remapping screen, and it must not: there, SHOOT is the
+# thing being assigned, so confirming with it would mean the button the player is
+# trying to bind also presses OK. Its check is the only one preceded by
+# g_LastJoystickInput, which appears once in the whole file, so it is put back by
+# that anchor after the general replacement.
 set(TH06_SELECT_CHECKS [=[WAS_PRESSED(TH_BUTTON_SELECTMENU)]=])
 string(FIND "${TH06_INPUT_MENU}" "${TH06_SELECT_CHECKS}" TH06_SELECT_OFFSET)
 if(TH06_SELECT_OFFSET EQUAL -1)
     message(FATAL_ERROR "Pinned TH06 MainMenu SELECTMENU checks changed; review the Android tap-confirm patch")
 endif()
+# Nine today. A different count means a screen was added or removed, and the eight
+# below may no longer be the eight intended, so stop and ask.
+# The pattern is escaped: plain parentheses would be read as a regex group and
+# match without them.
+string(REGEX MATCHALL "WAS_PRESSED\\(TH_BUTTON_SELECTMENU\\)" TH06_SELECT_FOUND "${TH06_INPUT_MENU}")
+list(LENGTH TH06_SELECT_FOUND TH06_SELECT_COUNT)
+if(NOT TH06_SELECT_COUNT EQUAL 9)
+    message(FATAL_ERROR "Expected 9 TH_BUTTON_SELECTMENU checks in MainMenu.cpp, found ${TH06_SELECT_COUNT}; review the Android tap-confirm patch")
+endif()
 string(REPLACE "${TH06_SELECT_CHECKS}"
     [=[(WAS_PRESSED(TH_BUTTON_SELECTMENU) || WAS_PRESSED(TH_BUTTON_SHOOT))]=]
     TH06_INPUT_MENU "${TH06_INPUT_MENU}")
+
+# ...except the one on the joystick remapping screen.
+set(TH06_PAD_CONFIRM [=[g_LastJoystickInput = sVar1;
+            if ((WAS_PRESSED(TH_BUTTON_SELECTMENU) || WAS_PRESSED(TH_BUTTON_SHOOT)))]=])
+string(FIND "${TH06_INPUT_MENU}" "${TH06_PAD_CONFIRM}" TH06_PAD_CONFIRM_OFFSET)
+if(TH06_PAD_CONFIRM_OFFSET EQUAL -1)
+    message(FATAL_ERROR "Could not find the joystick-remap confirm to restore; review the Android tap-confirm patch")
+endif()
+string(REPLACE "${TH06_PAD_CONFIRM}"
+    [=[g_LastJoystickInput = sVar1;
+            if (WAS_PRESSED(TH_BUTTON_SELECTMENU))]=]
+    TH06_INPUT_MENU "${TH06_INPUT_MENU}")
+
+# Eight patched confirms must remain, no more and no fewer.
+string(REGEX MATCHALL "WAS_PRESSED\\(TH_BUTTON_SHOOT\\)" TH06_SHOOT_FOUND "${TH06_INPUT_MENU}")
+list(LENGTH TH06_SHOOT_FOUND TH06_SHOOT_COUNT)
+if(NOT TH06_SHOOT_COUNT EQUAL 8)
+    message(FATAL_ERROR "Expected 8 tap-confirm checks after patching, found ${TH06_SHOOT_COUNT}; review the Android tap-confirm patch")
+endif()
 
 # 3. The pause menu keeps one way out: its own.
 set(TH06_PAUSE_SOURCE "${TH06_ROOT}/src/AsciiManager.cpp")

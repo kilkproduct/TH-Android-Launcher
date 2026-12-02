@@ -92,9 +92,14 @@ internal object TouchBoard {
     internal val controls: List<Control> = listOf(
         // The right thumb's four. Focus and bomb sit on the outer edge, where a thumb
         // rests; shoot is the widest and closest to the middle, because it is held for
-        // the whole game.
+        // the whole game. AUTO repeats shoot and nothing else -- see wantedKeys.
         Control("FOCUS", "F", listOf(SdlKey.KEYCODE_SHIFT_LEFT), column = 0, row = 0),
-        Control("SHOOT", "S", listOf(SdlKey.KEYCODE_Z, SdlKey.KEYCODE_S, SdlKey.KEYCODE_X),
+        // Z is shoot and S is TH_BUTTON_S, which only the title screen and an
+        // unreachable cheat code read, so both are safe to hold. X is NOT here: it is
+        // TH_BUTTON_BOMB, and Player.cpp bombs on the rising edge of that, so a first
+        // tap of S would have spent a bomb. Confirming menus is a patch to the engine
+        // instead, where SHOOT alone confirms.
+        Control("SHOOT", "S", listOf(SdlKey.KEYCODE_Z, SdlKey.KEYCODE_S),
             column = 1, row = 0, columnSpan = 2),
         Control("BOMB", "B", listOf(SdlKey.KEYCODE_BUTTON_B, SdlKey.KEYCODE_X),
             column = 0, row = 1, columnSpan = 2),
@@ -251,21 +256,22 @@ internal object TouchBoard {
         // The dead zone is measured in fingers, not pixels: a fraction of the height,
         // like the layout itself, so it is the same size on every screen.
         val zone = height * DEAD_ZONE_DP / 360f
-        val pauseSize = height * PAUSE_SIZE_FRACTION
-        val pauseMargin = height * PAUSE_MARGIN_FRACTION
-        val pauseLeft = if (handedness == Handedness.RIGHT) width - pauseMargin - pauseSize else pauseMargin
-        val nearPause = if (handedness == Handedness.RIGHT) {
-            x >= pauseLeft - zone
-        } else {
-            x <= pauseLeft + pauseSize + zone
-        }
-        if (nearPause && y <= pauseMargin + pauseSize + zone) return true
 
         // The same box the buttons are drawn in, so a thumb resting beside a button is
-        // outside the dead zone in exactly the places the button is there.
+        // outside the dead zone in exactly the places the button is there. This comes
+        // first because the pause corner lies inside the cluster's band: the joystick is
+        // meant to be the whole screen, and only the square the pause ring draws around
+        // the button is carved out of it.
         val box = cluster(width, height, handedness)
-        return x >= box[0] - zone && x <= box[0] + box[2] + zone &&
-            y >= box[1] - zone && y <= height
+        if (x >= box[0] - zone && x <= box[0] + box[2] + zone && y >= box[1] - zone) return true
+
+        val pause = rect(control("PAUSE"), width, height, handedness)
+        val nearPause = if (handedness == Handedness.RIGHT) {
+            x >= pause[0] - zone
+        } else {
+            x <= pause[0] + (pause[2] - pause[0]) + zone
+        }
+        return nearPause && y <= pause[3] + zone
     }
 
     /**

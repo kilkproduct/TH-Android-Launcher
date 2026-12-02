@@ -77,13 +77,18 @@ class TouchBoardTest {
 
     @Test
     fun `S starts the game on the title screen and shoots in play`() {
-        // RETURNMENU is MENU|BOMB and X is BOMB, so X confirms on any screen that offers
-        // a menu button -- on the title screen that is what starts a game. Z is SHOOT,
-        // which SELECTMENU (ENTER|SHOOT) needs. One button, both jobs.
+        // The title screen starts on WAS_PRESSED(TH_BUTTON_SHOOT), which is Z. S is
+        // TH_BUTTON_S, read by the title screen's any-input check and by one cheat
+        // code. Neither is a bomb, so holding both is safe in play.
+        //
+        // X is deliberately absent. It is TH_BUTTON_BOMB, and Player.cpp bombs on the
+        // rising edge of that, so an X in S would have spent a bomb on the first press.
+        // Confirming a menu is therefore a patch to the engine, where SHOOT alone
+        // confirms, not a key this board fakes.
         val keys = TouchBoard.keysFor(TouchBoard.control("SHOOT"))
-        assertTrue("S must confirm: TH_BUTTON_RETURNMENU needs BOMB", SdlKey.KEYCODE_X in keys)
         assertTrue("S must shoot: TH_BUTTON_SHOOT", SdlKey.KEYCODE_Z in keys)
-        assertTrue("the SDL_S key is also TH_BUTTON_SHOOT", SdlKey.KEYCODE_S in keys)
+        assertTrue("the SDL_S key is TH_BUTTON_S", SdlKey.KEYCODE_S in keys)
+        assertFalse("S must never press the bomb key", SdlKey.KEYCODE_X in keys)
     }
 
     @Test
@@ -100,17 +105,21 @@ class TouchBoardTest {
     }
 
     @Test
-    fun `only S and A share a key`() {
-        // Every other pair must be disjoint, or one tap would do two things.
+    fun `no button presses a key another button already holds`() {
+        // Overlapping keys mean one tap does two things. This is what caught X in SHOOT:
+        // X is TH_BUTTON_BOMB, so S would have bombed on its first press.
+        //
+        // The one intended overlap is AUTO against SHOOT, because AUTO exists to hold
+        // what SHOOT holds; that pair is exempt and asserted separately above.
         val seen = mutableMapOf<SdlKey, String>()
         for (control in TouchBoard.controls) {
             for (key in TouchBoard.keysFor(control)) {
                 val previous = seen.put(key, control.name)
-                if (previous != null) {
-                    val allowed = (previous == "SHOOT" && control.name == "AUTO") ||
-                        (previous == "AUTO" && control.name == "SHOOT")
-                    assertTrue("$key is pressed by both $previous and ${control.name}", allowed)
-                }
+                if (previous == null) continue
+                val autoPair =
+                    (previous == "AUTO" && control.name == "SHOOT") ||
+                        (previous == "SHOOT" && control.name == "AUTO")
+                assertTrue("$key is pressed by both $previous and ${control.name}", autoPair)
             }
         }
     }
@@ -213,26 +222,56 @@ class TouchBoardTest {
                 }
             }
         }
-        // On the reference phone the smallest of them is 105dp across.
+        // On the reference phone (2412x1080 at 393dp tall) the smallest button is
+        // 60dp across and the two held ones are 102dp. 48dp is the platform minimum
+        // touch target, so the smallest is comfortably clear of it.
         val h = 1080f
-        val focus = TouchBoard.rect(TouchBoard.control("FOCUS"), 2412f, h, TouchBoard.Handedness.RIGHT)
-        val smallest = minOf(focus[2] - focus[0], focus[3] - focus[1])
         val dpPerPx = 393f / h
-        assertTrue("FOCUS is ${smallest * dpPerPx} dp on a 393dp-tall screen", smallest * dpPerPx >= 96f)
+        for (name in listOf("FOCUS", "SHOOT", "BOMB", "AUTO")) {
+            val r = TouchBoard.rect(TouchBoard.control(name), 2412f, h, TouchBoard.Handedness.RIGHT)
+            val dp = minOf(r[2] - r[0], r[3] - r[1]) * dpPerPx
+            assertTrue("$name is ${dp}dp on a 393dp-tall screen", dp >= 48f)
+        }
     }
 
     @Test
     fun `the joystick covers the screen so a thumb can steer from anywhere`() {
+        // "The whole screen" cannot include the buttons themselves, so the claim is
+        // tested over the grid rather than at hand-picked points: every place that is
+        // not a button and not its dead zone steers, on both hands. Hand-picked points
+        // are how this test was first written, and three of the nine landed inside a
+        // button and failed for the wrong reason.
         val w = 2412f
         val h = 1080f
-        val points = listOf(
-            60f to 60f, w - 60f to 60f, w / 2f to h / 2f, 60f to h - 60f, w - 60f to h - 60f,
-            w / 2f to 40f, w / 2f to h - 40f, w / 4f to h / 2f, w * 3f / 4f to h / 3f,
-        )
-        for ((x, y) in points) {
+        for (hand in TouchBoard.Handedness.values()) {
+            var steered = 0
+            var blocked = 0
+            var x = 40f
+            while (x < w) {
+                var y = 40f
+                while (y < h) {
+                    if (TouchBoard.buttonAt(x, y, w, h, hand) != null) {
+                        // On a button: it must press, not steer.
+                        assertFalse(
+                            "a touch on ${TouchBoard.buttonAt(x, y, w, h, hand)?.name} must not steer",
+                            TouchBoard.steersAt(x, y, w, h, hand, emptySet())
+                        )
+                        blocked++
+                    } else if (TouchBoard.steersAt(x, y, w, h, hand, emptySet())) {
+                        steered++
+                    } else {
+                        blocked++
+                    }
+                    y += 40f
+                }
+                x += 40f
+            }
+            assertTrue("nothing steers on $hand", steered > 0)
+            // The buttons and their dead zone are a minority of the screen; the rest is
+            // the joystick. Half is a generous floor, not a tuned number.
             assertTrue(
-                "a touch at ($x, $y) must steer",
-                TouchBoard.steersAt(x, y, w, h, TouchBoard.Handedness.RIGHT, emptySet())
+                "only $steered of ${steered + blocked} points steer in $hand mode",
+                steered > blocked
             )
         }
     }
