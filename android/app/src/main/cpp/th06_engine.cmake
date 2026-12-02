@@ -449,25 +449,22 @@ if(TH06_WEBGL_API_INCLUDED EQUAL -1)
     message(FATAL_ERROR "Could not add the Android viewport header to WebGL.cpp")
 endif()
 
-# The patched copy goes into its own source directory, not the build root. WebGL.cpp
-# includes its neighbours as "WebGL.hpp", which resolves relative to the including
-# file, so a copy anywhere else fails to compile with 'WebGL.hpp' file not found.
-# Copying the tree keeps the pinned submodule pristine -- the reason every patch here
-# works on a copy -- while leaving every relative include exactly as upstream wrote it.
-set(TH06_GRAPHICS_COPY_DIR "${CMAKE_CURRENT_BINARY_DIR}/th06-graphics-android")
-file(MAKE_DIRECTORY "${TH06_GRAPHICS_COPY_DIR}")
-file(GLOB TH06_GRAPHICS_HEADERS "${TH06_ROOT}/src/graphics/*.hpp")
-foreach(_th06_graphics_header IN LISTS TH06_GRAPHICS_HEADERS)
-    file(COPY "${_th06_graphics_header}" DESTINATION "${TH06_GRAPHICS_COPY_DIR}")
-endforeach()
-# The declaration header is linked in beside the copy rather than reached through an
-# include path: the path would have to be added per target, and a relative climb would
-# depend on the depth of the build directory. Neither failure mode is worth carrying.
+# The patched copy goes into a directory of its own, one that holds no headers. Its
+# includes -- "WebGL.hpp", "GfxInterface.hpp" -- must reach the *original* headers in
+# src/graphics, which the target's include path provides; copying those headers beside
+# the copy instead would make every one of them a second, distinct header. "#pragma
+# once" identifies a file by path, so the copy of GfxInterface.hpp and the original
+# reachable through GameWindow.hpp would both be included and DepthFunc would be
+# defined twice. So: no copies, just a directory for the one changed file.
+set(TH06_PATCHED_DIR "${CMAKE_CURRENT_BINARY_DIR}/th06-patched")
+file(MAKE_DIRECTORY "${TH06_PATCHED_DIR}")
+# The declaration header is linked in beside the copy, where a quoted include finds it,
+# rather than adding an include path for one header.
 file(CREATE_LINK
     "${CMAKE_CURRENT_LIST_DIR}/th06_android_viewport_api.hpp"
-    "${TH06_GRAPHICS_COPY_DIR}/th06_android_viewport_api.hpp"
+    "${TH06_PATCHED_DIR}/th06_android_viewport_api.hpp"
     SYMBOLIC COPY_ON_ERROR)
-set(TH06_WEBGL_COPY "${TH06_GRAPHICS_COPY_DIR}/WebGL.cpp")
+set(TH06_WEBGL_COPY "${TH06_PATCHED_DIR}/WebGL.cpp")
 file(WRITE "${TH06_WEBGL_COPY}" "${TH06_WEBGL_PATCHED}")
 
 # ------------------------------------------------------------------- the engine
@@ -548,8 +545,12 @@ file(CREATE_LINK "${TH06_SDL2_IMAGE_ROOT}/include/SDL_image.h"
 file(CREATE_LINK "${TH06_SDL2_TTF_ROOT}/SDL_ttf.h"
     "${TH06_SDL2_SHIM}/SDL2/SDL_ttf.h" SYMBOLIC COPY_ON_ERROR)
 
+# src/graphics is where the patched WebGL.cpp's own includes resolve, and where the
+# engine's other graphics sources already look. Upstream's premake sets both, so this
+# matches its configuration rather than inventing one.
 target_include_directories(th06main PRIVATE
     "${TH06_ROOT}/src"
+    "${TH06_ROOT}/src/graphics"
     "${TH06_EMBEDS_DIR}"
     "${TH06_SDL2_SHIM}"
     "${TH06_SDL2_ROOT}/include"
