@@ -575,4 +575,152 @@ class TouchBoardTest {
         )
     }
 
+    @Test
+    fun `a thumb inside full throw does not move the stick`() {
+        // Re-anchoring is not a permanent drag: a thumb that is merely steering must
+        // leave the centre alone, or the stick would follow the thumb everywhere and the
+        // ship would never slow down.
+        val h = 1080f
+        val full = TouchBoard.fullThrowOf(h)
+
+        assertNull(
+            "a centred thumb moves nothing",
+            TouchBoard.reanchor(500f, 500f, 500f, 500f, h)
+        )
+        assertNull(
+            "three quarters of full throw moves nothing",
+            TouchBoard.reanchor(500f, 500f, 500f + full * 0.75f, 500f, h)
+        )
+    }
+
+    @Test
+    fun `a thumb past full throw takes the stick with it`() {
+        // The complaint this fixes: reversing meant dragging all the way back across the
+        // point the thumb first touched, because the stick was pinned there for good.
+        val h = 1080f
+        val full = TouchBoard.fullThrowOf(h)
+        val originX = 500f
+        val originY = 500f
+
+        val moved = TouchBoard.reanchor(originX, originY, originX + full * 3f, originY, h)
+        assertNotNull(moved)
+        val newX = moved!![0]
+
+        // The new centre is exactly one full throw short of the thumb, so the thumb is at
+        // full speed on it -- the drag that moved the stick must not also slow the ship.
+        assertEquals("one full throw behind the thumb", originX + full * 2f, newX, 0.5f)
+        val vector = TouchBoard.vectorOf(newX, originY, originX + full * 3f, originY, h)
+        assertEquals("still full speed after moving", 1.0f, vector[2], 0.001f)
+
+        // ...and reversing now takes a short pull, not the whole drag back.
+        val backwards = TouchBoard.vectorOf(newX, originY, newX - full * 0.25f, originY, h)
+        assertTrue("the ship turns around almost at once", backwards[0] <= -0.2f)
+    }
+
+    @Test
+    fun `moving the stick keeps the direction the player was steering`() {
+        // Only the distance is reset. A thumb held at 30 degrees must still walk at 30
+        // degrees after the stick moves underneath it.
+        val h = 1080f
+        val full = TouchBoard.fullThrowOf(h)
+        val radians = Math.toRadians(30.0)
+        val thumbX = 500f + (full * 4f * Math.cos(radians)).toFloat()
+        val thumbY = 500f + (full * 4f * Math.sin(radians)).toFloat()
+
+        val moved = TouchBoard.reanchor(500f, 500f, thumbX, thumbY, h)!!
+        val vector = TouchBoard.vectorOf(moved[0], moved[1], thumbX, thumbY, h)
+
+        assertEquals("x heading survives", Math.cos(radians).toFloat(), vector[0], 0.01f)
+        assertEquals("y heading survives", Math.sin(radians).toFloat(), vector[1], 0.01f)
+        assertEquals("at full speed", 1.0f, vector[2], 0.001f)
+    }
+
+    @Test
+    fun `a thumb held still takes the stick once, then settles`() {
+        // The move has to be idempotent or it would ratchet: every touch event would drag
+        // the centre further, and a thumb resting at the edge would walk the stick across
+        // the screen. It is idempotent because of the strict comparison: after the move the
+        // thumb is exactly one full throw from the new centre, and one full throw is not
+        // beyond it.
+        val h = 1080f
+        val full = TouchBoard.fullThrowOf(h)
+        val thumbX = 500f + full * 3f
+
+        val first = TouchBoard.reanchor(500f, 500f, thumbX, 500f, h)
+        assertNotNull("a thumb past full throw moves the stick", first)
+
+        // Same thumb, same place, asked again on the next touch event.
+        val second = TouchBoard.reanchor(first!![0], 500f, thumbX, 500f, h)
+        assertNull("the stick settles instead of chasing a resting thumb", second)
+
+        assertEquals(
+            "the thumb ends up exactly one full throw from the centre",
+            full,
+            thumbX - first[0],
+            0.5f
+        )
+    }
+
+    @Test
+    fun `a thumb that keeps going keeps taking the stick with it`() {
+        // The other half: this is not a one-shot. A player pushing towards the edge of the
+        // screen keeps steering, so the stick keeps following -- one full throw behind.
+        val h = 1080f
+        val full = TouchBoard.fullThrowOf(h)
+        var centre = 500f
+
+        for (throws in listOf(1.2f, 1.5f, 2.5f, 4f)) {
+            val moved = TouchBoard.reanchor(centre, 500f, 500f + full * throws, 500f, h)
+            assertNotNull("a thumb at $throws full throws moves the stick", moved)
+            centre = moved!![0]
+            assertEquals(
+                "the centre stays one full throw behind a thumb at $throws",
+                500f + full * throws - full,
+                centre,
+                0.5f
+            )
+        }
+    }
+
+    @Test
+    fun `the stick reaches full speed before it moves anywhere`() {
+        // The two numbers have to agree. If re-anchoring used a larger distance than
+        // vectorOf(), the stick would move while the player was still below top speed, and
+        // every re-anchor would quietly cap the ship below its real maximum.
+        val h = 1080f
+        val full = TouchBoard.fullThrowOf(h)
+        assertEquals("full throw is the same distance in both", 1.0f, TouchBoard.vectorOf(0f, 0f, full, 0f, h)[2], 0.0001f)
+        assertEquals("and not before it", 0.9f, TouchBoard.vectorOf(0f, 0f, full * 0.9f, 0f, h)[2], 0.01f)
+    }
+
+    @Test
+    fun `the buttons land in the same place whatever the game draws behind them`() {
+        // TH06 and TH07 put the same board on screens with different picture sizes, because
+        // the two engines letterbox differently. The buttons must not care: they are placed
+        // from the board's own rectangle and nothing else, so a fraction of the height is
+        // the same point on both. Anything engine-specific in here -- an inset, an offset,
+        // a "safe area" the other game does not have -- would show up as this test failing.
+        //
+        // What the activities must agree on is the rectangle itself, and that is the part
+        // that was wrong: TH07 never requested fullscreen, so with the system bars showing
+        // its board was laid out inside a shorter area and the same fractions put the
+        // buttons higher than TH06's.
+        val w = 2412f
+        val h = 1080f
+
+        // Placement is proportional to the board, so the same board on a different device
+        // puts the buttons in the same relative place. Checked at the corners of the
+        // cluster, which is where an additive inset would show.
+        for (control in TouchBoard.controls) {
+            val r = TouchBoard.rect(control, w, h, TouchBoard.Handedness.LEFT)
+            val scaled = TouchBoard.rect(control, w * 2f, h * 2f, TouchBoard.Handedness.LEFT)
+            assertEquals(
+                "${control.name} scales with the board",
+                (r[1] / h).toDouble(),
+                (scaled[1] / (h * 2f)).toDouble(),
+                0.0001
+            )
+        }
+    }
+
 }

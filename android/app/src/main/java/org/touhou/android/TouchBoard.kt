@@ -279,7 +279,7 @@ internal object TouchBoard {
         val centre = minOf(height * CENTRE_DEAD_ZONE_DP / 360f, height * FULL_THROW_FRACTION * 0.5f)
         if (distance <= centre) return floatArrayOf(0f, 0f, 0f)
 
-        val fullThrow = maxOf(height * FULL_THROW_FRACTION, centre * 2f)
+        val fullThrow = fullThrowOf(height)
         val magnitude = minOf(distance / fullThrow, 1f)
         return floatArrayOf(dx / distance * magnitude, dy / distance * magnitude, magnitude)
     }
@@ -404,7 +404,63 @@ internal object TouchBoard {
         directionOf(originX, originY, x, y, screenWidth).keys
 
     /** A finger currently steering, and where it touched down. */
+    /**
+     * The finger steering, and the point its vector is measured from.
+     *
+     * Not a fixed point. See [reanchor].
+     */
     internal class Stick(val pointerId: Int, val originX: Float, val originY: Float)
+
+    /**
+     * Where the stick should be measured from, given where the thumb is now.
+     *
+     * A stick pinned to where the thumb landed has a hard limit on how far it can throw,
+     * and on a phone that limit is reached constantly: a thumb dragged to the edge of the
+     * screen is still only half a screen from where it started, so it never reaches full
+     * speed, and reversing means dragging all the way back across the point it started
+     * on before the ship turns around.
+     *
+     * So when the thumb runs past full throw, the stick moves to the point exactly at full
+     * throw towards it. The direction is unchanged and the speed stays at maximum -- the
+     * new distance is exactly one full throw -- but the thumb is no longer pinned: pulling
+     * back towards the old centre now reverses at once, and a thumb near the screen edge
+     * has room to keep going.
+     *
+     * Returns null when the stick should stay put, which is the common case: the thumb has
+     * to be *beyond* full throw, not merely at it. That test is also what makes the move
+     * idempotent -- afterwards the thumb is exactly one full throw from the new centre, so
+     * asking again with the thumb where it is changes nothing. A caller that ignores an
+     * unchanged result cannot ratchet the stick across the screen.
+     */
+    internal fun reanchor(
+        originX: Float,
+        originY: Float,
+        x: Float,
+        y: Float,
+        height: Float,
+    ): FloatArray? {
+        val dx = x - originX
+        val dy = y - originY
+        val distance = kotlin.math.sqrt(dx * dx + dy * dy)
+        val fullThrow = fullThrowOf(height)
+        if (distance <= fullThrow) return null
+        return floatArrayOf(
+            x - dx / distance * fullThrow,
+            y - dy / distance * fullThrow,
+        )
+    }
+
+    /**
+     * How far the thumb travels to reach full speed.
+     *
+     * Shared with [vectorOf], because the two have to agree: if this were larger than the
+     * distance [vectorOf] treats as full speed, the stick would re-anchor before the player
+     * reached top speed and every drag would be slower than the last.
+     */
+    internal fun fullThrowOf(height: Float): Float {
+        val centre = minOf(height * CENTRE_DEAD_ZONE_DP / 360f, height * FULL_THROW_FRACTION * 0.5f)
+        return maxOf(height * FULL_THROW_FRACTION, centre * 2f)
+    }
 
     /**
      * Which finger is where, for one board.
@@ -432,6 +488,13 @@ internal object TouchBoard {
             // Only a finger that finds the joystick empty can claim it.
             if (stick == null && steersAt(x, y, width, height, handedness, byPointer[pointerId].orEmpty().toSet())) {
                 stick = Stick(pointerId, x, y)
+            } else if (stick?.pointerId == pointerId) {
+                // A thumb dragged past full throw takes the stick with it, so the player
+                // can reverse without crossing back over where they first pressed.
+                val moved = reanchor(stick!!.originX, stick!!.originY, x, y, height)
+                if (moved != null) {
+                    stick = Stick(pointerId, moved[0], moved[1])
+                }
             }
 
             // A finger that owns the joystick is not on a button, even where one is:

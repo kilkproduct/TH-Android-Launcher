@@ -116,20 +116,6 @@ internal abstract class TouchBoardView(
         typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
     }
 
-    /** The joystick's own feedback: where the thumb landed, and how far it has moved. */
-    private val stickRing = Paint().apply {
-        isAntiAlias = true
-        color = Color.argb(0x40, 0xFF, 0xFF, 0xFF)
-        style = Paint.Style.STROKE
-        strokeWidth = 2f
-    }
-
-    private val stickKnob = Paint().apply {
-        isAntiAlias = true
-        color = Color.argb(0x60, 0xFF, 0xFF, 0xFF)
-        style = Paint.Style.FILL
-    }
-
     init {
         // The board must still receive touches when it is on top of SDL's surface,
         // and it must not take focus from it: SDL's surface owns the keyboard and the
@@ -146,7 +132,6 @@ internal abstract class TouchBoardView(
         if (boardWidth <= 0f || boardHeight <= 0f) return
 
         val held = presses.held()
-        drawStick(canvas, boardHeight)
 
         val round = RectF()
         for (control in TouchBoard.controls) {
@@ -182,15 +167,6 @@ internal abstract class TouchBoardView(
             label.textSize = (radius * 0.9f).coerceIn(18f, 64f)
             canvas.drawText(control.label, cx, cy + label.textSize * 0.36f, label)
         }
-    }
-
-    private fun drawStick(canvas: Canvas, boardHeight: Float) {
-        val stick = presses.steering() ?: return
-        // Scaled off the height like everything else, so the ring is the same size in
-        // fingers on every screen.
-        val reach = boardHeight * 0.10f
-        canvas.drawCircle(stick.originX, stick.originY, reach, stickRing)
-        canvas.drawCircle(stick.originX, stick.originY, reach * 0.28f, stickKnob)
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {

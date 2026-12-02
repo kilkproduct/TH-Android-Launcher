@@ -31,6 +31,7 @@ public final class Th07GameActivity extends SDLActivity {
         FontStore.INSTANCE.installInto("th07", getFilesDir());
         BundledFont.INSTANCE.installInto("th07", BundledFont.TH07_NAME, getAssets(), getFilesDir());
         super.onCreate(state);
+        goFullscreen();
         attachTouchBoard();
         audioManager = (AudioManager) getSystemService(AUDIO_SERVICE);
         AudioAttributes attributes = new AudioAttributes.Builder()
@@ -43,6 +44,27 @@ public final class Th07GameActivity extends SDLActivity {
                 .setWillPauseWhenDucked(true)
                 .setOnAudioFocusChangeListener(audioFocusListener)
                 .build();
+    }
+
+    /**
+     * Gives the game the whole screen, and with it the whole screen to put the
+     * controls on.
+     *
+     * TH06 has always done this and TH07 never did, which made the two boards sit in
+     * different places: with the system bars showing, the board was laid out inside the
+     * area they left, so the same fractions of the height put the buttons higher on
+     * TH06 than on TH07. The engine wants the pixels for its letterboxed 4:3 picture too.
+     *
+     * Sent through SDL's own window-style message rather than by setting window flags
+     * directly, so SDL's bookkeeping stays right and it keeps re-hiding the bars when the
+     * system shows them again.
+     */
+    private void goFullscreen() {
+        try {
+            SDLActivity.setWindowStyle(true);
+        } catch (RuntimeException ignored) {
+            // Cosmetic: the board still works with the bars showing, just lower down.
+        }
     }
 
     /**

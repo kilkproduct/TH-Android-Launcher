@@ -21,6 +21,18 @@ a stick you have to find is a stick that gets you killed, so the whole screen st
 only the buttons do something else. The region around the buttons is a dead zone, so a
 thumb sliding onto a button is not also steering.
 
+Nothing is drawn for the stick — no ring, no knob. There is nothing to aim at: it starts
+wherever the thumb lands, so a picture of it would only add clutter on top of the game
+while telling the player nothing they did not just do. The buttons are drawn because they
+are the things that have to be found.
+
+**Both games place them identically.** The board fills the whole content view and is laid
+out from the board's own rectangle alone, so a fraction of the height is the same point in
+both games. What the two activities have to agree on is that rectangle: TH06 requested
+fullscreen and TH07 did not, so with the system bars showing, TH07's board was laid out
+inside a shorter area and the same fractions put its buttons higher up. TH07 now makes the
+same request.
+
 **The buttons start on the left.** `TouchPreferences.isLeftHanded` treats anything other
 than a stored `"right"` as left, so a player who has never opened the setting gets the
 left board. The setting still mirrors the cluster for anyone who wants the other side.
@@ -31,11 +43,23 @@ The engines move on eight button combinations, 45 degrees apart, and a stick mad
 presses inherits that: a thumb halfway between two of the eight is indistinguishable from
 a thumb on one of them. Both engines are given a real direction instead.
 
-`TouchBoard.vectorOf` turns a thumb's distance and bearing from where it landed into
-`[x, y, magnitude]`: x to the right, y down, magnitude the fraction of full speed from 0
-to 1. A centred thumb is all zeroes, which means "no direction" rather than "walk at speed
-zero". `TouchBoardView` sends it on every touch event, and again as a zero vector when the
-finger lifts.
+`TouchBoard.vectorOf` turns a thumb's distance and bearing into `[x, y, magnitude]`: x to
+the right, y down, magnitude the fraction of full speed from 0 to 1. A centred thumb is all
+zeroes, which means "no direction" rather than "walk at speed zero". `TouchBoardView` sends
+it on every touch event, and again as a zero vector when the finger lifts.
+
+The vector is measured from `TouchBoard.reanchor`, not from the point the thumb pressed.
+A stick pinned to its landing point cannot be thrown far enough on a phone: a thumb at the
+screen edge is still only half a screen from where it started, so it never reaches full
+speed, and reversing means dragging all the way back across that point before the ship
+turns around. So once the thumb is *beyond* full throw, the stick moves to the point
+exactly one full throw towards it. The heading is unchanged and the speed stays at maximum
+— the distance is still exactly one full throw — but the thumb is no longer pinned, so
+pulling back turns the ship at once and a thumb at the screen edge has somewhere to go.
+
+The move is idempotent, which matters because it runs on every touch event: afterwards the
+thumb is exactly one full throw from the new centre and the test is a strict `>`, so a
+resting thumb settles instead of ratcheting the stick across the screen.
 
 That vector travels two different ways, because the two engines are different:
 
