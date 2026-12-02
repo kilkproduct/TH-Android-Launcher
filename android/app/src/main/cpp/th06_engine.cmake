@@ -446,7 +446,18 @@ string(FIND "${TH06_WEBGL_PATCHED}" "th06_android_viewport_api.hpp" TH06_WEBGL_A
 if(TH06_WEBGL_API_INCLUDED EQUAL -1)
     message(FATAL_ERROR "Could not add the Android viewport header to WebGL.cpp")
 endif()
-set(TH06_WEBGL_COPY "${CMAKE_CURRENT_BINARY_DIR}/th06-webgl-android.cpp")
+# The patched copy goes into its own source directory, not the build root. WebGL.cpp
+# includes its neighbours as "WebGL.hpp", which resolves relative to the including
+# file, so a copy anywhere else fails to compile with 'WebGL.hpp' file not found.
+# Copying the tree keeps the pinned submodule pristine -- the reason every patch here
+# works on a copy -- while leaving every relative include exactly as upstream wrote it.
+set(TH06_GRAPHICS_COPY_DIR "${CMAKE_CURRENT_BINARY_DIR}/th06-graphics-android")
+file(MAKE_DIRECTORY "${TH06_GRAPHICS_COPY_DIR}")
+file(GLOB TH06_GRAPHICS_HEADERS "${TH06_ROOT}/src/graphics/*.hpp")
+foreach(_th06_graphics_header IN LISTS TH06_GRAPHICS_HEADERS)
+    file(COPY "${_th06_graphics_header}" DESTINATION "${TH06_GRAPHICS_COPY_DIR}")
+endforeach()
+set(TH06_WEBGL_COPY "${TH06_GRAPHICS_COPY_DIR}/WebGL.cpp")
 file(WRITE "${TH06_WEBGL_COPY}" "${TH06_WEBGL_PATCHED}")
 
 # ------------------------------------------------------------------- the engine
