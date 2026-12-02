@@ -168,40 +168,6 @@ string(REPLACE "${TH06_SOUND_INCLUDE_ANCHOR}" "${TH06_SOUND_INCLUDE_ANCHOR}
 set(TH06_SOUND_COPY "${CMAKE_CURRENT_BINARY_DIR}/th06-sound-player-android.cpp")
 file(WRITE "${TH06_SOUND_COPY}" "${TH06_SOUND_ANDROID}")
 
-# -------------------------------------------- Sound effects that were not loaded
-#
-# InitSoundBuffers() gives up at the first sound effect it cannot load. The 26
-# effects live in the IN archive as data/wav/*.wav, so when that lookup fails the
-# slot keeps `samples == NULL` but its `len` is whatever the failed load left
-# behind. PlaySoundByIdx() does not check, PlaySounds() marks the slot playing,
-# and the audio thread then dereferences the NULL pointer in MixAudio(): the
-# whole process dies, which looks exactly like "Play closes the app" — the same
-# symptom as a failed startup, at a different moment.
-#
-# Refuse to queue a slot with no samples instead. The engine already skips such a
-# slot when PlaySounds() sees it, so this only stops the queueing that made the
-# skip unreachable.
-set(TH06_SOUND_NULL_ANCHOR [=[        if (this->soundBuffers[sndBufIdx].samples == NULL)
-        {
-            continue;
-        }]=])
-string(FIND "${TH06_SOUND_ANDROID}" "${TH06_SOUND_NULL_ANCHOR}" TH06_SOUND_NULL_OFFSET)
-if(TH06_SOUND_NULL_OFFSET EQUAL -1)
-    message(FATAL_ERROR "Pinned TH06 SoundPlayer::PlaySounds changed; review the Android audio patch")
-endif()
-string(REPLACE "${TH06_SOUND_NULL_ANCHOR}"
-    "        if (this->soundBuffers[sndBufIdx].samples == NULL)
-        {
-            continue;
-        }
-        // Android: a slot the failed load left with no samples must not be marked
-        // playing, because MixAudio() dereferences samples without checking.
-        if (this->soundBuffers[sndBufIdx].len == 0 || this->soundBuffers[sndBufIdx].pos >= this->soundBuffers[sndBufIdx].len)
-        {
-            continue;
-        }"
-    TH06_SOUND_ANDROID "${TH06_SOUND_ANDROID}")
-
 # --------------------------------------------------- GameErrorContext::Fatal()
 # Fatal() is how every unrecoverable startup failure ends: a missing archive, no
 # usable GL context, the font failing to open. Upstream writes the message to
@@ -228,6 +194,79 @@ string(REPLACE "${TH06_ERROR_INCLUDE_ANCHOR}" "${TH06_ERROR_INCLUDE_ANCHOR}
 #include \"th06_android_storage_extra.hpp\"" TH06_ERROR_ANDROID "${TH06_ERROR_ANDROID}")
 set(TH06_ERROR_COPY "${CMAKE_CURRENT_BINARY_DIR}/th06-game-error-context-android.cpp")
 file(WRITE "${TH06_ERROR_COPY}" "${TH06_ERROR_ANDROID}")
+
+# ------------------------------------- MainMenu failures must not look like a quit
+# MainMenu reports the two failures a player hits while navigating -- the select
+# screen failing to load after Play, and the replay menu failing -- by logging and
+# then setting SUPERVISOR_STATE_EXITSUCCESS. main() treats that as a normal exit,
+# so on Android the activity closes with the same nothing-on-screen as a quit, and
+# the Log() patch above cannot help: the message is already recorded before the
+# state is set, but only a Fatal is. Mark the decision itself so the launcher has
+# a reason to show.
+#
+# This is a targeted edit rather than a blanket one: only the two sites that turn
+# a failure into a clean exit are touched, and the upstream sources stay pinned.
+set(TH06_MENU_SOURCE "${TH06_ROOT}/src/MainMenu.cpp")
+file(READ "${TH06_MENU_SOURCE}" TH06_MENU_TEXT)
+set(TH06_MENU_SELECT_ANCHOR [=[                g_GameErrorContext.Log(TH_ERR_MAINMENU_LOAD_SELECT_SCREEN_FAILED);
+                g_Supervisor.curState = SUPERVISOR_STATE_EXITSUCCESS;]=])
+string(FIND "${TH06_MENU_TEXT}" "${TH06_MENU_SELECT_ANCHOR}" TH06_MENU_SELECT_OFFSET)
+if(TH06_MENU_SELECT_OFFSET EQUAL -1)
+    message(FATAL_ERROR "Pinned TH06 MainMenu::LoadDiffCharSelect failure path changed; review the Android failure-report patch")
+endif()
+string(REPLACE "${TH06_MENU_SELECT_ANCHOR}"
+    "                g_GameErrorContext.Log(TH_ERR_MAINMENU_LOAD_SELECT_SCREEN_FAILED);
+                // Android: this exits cleanly, so say which screen failed.
+                g_GameErrorContext.Fatal(TH_ERR_MAINMENU_LOAD_SELECT_SCREEN_FAILED);
+                g_Supervisor.curState = SUPERVISOR_STATE_EXITSUCCESS;"
+    TH06_MENU_TEXT "${TH06_MENU_TEXT}")
+set(TH06_MENU_REPLAY_ANCHOR [=[                g_GameErrorContext.Log("japanese");
+                g_Supervisor.curState = SUPERVISOR_STATE_EXITSUCCESS;]=])
+string(FIND "${TH06_MENU_TEXT}" "${TH06_MENU_REPLAY_ANCHOR}" TH06_MENU_REPLAY_OFFSET)
+if(TH06_MENU_REPLAY_OFFSET EQUAL -1)
+    message(FATAL_ERROR "Pinned TH06 MainMenu replay failure path changed; review the Android failure-report patch")
+endif()
+string(REPLACE "${TH06_MENU_REPLAY_ANCHOR}"
+    "                g_GameErrorContext.Log(\"error : replay menu failed to load\\n\");
+                // Android: same clean exit as above, so record why.
+                g_GameErrorContext.Fatal(\"error : replay menu failed to load\");
+                g_Supervisor.curState = SUPERVISOR_STATE_EXITSUCCESS;"
+    TH06_MENU_TEXT "${TH06_MENU_TEXT}")
+set(TH06_MENU_COPY "${CMAKE_CURRENT_BINARY_DIR}/th06-main-menu-android.cpp")
+file(WRITE "${TH06_MENU_COPY}" "${TH06_MENU_TEXT}")
+
+# ------------------------------------------------- GameErrorContext::Log() errors
+# Not every failure is Fatal(). These paths log and then leave with
+# SUPERVISOR_STATE_EXITSUCCESS -- a clean exit, so nothing tells the player who
+# pressed Play that anything went wrong: the activity closes exactly as a normal
+# quit does. MainMenu::LoadDiffCharSelect() failing is the one a player reaches
+# without doing anything unusual: that is the screen Play leads to, and it needs
+# data/select*.anm and data/title/select00.jpg.
+#
+# Record those messages so the launcher can show them. Only messages the engine
+# itself marks as errors are taken: Log() also carries routine notes such as
+# "config not found, using defaults", which are not failures and would make a
+# healthy launch look broken.
+set(TH06_LOG_ANCHOR [=[    va_end(args);
+
+    return fmt;
+}]=])
+string(FIND "${TH06_ERROR_ANDROID}" "${TH06_LOG_ANCHOR}" TH06_LOG_OFFSET)
+if(TH06_LOG_OFFSET EQUAL -1)
+    message(FATAL_ERROR "Pinned TH06 GameErrorContext::Log changed; review the Android failure-report patch")
+endif()
+string(REPLACE "${TH06_LOG_ANCHOR}"
+    "    va_end(args);
+
+    // Android: keep the first error the engine logs, for the launcher.
+    if (std::strncmp(tmpBuffer, \"error\", 5) == 0)
+    {
+        th06_android_record_fatal(tmpBuffer);
+    }
+
+    return fmt;
+}"
+    TH06_ERROR_ANDROID "${TH06_ERROR_ANDROID}")
 
 # ------------------------------------------------------------------- Embeds.hpp
 # premake5 embeds the fixed-function shaders; Android builds do not run premake,
@@ -267,7 +306,8 @@ set(TH06_SOURCES
     "${TH06_ROOT}/src/GameWindow.cpp"
     "${TH06_ROOT}/src/Gui.cpp"
     "${TH06_ROOT}/src/ItemManager.cpp"
-    "${TH06_ROOT}/src/MainMenu.cpp"
+    # Patched copy: reports its two clean-exit failures to the launcher.
+    "${TH06_MENU_COPY}"
     "${TH06_ROOT}/src/MidiOutput.cpp"
     "${TH06_ROOT}/src/MusicRoom.cpp"
     "${TH06_ROOT}/src/Player.cpp"
