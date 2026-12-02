@@ -56,7 +56,7 @@ internal object FolderImport {
      * [unreadableReason] once the copies exist.
      */
     fun plan(gameId: String, names: List<String>): Result =
-        plan(gameId, names.map { name -> Candidate(name, ".") })
+        planForFolder(gameId, names.map { name -> Candidate(name, ".") })
 
     /**
      * Builds the copy plan from every file the folder offers, including those in
@@ -67,7 +67,7 @@ internal object FolderImport {
      * copy rather than the one the engine opens. Music is looked for in both,
      * because real installs put it in either place.
      */
-    fun plan(gameId: String, candidates: List<Candidate>): Result {
+    fun planForFolder(gameId: String, candidates: List<Candidate>): Result {
         val names = candidates.filter { it.directory == "." }.map { it.name }
         val base = when (gameId) {
             "th06" -> th06Plan(names)

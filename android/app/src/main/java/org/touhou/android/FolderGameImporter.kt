@@ -59,7 +59,7 @@ internal class FolderGameImporter(private val resolver: ContentResolver) {
             return Outcome.Rejected("That folder is empty or cannot be read. Pick the folder with your game files.")
         }
         val candidates = documents.map { FolderImport.Candidate(it.name, it.directory) }
-        val plan = when (val result = FolderImport.plan(gameId, candidates)) {
+        val plan = when (val result = FolderImport.planForFolder(gameId, candidates)) {
             is FolderImport.Result.Rejection -> return Outcome.Rejected(result.reason)
             is FolderImport.Result.Ready -> result.plan
         }

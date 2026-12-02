@@ -111,7 +111,7 @@ class FolderImportTest {
             FolderImport.Candidate("th06_02.wav", "BGM"),
             FolderImport.Candidate("th06_02.pos", "BGM")
         )
-        val music = ready(FolderImport.plan("th06", candidates)).plan
+        val music = ready(FolderImport.planForFolder("th06", candidates)).plan
             .filter { it.role == ImportSteps.STEP_MUSIC }
         assertEquals(4, music.size)
         assertTrue(music.all { it.directory == "BGM" })
@@ -125,7 +125,7 @@ class FolderImportTest {
         // The result must not depend on which folder the picker listed first.
         val candidates = th06Folder.map { FolderImport.Candidate(it, ".") } +
             listOf(FolderImport.Candidate("th06_01.wav", "BGM"))
-        val music = ready(FolderImport.plan("th06", candidates)).plan
+        val music = ready(FolderImport.planForFolder("th06", candidates)).plan
             .single { it.sourceName == "th06_01.wav" }
         assertEquals(".", music.directory)
     }
@@ -138,7 +138,7 @@ class FolderImportTest {
         val names = th06Folder - "紅魔郷TL.DAT"
         val candidates = names.map { FolderImport.Candidate(it) } +
             listOf(FolderImport.Candidate("紅魔郷TL.DAT", "BGM"))
-        assertTrue(FolderImport.plan("th06", candidates) is FolderImport.Result.Rejection)
+        assertTrue(FolderImport.planForFolder("th06", candidates) is FolderImport.Result.Rejection)
     }
 
     @Test
@@ -181,7 +181,7 @@ class FolderImportTest {
             FolderImport.Candidate("thbgm.dat"),
             FolderImport.Candidate("thbgm.fmt", "bgm")
         )
-        val plan = ready(FolderImport.plan("th07", candidates)).plan
+        val plan = ready(FolderImport.planForFolder("th07", candidates)).plan
         assertEquals(listOf("game", "font", "music", "music"), plan.map { it.role })
         assertEquals("bgm", plan.single { it.sourceName == "thbgm.fmt" }.directory)
     }
