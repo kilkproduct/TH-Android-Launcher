@@ -125,6 +125,8 @@ internal class TouchBoardView(
                 )
                 continue
             }
+            // Inscribed circle, matching [TouchBoard.rect]: a tall cell gives a big
+            // circle, but never one that spills into its neighbour.
             val radius = minOf(r[2] - r[0], r[3] - r[1]) / 2f
             val cx = (r[0] + r[2]) / 2f
             val cy = (r[1] + r[3]) / 2f
@@ -158,12 +160,13 @@ internal class TouchBoardView(
 
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
-                update(event, boardWidth, boardHeight, latchAutoShoot = true)
+                latchAutoShoot(event)
+                update(event, boardWidth, boardHeight)
             }
             MotionEvent.ACTION_MOVE -> {
                 // Every finger is re-resolved, not just the one that moved: a finger
                 // slides from one button to another and both must be updated.
-                update(event, boardWidth, boardHeight, latchAutoShoot = false)
+                update(event, boardWidth, boardHeight)
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP, MotionEvent.ACTION_CANCEL -> {
                 // Cancel releases every pointer: Android sends it when a system
@@ -198,29 +201,36 @@ internal class TouchBoardView(
     }
 
     /**
+     * Turns auto shoot over when a press lands on A.
+     *
+     * Only on the way down, and only on the pointer this event is about: a latch that
+     * also ran on ACTION_MOVE would flip on and off while a thumb rested there, and one
+     * that ran for every pointer would flip once per finger on the screen.
+     */
+    private fun latchAutoShoot(event: MotionEvent) {
+        val index = event.actionIndex.coerceIn(0, event.pointerCount - 1)
+        if (TouchBoard.hitTest(
+                TouchBoard.control("AUTO"),
+                event.getX(index),
+                event.getY(index),
+                width.toFloat(),
+                height.toFloat(),
+                handedness
+            )
+        ) {
+            autoShoot.toggle()
+        }
+    }
+
+    /**
      * Re-resolves every finger on the board.
      *
      * All pointers, not just the one in the action: on ACTION_POINTER_DOWN the new
      * finger arrives while the existing ones stay where they are, and their buttons
      * must stay held.
      */
-    private fun update(event: MotionEvent, boardWidth: Float, boardHeight: Float, latchAutoShoot: Boolean) {
+    private fun update(event: MotionEvent, boardWidth: Float, boardHeight: Float) {
         if (event.pointerCount == 0) return
-        val index = event.actionIndex.coerceIn(0, event.pointerCount - 1)
-        // A tap on A latches auto shoot on the way down, once, before the wanted set
-        // is computed: it is a toggle, not a held key.
-        if (latchAutoShoot && TouchBoard.hitTest(
-                TouchBoard.control("AUTO"),
-                event.getX(index),
-                event.getY(index),
-                boardWidth,
-                boardHeight,
-                handedness
-            )
-        ) {
-            autoShoot.toggle()
-        }
-
         for (i in 0 until event.pointerCount) {
             val id = event.getPointerId(i)
             val x = event.getX(i)

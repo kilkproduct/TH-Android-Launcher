@@ -318,7 +318,7 @@ internal object TouchBoard {
             handedness: Handedness,
         ): List<Control> {
             // Only a finger that finds the joystick empty can claim it.
-            if (stick == null && steersAt(x, y, width, height, handedness, byPointer[pointerId].orEmpty())) {
+            if (stick == null && steersAt(x, y, width, height, handedness, byPointer[pointerId].orEmpty().toSet())) {
                 stick = Stick(pointerId, x, y)
             }
 
