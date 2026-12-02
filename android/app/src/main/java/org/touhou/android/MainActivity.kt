@@ -3,6 +3,7 @@ package org.touhou.android
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.provider.OpenableColumns
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -94,9 +95,15 @@ class MainActivity : ComponentActivity() {
     private var importingGame by mutableStateOf<String?>(null)
     /** Set while a folder pick is outstanding. */
     private lateinit var folderPicker: ActivityResultLauncher<Uri?>
+    /** Set while a font pick is outstanding; holds the title it is for. */
+    private var pendingFontGame: String? = null
+    private lateinit var fontPicker: ActivityResultLauncher<Array<String>>
 
     private var th06Installed by mutableStateOf(false)
     private var th07Installed by mutableStateOf(false)
+    /** Whether the font each engine draws its text with is in place. */
+    private var th06FontInstalled by mutableStateOf(false)
+    private var th07FontInstalled by mutableStateOf(false)
     /** Set while a translation is being downloaded and written. */
     private var translatingGame by mutableStateOf<String?>(null)
     private var announcement by mutableStateOf(STARTER_ANNOUNCEMENT)
@@ -118,6 +125,16 @@ class MainActivity : ComponentActivity() {
             }
             importFolder(tree)
         }
+        // The font is one file which both engines open by name, so it is picked
+        // with the same file picker rather than by importing a game folder again.
+        // No MIME filter: Android reports .ttc as often nothing at all as it does
+        // font/*, and a filter would hide the very file being asked for.
+        fontPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            val game = pendingFontGame
+            pendingFontGame = null
+            if (uri == null || game == null) return@registerForActivityResult
+            installFont(uri, game)
+        }
         val preferences = getSharedPreferences(PREFERENCES, MODE_PRIVATE)
         darkTheme = preferences.getBoolean(DARK_THEME, true)
         listener = WeakReference(this)
@@ -127,6 +144,8 @@ class MainActivity : ComponentActivity() {
                 TouhouApp(
                     th06Installed = th06Installed,
                     th07Installed = th07Installed,
+                    th06FontInstalled = th06FontInstalled,
+                    th07FontInstalled = th07FontInstalled,
                     importingGame = importingGame,
                     translatingGame = translatingGame,
                     announcement = announcement,
@@ -137,7 +156,8 @@ class MainActivity : ComponentActivity() {
                     },
                     onImport = ::requestImport,
                     onPlay = ::launchGame,
-                    onTranslate = ::installTranslation
+                    onTranslate = ::installTranslation,
+                    onInstallFont = ::requestFont
                 )
             }
         }
@@ -146,6 +166,19 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         showLaunchFailure(intent)
+    }
+
+    /**
+     * Shows a note left by a native crash, then clears it.
+     *
+     * Runs before the installed-state refresh so a crash on the way into a game
+     * still leaves the card describing what is on disk, not what the failed
+     * launch tried to do.
+     */
+    private fun reportCrashNote() {
+        val root = File(filesDir, TH06_SAVE_DIRECTORY)
+        val note = LaunchCrashNote.consume(root) ?: return
+        announcement = LaunchCrashNote.describe(note)
     }
 
     /**
@@ -169,6 +202,10 @@ class MainActivity : ComponentActivity() {
         listener = WeakReference(this)
         if (activeImport == null) importingGame = null
         showLaunchFailure(intent)
+        // A crash is reported before the activity's onDestroy can run, so it
+        // arrives as a note on disk rather than as an intent extra. This is the
+        // only path by which "Play closed the app" reaches the screen.
+        reportCrashNote()
         refreshGameStates()
     }
 
@@ -180,6 +217,59 @@ class MainActivity : ComponentActivity() {
     private fun launchGame(gameId: String) {
         val target = if (gameId == "th06") Th06GameActivity::class.java else Th07GameActivity::class.java
         startActivity(Intent(this, target))
+    }
+
+    /**
+     * Asks for the font file, for one title.
+     *
+     * TH06 and TH07 both open `msgothic.ttc` by name from their own game
+     * directory, and Windows keeps it in `C:\Windows\Fonts` rather than beside
+     * the game — so the folder import usually cannot supply it. This copies the
+     * chosen file in, so a title whose data is already imported does not have to
+     * be imported again to get a font.
+     */
+    private fun requestFont(gameId: String) {
+        if (importingGame != null) return
+        pendingFontGame = gameId
+        announcement = "Select ${FontInstallRules.FILE_NAME} (in C:\\Windows\\Fonts on Windows)."
+        fontPicker.launch(arrayOf("*/*"))
+    }
+
+    private fun installFont(uri: Uri, gameId: String) {
+        importingGame = gameId
+        announcement = "Installing the font for ${titleName(gameId)}…"
+        importJob = worker.submit {
+            try {
+                // Only a title that already has game data: a font in an empty
+                // directory would leave the launcher claiming more than is there.
+                val targets = listOf(gameId).filter { GameRegistry(this).isImported(it) }
+                val displayName = runCatching {
+                    contentResolver
+                        .query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                        ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
+                }.getOrNull()
+                val outcome = FontInstaller(contentResolver).install(uri, displayName, targets, filesDir)
+                publish {
+                    announcement = when (outcome) {
+                        is FontInstaller.Outcome.Installed -> outcome.notice
+                        is FontInstaller.Outcome.Rejected -> outcome.reason
+                    }
+                    refreshGameStates()
+                }
+            } catch (failure: Exception) {
+                publish {
+                    announcement = "Could not install the font. " +
+                        (failure.message ?: failure.javaClass.simpleName)
+                    refreshGameStates()
+                }
+            } finally {
+                importJob = null
+                publish {
+                    importingGame = null
+                    refreshGameStates()
+                }
+            }
+        }
     }
 
     /**
@@ -322,6 +412,10 @@ class MainActivity : ComponentActivity() {
         val registry = GameRegistry(this)
         th06Installed = registry.isImported("th06")
         th07Installed = registry.isImported("th07")
+        // Reported separately from "installed": the font is what makes a launch
+        // that would otherwise stop at startup succeed, so it gets its own state.
+        th06FontInstalled = registry.hasFont("th06")
+        th07FontInstalled = registry.hasFont("th07")
     }
 
     override fun onDestroy() {
@@ -341,6 +435,11 @@ class MainActivity : ComponentActivity() {
         // already compiles to a static field, so @JvmField cannot be added to it.
         const val EXTRA_LAUNCH_FAILURE_TITLE = "launch_failure_title"
         const val EXTRA_LAUNCH_FAILURE_REASON = "launch_failure_reason"
+        /**
+         * Save directory, relative to filesDir. Shared with the game activity so
+         * the crash note is looked for where the engine writes it.
+         */
+        const val TH06_SAVE_DIRECTORY = "saves/th06"
         const val EXTRA_LAUNCH_FAILURE_LOG = "launch_failure_log"
 
         private const val STARTER_ANNOUNCEMENT =
@@ -436,6 +535,8 @@ private fun TouhouTheme(darkTheme: Boolean, content: @Composable () -> Unit) {
 private fun TouhouApp(
     th06Installed: Boolean,
     th07Installed: Boolean,
+    th06FontInstalled: Boolean,
+    th07FontInstalled: Boolean,
     importingGame: String?,
     translatingGame: String?,
     announcement: String,
@@ -443,7 +544,8 @@ private fun TouhouApp(
     onDarkThemeChanged: (Boolean) -> Unit,
     onImport: (String) -> Unit,
     onPlay: (String) -> Unit,
-    onTranslate: (String) -> Unit
+    onTranslate: (String) -> Unit,
+    onInstallFont: (String) -> Unit
 ) {
     var destinationName by rememberSaveable { mutableStateOf(Destination.Home.name) }
     var selectedGame by rememberSaveable { mutableStateOf<String?>(null) }
@@ -541,12 +643,14 @@ private fun TouhouApp(
                     TitlePage(
                         gameId = game,
                         installed = if (game == "th06") th06Installed else th07Installed,
+                        fontInstalled = if (game == "th06") th06FontInstalled else th07FontInstalled,
                         isImporting = importingGame == game,
                         isTranslating = translatingGame == game,
                         statusOverride = if (importingGame == null && translatingGame == null) announcement else null,
                         onImport = onImport,
                         onPlay = onPlay,
-                        onTranslate = onTranslate
+                        onTranslate = onTranslate,
+                        onInstallFont = onInstallFont
                     )
                 } else when (destination) {
                     Destination.Home -> TitleRow(th06Installed, th07Installed, onOpenGame = { selectedGame = it })
@@ -636,12 +740,14 @@ private fun PosterTile(
 private fun TitlePage(
     gameId: String,
     installed: Boolean,
+    fontInstalled: Boolean,
     isImporting: Boolean,
     isTranslating: Boolean,
     statusOverride: String?,
     onImport: (String) -> Unit,
     onPlay: (String) -> Unit,
-    onTranslate: (String) -> Unit
+    onTranslate: (String) -> Unit,
+    onInstallFont: (String) -> Unit
 ) {
     Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
         Box(
@@ -697,6 +803,27 @@ private fun TitlePage(
                 else Modifier.fillMaxWidth().height(44.dp)
             ) {
                 Text(if (installed) "Choose the folder again" else "Select game folder")
+            }
+        }
+
+        // Both engines draw their text with msgothic.ttc, which Windows keeps in
+        // its own font folder rather than beside the game, so a correctly
+        // imported game can still stop at startup for want of it. Offered as its
+        // own control so the game folder does not have to be found again just to
+        // add one file. Shown only once there is a game to install it into.
+        if (installed) {
+            OutlinedButton(
+                onClick = { onInstallFont(gameId) },
+                enabled = !isImporting && !isTranslating,
+                shape = ButtonShape,
+                modifier = Modifier.fillMaxWidth().height(44.dp)
+            ) {
+                Text(
+                    when {
+                        fontInstalled -> "Replace the font"
+                        else -> "Install the font (msgothic.ttc)"
+                    }
+                )
             }
         }
 

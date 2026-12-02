@@ -17,6 +17,9 @@ internal object FolderImport {
     /** Role key for the optional saved score file. */
     private const val SCORE_ROLE = "score"
 
+    /** One file the folder offers, and which of its folders it came from. */
+    data class Candidate(val name: String, val directory: String = ".")
+
     /** One file the importer will copy, and where it goes. */
     data class Plan(
         /** Role key: TH06 CM/ED/IN/MD/ST/TL, or `game`/`font`/`music`/`score`. */
@@ -30,7 +33,13 @@ internal object FolderImport {
          * folder is usable; the rest are taken when the folder happens to have
          * them.
          */
-        val required: Boolean = true
+        val required: Boolean = true,
+        /**
+         * Folder it came from, relative to the chosen folder ("." for the folder
+         * itself, "BGM" for its music folder). Part of the identity of a file:
+         * `thbgm.dat` and `BGM/thbgm.dat` are different candidates.
+         */
+        val directory: String = "."
     )
 
     /** Outcome of inspecting a folder: what to copy, or why it cannot be used. */
@@ -47,11 +56,51 @@ internal object FolderImport {
      * [unreadableReason] once the copies exist.
      */
     fun plan(gameId: String, names: List<String>): Result =
-        when (gameId) {
+        plan(gameId, names.map { name -> Candidate(name, ".") })
+
+    /**
+     * Builds the copy plan from every file the folder offers, including files
+     * found in its music folder.
+     *
+     * Archives and the font are only looked for at the top level: that is where
+     * an install keeps them, and a copy of an archive inside `BGM` would be a
+     * stray file rather than the archive the engine loads. Music is looked for
+     * everywhere, which is the whole point of [Candidate].
+     */
+    fun plan(gameId: String, candidates: List<Candidate>): Result {
+        val topLevel = candidates.filter { it.directory == "." }
+        val names = topLevel.map { it.name }
+        val result = when (gameId) {
             "th06" -> th06Plan(names)
             "th07" -> th07Plan(names)
-            else -> Result.Rejection("$gameId is not an importable title.")
+            else -> return Result.Rejection("$gameId is not an importable title.")
         }
+        if (result !is Result.Ready) return result
+
+        val music = musicFor(gameId, candidates)
+        // Drop whatever placeholder the name-only plan had, then add the music
+        // actually found, wherever it was.
+        val withoutMusic = result.plan.filter { it.role != ImportSteps.STEP_MUSIC }
+        return Result.Ready(withoutMusic + listOfNotNull(music))
+    }
+
+    /**
+     * The music file to copy, preferring the top level over a subfolder.
+     *
+     * A folder that has both `thbgm.dat` and `BGM/thbgm.dat` is ambiguous only in
+     * principle: the engine reads the archive by that name from the game
+     * directory, so either copy is the same file. The top level wins so the
+     * result is deterministic.
+     */
+    private fun musicFor(gameId: String, candidates: List<Candidate>): Plan? {
+        val matches = candidates.filter { candidate ->
+            if (gameId == "th06") Th06ImportRules.isMusicArchive(candidate.name)
+            else Th07ImportRules.isMusicFile(candidate.name)
+        }
+        val chosen = matches.sortedWith(compareBy({ it.directory != "." }, { it.name })).firstOrNull()
+            ?: return null
+        return Plan(ImportSteps.STEP_MUSIC, chosen.name, chosen.name, required = false, directory = chosen.directory)
+    }
 
     /**
      * Why a planned set of copies cannot work, given which of them could not be
@@ -83,9 +132,7 @@ internal object FolderImport {
             )
 
         val plan = resolved.map { name -> Plan(Th06ImportRules.roleOf(name).orEmpty(), name, name) }
-        return Result.Ready(
-            plan + optionalFont(names) + optionalMusic(names, Th06ImportRules::isMusicArchive) + scoreFile(names)
-        )
+        return Result.Ready(plan + optionalFont(names) + scoreFile(names))
     }
 
     /**
@@ -129,17 +176,22 @@ internal object FolderImport {
                 "This folder has no ${Th07ImportRules.fontFile}, the MS Gothic font the engine needs for " +
                     "its menu text. It is in your Windows fonts folder; copy it next to th07.dat and retry."
             )
-        val plan = mutableListOf(Plan("game", game, game), Plan(ImportSteps.STEP_FONT, font, font))
-        return Result.Ready(plan + optionalMusic(names, Th07ImportRules::isMusicFile))
+        return Result.Ready(listOf(Plan("game", game, game), Plan(ImportSteps.STEP_FONT, font, font)))
     }
 
-    /**
-     * The music file, when the folder has one. Music is optional: the engine runs
-     * silently without it, so its absence is never a rejection. Sorted so a folder
-     * with two spellings of the same file still produces the same plan.
-     */
-    private fun optionalMusic(names: List<String>, matches: (String) -> Boolean): List<Plan> {
-        val music = names.sorted().firstOrNull(matches) ?: return emptyList()
-        return listOf(Plan(ImportSteps.STEP_MUSIC, music, music, required = false))
+    /** Font files the engine can use, primary first. */
+    private val FONT_NAMES = listOf("msgothic.ttc", "NotoSansJP-Regular.ttf")
+
+    private fun th07Plan(names: List<String>): Result {
+        val game = names.firstOrNull { it.equals(Th07ImportRules.gameFile, ignoreCase = true) }
+            ?: return Result.Rejection(
+                "This folder has no ${Th07ImportRules.gameFile}. Pick the folder that contains your TH07 game files."
+            )
+        val font = names.firstOrNull { Th07ImportRules.isFontFile(it) }
+            ?: return Result.Rejection(
+                "This folder has no ${Th07ImportRules.fontFile}, the MS Gothic font the engine needs for " +
+                    "its menu text. It is in your Windows fonts folder; copy it next to th07.dat and retry."
+            )
+        return Result.Ready(listOf(Plan("game", game, game), Plan(ImportSteps.STEP_FONT, font, font)))
     }
 }

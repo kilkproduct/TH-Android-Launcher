@@ -96,6 +96,47 @@ class FolderImportTest {
     }
 
     @Test
+    fun `music is taken from the BGM subfolder when it is there`() {
+        // Real installs put the music in BGM/ next to the archives, and the
+        // engine plays bgm/th06.wav by that route. Refusing that layout would
+        // refuse a correct install.
+        val candidates = th06Folder.map { FolderImport.Candidate(it, ".") } +
+            listOf(
+                FolderImport.Candidate("thbgm.dat", "BGM"),
+                FolderImport.Candidate("th06.wav", "BGM")
+            )
+        val plan = ready(FolderImport.plan("th06", candidates)).plan
+        val music = plan.single { it.role == ImportSteps.STEP_MUSIC }
+        assertEquals("thbgm.dat", music.sourceName)
+        assertEquals("BGM", music.directory)
+        assertFalse(music.required)
+    }
+
+    @Test
+    fun `a top-level archive wins over one in the music folder`() {
+        // Both are the file the engine opens by name, so the result must not
+        // depend on which folder the picker happened to list first.
+        val candidates = listOf(
+            FolderImport.Candidate("thbgm.dat", "BGM"),
+            FolderImport.Candidate("thbgm.dat", ".")
+        ) + th06Folder.map { FolderImport.Candidate(it) }
+        val music = ready(FolderImport.plan("th06", candidates)).plan
+            .single { it.role == ImportSteps.STEP_MUSIC }
+        assertEquals(".", music.directory)
+    }
+
+    @Test
+    fun `archives in the music folder are not mistaken for the game`() {
+        // A stray archive copy inside BGM must not fill a role: the engine loads
+        // these from the game directory, and one picked up from a subfolder would
+        // make the import succeed while the launch failed.
+        val names = th06Folder - "紅魔郷TL.DAT"
+        val candidates = names.map { FolderImport.Candidate(it) } +
+            listOf(FolderImport.Candidate("紅魔郷TL.DAT", "BGM"))
+        assertTrue(FolderImport.plan("th06", candidates) is FolderImport.Result.Rejection)
+    }
+
+    @Test
     fun `a th06 font in the folder is taken but never required`() {
         // TH06 draws its text with MS Gothic, but Windows keeps it in the system
         // font folder, so requiring it here would refuse most real installs.

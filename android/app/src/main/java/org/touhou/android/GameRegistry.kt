@@ -26,4 +26,17 @@ internal class GameRegistry(context: Context) {
         }
         else -> false
     }
+
+    /**
+     * Whether the font a title draws its text with is present and non-empty.
+     *
+     * Both engines open `msgothic.ttc` by that exact name from their own game
+     * directory. Kept separate from [isImported] because TH06 counts as imported
+     * without it — its archives are what the import can supply — while a launch
+     * still needs it, which is why the launcher offers to install it.
+     */
+    fun hasFont(gameId: String): Boolean {
+        val font = File(File(root, gameId), FontInstallRules.FILE_NAME)
+        return font.isFile && font.length() > 0L
+    }
 }

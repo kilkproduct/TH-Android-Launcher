@@ -58,7 +58,12 @@ internal class FolderGameImporter(private val resolver: ContentResolver) {
         if (documents.isEmpty()) {
             return Outcome.Rejected("That folder is empty or cannot be read. Pick the folder with your game files.")
         }
-        val plan = when (val result = FolderImport.plan(gameId, documents.map { it.second })) {
+        val plan = when (
+            val result = FolderImport.plan(
+                gameId,
+                documents.map { FolderImport.Candidate(it.name, it.directory) }
+            )
+        ) {
             is FolderImport.Result.Rejection -> return Outcome.Rejected(result.reason)
             is FolderImport.Result.Ready -> result.plan
         }
@@ -67,17 +72,18 @@ internal class FolderGameImporter(private val resolver: ContentResolver) {
         if (!target.isDirectory && !target.mkdirs()) {
             throw IOException("Cannot create the private game directory")
         }
-        // By name: the plan names the file to take, and the folder may hold files
-        // the plan leaves alone.
-        val sourceByName = documents.associate { (uri, name) -> name to uri }
+        // By folder and name: the plan says which file to take, and the same name
+        // can exist both at the top level and in the music folder.
+        val sourceByLocation = documents.associateBy { entry -> entry.directory to entry.name }
         val existing = target.listFiles()?.filter { it.isFile }?.associateBy { it.name }.orEmpty()
 
         val staged = mutableListOf<Pair<File, File>>() // temp -> final
         val kept = mutableListOf<String>()
         try {
             for (step in plan) {
-                val uri = sourceByName[step.sourceName]
-                    ?: return discardAndReject(staged, "${step.sourceName} disappeared while it was being read.")
+                val location = if (step.directory == ".") step.sourceName else "${step.directory}/${step.sourceName}"
+                val uri = sourceByLocation[step.directory to step.sourceName]?.uri
+                    ?: return discardAndReject(staged, "$location disappeared while it was being read.")
                 val destination = File(target, step.targetName)
                 val offeredSize = sizeOf(uri)
                 val already = existing[step.targetName]
@@ -92,7 +98,7 @@ internal class FolderGameImporter(private val resolver: ContentResolver) {
                 // leaves nothing behind.
                 staged += temp to destination
                 val input = resolver.openInputStream(uri)
-                    ?: return discardAndReject(staged, "${step.sourceName} could not be opened.")
+                    ?: return discardAndReject(staged, "$location could not be opened.")
                 input.use { source -> temp.outputStream().use { output -> source.copyTo(output) } }
             }
         } catch (failure: Exception) {
@@ -120,22 +126,70 @@ internal class FolderGameImporter(private val resolver: ContentResolver) {
         val installed = kept + staged.map { it.second.name }
         return Outcome.Installed(
             names = installed.sorted(),
-            musicIncluded = plan.any { it.role == ImportSteps.STEP_MUSIC },
+            musicIncluded = installed.any { name ->
+                if (gameId == "th06") Th06ImportRules.isMusicArchive(name) else Th07ImportRules.isMusicFile(name)
+            },
             missingFont = gameId == "th06" && plan.none { it.role == ImportSteps.STEP_FONT }
         )
     }
 
+    /** One file the folder offers: where to read it, and what it is called. */
+    private data class Entry(
+        val uri: Uri,
+        val name: String,
+        /**
+         * Directory it came from, relative to the chosen folder ("." for the
+         * folder itself, "BGM" for its music folder). A file's role depends on
+         * this, because `bgm/th06.wav` is background music while `th06.wav` in
+         * the root is not.
+         */
+        val directory: String
+    )
+
     /**
-     * The files the chosen folder contains, as (uri, display name) pairs.
+     * The files the chosen folder offers, top level plus its music folder.
      *
-     * Only immediate children are considered: a TH06 install keeps its archives
-     * at the top level, and recursing would copy unrelated subfolders wholesale.
-     * Dot files and the app's own staging names are skipped.
+     * A TH06/TH07 install keeps the archives at the top level and puts the
+     * background music either beside them or in a `BGM`/`bgm` subfolder, where
+     * `bgm/th06.wav` is the track the engine plays by that route. Both layouts
+     * are read, because a folder that has the music in `BGM` is a correct
+     * install and refusing it would be wrong.
+     *
+     * Nothing else is descended into: recursing the whole tree would copy
+     * unrelated subfolders wholesale, and no other folder holds game data.
      */
-    private fun listFolder(treeUri: Uri): List<Pair<Uri, String>> {
-        val treeDocument = DocumentsContract.getTreeDocumentId(treeUri)
-        val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, treeDocument)
-        val documents = mutableListOf<Pair<Uri, String>>()
+    private fun listFolder(treeUri: Uri): List<Entry> {
+        val rootId = DocumentsContract.getTreeDocumentId(treeUri)
+        val (rootFiles, rootDirectories) = listChildren(treeUri, rootId, ".")
+        val entries = rootFiles.toMutableList()
+        // Only the music folder is entered; everything else is left alone.
+        for (directory in rootDirectories) {
+            if (!isMusicDirectory(directory.name)) continue
+            val docId = DocumentsContract.getDocumentId(directory.uri)
+            entries += listChildren(treeUri, docId, directory.name).first
+        }
+        return entries
+    }
+
+    /** True for the folder names real installs give their music. */
+    private fun isMusicDirectory(name: String): Boolean =
+        name.equals("bgm", ignoreCase = true) || name.equals("music", ignoreCase = true)
+
+    /**
+     * Immediate children of one document, split into files and directories.
+     *
+     * Directories are returned so the caller can decide which ones to enter. A
+     * subfolder is never treated as a file: opening one as an archive would fail
+     * in a way that reads as "your copy is broken".
+     */
+    private fun listChildren(
+        treeUri: Uri,
+        parentId: String,
+        directory: String
+    ): Pair<List<Entry>, List<Entry>> {
+        val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentId)
+        val files = mutableListOf<Entry>()
+        val directories = mutableListOf<Entry>()
         resolver.query(
             childrenUri,
             arrayOf(
@@ -154,15 +208,17 @@ internal class FolderGameImporter(private val resolver: ContentResolver) {
                 val name = runCatching { Th06ImportRules.safeName(cursor.getString(1).orEmpty()) }
                     .getOrNull() ?: continue
                 if (name.startsWith(".")) continue
-                // A subfolder is not a game file. It is skipped rather than
-                // copied, because opening it as an archive would fail in a way
-                // that reads as "your copy is broken".
-                if (cursor.getString(2) == DocumentsContract.Document.MIME_TYPE_DIR) continue
                 val id = cursor.getString(0) ?: continue
-                documents += DocumentsContract.buildDocumentUriUsingTree(treeUri, id) to name
+                val uri = DocumentsContract.buildDocumentUriUsingTree(treeUri, id)
+                val entry = Entry(uri, name, directory)
+                if (cursor.getString(2) == DocumentsContract.Document.MIME_TYPE_DIR) {
+                    directories += entry
+                } else {
+                    files += entry
+                }
             }
         }
-        return documents
+        return files to directories
     }
 
     /**

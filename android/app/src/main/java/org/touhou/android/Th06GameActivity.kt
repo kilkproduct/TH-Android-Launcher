@@ -16,12 +16,16 @@ import org.libsdl.app.sdl2.SDLActivity
  */
 class Th06GameActivity : SDLActivity() {
 
-    private val saveRoot: File by lazy { File(filesDir, "saves/th06") }
+    private val saveRoot: File by lazy { File(filesDir, MainActivity.TH06_SAVE_DIRECTORY) }
 
     override fun onCreate(savedInstanceState: android.os.Bundle?) {
         // Storage roots must be known before the engine's main() opens any file.
         saveRoot.mkdirs()
         Th06Native.setStoragePaths(File(filesDir, "games/th06").absolutePath, saveRoot.absolutePath)
+        // Marks this launch as starting. The handler installed above records a
+        // crash against it, which is the only way a native stop reaches the
+        // launcher: the process is gone before onDestroy can report anything.
+        runCatching { Th06Native.beginSession() }
         super.onCreate(savedInstanceState)
     }
 
@@ -40,6 +44,10 @@ class Th06GameActivity : SDLActivity() {
      * absence must not be reported as a failure to start.
      */
     override fun onDestroy() {
+        // Reached when the engine returned from main() and when the player left
+        // normally; either way this launch ended, so it is no longer a candidate
+        // for "crashed while starting".
+        runCatching { Th06Native.endSession() }
         super.onDestroy()
         val missing = runCatching { Th06Native.lastLaunchFailure() }.getOrDefault("")
         // The engine never returns from a healthy session, so anything recorded

@@ -1,4 +1,5 @@
 #include "pbg3_validator.hpp"
+#include "th06_android_crash.hpp"
 #include "th06_android_storage_extra.hpp"
 #include "pbg4_validator.hpp"
 #include <string>
@@ -129,6 +130,23 @@ Java_org_touhou_android_Th06Native_setStoragePaths(JNIEnv* env, jobject, jstring
         }
     }
     th06_android_storage_set_paths(data.c_str(), save.c_str());
+    // A crash is only explainable if the handler was installed before the engine
+    // started, so this is the first thing the launch does with the save root.
+    th06_android_crash_install(save.c_str());
+}
+
+// Marks the start of a session, so a native crash is attributed to this launch
+// rather than to a later one. Declared in org.touhou.android.Th06Native.
+extern "C" JNIEXPORT void JNICALL
+Java_org_touhou_android_Th06Native_beginSession(JNIEnv*, jobject) {
+    th06_android_crash_begin_session(nullptr);
+}
+
+// Marks the session as ended, so the absence of a crash note is not read as one.
+// Declared in org.touhou.android.Th06Native.
+extern "C" JNIEXPORT void JNICALL
+Java_org_touhou_android_Th06Native_endSession(JNIEnv*, jobject) {
+    th06_android_crash_end_session();
 }
 
 // The engine's own fatal message for this launch, or an empty string.

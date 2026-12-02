@@ -26,4 +26,14 @@ internal object Th06Native {
      * with nothing on screen to explain why.
      */
     external fun lastFatalMessage(): String
+
+    /**
+     * Marks the session as starting, so a native crash is attributed to this
+     * launch. Installed together with the crash handlers by
+     * [setStoragePaths].
+     */
+    external fun beginSession()
+
+    /** Marks the session as ended cleanly, so no crash is inferred from it. */
+    external fun endSession()
 }

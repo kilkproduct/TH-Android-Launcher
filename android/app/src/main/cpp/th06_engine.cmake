@@ -168,6 +168,40 @@ string(REPLACE "${TH06_SOUND_INCLUDE_ANCHOR}" "${TH06_SOUND_INCLUDE_ANCHOR}
 set(TH06_SOUND_COPY "${CMAKE_CURRENT_BINARY_DIR}/th06-sound-player-android.cpp")
 file(WRITE "${TH06_SOUND_COPY}" "${TH06_SOUND_ANDROID}")
 
+# -------------------------------------------- Sound effects that were not loaded
+#
+# InitSoundBuffers() gives up at the first sound effect it cannot load. The 26
+# effects live in the IN archive as data/wav/*.wav, so when that lookup fails the
+# slot keeps `samples == NULL` but its `len` is whatever the failed load left
+# behind. PlaySoundByIdx() does not check, PlaySounds() marks the slot playing,
+# and the audio thread then dereferences the NULL pointer in MixAudio(): the
+# whole process dies, which looks exactly like "Play closes the app" — the same
+# symptom as a failed startup, at a different moment.
+#
+# Refuse to queue a slot with no samples instead. The engine already skips such a
+# slot when PlaySounds() sees it, so this only stops the queueing that made the
+# skip unreachable.
+set(TH06_SOUND_NULL_ANCHOR [=[        if (this->soundBuffers[sndBufIdx].samples == NULL)
+        {
+            continue;
+        }]=])
+string(FIND "${TH06_SOUND_ANDROID}" "${TH06_SOUND_NULL_ANCHOR}" TH06_SOUND_NULL_OFFSET)
+if(TH06_SOUND_NULL_OFFSET EQUAL -1)
+    message(FATAL_ERROR "Pinned TH06 SoundPlayer::PlaySounds changed; review the Android audio patch")
+endif()
+string(REPLACE "${TH06_SOUND_NULL_ANCHOR}"
+    "        if (this->soundBuffers[sndBufIdx].samples == NULL)
+        {
+            continue;
+        }
+        // Android: a slot the failed load left with no samples must not be marked
+        // playing, because MixAudio() dereferences samples without checking.
+        if (this->soundBuffers[sndBufIdx].len == 0 || this->soundBuffers[sndBufIdx].pos >= this->soundBuffers[sndBufIdx].len)
+        {
+            continue;
+        }"
+    TH06_SOUND_ANDROID "${TH06_SOUND_ANDROID}")
+
 # --------------------------------------------------- GameErrorContext::Fatal()
 # Fatal() is how every unrecoverable startup failure ends: a missing archive, no
 # usable GL context, the font failing to open. Upstream writes the message to
