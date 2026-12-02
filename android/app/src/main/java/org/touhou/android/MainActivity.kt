@@ -1111,12 +1111,14 @@ private fun FontSetupScreen(
     onInstallFound: (Uri) -> Unit,
     onSkip: () -> Unit
 ) {
+    // No scroll container of its own: this renders inside the library's scrolling
+    // column, and nesting a second one in the same direction leaves the inner one
+    // with no viewport to scroll.
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .widthIn(max = 640.dp)
-            .verticalScroll(rememberScrollState())
-            .padding(24.dp),
+            .padding(horizontal = 8.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         Text(
