@@ -30,7 +30,8 @@ set(TH07_SOURCES
     "${TH07_ROOT}/src/MainMenu.cpp"
     "${TH07_ROOT}/src/MidiOutput.cpp"
     "${TH07_ROOT}/src/MusicRoom.cpp"
-    "${TH07_ROOT}/src/Player.cpp"
+    # The analog-movement patch writes th07-player-android.cpp in its place.
+    "${TH07_PLAYER_COPY}"
     "${TH07_ROOT}/src/ReplayManager.cpp"
     "${TH07_ROOT}/src/ResultScreen.cpp"
     "${TH07_ROOT}/src/Rng.cpp"
@@ -41,16 +42,108 @@ set(TH07_SOURCES
     # th07-supervisor-android.cpp, which is appended in its place. Listing both would
     # define g_Supervisor twice and fail at link, which is exactly what it did.
     "${TH07_ROOT}/src/TextHelper.cpp"
-    "${TH07_ROOT}/src/Touch.cpp"
+    # The board's stick merges into Touch::GetPlayerDelta; see the patch above.
+    "${TH07_TOUCH_COPY}"
     "${TH07_ROOT}/src/graphics/Gles.cpp"
     "${TH07_ROOT}/src/pbg4/Pbg4Archive.cpp"
     "${TH07_ROOT}/src/pbg4/Pbg4File.cpp"
     "${TH07_ROOT}/src/sj2utf8/sj2utf8.cpp"
     "${TH07_ROOT}/src/utils.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/th07_android_filesystem.cpp"
+    "${CMAKE_CURRENT_LIST_DIR}/android_move_vector.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/th07_android_audio_focus.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/th07_android_failure.cpp"
 )
+
+# ----------------------------------------------- the player follows any direction
+# TH07 moves with eight button combinations, and its own touch handling only responds to
+# raw finger events. The Android board consumes every touch on the board's behalf -- that
+# is what puts visible buttons on the screen at all -- so on this build `Touch::FingerDown`
+# never sees a finger and the game would keep its eight directions.
+#
+# The fix is the same channel TH06 uses: the board writes a direction vector, and this
+# patch applies it at the one point where the game has already decided how fast the player
+# may move. Everything around it is left alone, including the engine's own touch path,
+# which still works for a build without a board.
+set(TH07_PLAYER_SOURCE "${TH07_ROOT}/src/Player.cpp")
+file(READ "${TH07_PLAYER_SOURCE}" TH07_PLAYER_TEXT)
+
+set(TH07_PLAYER_ANCHOR [=[    if (horizontalSpeed < 0.0f && this->previousHorizontalSpeed >= 0.0f)]=])
+string(FIND "${TH07_PLAYER_TEXT}" "${TH07_PLAYER_ANCHOR}" TH07_PLAYER_OFFSET)
+if(TH07_PLAYER_OFFSET EQUAL -1)
+    message(FATAL_ERROR "Pinned TH07 Player::HandlePlayerInputs speed block changed; review the Android analog movement patch")
+endif()
+
+# Placed after the button and touch paths, so it overrides their speeds only when the board
+# is actually steering -- a gamepad leaves no vector set and gets the original behaviour.
+string(REPLACE "${TH07_PLAYER_ANCHOR}" [=[    // Android: a direction from the on-screen stick, which carries any angle rather
+    // than the eight the buttons can say. The game's own speed is the magnitude, so a
+    // half-pushed stick walks at half speed and focus still slows the player down.
+    //
+    // Before the animation block below, not after, because the animation is chosen from
+    // the sign of this frame's speed: a speed set later would move the player while the
+    // sprite stayed in its idle pose.
+    float th07AndroidDirection[2] = {0.0f, 0.0f};
+    if (android_move_vector_get(th07AndroidDirection))
+    {
+        const f32 maxSpeed = this->isFocus ? this->shooterData->speedFocus : this->shooterData->speed;
+        horizontalSpeed = th07AndroidDirection[0] * maxSpeed;
+        verticalSpeed = th07AndroidDirection[1] * maxSpeed;
+    }
+
+    if (horizontalSpeed < 0.0f && this->previousHorizontalSpeed >= 0.0f)]=]
+    TH07_PLAYER_TEXT "${TH07_PLAYER_TEXT}")
+
+set(TH07_PLAYER_INCLUDE "#include \"Player.hpp\"")
+string(FIND "${TH07_PLAYER_TEXT}" "${TH07_PLAYER_INCLUDE}" TH07_PLAYER_INCLUDE_OFFSET)
+if(TH07_PLAYER_INCLUDE_OFFSET EQUAL -1)
+    message(FATAL_ERROR "Pinned TH07 Player.cpp include block changed")
+endif()
+string(REPLACE "${TH07_PLAYER_INCLUDE}" "${TH07_PLAYER_INCLUDE}\n#include \"android_move_vector.hpp\""
+    TH07_PLAYER_TEXT "${TH07_PLAYER_TEXT}")
+
+set(TH07_PLAYER_COPY "${CMAKE_CURRENT_BINARY_DIR}/th07-player-android.cpp")
+file(WRITE "${TH07_PLAYER_COPY}" "${TH07_PLAYER_TEXT}")
+
+set(TH07_TOUCH_SOURCE "${TH07_ROOT}/src/Touch.cpp")
+file(READ "${TH07_TOUCH_SOURCE}" TH07_TOUCH_TEXT)
+set(TH07_TOUCH_ANCHOR [=[bool Touch::GetPlayerDelta(f32 *dx, f32 *dy)
+{]=])
+string(FIND "${TH07_TOUCH_TEXT}" "${TH07_TOUCH_ANCHOR}" TH07_TOUCH_OFFSET)
+if(TH07_TOUCH_OFFSET EQUAL -1)
+    message(FATAL_ERROR "Pinned TH07 Touch::GetPlayerDelta changed; review the Android input patch")
+endif()
+
+# The engine's own touch reads a finger that this build never delivers, because the board
+# consumes it. Merging the board's direction in here rather than in Player.cpp keeps the
+# engine's own touch code in charge of what a finger means: focus, auto-shoot, bomb zones
+# and menus are all decided from this one place.
+string(REPLACE "${TH07_TOUCH_ANCHOR}" [=[bool Touch::GetPlayerDelta(f32 *dx, f32 *dy)
+{
+    // Android: the board's stick is a direction at a fraction of full speed, where the
+    // engine's own touch is a finger position. Reported as "moving" so the rest of the
+    // engine -- auto-shoot while moving, the bomb zone, the pause gesture -- still sees a
+    // player who is steering.
+    float androidStick[2] = {0.0f, 0.0f};
+    if (android_move_vector_get(androidStick))
+    {
+        *dx = androidStick[0] * ANDROID_STICK_PIXELS;
+        *dy = androidStick[1] * ANDROID_STICK_PIXELS;
+        return true;
+    }
+]=]
+    TH07_TOUCH_TEXT "${TH07_TOUCH_TEXT}")
+
+set(TH07_TOUCH_INCLUDE "#include \"Touch.hpp\"")
+string(FIND "${TH07_TOUCH_TEXT}" "${TH07_TOUCH_INCLUDE}" TH07_TOUCH_INCLUDE_OFFSET)
+if(TH07_TOUCH_INCLUDE_OFFSET EQUAL -1)
+    message(FATAL_ERROR "Pinned TH07 Touch.cpp include block changed")
+endif()
+string(REPLACE "${TH07_TOUCH_INCLUDE}" "${TH07_TOUCH_INCLUDE}\n#include \"android_move_vector.hpp\"\n\n// How far a full-throw stick asks the player to move in one frame, in game pixels. Larger\n// than any speed the game allows, so the engine's own clamp is what decides the speed:\n// the stick chooses a direction and the game chooses how fast, which is the same division\n// of labour TH06's patch uses.\nstatic constexpr f32 ANDROID_STICK_PIXELS = 64.0f;"
+    TH07_TOUCH_TEXT "${TH07_TOUCH_TEXT}")
+
+set(TH07_TOUCH_COPY "${CMAKE_CURRENT_BINARY_DIR}/th07-touch-android.cpp")
+file(WRITE "${TH07_TOUCH_COPY}" "${TH07_TOUCH_TEXT}")
 
 # A failed startup must be reportable. The engine buffers fatal messages in
 # g_GameErrorContext and only writes them to log.txt after the run returns, so

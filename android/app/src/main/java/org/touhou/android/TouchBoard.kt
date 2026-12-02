@@ -79,6 +79,16 @@ internal object TouchBoard {
     private const val CLUSTER_WIDTH_FRACTION = 0.46f
     private const val CLUSTER_HEIGHT_FRACTION = 0.52f
 
+    /**
+     * Where the cluster sits by default.
+     *
+     * Left, because that is what this app's players asked for: the stick is the open
+     * part of the screen and the buttons take the corner the thumb rests in, and on a
+     * phone held two-handed the left corner is the one a right thumb cannot reach.
+     * The setting still flips it for anyone who wants the other side.
+     */
+    internal val defaultHandedness: Handedness = Handedness.LEFT
+
     /** The cluster hugs its side of the screen: this much of the height as a margin. */
     private const val CLUSTER_MARGIN_FRACTION = 0.02f
 
@@ -101,7 +111,11 @@ internal object TouchBoard {
         // instead, where SHOOT alone confirms.
         Control("SHOOT", "S", listOf(SdlKey.KEYCODE_Z, SdlKey.KEYCODE_S),
             column = 1, row = 0, columnSpan = 2),
-        Control("BOMB", "B", listOf(SdlKey.KEYCODE_BUTTON_B, SdlKey.KEYCODE_X),
+        // X only. This also pressed the Android gamepad button B, which looks right
+        // and does nothing: both SDL2's and SDL3's Android key tables map
+        // AKEYCODE_BUTTON_B to SDL_SCANCODE_UNKNOWN, so the key never reached the
+        // engine. X is TH_BUTTON_BOMB by itself.
+        Control("BOMB", "B", listOf(SdlKey.KEYCODE_X),
             column = 0, row = 1, columnSpan = 2),
         Control("AUTO", "A", listOf(SdlKey.KEYCODE_Z, SdlKey.KEYCODE_S),
             column = 2, row = 1),
@@ -225,6 +239,68 @@ internal object TouchBoard {
         val r = rect(control, width, height, handedness)
         return x >= r[0] && x < r[2] && y >= r[1] && y < r[3]
     }
+
+    /**
+     * How far a thumb has to travel to reach full speed, as a fraction of the height.
+     *
+     * About four fingers' worth. Short enough that full speed is a comfortable push,
+     * long enough that the first few millimetres of a thumb rolling on the glass are
+     * not already full tilt.
+     */
+    internal const val FULL_THROW_FRACTION = 0.18f
+
+    /** Below this much travel the stick is treated as centred, in dp. */
+    internal const val CENTRE_DEAD_ZONE_DP = 8f
+
+    /**
+     * The direction to walk in, as a vector scaled by how far the thumb is out.
+     *
+     * Returns `[x, y, magnitude]`: x to the right, y down, magnitude the fraction of
+     * full speed from 0 to 1. A centred thumb is all zeroes, which the caller sends as
+     * "no direction" so the player stands still rather than walking at speed zero.
+     *
+     * This is what replaced the eight-way enum. The engine's button model can only say
+     * 45 degrees apart; a vector can say any direction, and a magnitude below 1 walks
+     * proportionally slower, so a small nudge is a small movement.
+     */
+    internal fun vectorOf(
+        originX: Float,
+        originY: Float,
+        x: Float,
+        y: Float,
+        height: Float,
+    ): FloatArray {
+        val dx = x - originX
+        val dy = y - originY
+        val distance = kotlin.math.sqrt(dx * dx + dy * dy)
+        // Two floors, for two different mistakes. The dp one is for a thumb that has
+        // not really moved; the fraction one is for a board so short that a full throw
+        // would be a few pixels, where every touch would be full tilt.
+        val centre = minOf(height * CENTRE_DEAD_ZONE_DP / 360f, height * FULL_THROW_FRACTION * 0.5f)
+        if (distance <= centre) return floatArrayOf(0f, 0f, 0f)
+
+        val fullThrow = maxOf(height * FULL_THROW_FRACTION, centre * 2f)
+        val magnitude = minOf(distance / fullThrow, 1f)
+        return floatArrayOf(dx / distance * magnitude, dy / distance * magnitude, magnitude)
+    }
+
+    /**
+     * Whether the stick's direction should also be pressed as arrow keys.
+     *
+     * Not while a pause menu could be open. The engine's pause menu has exactly two
+     * items and reads `WAS_PRESSED(UP) || WAS_PRESSED(DOWN)` as "swap the selection", so a
+     * stick that keeps sending arrows while the player's thumb is still on it turns the
+     * menu into a coin flip: it picks Quit for them and the game closes. Both engines read
+     * arrows the same way, so this is a rule about the menu, not about one game.
+     *
+     * The pause key is still pressed either way, because that is also how the menu closes:
+     * Escape opens it and Escape closes it.
+     *
+     * [inMenuSession] runs from the pause key being pressed until it is pressed again,
+     * which is exactly the stretch where a menu is open or opening. It is not a permanent
+     * latch: the menus on the title screen need arrows like anything else.
+     */
+    internal fun stickPressesArrows(inMenuSession: Boolean): Boolean = !inMenuSession
 
     /** The button under the point, if any. */
     internal fun buttonAt(x: Float, y: Float, width: Float, height: Float, handedness: Handedness): Control? =
@@ -385,7 +461,13 @@ internal object TouchBoard {
         /** The direction currently held, whichever finger holds it. */
         fun heldDirection(): Direction = stickDirections.values.firstOrNull() ?: Direction.NONE
 
-        /** The finger steering, or null. */
+        /**
+         * The finger steering, or null when none is.
+         *
+         * Its landing point is the stick's centre, which is why the caller needs it
+         * rather than just a yes/no: a vector is measured from where the thumb went
+         * down, not from where the board draws its stick graphic.
+         */
         fun steering(): Stick? = stick
 
         /** How many fingers the board is tracking: any on the joystick plus any on buttons. */

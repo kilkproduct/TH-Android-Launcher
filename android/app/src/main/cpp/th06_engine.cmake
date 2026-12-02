@@ -360,7 +360,7 @@ if(TH06_DEMO_OFFSET EQUAL -1)
     message(FATAL_ERROR "Pinned TH06 MainMenu idle-demo path changed; review the Android demo-skip patch")
 endif()
 string(REPLACE "${TH06_DEMO_ANCHOR}"
-    [=[        if (720 <= menu->idleFrames && !th06_android_touch_has_input())
+    [=[        if (720 <= menu->idleFrames && !android_move_vector_touched())
         {
             goto load_menu_rpy;
         }]=]
@@ -375,7 +375,7 @@ if(TH06_DEMO_OFFSET_2 EQUAL -1)
     message(FATAL_ERROR "Pinned TH06 MainMenu state-menu idle-demo path changed; review the Android demo-skip patch")
 endif()
 string(REPLACE "${TH06_DEMO_ANCHOR_2}"
-    [=[        if (720 <= menu->idleFrames && !th06_android_touch_has_input())
+    [=[        if (720 <= menu->idleFrames && !android_move_vector_touched())
         {
         load_menu_rpy:]=]
     TH06_INPUT_MENU "${TH06_INPUT_MENU}")
@@ -384,7 +384,7 @@ string(REPLACE "${TH06_DEMO_ANCHOR_2}"
 # as a configure error rather than as a demo that appears on a phone.
 string(REGEX MATCHALL "720 <= menu->idleFrames" TH06_IDLE_FOUND "${TH06_INPUT_MENU}")
 list(LENGTH TH06_IDLE_FOUND TH06_IDLE_COUNT)
-string(REGEX MATCHALL "720 <= menu->idleFrames && !th06_android_touch_has_input\\(\\)" TH06_IDLE_GUARDED "${TH06_INPUT_MENU}")
+string(REGEX MATCHALL "720 <= menu->idleFrames && !android_move_vector_touched\\(\\)" TH06_IDLE_GUARDED "${TH06_INPUT_MENU}")
 list(LENGTH TH06_IDLE_GUARDED TH06_IDLE_GUARDED_COUNT)
 if(NOT TH06_IDLE_COUNT EQUAL TH06_IDLE_GUARDED_COUNT)
     message(FATAL_ERROR "TH06 has ${TH06_IDLE_COUNT} idle-demo checks but only ${TH06_IDLE_GUARDED_COUNT} are guarded; review the Android demo-skip patch")
@@ -464,17 +464,17 @@ string(REPLACE "${TH06_PAUSE_ANCHOR}"
     if (false && WAS_PRESSED(TH_BUTTON_MENU))]=]
     TH06_INPUT_PAUSE "${TH06_INPUT_PAUSE}")
 
-# Both patched files call the one new function in th06_android_touch.cpp.
+# Both patched files call android_move_vector.cpp, which both engines link.
 foreach(_th06_input_var TH06_INPUT_MENU TH06_INPUT_PAUSE)
     set(_th06_input_head "#include \"MainMenu.hpp\"")
     if(_th06_input_var STREQUAL "TH06_INPUT_PAUSE")
         set(_th06_input_head "#include \"AsciiManager.hpp\"")
     endif()
-    if(NOT ${_th06_input_var} MATCHES "th06_android_touch.hpp")
-        string(REPLACE "${_th06_input_head}" "${_th06_input_head}\n#include \"th06_android_touch.hpp\""
+    if(NOT ${_th06_input_var} MATCHES "android_move_vector.hpp")
+        string(REPLACE "${_th06_input_head}" "${_th06_input_head}\n#include \"android_move_vector.hpp\""
             ${_th06_input_var} "${${_th06_input_var}}")
     endif()
-    string(FIND "${${_th06_input_var}}" "th06_android_touch.hpp" _th06_input_ok)
+    string(FIND "${${_th06_input_var}}" "android_move_vector.hpp" _th06_input_ok)
     if(_th06_input_ok EQUAL -1)
         message(FATAL_ERROR "Could not add the Android touch header to ${_th06_input_var}")
     endif()
@@ -484,6 +484,102 @@ file(WRITE "${TH06_MENU_COPY}" "${TH06_INPUT_MENU}")
 set(TH06_PAUSE_COPY "${CMAKE_CURRENT_BINARY_DIR}/th06-ascii-manager-android.cpp")
 file(WRITE "${TH06_PAUSE_COPY}" "${TH06_INPUT_PAUSE}")
 
+
+# ------------------------------------------- the player follows a real direction
+# TH06 moves with eight button combinations and picks one speed per axis out of a
+# table, so the on-screen stick could only ever give eight directions, 45 degrees
+# apart. A thumb between two of them is indistinguishable from a thumb on one, which
+# on a bullet-hell screen is the difference between slipping a gap and dying in it.
+#
+# The board sends a direction vector instead, and this patch uses it when it is there.
+# Two things make it a small change rather than a rewrite:
+#
+#   * The speed table is reused, not replaced. Whatever the character's diagonal or
+#     orthogonal speed is, and whether focus is held, the patch multiplies that same
+#     number by the vector's length, so walking at half stick is half that speed and
+#     the game's own constants stay the only authority on how fast anyone moves.
+#   * The button ladder is untouched. With no vector -- a physical gamepad, a
+#     keyboard, the stick released -- the original code runs unchanged, and the
+#     patched build behaves exactly like upstream for every player not using a phone.
+#
+# The vector also drives the sprite choice: the walk animation should follow the
+# direction the player is actually moving, not the nearest of eight.
+set(TH06_PLAYER_SOURCE "${TH06_ROOT}/src/Player.cpp")
+file(READ "${TH06_PLAYER_SOURCE}" TH06_PLAYER_TEXT)
+
+set(TH06_PLAYER_ANCHOR [=[    float horizontalSpeed = 0.0;
+    float verticalSpeed = 0.0;
+    PlayerDirection playerDirection = this->playerDirection;
+
+    this->playerDirection = MOVEMENT_NONE;]=])
+string(FIND "${TH06_PLAYER_TEXT}" "${TH06_PLAYER_ANCHOR}" TH06_PLAYER_OFFSET)
+if(TH06_PLAYER_OFFSET EQUAL -1)
+    message(FATAL_ERROR "Pinned TH06 Player::HandlePlayerInputs changed; review the Android analog movement patch")
+endif()
+
+string(REPLACE "${TH06_PLAYER_ANCHOR}" [=[    float horizontalSpeed = 0.0f;
+    float verticalSpeed = 0.0f;
+    PlayerDirection playerDirection = this->playerDirection;
+
+    // Android: a direction from the on-screen stick, if one is held. This runs before
+    // the button ladder below and, when present, replaces its speeds without touching
+    // it: a gamepad or keyboard leaves no vector set and gets the original behaviour.
+    float th06AndroidDirection[2] = {0.0f, 0.0f};
+    const bool th06AndroidAnalog = android_move_vector_get(th06AndroidDirection);
+
+    this->playerDirection = MOVEMENT_NONE;]=]
+    TH06_PLAYER_TEXT "${TH06_PLAYER_TEXT}")
+
+# The vector itself becomes the speed: the game's own table supplies the magnitude,
+# the stick supplies the direction and the fraction of it.
+# Applied before the sprite animation block, not after it: the animation is chosen from
+# the sign of this frame's speed, so a speed set later would move the player without ever
+# changing the sprite, and the ship would slide about in its idle pose.
+set(TH06_PLAYER_ANIM_ANCHOR [=[    if (horizontalSpeed < 0.0f && this->previousHorizontalSpeed >= 0.0f)]=])
+string(FIND "${TH06_PLAYER_TEXT}" "${TH06_PLAYER_ANIM_ANCHOR}" TH06_PLAYER_ANIM_OFFSET)
+if(TH06_PLAYER_ANIM_OFFSET EQUAL -1)
+    message(FATAL_ERROR "Pinned TH06 Player::HandlePlayerInputs animation block changed; review the Android analog movement patch")
+endif()
+
+string(REPLACE "${TH06_PLAYER_ANIM_ANCHOR}" [=[    if (th06AndroidAnalog)
+    {
+        // The game's own diagonal speed is the magnitude: it is already the largest of
+        // the per-axis speeds, so the stick supplies the direction and the fraction and
+        // the walk is exactly as fast as the game intends at full throw.
+        const float maxSpeed = IS_PRESSED(TH_BUTTON_FOCUS)
+                                   ? this->characterData.diagonalMovementSpeedFocus
+                                   : this->characterData.diagonalMovementSpeed;
+        horizontalSpeed = th06AndroidDirection[0] * maxSpeed;
+        verticalSpeed = th06AndroidDirection[1] * maxSpeed;
+
+        // Sprite direction from the vector, so the walk animation matches the walk.
+        if (horizontalSpeed < -0.05f)
+            this->playerDirection = verticalSpeed < -0.05f   ? MOVEMENT_UP_LEFT
+                                    : verticalSpeed > 0.05f ? MOVEMENT_DOWN_LEFT
+                                                            : MOVEMENT_LEFT;
+        else if (horizontalSpeed > 0.05f)
+            this->playerDirection = verticalSpeed < -0.05f   ? MOVEMENT_UP_RIGHT
+                                    : verticalSpeed > 0.05f ? MOVEMENT_DOWN_RIGHT
+                                                            : MOVEMENT_RIGHT;
+        else if (verticalSpeed < -0.05f)
+            this->playerDirection = MOVEMENT_UP;
+        else if (verticalSpeed > 0.05f)
+            this->playerDirection = MOVEMENT_DOWN;
+    }
+
+    if (horizontalSpeed < 0.0f && this->previousHorizontalSpeed >= 0.0f)]=]
+    TH06_PLAYER_TEXT "${TH06_PLAYER_TEXT}")
+
+set(TH06_PLAYER_INCLUDE "#include \"Player.hpp\"")
+string(FIND "${TH06_PLAYER_TEXT}" "${TH06_PLAYER_INCLUDE}" TH06_PLAYER_INCLUDE_OFFSET)
+if(TH06_PLAYER_INCLUDE_OFFSET EQUAL -1)
+    message(FATAL_ERROR "Pinned TH06 Player.cpp include block changed")
+endif()
+string(REPLACE "${TH06_PLAYER_INCLUDE}" "${TH06_PLAYER_INCLUDE}\n#include \"android_move_vector.hpp\""
+    TH06_PLAYER_TEXT "${TH06_PLAYER_TEXT}")
+
+set(TH06_PLAYER_COPY "${CMAKE_CURRENT_BINARY_DIR}/th06-player-android.cpp")
+file(WRITE "${TH06_PLAYER_COPY}" "${TH06_PLAYER_TEXT}")
 
 # ------------------------------------------------- the framebuffer is not 640x480
 # On Android the engine drew a 640x480 image in the corner of the screen. Two
@@ -659,10 +755,11 @@ set(TH06_SOURCES
     # Patched copy: reports its two clean-exit failures to the launcher.
     "${TH06_MENU_COPY}"
     "${TH06_PAUSE_COPY}"
-    "${CMAKE_CURRENT_LIST_DIR}/th06_android_touch.cpp"
+    "${CMAKE_CURRENT_LIST_DIR}/android_move_vector.cpp"
     "${TH06_ROOT}/src/MidiOutput.cpp"
     "${TH06_ROOT}/src/MusicRoom.cpp"
-    "${TH06_ROOT}/src/Player.cpp"
+    # The analog-movement patch writes th06-player-android.cpp in its place.
+    "${TH06_PLAYER_COPY}"
     "${TH06_ROOT}/src/ReplayManager.cpp"
     "${TH06_ROOT}/src/ResultScreen.cpp"
     "${TH06_ROOT}/src/Rng.cpp"
@@ -703,7 +800,8 @@ set(TH06_SOURCES
 # TH07 Supervisor was found, so every patched copy is checked the same way.
 foreach(_th06_patch_pair
         "${TH06_ROOT}/src/MainMenu.cpp;${TH06_MENU_COPY}"
-        "${TH06_ROOT}/src/AsciiManager.cpp;${TH06_PAUSE_COPY}")
+        "${TH06_ROOT}/src/AsciiManager.cpp;${TH06_PAUSE_COPY}"
+        "${TH06_ROOT}/src/Player.cpp;${TH06_PLAYER_COPY}")
     list(GET _th06_patch_pair 0 _th06_original)
     list(GET _th06_patch_pair 1 _th06_copy)
     list(FIND TH06_SOURCES "${_th06_copy}" _th06_copy_at)

@@ -18,11 +18,18 @@ internal object TouchPreferences {
     /** The value of [HANDEDNESS] for a left-handed player. */
     const val LEFT = "left"
 
-    /** The value of [HANDEDNESS] for a right-handed player, which is the default. */
+    /** The value of [HANDEDNESS] for a right-handed player. */
     const val RIGHT = "right"
 
-    /** True when the stored value means left-handed. Anything else is right-handed. */
-    fun isLeftHanded(storedValue: String?): Boolean = storedValue == LEFT
+    /**
+     * True when the stored value means left-handed.
+     *
+     * Left is *both* an explicit choice and what an absent one means, because left is
+     * what this app ships with: a player who has never opened the setting gets the
+     * buttons on the left. Only a stored "right" moves them, so the setting still
+     * works for anyone who flips it.
+     */
+    fun isLeftHanded(storedValue: String?): Boolean = storedValue != RIGHT
 
     /** What to store for a choice. */
     fun valueFor(leftHanded: Boolean): String = if (leftHanded) LEFT else RIGHT

@@ -12,6 +12,10 @@ SAF-selected files are copied into per-game private storage (`filesDir/games/<ga
 
 ## Activity/lifecycle boundary
 
+The on-screen board, its analog movement channel and the pause menu are described in
+`docs/on-screen-controls.md`. Both engines now get a movement direction from the stick
+rather than only eight button combinations.
+
 SDL's native surface and event lifecycle remain with TH07's engine Activity. The launcher must never invoke a native loop on its own UI thread. Audio focus is sent to the native adapter when foreground/background changes. Pause, focus loss, surface recreation, destroy, and return-to-launcher must be verified on device; source wiring is not runtime proof.
 
 ## UI design system and acceptance

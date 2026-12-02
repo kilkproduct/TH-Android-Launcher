@@ -93,8 +93,17 @@ class TouchBoardTest {
 
     @Test
     fun `B is the bomb in play and back in the menus`() {
-        assertTrue(SdlKey.KEYCODE_BUTTON_B in TouchBoard.keysFor(TouchBoard.control("BOMB")))
-        assertTrue(SdlKey.KEYCODE_X in TouchBoard.keysFor(TouchBoard.control("BOMB")))
+        val bomb = TouchBoard.keysFor(TouchBoard.control("BOMB"))
+        assertTrue("X is TH_BUTTON_BOMB", SdlKey.KEYCODE_X in bomb)
+        assertEquals("one key is enough", 1, bomb.size)
+
+        // ...and the second half of TH_BUTTON_RETURNMENU, which is how B leaves a
+        // menu. Every screen that offers a menu button reads it.
+        assertEquals(
+            "RETURNMENU is MENU|BOMB, and MENU is the pause key",
+            SdlKey.KEYCODE_ESCAPE,
+            TouchBoard.keysFor(TouchBoard.control("PAUSE")).first()
+        )
     }
 
     @Test
@@ -436,4 +445,116 @@ class TouchBoardTest {
         presses.move(1, w / 2f, h / 2f, w, h, hand)
         assertFalse(TouchBoard.control("BOMB") in presses.held())
     }
+    @Test
+    fun `the stick gives any direction, not eight`() {
+        // The whole reason for the vector: a thumb at 30 degrees must walk at 30
+        // degrees. The old eight-direction model could only ever say "right" or
+        // "down-right", which on a bullet-hell screen is the difference between
+        // slipping a gap and dying in it.
+        val h = 1080f
+        val full = h * TouchBoard.FULL_THROW_FRACTION
+        for (degrees in listOf(0, 30, 45, 60, 90, 135, 210, 300, 355)) {
+            val radians = Math.toRadians(degrees.toDouble())
+            val v = TouchBoard.vectorOf(
+                originX = 500f,
+                originY = 500f,
+                x = 500f + (full * Math.cos(radians)).toFloat(),
+                y = 500f + (full * Math.sin(radians)).toFloat(),
+                height = h
+            )
+            val expectedX = Math.cos(radians).toFloat()
+            val expectedY = Math.sin(radians).toFloat()
+            assertEquals("x at $degrees degrees", expectedX, v[0], 0.001f)
+            assertEquals("y at $degrees degrees", expectedY, v[1], 0.001f)
+            assertEquals("magnitude at $degrees degrees", 1.0f, v[2], 0.001f)
+        }
+    }
+
+    @Test
+    fun `pushing halfway walks at half speed`() {
+        // Magnitude is the fraction of the game's own top speed, so a gentle nudge is
+        // a gentle nudge rather than a full-tilt dash.
+        val h = 1080f
+        val half = h * TouchBoard.FULL_THROW_FRACTION * 0.5f
+        val v = TouchBoard.vectorOf(500f, 500f, 500f + half, 500f, h)
+        assertEquals("magnitude at half throw", 0.5f, v[2], 0.01f)
+        assertEquals("x", 0.5f, v[0], 0.01f)
+        assertEquals("y stays centred", 0f, v[1], 0.001f)
+    }
+
+    @Test
+    fun `a centred thumb is not a direction at all`() {
+        // Zero magnitude has to be distinguishable from "walk slowly to the right",
+        // or releasing the stick would leave the player drifting.
+        val v = TouchBoard.vectorOf(500f, 500f, 500f, 500f, 1080f)
+        assertEquals(0f, v[0], 0f)
+        assertEquals(0f, v[1], 0f)
+        assertEquals(0f, v[2], 0f)
+
+        // A thumb that has barely moved is treated the same way, so a resting finger
+        // does not creep the player across the screen.
+        val tiny = TouchBoard.vectorOf(500f, 500f, 503f, 500f, 1080f)
+        assertEquals("a 3px wobble must not move the player", 0f, tiny[2], 0f)
+    }
+
+    @Test
+    fun `a thumb past full throw is still only full speed`() {
+        // Dragging to the corner of the screen must not be faster than the game
+        // allows; the engine multiplies its own top speed by this.
+        val h = 1080f
+        val v = TouchBoard.vectorOf(0f, 0f, 4000f, 3000f, h)
+        assertEquals(1.0f, v[2], 0.0001f)
+        assertEquals(0.8f, v[0], 0.001f)
+        assertEquals(0.6f, v[1], 0.001f)
+    }
+
+    @Test
+    fun `the controls start on the left`() {
+        // The default this app ships with. The setting can still move them.
+        assertEquals(TouchBoard.Handedness.LEFT, TouchBoard.defaultHandedness)
+        val w = 2412f
+        val h = 1080f
+        val shoot = TouchBoard.rect(TouchBoard.control("SHOOT"), w, h, TouchBoard.defaultHandedness)
+        assertTrue("the buttons must start on the left", shoot[2] < w / 2f)
+    }
+
+    @Test
+    fun `bomb does not press a key SDL cannot translate`() {
+        // The board used to press Android's gamepad button B, whose SDL scancode is
+        // UNKNOWN in both SDL2 and SDL3 -- so the key did nothing and the button
+        // appeared broken. X is TH_BUTTON_BOMB on its own.
+        val bomb = TouchBoard.keysFor(TouchBoard.control("BOMB"))
+        assertTrue("B must bomb", SdlKey.KEYCODE_X in bomb)
+        assertFalse("the gamepad key is untranslatable", SdlKey.KEYCODE_BUTTON_B in bomb)
+    }
+
+    @Test
+    fun `the stick stops pressing arrows once a pause menu could be open`() {
+        // The engine's pause menu is two items and reads UP or DOWN as "swap the
+        // selection". A stick that keeps sending arrows while the thumb is still on it
+        // picks Quit for the player, and the game closes -- which is what the pause
+        // button was accused of doing.
+        assertTrue(
+            "before any pause the stick must still steer menus on the title screen",
+            TouchBoard.stickPressesArrows(inMenuSession = false)
+        )
+        assertFalse(
+            "inside a pause the stick must not move the selection",
+            TouchBoard.stickPressesArrows(inMenuSession = true)
+        )
+    }
+
+    @Test
+    fun `the pause key is still pressed while the arrows are not`() {
+        // Escape has to keep working inside the menu: it is how the menu closes.
+        val pause = TouchBoard.keysFor(TouchBoard.control("PAUSE"))
+        val arrows = TouchBoard.Direction.entries.flatMap { it.keys }
+
+        assertTrue("pause must press something while in the menu", pause.isNotEmpty())
+        assertTrue(
+            "the pause key must not be one of the arrow keys the menu reads as navigation",
+            pause.none { it in arrows }
+        )
+    }
+
 }

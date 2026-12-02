@@ -11,6 +11,8 @@
 // would report a game that starts fine as broken.
 #include "th07_android_failure.hpp"
 
+#include "android_move_vector.hpp"
+
 #if defined(__ANDROID__)
 #include <jni.h>
 #endif
@@ -54,5 +56,18 @@ extern "C" const char* th07_android_failure(void) {
 extern "C" JNIEXPORT jstring JNICALL
 Java_org_touhou_android_Th07GameActivity_nativeLastLaunchFailure(JNIEnv* env, jclass) {
     return env->NewStringUTF(g_failure);
+}
+
+// The direction the on-screen stick is asking the player to walk in.
+//
+// TH07 moves on eight button combinations, and its own touch handling cannot help here:
+// the board consumes every finger, so `Touch::FingerDown` never fires on this build. This
+// is the channel that carries a real direction -- x right, y down, length the fraction of
+// full speed -- into the patched `Touch::GetPlayerDelta`. Lives in this library because
+// libmain.so is the one `Th07GameActivity` declares its natives on, and it already links
+// android_move_vector.cpp.
+extern "C" JNIEXPORT void JNICALL
+Java_org_touhou_android_Th07GameActivity_nativeSetTouchVector(JNIEnv*, jclass, jfloat x, jfloat y) {
+    android_move_vector_set(x, y);
 }
 #endif

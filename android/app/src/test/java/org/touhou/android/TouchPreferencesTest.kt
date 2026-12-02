@@ -24,20 +24,25 @@ class TouchPreferencesTest {
     }
 
     @Test
-    fun `a first launch is right handed`() {
-        // No stored value at all: the setting must not default to left, because that
-        // would move every existing player's buttons the first time they update.
-        assertFalse(TouchPreferences.isLeftHanded(null))
-        assertFalse(TouchPreferences.isLeftHanded(""))
+    fun `a first launch is left handed`() {
+        // Left is the board this app ships with, so a player who has never opened the
+        // setting must get it. This is the opposite of what it used to be, and the
+        // change is deliberate: the buttons used to arrive on the right.
+        assertTrue(TouchPreferences.isLeftHanded(null))
+        assertTrue(TouchPreferences.isLeftHanded(""))
     }
 
     @Test
-    fun `an unrecognised value falls back to right handed rather than failing`() {
+    fun `an unrecognised value falls back to left handed rather than failing`() {
         // Stored values outlive the code that wrote them. A phone that upgrades from a
-        // build with a different word must still get a usable board.
-        assertFalse(TouchPreferences.isLeftHanded("LEFT"))
-        assertFalse(TouchPreferences.isLeftHanded("true"))
-        assertFalse(TouchPreferences.isLeftHanded("la gauche"))
+        // build with a different word must still get a usable board -- and the default
+        // board is the left one.
+        assertTrue(TouchPreferences.isLeftHanded("LEFT"))
+        assertTrue(TouchPreferences.isLeftHanded("true"))
+        assertTrue(TouchPreferences.isLeftHanded("la gauche"))
+
+        // Only the value this build actually writes moves the buttons.
+        assertFalse(TouchPreferences.isLeftHanded(TouchPreferences.RIGHT))
     }
 
     @Test

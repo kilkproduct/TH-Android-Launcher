@@ -70,6 +70,18 @@ internal object Th06Native {
     external fun noteTouch()
 
     /**
+     * The direction the on-screen stick is asking the player to walk in, or a
+     * zero-length vector to stand still.
+     *
+     * TH06 moves on eight button combinations, so the board's stick could only ever
+     * give eight directions. This carries a real one: x to the right, y down, length
+     * the fraction of the game's own top speed. The engine patch multiplies its own
+     * speed table by it, so a half-pushed stick walks at half speed.
+     */
+    external fun setTouchVector(x: Float, y: Float)
+
+
+    /**
      * Marks the session as starting, so a native crash is attributed to this
      * launch. Installed together with the crash handlers by
      * [setStoragePaths].

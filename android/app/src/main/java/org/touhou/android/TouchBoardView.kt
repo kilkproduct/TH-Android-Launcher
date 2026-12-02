@@ -9,26 +9,69 @@ import android.graphics.RectF
 import android.graphics.Typeface
 import android.view.MotionEvent
 import android.view.View
-import org.libsdl.app.sdl2.SDLActivity
-
 /**
- * Draws TH06's on-screen controls and turns fingers into the SDL input the engine
- * polls.
+ * Draws the on-screen controls and turns fingers into the input an engine polls.
  *
- * The engine reads `SDL_GetKeyboardState()`, so a touch becomes `onNativeKeyDown` /
- * `onNativeKeyUp` on SDL's own Java glue: no new JNI for input, no engine patch to
- * how the game reads a key. [TouchBoard] holds the geometry and the rules; this class
- * only draws them and forwards events.
+ * Both engines read `SDL_GetKeyboardState()`, so a touch becomes `onNativeKeyDown` /
+ * `onNativeKeyUp` on SDL's own Java glue: no new JNI for buttons, no engine patch to
+ * how a game reads a key. Which glue is a subclass's business, because the two
+ * engines are built against different SDL versions ([Th06TouchBoard] and
+ * [Th07TouchBoard]); the difference between them is two calls and nothing else.
+ *
+ * [TouchBoard] holds the geometry and the rules; this class draws them and forwards
+ * events.
  *
  * The view is transparent and sits over SDL's surface, and it consumes every touch:
- * the whole screen is the joystick. Only the buttons and the dead zone around them do
+ * the whole screen is the stick. Only the buttons and the dead zone around them do
  * something else, which is what [TouchBoard.steersAt] decides.
  */
-@SuppressLint("ViewConstructor") // Only ever built by Th06GameActivity, with these arguments.
-internal class TouchBoardView(
+@SuppressLint("ViewConstructor") // Only ever built by an activity, with these arguments.
+internal abstract class TouchBoardView(
     context: Context,
-    var handedness: TouchBoard.Handedness = TouchBoard.Handedness.RIGHT,
+    var handedness: TouchBoard.Handedness = TouchBoard.defaultHandedness,
 ) : View(context) {
+
+    /** Sends one synthetic key press to whichever SDL this engine was built with. */
+    abstract fun keyDown(androidKeyCode: Int)
+
+    /** Releases it. */
+    abstract fun keyUp(androidKeyCode: Int)
+
+    /**
+     * Called on every touch event with the stick's current state.
+     *
+     * [x], [y] are a vector: x right, y down, length the fraction of full speed, or all
+     * zero when nobody is steering. It carries any direction, where the arrow keys the
+     * board presses carry only eight; an engine that can use it should, and one that
+     * only reads keys gets them from [syncKeys] and ignores this.
+     */
+    protected open fun onStick(x: Float, y: Float) {}
+
+    /**
+     * Called when a finger lands on the board.
+     *
+     * TH06 uses it to tell its engine the player is here: the title screen starts its
+     * twelve-second attract demo when it sees no input, and a player reading the menu
+     * produces exactly that. Nothing shared lives here, because only one of the two
+     * engines has that behaviour.
+     */
+    protected open fun onTouchStarted() {}
+
+    /**
+     * True from the pause key being pressed until it is pressed again.
+     *
+     * That is the stretch in which a pause menu is open or opening, and the stretch in
+     * which the stick must not press arrow keys -- see [TouchBoard.stickPressesArrows].
+     * Tracked from the pause key rather than read from an engine, because the board cannot
+     * see into either engine, and this follows the key that opens and closes the menu.
+     */
+    private var inMenuSession = false
+
+    /**
+     * Whether the last frame had the pause key down, so only a rising edge toggles the
+     * session -- the same edge the engine's own `WAS_PRESSED` looks for.
+     */
+    private var pauseHeldLastFrame = false
 
     private val presses = TouchBoard.Presses()
     private val autoShoot = TouchBoard.AutoShoot()
@@ -37,7 +80,6 @@ internal class TouchBoardView(
     private val downKeys = LinkedHashSet<SdlKey>()
 
     /** Tells the engine the screen has been touched, once, so it skips the demo. */
-    private var touchReported = false
 
     private val fill = Paint().apply {
         isAntiAlias = true
@@ -156,10 +198,9 @@ internal class TouchBoardView(
         val boardHeight = height.toFloat()
         if (boardWidth <= 0f || boardHeight <= 0f) return false
 
-        reportTouch()
-
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
+                onTouchStarted()
                 latchAutoShoot(event)
                 update(event, boardWidth, boardHeight)
             }
@@ -177,27 +218,20 @@ internal class TouchBoardView(
                     presses.release(event.getPointerId(event.actionIndex))
                 }
                 syncKeys()
+                // The stick is a position, not a key, so releasing the finger has to be
+                // said out loud: without this the engine keeps walking in whatever
+                // direction the finger was last pointing, for the rest of the stage.
+                if (presses.steering() == null) {
+                    onStick(0f, 0f)
+                } else {
+                    syncStick(boardHeight, event)
+                }
             }
             else -> return false
         }
 
         invalidate()
         return true
-    }
-
-    /**
-     * Tells the engine the player has touched the screen.
-     *
-     * The engine's title screen starts its attract demo after twelve seconds with no
-     * input, and a player reading the menu produces exactly that. Reported once, on the
-     * first event, from the thread that already owns the view: the engine only reads a
-     * one-way flag. A missing library is tolerated rather than crashing the board --
-     * the demo is not worth a broken game.
-     */
-    private fun reportTouch() {
-        if (touchReported) return
-        touchReported = true
-        runCatching { Th06Native.noteTouch() }
     }
 
     /**
@@ -239,6 +273,38 @@ internal class TouchBoardView(
             presses.direction(id, x, y, boardWidth)
         }
         syncKeys()
+        syncStick(boardHeight, event)
+    }
+
+    /**
+     * Hands the steering finger's position to the engine.
+     *
+     * The stick is re-sent on every event rather than held in a flag, because it is not
+     * a key: it is a position, and a position is only true while the finger is still
+     * there. When no finger owns the stick this sends a zero vector, which stops the
+     * player -- and that must go out even on the event that released the finger.
+     */
+    private fun syncStick(boardHeight: Float, event: MotionEvent) {
+        val stick = presses.steering()
+        if (stick == null) {
+            onStick(0f, 0f)
+            return
+        }
+        val index = (0 until event.pointerCount).firstOrNull { event.getPointerId(it) == stick.pointerId }
+        if (index == null) {
+            // The finger that owns the stick is not in this event: it lifted on an
+            // earlier one. The release path already stopped the player.
+            onStick(0f, 0f)
+            return
+        }
+        val vector = TouchBoard.vectorOf(
+            stick.originX,
+            stick.originY,
+            event.getX(index),
+            event.getY(index),
+            boardHeight
+        )
+        onStick(vector[0], vector[1])
     }
 
     /**
@@ -249,8 +315,18 @@ internal class TouchBoardView(
      * repeats and the engine's menus would scroll.
      */
     private fun syncKeys() {
-        val wanted = LinkedHashSet(TouchBoard.wantedKeys(presses.held(), autoShoot.engaged))
-        wanted.addAll(presses.heldDirection().keys)
+        val held = presses.held()
+
+        // A pause toggles the menu session on its rising edge, which is the same edge the
+        // engine reads to open or close the menu.
+        val pauseHeld = TouchBoard.control("PAUSE") in held
+        if (pauseHeld && !pauseHeldLastFrame) inMenuSession = !inMenuSession
+        pauseHeldLastFrame = pauseHeld
+
+        val wanted = LinkedHashSet(TouchBoard.wantedKeys(held, autoShoot.engaged))
+        if (TouchBoard.stickPressesArrows(inMenuSession)) {
+            wanted.addAll(presses.heldDirection().keys)
+        }
 
         // Ordered by the enum rather than by a set, so the order keys are pressed in is
         // deterministic: a diagonal must not sometimes press up-then-left and sometimes
@@ -258,14 +334,14 @@ internal class TouchBoardView(
         // would be unreadable.
         for (key in SdlKey.entries) {
             if (key in wanted && downKeys.add(key)) {
-                SDLActivity.onNativeKeyDown(key.androidKeyCode)
+                keyDown(key.androidKeyCode)
             }
         }
         // Copy first: sending a key-up can synchronously drop focus and re-enter.
         for (key in downKeys.toList()) {
             if (key !in wanted) {
                 downKeys.remove(key)
-                SDLActivity.onNativeKeyUp(key.androidKeyCode)
+                keyUp(key.androidKeyCode)
             }
         }
     }
@@ -274,6 +350,9 @@ internal class TouchBoardView(
     fun releaseAll() {
         presses.clear()
         syncKeys()
+        // A finger down when the app went away would otherwise leave the player
+        // walking in the direction it was last pointing.
+        onStick(0f, 0f)
         invalidate()
     }
 

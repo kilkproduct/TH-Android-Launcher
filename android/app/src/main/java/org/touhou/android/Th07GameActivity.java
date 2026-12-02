@@ -5,6 +5,9 @@ import android.media.AudioAttributes;
 import android.media.AudioFocusRequest;
 import android.media.AudioManager;
 import android.os.Bundle;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.RelativeLayout;
 import org.libsdl.app.SDLActivity;
 
 /** SDL3 activity delegates the render/event loop to native code and brokers Android audio focus. */
@@ -28,6 +31,7 @@ public final class Th07GameActivity extends SDLActivity {
         FontStore.INSTANCE.installInto("th07", getFilesDir());
         BundledFont.INSTANCE.installInto("th07", BundledFont.TH07_NAME, getAssets(), getFilesDir());
         super.onCreate(state);
+        attachTouchBoard();
         audioManager = (AudioManager) getSystemService(AUDIO_SERVICE);
         AudioAttributes attributes = new AudioAttributes.Builder()
                 .setUsage(AudioAttributes.USAGE_GAME)
@@ -41,6 +45,36 @@ public final class Th07GameActivity extends SDLActivity {
                 .build();
     }
 
+    /**
+     * Puts the on-screen controls over SDL's surface.
+     *
+     * TH07 has no keyboard on a phone either, so without this it can be reached but not
+     * played: its own touch handling exists, but it is invisible -- a finger anywhere
+     * drags the player, and nothing on screen says so. TH06 has had the visible board
+     * since the port started; this is the same board, so the two games feel alike.
+     *
+     * SDL3's `SDLActivity` builds a `RelativeLayout` in {@code mLayout} and puts the
+     * surface in it, so adding the board to that same layout layers it over the game
+     * without taking the surface away.
+     */
+    private void attachTouchBoard() {
+        ViewGroup root = SDLActivity.mLayout;
+        if (root == null) return;
+        Th07TouchBoard board = new Th07TouchBoard(this, handedness());
+        board.setId(View.generateViewId());
+        root.addView(board, new RelativeLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    }
+
+    /** Which side the buttons go on, from the launcher's settings. Left if unset. */
+    private TouchBoard.Handedness handedness() {
+        String stored = getSharedPreferences(TouchPreferences.FILE, MODE_PRIVATE)
+                .getString(TouchPreferences.HANDEDNESS, null);
+        return TouchPreferences.INSTANCE.isLeftHanded(stored)
+                ? TouchBoard.Handedness.LEFT
+                : TouchBoard.Handedness.RIGHT;
+    }
+
     @Override
     protected void onResume() {
         super.onResume();
@@ -52,6 +86,16 @@ public final class Th07GameActivity extends SDLActivity {
 
     @Override
     protected void onPause() {
+        // A key held when the app goes away would still be held when it comes back:
+        // SDL keeps its own keyboard state and never sees the finger lift.
+        ViewGroup root = SDLActivity.mLayout;
+        if (root != null) {
+            for (int i = 0; i < root.getChildCount(); i++) {
+                if (root.getChildAt(i) instanceof TouchBoardView) {
+                    ((TouchBoardView) root.getChildAt(i)).releaseAll();
+                }
+            }
+        }
         hasAudioFocus = false;
         setNativeAudioFocus(false);
         if (audioManager != null && audioFocusRequest != null) audioManager.abandonAudioFocusRequest(audioFocusRequest);
@@ -96,6 +140,28 @@ public final class Th07GameActivity extends SDLActivity {
 
     /** Implemented in libmain.so; see th07_android_failure.cpp. */
     private static native String nativeLastLaunchFailure();
+
+    /**
+     * The direction the on-screen stick is asking the player to walk in.
+     *
+     * TH07's own touch handling would give free movement, but the board has to consume
+     * every finger to have buttons at all, so `Touch::FingerDown` never sees one. This
+     * carries the stick's direction into `Touch::GetPlayerDelta` instead. Guarded like
+     * the audio hook above: a missing library must not break the board, because the
+     * arrow keys the board also presses still work.
+     */
+    static void setNativeTouchVector(float x, float y) {
+        if (!nativeInputAvailable) return;
+        try {
+            nativeSetTouchVector(x, y);
+        } catch (UnsatisfiedLinkError | NoClassDefFoundError unavailable) {
+            nativeInputAvailable = false;
+        }
+    }
+
+    private static boolean nativeInputAvailable = true;
+
+    private static native void nativeSetTouchVector(float x, float y);
 
     /**
      * Audio focus is a courtesy, never a launch requirement: when the native

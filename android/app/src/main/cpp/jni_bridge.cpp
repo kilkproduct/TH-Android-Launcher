@@ -1,7 +1,7 @@
 #include "pbg3_validator.hpp"
 #include "th06_android_crash.hpp"
 #include "th06_android_storage_extra.hpp"
-#include "th06_android_touch.hpp"
+#include "android_move_vector.hpp"
 #include "pbg4_validator.hpp"
 #include <string>
 #include <jni.h>
@@ -157,7 +157,19 @@ Java_org_touhou_android_Th06Native_endSession(JNIEnv*, jobject) {
 // the screen away from them.
 extern "C" JNIEXPORT void JNICALL
 Java_org_touhou_android_Th06Native_noteTouch(JNIEnv*, jobject) {
-    th06_android_touch_note_input();
+    android_move_vector_note_touch();
+}
+
+// The direction the on-screen stick is asking the player to walk in.
+//
+// Two floats: x to the right, y down, length the fraction of the game's own top speed.
+// The engine's button model can only say eight directions, so this is how a phone gets
+// "a little to the left". An empty array stops the player, which is also what a
+// released stick sends.
+extern "C" JNIEXPORT void JNICALL
+Java_org_touhou_android_Th06Native_setTouchVector(JNIEnv* env, jobject, jfloat x, jfloat y) {
+    (void)env;
+    android_move_vector_set(x, y);
 }
 
 // The engine's own fatal message for this launch, or an empty string.

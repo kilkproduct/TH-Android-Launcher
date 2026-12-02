@@ -43,6 +43,17 @@ target_compile_features(th07_android_failure_test PRIVATE cxx_std_17)
 target_compile_options(th07_android_failure_test PRIVATE -Wall -Wextra -Werror -Wconversion -Wsign-conversion -UNDEBUG)
 add_test(NAME th07_android_failure COMMAND th07_android_failure_test)
 
+# The movement channel the Android board hands both engines: a direction and the
+# fraction of full speed to walk at. No Android or SDL headers; the JNI bridges and the
+# two engine patches are what call it.
+add_executable(android_move_vector_test
+    ../android/app/src/main/cpp/android_move_vector_test.cpp
+    ../android/app/src/main/cpp/android_move_vector.cpp)
+target_include_directories(android_move_vector_test PRIVATE ../android/app/src/main/cpp)
+target_compile_features(android_move_vector_test PRIVATE cxx_std_17)
+target_compile_options(android_move_vector_test PRIVATE -Wall -Wextra -Werror -Wconversion -Wsign-conversion -UNDEBUG)
+add_test(NAME android_move_vector COMMAND android_move_vector_test)
+
 # TH06 Android storage adapter, exercised against the pinned engine's real PBG3
 # reader. The engine sources are compiled from the pinned submodule.
 add_executable(th06_android_storage_test
