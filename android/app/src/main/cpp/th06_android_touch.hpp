@@ -17,4 +17,8 @@ extern "C" {
 // start while they looked at it. Once they have touched the screen at all the engine
 // is theirs: the demo is skipped entirely and the title screen waits for them.
 bool th06_android_touch_has_input();
+
+// Records that the player has touched the screen. Called once per session by the JNI
+// bridge when the on-screen board sees its first event.
+void th06_android_touch_note_input();
 }
