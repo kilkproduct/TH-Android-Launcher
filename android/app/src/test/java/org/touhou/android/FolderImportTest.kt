@@ -109,6 +109,15 @@ class FolderImportTest {
     }
 
     @Test
+    fun `a saved score file is carried over but never required`() {
+        val plan = ready(FolderImport.plan("th06", th06Folder + "score.dat")).plan
+        val score = plan.single { it.sourceName == "score.dat" }
+        assertFalse(score.required)
+        // Absent is the normal first run, so it must not change the plan otherwise.
+        assertEquals(7, ready(FolderImport.plan("th06", th06Folder)).plan.size)
+    }
+
+    @Test
     fun `th07 needs its archive and font but not its music`() {
         val plan = ready(FolderImport.plan("th07", listOf("th07.dat", "msgothic.ttc"))).plan
         assertEquals(listOf("game", "font"), plan.map { it.role })

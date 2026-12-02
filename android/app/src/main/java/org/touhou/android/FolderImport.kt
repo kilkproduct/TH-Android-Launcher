@@ -14,9 +14,12 @@ package org.touhou.android
  */
 internal object FolderImport {
 
+    /** Role key for the optional saved score file. */
+    private const val SCORE_ROLE = "score"
+
     /** One file the importer will copy, and where it goes. */
     data class Plan(
-        /** Role key: TH06 CM/ED/IN/MD/ST/TL, or TH07 `game`/`font`/`music`. */
+        /** Role key: TH06 CM/ED/IN/MD/ST/TL, or `game`/`font`/`music`/`score`. */
         val role: String,
         /** File name inside the folder. */
         val sourceName: String,
@@ -80,7 +83,9 @@ internal object FolderImport {
             )
 
         val plan = resolved.map { name -> Plan(Th06ImportRules.roleOf(name).orEmpty(), name, name) }
-        return Result.Ready(plan + optionalFont(names) + optionalMusic(names, Th06ImportRules::isMusicArchive))
+        return Result.Ready(
+            plan + optionalFont(names) + optionalMusic(names, Th06ImportRules::isMusicArchive) + scoreFile(names)
+        )
     }
 
     /**
@@ -96,6 +101,19 @@ internal object FolderImport {
         val font = names.sorted().firstOrNull { FONT_NAMES.any { wanted -> it.equals(wanted, true) } }
             ?: return emptyList()
         return listOf(Plan(ImportSteps.STEP_FONT, font, font, required = false))
+    }
+
+    /**
+     * The saved high-score and unlock file, when the folder has one.
+     *
+     * Preserves what the player already unlocked rather than starting from an
+     * empty score table on a new device. Read with `isExternalResource = true`,
+     * which skips the archive lookup and opens it from the data root, and absent
+     * is the normal first-run state rather than a problem.
+     */
+    private fun scoreFile(names: List<String>): List<Plan> {
+        val score = names.sorted().firstOrNull { it.equals("score.dat", ignoreCase = true) } ?: return emptyList()
+        return listOf(Plan(SCORE_ROLE, score, score, required = false))
     }
 
     /** Font files the engine can use, primary first. */
