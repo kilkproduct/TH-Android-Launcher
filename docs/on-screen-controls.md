@@ -40,13 +40,25 @@ finger lifts.
 That vector travels two different ways, because the two engines are different:
 
 - **TH06** (`th06_engine.cmake`) patches `Player::HandlePlayerInputs` to read the vector
-  before the button ladder and to replace its result with the game's own diagonal speed
-  times the vector. TH06 has no analog path of its own.
+  before the button ladder and to replace its result with the game's per-axis speed times
+  the vector. TH06 has no analog path of its own.
+
+  It must be the per-axis (`orthogonal`) speed, not the diagonal one. This engine stores a
+  per-axis speed and sets *both* axes for a diagonal, so its diagonal speed is already
+  `orthogonal / sqrt(2)`; scaling both axes of a unit vector by that value divides twice
+  and walks every diagonal at seventy per cent speed. `th06_analog_speed_test` pins this
+  against the engine's own table.
 - **TH07** (`th07_engine.cmake`) patches `Touch::GetPlayerDelta`, which is the function the
   engine already uses for its own touch steering. TH07 *has* analog movement, but its touch
   handler needs raw finger events and the board consumes every finger to have buttons at
   all. Merging the vector in there keeps the engine's own touch logic -- focus, auto-shoot
   while moving, the bomb zone -- in charge.
+
+  That delta is a *distance the finger travelled*, not a velocity: the engine turns it into
+  a speed and then subtracts what it consumed, or zeroes it. The patch clears the vector
+  after reading it for the same reason. Handing the engine the same value twice would read
+  as continued finger travel and the player would accelerate for as long as the stick was
+  held. The board re-sends the vector on every event, so nothing is lost.
 
 Both patches apply the vector before the sprite-animation block, because that block picks
 the walk animation from the sign of this frame's speed. Applying it later would move the

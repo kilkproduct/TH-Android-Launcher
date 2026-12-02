@@ -54,6 +54,18 @@ target_compile_features(android_move_vector_test PRIVATE cxx_std_17)
 target_compile_options(android_move_vector_test PRIVATE -Wall -Wextra -Werror -Wconversion -Wsign-conversion -UNDEBUG)
 add_test(NAME android_move_vector COMMAND android_move_vector_test)
 
+# The speed the TH06 analog patch walks at, checked against the engine's own button
+# table. The patch itself is a CMake text substitution no host test can call, but the
+# numeric claim it makes is exactly what this pins: that a direction vector at the
+# game's speed gives the same velocity the eight buttons give. The first version of the
+# patch used the diagonal speed as the scalar and walked every diagonal at 70% speed.
+add_executable(th06_analog_speed_test
+    ../android/app/src/main/cpp/th06_analog_speed_test.cpp)
+target_include_directories(th06_analog_speed_test PRIVATE ../android/app/src/main/cpp)
+target_compile_features(th06_analog_speed_test PRIVATE cxx_std_17)
+target_compile_options(th06_analog_speed_test PRIVATE -Wall -Wextra -Werror -Wconversion -Wsign-conversion -UNDEBUG)
+add_test(NAME th06_analog_speed COMMAND th06_analog_speed_test)
+
 # TH06 Android storage adapter, exercised against the pinned engine's real PBG3
 # reader. The engine sources are compiled from the pinned submodule.
 add_executable(th06_android_storage_test

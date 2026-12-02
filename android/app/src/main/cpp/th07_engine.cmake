@@ -128,11 +128,20 @@ string(REPLACE "${TH07_TOUCH_ANCHOR}" [=[bool Touch::GetPlayerDelta(f32 *dx, f32
     // engine's own touch is a finger position. Reported as "moving" so the rest of the
     // engine -- auto-shoot while moving, the bomb zone, the pause gesture -- still sees a
     // player who is steering.
+    //
+    // Cleared on the way out, unlike the finger path below. This engine's delta is a
+    // *distance the finger travelled*: Player::HandlePlayerInputs turns it into a speed
+    // and then removes consumed distance from it (or zeroes it). The stick is a velocity,
+    // not travel, so the same value must not be handed over twice -- the engine would
+    // read the second copy as more finger movement and the player would accelerate for as
+    // long as the stick was held. Clearing it makes each frame's read a complete, fresh
+    // "this is the stick now" and leaves the engine's own bookkeeping in charge.
     float androidStick[2] = {0.0f, 0.0f};
     if (android_move_vector_get(androidStick))
     {
         *dx = androidStick[0] * ANDROID_STICK_PIXELS;
         *dy = androidStick[1] * ANDROID_STICK_PIXELS;
+        android_move_vector_clear();
         return true;
     }
 ]=]

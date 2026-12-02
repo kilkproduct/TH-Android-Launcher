@@ -543,12 +543,16 @@ endif()
 
 string(REPLACE "${TH06_PLAYER_ANIM_ANCHOR}" [=[    if (th06AndroidAnalog)
     {
-        // The game's own diagonal speed is the magnitude: it is already the largest of
-        // the per-axis speeds, so the stick supplies the direction and the fraction and
-        // the walk is exactly as fast as the game intends at full throw.
+        // The orthogonal speed, not the diagonal one. This engine keeps a per-axis speed
+        // and sets *both* axes for a diagonal, so diagonalMovementSpeed is already
+        // divided by sqrt(2) (Player.cpp:115) and a diagonal's real speed is
+        // (S/sqrt2, S/sqrt2) -- magnitude S, the same as orthogonal. Scaling both axes of
+        // a unit vector by that value instead divides twice and walks every diagonal at
+        // seventy per cent speed. The stick supplies the direction and the fraction; this
+        // supplies the one speed the game has.
         const float maxSpeed = IS_PRESSED(TH_BUTTON_FOCUS)
-                                   ? this->characterData.diagonalMovementSpeedFocus
-                                   : this->characterData.diagonalMovementSpeed;
+                                   ? this->characterData.orthogonalMovementSpeedFocus
+                                   : this->characterData.orthogonalMovementSpeed;
         horizontalSpeed = th06AndroidDirection[0] * maxSpeed;
         verticalSpeed = th06AndroidDirection[1] * maxSpeed;
 

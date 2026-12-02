@@ -122,6 +122,58 @@ void startingASessionDoesNotWalk()
     check(!android_move_vector_get(read), "starting a session clears the direction");
 }
 
+
+void aReadThenClearIsNotReadTwice()
+{
+    // TH07's patch reads the vector from Touch::GetPlayerDelta and then clears it,
+    // because that engine treats what it reads as *distance travelled* and subtracts what
+    // it consumed. Handing it the same value on two consecutive frames would read as more
+    // finger movement, and the player would accelerate for as long as the stick was held.
+    //
+    // The board re-sends the vector on every touch event, so clearing it costs nothing:
+    // the only frames that lose the stick are the ones between events, and on those the
+    // player should not move anyway.
+    android_move_vector_set(1.0f, 0.0f);
+
+    float first[2] = {0.0f, 0.0f};
+    check(android_move_vector_get(first), "the first read sees the stick");
+    android_move_vector_clear();
+
+    float second[2] = {1.0f, 1.0f};
+    check(!android_move_vector_get(second), "the second read does not, so the engine cannot double-count it");
+    check(second[0] == 0.0f && second[1] == 0.0f, "and it is zeroed rather than left holding the old value");
+
+    // The board's next event puts it back.
+    android_move_vector_set(0.0f, -1.0f);
+    float third[2] = {0.0f, 0.0f};
+    check(android_move_vector_get(third), "a fresh event restores the stick");
+    check(std::fabs(third[1] + 1.0f) < 1e-6f, "with the new direction");
+}
+
+// The full cycle an engine runs: read, move by it, consume it. Two frames in a row at the
+// same stick position must not add up.
+void consumingFrameByFrameDoesNotAccumulate()
+{
+    // The engine's own contract: whatever it is told, it subtracts from the accumulator.
+    // A constant 64 pixels a frame consumed each frame stays 64, not 128 then 192.
+    android_move_vector_set(1.0f, 0.0f);
+    float total = 0.0f;
+    for (int frame = 0; frame < 5; ++frame)
+    {
+        float read[2] = {0.0f, 0.0f};
+        if (android_move_vector_get(read))
+        {
+            total += read[0] * 64.0f;
+            android_move_vector_clear();
+        }
+        // The board's event re-sends the same direction, as it does every frame a finger
+        // is still on the glass.
+        android_move_vector_set(1.0f, 0.0f);
+    }
+    check(std::fabs(total - 320.0f) < 1e-3f, "five frames of a held stick is five frames of travel");
+    check(total < 321.0f, "not an accumulating sum of a growing speed");
+}
+
 } // namespace
 
 int main()
@@ -133,6 +185,8 @@ int main()
     aShortThrowWalksSlowly();
     refusesNonsense();
     startingASessionDoesNotWalk();
+    aReadThenClearIsNotReadTwice();
+    consumingFrameByFrameDoesNotAccumulate();
 
     if (g_failures != 0)
     {
