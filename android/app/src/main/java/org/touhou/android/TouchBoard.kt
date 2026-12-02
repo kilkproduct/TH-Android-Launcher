@@ -82,6 +82,9 @@ internal object TouchBoard {
     /** The cluster hugs its side of the screen: this much of the height as a margin. */
     private const val CLUSTER_MARGIN_FRACTION = 0.02f
 
+    /** Cells across the cluster. Three: F and A are one cell, S and B span two. */
+    private const val COLUMNS = 3
+
     /** The pause button: a small square in the top corner, clear of the cluster. */
     private const val PAUSE_SIZE_FRACTION = 0.11f
     private const val PAUSE_MARGIN_FRACTION = 0.02f
@@ -142,6 +145,25 @@ internal object TouchBoard {
     }
 
     /**
+     * The button cluster's box on this board: left, top, width, height.
+     *
+     * Sized from the height, because that is the shorter side in landscape, but
+     * clamped to the width: the game is landscape, yet the view is laid out during a
+     * rotation too, and a portrait board is narrower than the cluster a tall screen
+     * would ask for. Clamping here rather than in the view means the hit test, the
+     * dead zone and the drawing all agree on where the buttons are.
+     */
+    private fun cluster(width: Float, height: Float, handedness: Handedness): FloatArray {
+        val margin = height * CLUSTER_MARGIN_FRACTION
+        val clusterWidth = minOf(height * CLUSTER_WIDTH_FRACTION, width - 2f * margin)
+        val clusterHeight = height * CLUSTER_HEIGHT_FRACTION
+        val clusterLeft = if (handedness == Handedness.RIGHT) width - margin - clusterWidth else margin
+        // Bottom of the screen: the thumbs rest low. The pause button owns the top.
+        val clusterTop = height - margin - clusterHeight
+        return floatArrayOf(clusterLeft, clusterTop, clusterWidth, clusterHeight)
+    }
+
+    /**
      * The rectangle a control occupies on a board of [width] x [height] pixels.
      *
      * Returned as four floats so the same arithmetic serves the view's layout and
@@ -150,23 +172,33 @@ internal object TouchBoard {
      */
     internal fun rect(control: Control, width: Float, height: Float, handedness: Handedness): FloatArray {
         if (control.isCornerButton) {
-            val size = height * PAUSE_SIZE_FRACTION
+            // Same clamp as the cluster: on a board narrower than the pause button
+            // would be, keep it on the board rather than off the edge.
+            val size = minOf(height * PAUSE_SIZE_FRACTION, width * 0.25f)
             val margin = height * PAUSE_MARGIN_FRACTION
             val left = if (handedness == Handedness.RIGHT) width - margin - size else margin
             // Top of the screen, in the coordinate space the view uses (y down).
             return floatArrayOf(left, margin, left + size, margin + size)
         }
 
-        val clusterWidth = height * CLUSTER_WIDTH_FRACTION
-        val clusterHeight = height * CLUSTER_HEIGHT_FRACTION
-        val margin = height * CLUSTER_MARGIN_FRACTION
-        val clusterLeft = if (handedness == Handedness.RIGHT) width - margin - clusterWidth else margin
-        // Bottom of the screen: the thumbs rest low. The pause button owns the top.
-        val clusterTop = height - margin - clusterHeight
+        val box = cluster(width, height, handedness)
+        val clusterLeft = box[0]
+        val clusterTop = box[1]
+        val clusterWidth = box[2]
+        val clusterHeight = box[3]
 
         val cellWidth = clusterWidth / 3f
         val cellHeight = clusterHeight / 2f
-        val left = clusterLeft + control.column * cellWidth
+        // Mirrored, not slid: the cluster is laid out for the right thumb, where the
+        // outer edge is the right edge and the nearest cell is the last column, so a
+        // left-handed cluster flips the columns to keep SHOOT -- the one button held
+        // for a whole stage -- under the thumb rather than at arm's length.
+        val column = if (handedness == Handedness.RIGHT) {
+            control.column
+        } else {
+            COLUMNS - control.column - control.columnSpan
+        }
+        val left = clusterLeft + column * cellWidth
         val top = clusterTop + control.row * cellHeight
         return floatArrayOf(
             left,
@@ -229,13 +261,11 @@ internal object TouchBoard {
         }
         if (nearPause && y <= pauseMargin + pauseSize + zone) return true
 
-        val clusterWidth = height * CLUSTER_WIDTH_FRACTION
-        val clusterHeight = height * CLUSTER_HEIGHT_FRACTION
-        val margin = height * CLUSTER_MARGIN_FRACTION
-        val clusterLeft = if (handedness == Handedness.RIGHT) width - margin - clusterWidth else margin
-        val clusterTop = height - margin - clusterHeight
-        return x >= clusterLeft - zone && x <= clusterLeft + clusterWidth + zone &&
-            y >= clusterTop - zone && y <= height
+        // The same box the buttons are drawn in, so a thumb resting beside a button is
+        // outside the dead zone in exactly the places the button is there.
+        val box = cluster(width, height, handedness)
+        return x >= box[0] - zone && x <= box[0] + box[2] + zone &&
+            y >= box[1] - zone && y <= height
     }
 
     /**

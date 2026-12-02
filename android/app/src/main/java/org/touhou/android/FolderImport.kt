@@ -75,7 +75,6 @@ internal object FolderImport {
             else -> return Result.Rejection("$gameId is not an importable title.")
         }
         if (base !is Result.Ready) return base
-        musicPairProblem(gameId, candidates)?.let { problem -> return Result.Rejection(problem) }
         return Result.Ready(base.plan.filter { it.role != ImportSteps.STEP_MUSIC } + musicFor(gameId, candidates))
     }
 
@@ -114,10 +113,14 @@ internal object FolderImport {
                     )
                 }
         }
-        // TH07 needs both halves: the archive holds the audio, and bgm/thbgm.fmt
-        // holds the table the engine reads at startup. Installing the archive
-        // without the table would report music as installed while the engine
-        // still refuses to start.
+        // TH07 keeps its music in two halves: the archive holds the audio, and
+        // bgm/thbgm.fmt holds the table that names the tracks. Without the table the
+        // archive cannot be played, so it is not installed -- but it is no longer a
+        // reason to refuse the folder either. The engine runs without music (it says
+        // so in the report), and a game that plays is worth more than a strict import.
+        val hasLooseTable = candidates.any { Th07ImportRules.isMusicTableFile(it.name) }
+        val hasArchive = candidates.any { Th07ImportRules.isMusicFile(it.name) }
+        if (hasArchive && !hasLooseTable) return emptyList()
         val chosen = candidates
             .filter { Th07ImportRules.isMusicAsset(it.name) }
             .sortedWith(compareBy({ it.directory != "." }, { it.name }))
@@ -132,26 +135,6 @@ internal object FolderImport {
                     directory = candidate.directory
                 )
             }
-    }
-
-    /**
-     * Why the music in a TH07 folder cannot be used, or null when it can.
-     *
-     * Both halves of the music are optional, but they are only meaningful
-     * together: the archive without `bgm/thbgm.fmt` is not music the engine can
-     * play, and the table without an archive has nothing to point at. The table on
-     * its own is therefore ignored silently, while the archive on its own is
-     * refused with the name of the missing file — the alternative is an import
-     * that reports success and a game that still will not start.
-     */
-    fun musicPairProblem(gameId: String, candidates: List<Candidate>): String? {
-        if (gameId != "th07") return null
-        val archive = candidates.any { Th07ImportRules.isMusicFile(it.name) }
-        val table = candidates.any { Th07ImportRules.isMusicTableFile(it.name) }
-        if (!archive || table) return null
-        return "This folder has ${Th07ImportRules.musicFile} but not ${Th07ImportRules.musicTableFile}, " +
-            "which the engine reads from bgm/ at startup. Copy bgm/${Th07ImportRules.musicTableFile} " +
-            "next to the archive and try again, or remove the music to install the game without it."
     }
 
     /**

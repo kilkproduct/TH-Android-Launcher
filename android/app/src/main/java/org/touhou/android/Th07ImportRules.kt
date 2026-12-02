@@ -17,12 +17,13 @@ internal object Th07ImportRules {
      * The track table that goes with [musicFile], and the counterpart of TH06's
      * `.pos` files: it holds each track's title and offsets inside the archive.
      *
-     * The engine opens `bgm/thbgm.fmt` during startup and refuses to start when it
-     * cannot — `Supervisor::AddedCallback` returns ZUN_ERROR on it. Keeping it in
-     * `requiredFiles` would refuse every install that has no music at all, which
-     * is most of them, so instead the import treats the two as a pair: if the
-     * folder has `thbgm.dat` it must have the table too, or the archive would be
-     * installed and the game would still not start.
+     * The engine opens `bgm/thbgm.fmt` during startup, and used to refuse to start
+     * when it could not — `Supervisor::AddedCallback` returned ZUN_ERROR on it.
+     * That is patched now: with no table the engine runs silently and says so in the
+     * report. Keeping the table in `requiredFiles` would still refuse every install
+     * that has no music at all, which is most of them, so it stays optional; the
+     * import treats the two as a pair, and installs the archive only alongside its
+     * table, because on its own the archive cannot be played.
      */
     val musicTableFile = "thbgm.fmt"
 

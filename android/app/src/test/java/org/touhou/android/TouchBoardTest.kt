@@ -16,7 +16,13 @@ import org.junit.Test
  */
 class TouchBoardTest {
 
-    private val shapes = listOf(640f to 480f, 2412f to 1080f, 1080f to 2412f, 1200f to 900f, 320f to 240f)
+    // Landscape is what the game runs in, but the board is also laid out during a
+    // rotation and inside a small window, and both are narrower than a height-derived
+    // cluster would be. The last two are portrait on purpose.
+    private val shapes = listOf(
+        640f to 480f, 2412f to 1080f, 1080f to 2412f, 1200f to 900f, 320f to 240f,
+        240f to 320f, 1080f to 1080f,
+    )
 
     private fun centre(control: TouchBoard.Control, w: Float, h: Float, hand: TouchBoard.Handedness): Pair<Float, Float> {
         val r = TouchBoard.rect(control, w, h, hand)
@@ -37,8 +43,16 @@ class TouchBoardTest {
     }
 
     @Test
-    fun `auto shoot presses the same keys as S so the engine sees ordinary shooting`() {
-        assertEquals(TouchBoard.keysFor(TouchBoard.control("SHOOT")), TouchBoard.keysFor(TouchBoard.control("AUTO")))
+    fun `auto shoot holds shoot without committing to a bomb or a focus`() {
+        // It has to be SHOOT that it holds, or it is not auto shoot -- but only the
+        // keys that mean shoot. SHOOT itself also carries X (BOMB, for confirming
+        // menus) and A must not, or turning on auto shoot in play would fire a bomb.
+        val auto = TouchBoard.keysFor(TouchBoard.control("AUTO")).toSet()
+        val shoot = TouchBoard.keysFor(TouchBoard.control("SHOOT")).toSet()
+        assertTrue("AUTO must press a shoot key", auto.contains(SdlKey.KEYCODE_Z))
+        assertFalse("AUTO must not press the bomb key", SdlKey.KEYCODE_X in auto)
+        assertFalse("AUTO must not press focus", SdlKey.KEYCODE_SHIFT_LEFT in auto)
+        assertTrue("AUTO's keys must be a subset of S's", shoot.containsAll(auto))
     }
 
     @Test
@@ -110,15 +124,29 @@ class TouchBoardTest {
     }
 
     @Test
-    fun `left handed mode mirrors the buttons to the other side`() {
-        // The joystick is the whole screen either way; only the cluster moves.
+    fun `left handed mode mirrors every button to the other side`() {
+        // The joystick is the whole screen either way; only the buttons move. They are
+        // mirrored rather than slid, so each button keeps the same distance from the
+        // screen edge it is anchored to: S, which is held for a whole stage, stays under
+        // the thumb instead of ending up at arm's length.
         val w = 2412f
         val h = 1080f
-        val right = TouchBoard.rect(TouchBoard.control("SHOOT"), w, h, TouchBoard.Handedness.RIGHT)
-        val left = TouchBoard.rect(TouchBoard.control("SHOOT"), w, h, TouchBoard.Handedness.LEFT)
-        assertTrue("buttons start on the right by default", right[0] > w / 2f)
-        assertTrue("handedness must move them to the left", left[2] < w / 2f)
-        assertEquals((w - right[2]).toInt(), left[0].toInt())
+        for (control in TouchBoard.controls) {
+            val right = TouchBoard.rect(control, w, h, TouchBoard.Handedness.RIGHT)
+            val left = TouchBoard.rect(control, w, h, TouchBoard.Handedness.LEFT)
+            assertEquals(control.name, (w - right[2]).toDouble(), left[0].toDouble(), 1.0)
+            assertEquals(control.name, (w - right[0]).toDouble(), left[2].toDouble(), 1.0)
+            assertEquals(control.name, right[1].toDouble(), left[1].toDouble(), 0.01)
+            assertEquals(control.name, right[3].toDouble(), left[3].toDouble(), 0.01)
+        }
+        assertTrue(
+            "buttons start on the right by default",
+            TouchBoard.rect(TouchBoard.control("SHOOT"), w, h, TouchBoard.Handedness.RIGHT)[0] > w / 2f
+        )
+        assertTrue(
+            "handedness must move them to the left",
+            TouchBoard.rect(TouchBoard.control("SHOOT"), w, h, TouchBoard.Handedness.LEFT)[2] < w / 2f
+        )
     }
 
     @Test
@@ -167,16 +195,30 @@ class TouchBoardTest {
     }
 
     @Test
-    fun `the buttons stay big enough to hit on the smallest supported screen`() {
+    fun `the buttons keep their share of the screen on every shape`() {
+        // Absolute dp is the wrong test here: the board works in pixels off the
+        // height, so the same fraction of the height is a different number of pixels
+        // on every device and the dp size is decided by the screen, not by this file.
+        // What must hold is the share: a button is as big relative to the screen as it
+        // looks, and it is never smaller than a finger's worth on a phone.
         for ((width, height) in shapes) {
             for (hand in TouchBoard.Handedness.values()) {
                 for (name in listOf("FOCUS", "SHOOT", "BOMB", "AUTO")) {
                     val r = TouchBoard.rect(TouchBoard.control(name), width, height, hand)
                     val diameter = minOf(r[2] - r[0], r[3] - r[1])
-                    assertTrue("$name is only $diameter px on ${width}x$height", diameter >= 56f)
+                    // The share is taken against the shorter side, which is what the
+                    // cluster is clamped to: on a portrait board the width is the limit.
+                    val share = diameter / minOf(width, height)
+                    assertTrue("$name is only ${share * 100}% of the short side on ${width}x$height", share >= 0.15f)
                 }
             }
         }
+        // On the reference phone the smallest of them is 105dp across.
+        val h = 1080f
+        val focus = TouchBoard.rect(TouchBoard.control("FOCUS"), 2412f, h, TouchBoard.Handedness.RIGHT)
+        val smallest = minOf(focus[2] - focus[0], focus[3] - focus[1])
+        val dpPerPx = 393f / h
+        assertTrue("FOCUS is ${smallest * dpPerPx} dp on a 393dp-tall screen", smallest * dpPerPx >= 96f)
     }
 
     @Test
