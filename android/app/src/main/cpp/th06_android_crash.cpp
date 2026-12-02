@@ -211,8 +211,24 @@ extern "C" void th06_android_crash_install(const char* saveRoot)
     sigaction(SIGABRT, &action, nullptr);
 }
 
+/** Deletes a file if it exists, tolerating anything else. */
+void removeIfPresent(const char* path)
+{
+    if (path != nullptr && path[0] != '\0')
+    {
+        unlink(path);
+    }
+}
+
 extern "C" void th06_android_crash_begin_session(const char* message)
 {
+    // Launching is the strongest evidence that any earlier session is over: if
+    // this process is starting, a marker left behind belongs to a session that
+    // ended some other way (a crash that found no writable directory, a kill, the
+    // player swiping the app away). Clearing the stale note here means the file
+    // that the launcher reads on resume always describes the most recent launch
+    // rather than an older one.
+    removeIfPresent(g_crashPath);
     if (g_sessionPath[0] != '\0')
     {
         const int fd = open(g_sessionPath, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);

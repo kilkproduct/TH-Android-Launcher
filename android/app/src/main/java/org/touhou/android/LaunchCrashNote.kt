@@ -58,8 +58,12 @@ internal object LaunchCrashNote {
      * instead of at the crash itself.
      */
     fun describe(note: String): String {
+        // A null fault address is the one case worth advising on: in this engine a
+        // pointer that was never set almost always means data that did not load.
+        // Matched exactly so a real address such as "at 0x0f31" is not mistaken
+        // for it.
         val hint = when {
-            note.contains(" at 0x0") || note.contains("at null") ->
+            note.endsWith(" at 0x0") || note.contains("at null") ->
                 " That usually means a game file did not load. Re-import the game folder, and " +
                     "install the font if you have not already."
             else -> " The details above are what the engine was doing when it stopped."

@@ -64,7 +64,7 @@ class FolderImportTest {
     fun `the english and prefixed spellings are accepted the same way`() {
         val english = listOf(
             "KOUMAKYO_CM.dat", "KOUMAKYO_ED.dat", "KOUMAKYO_IN.dat",
-            "KOUMAKYO_MD.dat", "KOUMAKYO_ST.dat", "KOUMAKYO_TL.dat", "THBGM.DAT"
+            "KOUMAKYO_MD.dat", "KOUMAKYO_ST.dat", "KOUMAKYO_TL.dat", "TH06_01.WAV"
         )
         val plan = ready(FolderImport.plan("th06", english)).plan
         assertEquals(7, plan.size)
@@ -160,7 +160,8 @@ class FolderImportTest {
         val score = plan.single { it.sourceName == "score.dat" }
         assertFalse(score.required)
         // Absent is the normal first run, so it must not change the plan otherwise.
-        assertEquals(7, ready(FolderImport.plan("th06", th06Folder)).plan.size)
+        // th06Folder now carries a track and its loop points, hence 8 entries.
+        assertEquals(8, ready(FolderImport.plan("th06", th06Folder)).plan.size)
     }
 
     @Test

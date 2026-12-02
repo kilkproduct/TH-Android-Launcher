@@ -48,9 +48,9 @@ class LaunchCrashNoteTest {
     fun `nothing is reported when there is no note`() {
         sessionStarted()
         assertNull(LaunchCrashNote.consume(root))
-        // The stale marker is cleared anyway: leaving it could suppress a real
-        // crash recorded before the next launch.
-        assertTrue(!File(root, LaunchCrashNote.SESSION_FILE).exists())
+        // Without a note there is nothing to explain, so the marker is left alone:
+        // a clean exit removes it, and a crash writes a note before anything else.
+        assertTrue(File(root, LaunchCrashNote.SESSION_FILE).exists())
     }
 
     @Test
@@ -64,6 +64,14 @@ class LaunchCrashNoteTest {
     fun `a null address is explained rather than just printed`() {
         val text = LaunchCrashNote.describe("engine crashed: SIGSEGV at 0x0")
         assertTrue(text.contains("file did not load") || text.contains("Re-import"))
+    }
+
+    @Test
+    fun `a real address is not mistaken for a null one`() {
+        // "0x0f31" starts with 0x0 but is a real fault address; advising a
+        // re-import there would send the player after the wrong problem.
+        val text = LaunchCrashNote.describe("engine crashed: SIGSEGV at 0x0f31")
+        assertTrue(!text.contains("file did not load"))
     }
 
     @Test
