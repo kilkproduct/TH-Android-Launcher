@@ -25,7 +25,7 @@ class ImportStepsTest {
     fun `six archives with no music can still launch`() {
         assertNull(ImportSteps.launchProblem("th06", six))
         // Music stays uninstalled, so the step remains — but it never blocks Play.
-        assertFalse(six.any { Th06ImportRules.isMusicArchive(it) })
+        assertFalse(six.any { Th06ImportRules.isMusicFile(it) })
     }
 
     @Test
@@ -46,12 +46,24 @@ class ImportStepsTest {
     }
 
     @Test
-    fun `thbgm dat is recognised under the spellings installs use`() {
-        for (name in listOf("thbgm.dat", "THBGM.DAT", "Thbgm.Dat")) {
-            assertTrue(name, Th06ImportRules.isMusicArchive(name))
+    fun `th06 music is recognised as the track files the engine opens`() {
+        // TH06 never opens a thbgm.dat: it opens bgm/th06_01.wav and friends by
+        // name, so those are what "music" means for this title.
+        for (name in listOf("th06_01.wav", "TH06_17.WAV", "th06_02.pos")) {
+            assertTrue(name, Th06ImportRules.isMusicFile(name))
             assertEquals(ImportSteps.STEP_MUSIC, ImportSteps.slotFor("th06", name))
         }
-        assertFalse(Th06ImportRules.isMusicArchive("紅魔郷CM.dat"))
+        assertFalse(Th06ImportRules.isMusicTrack("紅魔郷CM.dat"))
+    }
+
+    @Test
+    fun `a th07 music archive is not offered to th06`() {
+        // thbgm.dat is TH07's container. Accepting it for TH06 would report music
+        // as installed while the engine, which never opens it, plays nothing.
+        assertFalse(Th06ImportRules.isMusicTrack("thbgm.dat"))
+        assertFalse(Th06ImportRules.isMusicFile("thbgm.dat"))
+        assertFalse(Th06ImportRules.isMusicFile("thbgm.fmt"))
+        assertTrue(Th07ImportRules.isMusicFile("thbgm.dat"))
     }
 
     @Test

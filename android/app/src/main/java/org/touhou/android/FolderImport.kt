@@ -17,9 +17,6 @@ internal object FolderImport {
     /** Role key for the optional saved score file. */
     private const val SCORE_ROLE = "score"
 
-    /** One file the folder offers, and which of its folders it came from. */
-    data class Candidate(val name: String, val directory: String = ".")
-
     /** One file the importer will copy, and where it goes. */
     data class Plan(
         /** Role key: TH06 CM/ED/IN/MD/ST/TL, or `game`/`font`/`music`/`score`. */
@@ -36,11 +33,14 @@ internal object FolderImport {
         val required: Boolean = true,
         /**
          * Folder it came from, relative to the chosen folder ("." for the folder
-         * itself, "BGM" for its music folder). Part of the identity of a file:
-         * `thbgm.dat` and `BGM/thbgm.dat` are different candidates.
+         * itself, "BGM" for its music folder). Part of a file's identity: music is
+         * taken from either, while archives are only taken from the top level.
          */
         val directory: String = "."
     )
+
+    /** One file the folder offers, and which of its folders it came from. */
+    data class Candidate(val name: String, val directory: String = ".")
 
     /** Outcome of inspecting a folder: what to copy, or why it cannot be used. */
     sealed class Result {
@@ -59,47 +59,99 @@ internal object FolderImport {
         plan(gameId, names.map { name -> Candidate(name, ".") })
 
     /**
-     * Builds the copy plan from every file the folder offers, including files
-     * found in its music folder.
+     * Builds the copy plan from every file the folder offers, including those in
+     * its music folder.
      *
-     * Archives and the font are only looked for at the top level: that is where
-     * an install keeps them, and a copy of an archive inside `BGM` would be a
-     * stray file rather than the archive the engine loads. Music is looked for
-     * everywhere, which is the whole point of [Candidate].
+     * Archives, the font and the score file are only looked for at the top level:
+     * that is where an install keeps them, and an archive inside `BGM` is a stray
+     * copy rather than the one the engine opens. Music is looked for in both,
+     * because real installs put it in either place.
      */
     fun plan(gameId: String, candidates: List<Candidate>): Result {
-        val topLevel = candidates.filter { it.directory == "." }
-        val names = topLevel.map { it.name }
-        val result = when (gameId) {
+        val names = candidates.filter { it.directory == "." }.map { it.name }
+        val base = when (gameId) {
             "th06" -> th06Plan(names)
             "th07" -> th07Plan(names)
             else -> return Result.Rejection("$gameId is not an importable title.")
         }
-        if (result !is Result.Ready) return result
-
-        val music = musicFor(gameId, candidates)
-        // Drop whatever placeholder the name-only plan had, then add the music
-        // actually found, wherever it was.
-        val withoutMusic = result.plan.filter { it.role != ImportSteps.STEP_MUSIC }
-        return Result.Ready(withoutMusic + listOfNotNull(music))
+        if (base !is Result.Ready) return base
+        musicPairProblem(gameId, candidates)?.let { problem -> return Result.Rejection(problem) }
+        return Result.Ready(base.plan.filter { it.role != ImportSteps.STEP_MUSIC } + musicFor(gameId, candidates))
     }
 
     /**
-     * The music file to copy, preferring the top level over a subfolder.
+     * The music to copy, as zero or more entries in the plan.
      *
-     * A folder that has both `thbgm.dat` and `BGM/thbgm.dat` is ambiguous only in
-     * principle: the engine reads the archive by that name from the game
-     * directory, so either copy is the same file. The top level wins so the
-     * result is deterministic.
+     * The two titles keep their music differently, so they are handled
+     * differently:
+     *
+     *  - TH06 has no music archive. It opens `bgm/th06_01.wav` and its siblings by
+     *    name, so every track and its loop-point file are copied, each one landing
+     *    flat in the game directory. Flattening is deliberate: the Android storage
+     *    adapter indexes that one directory, so a track left inside a `bgm`
+     *    subdirectory would not be found, and the game would play silently.
+     *  - TH07 streams from the `thbgm.dat` archive, which the engine opens by that
+     *    name from the game directory.
+     *
+     * A folder that keeps its music in `BGM/` is the normal layout, which is why
+     * both the folder itself and its music directory are searched.
      */
-    private fun musicFor(gameId: String, candidates: List<Candidate>): Plan? {
-        val matches = candidates.filter { candidate ->
-            if (gameId == "th06") Th06ImportRules.isMusicArchive(candidate.name)
-            else Th07ImportRules.isMusicFile(candidate.name)
+    private fun musicFor(gameId: String, candidates: List<Candidate>): List<Plan> {
+        if (gameId == "th06") {
+            // Top level first, so a folder that keeps the tracks beside the
+            // archives wins over a second copy under BGM/.
+            return candidates
+                .filter { Th06ImportRules.isMusicFile(it.name) }
+                .sortedWith(compareBy({ it.directory != "." }, { it.name }))
+                .distinctBy { it.name }
+                .map { candidate ->
+                    Plan(
+                        role = ImportSteps.STEP_MUSIC,
+                        sourceName = candidate.name,
+                        targetName = candidate.name,
+                        required = false,
+                        directory = candidate.directory
+                    )
+                }
         }
-        val chosen = matches.sortedWith(compareBy({ it.directory != "." }, { it.name })).firstOrNull()
-            ?: return null
-        return Plan(ImportSteps.STEP_MUSIC, chosen.name, chosen.name, required = false, directory = chosen.directory)
+        // TH07 needs both halves: the archive holds the audio, and bgm/thbgm.fmt
+        // holds the table the engine reads at startup. Installing the archive
+        // without the table would report music as installed while the engine
+        // still refuses to start.
+        val chosen = candidates
+            .filter { Th07ImportRules.isMusicAsset(it.name) }
+            .sortedWith(compareBy({ it.directory != "." }, { it.name }))
+        return chosen
+            .distinctBy { it.name }
+            .map { candidate ->
+                Plan(
+                    role = ImportSteps.STEP_MUSIC,
+                    sourceName = candidate.name,
+                    targetName = candidate.name,
+                    required = false,
+                    directory = candidate.directory
+                )
+            }
+    }
+
+    /**
+     * Why the music in a TH07 folder cannot be used, or null when it can.
+     *
+     * Both halves of the music are optional, but they are only meaningful
+     * together: the archive without `bgm/thbgm.fmt` is not music the engine can
+     * play, and the table without an archive has nothing to point at. The table on
+     * its own is therefore ignored silently, while the archive on its own is
+     * refused with the name of the missing file — the alternative is an import
+     * that reports success and a game that still will not start.
+     */
+    fun musicPairProblem(gameId: String, candidates: List<Candidate>): String? {
+        if (gameId != "th07") return null
+        val archive = candidates.any { Th07ImportRules.isMusicFile(it.name) }
+        val table = candidates.any { Th07ImportRules.isMusicTableFile(it.name) }
+        if (!archive || table) return null
+        return "This folder has ${Th07ImportRules.musicFile} but not ${Th07ImportRules.musicTableFile}, " +
+            "which the engine reads from bgm/ at startup. Copy bgm/${Th07ImportRules.musicTableFile} " +
+            "next to the archive and try again, or remove the music to install the game without it."
     }
 
     /**
@@ -132,6 +184,8 @@ internal object FolderImport {
             )
 
         val plan = resolved.map { name -> Plan(Th06ImportRules.roleOf(name).orEmpty(), name, name) }
+        // Music is added by plan(gameId, candidates), which also looks in the
+        // folder's music directory. Adding it here would only be overridden.
         return Result.Ready(plan + optionalFont(names) + scoreFile(names))
     }
 
@@ -161,22 +215,6 @@ internal object FolderImport {
     private fun scoreFile(names: List<String>): List<Plan> {
         val score = names.sorted().firstOrNull { it.equals("score.dat", ignoreCase = true) } ?: return emptyList()
         return listOf(Plan(SCORE_ROLE, score, score, required = false))
-    }
-
-    /** Font files the engine can use, primary first. */
-    private val FONT_NAMES = listOf("msgothic.ttc", "NotoSansJP-Regular.ttf")
-
-    private fun th07Plan(names: List<String>): Result {
-        val game = names.firstOrNull { it.equals(Th07ImportRules.gameFile, ignoreCase = true) }
-            ?: return Result.Rejection(
-                "This folder has no ${Th07ImportRules.gameFile}. Pick the folder that contains your TH07 game files."
-            )
-        val font = names.firstOrNull { Th07ImportRules.isFontFile(it) }
-            ?: return Result.Rejection(
-                "This folder has no ${Th07ImportRules.fontFile}, the MS Gothic font the engine needs for " +
-                    "its menu text. It is in your Windows fonts folder; copy it next to th07.dat and retry."
-            )
-        return Result.Ready(listOf(Plan("game", game, game), Plan(ImportSteps.STEP_FONT, font, font)))
     }
 
     /** Font files the engine can use, primary first. */

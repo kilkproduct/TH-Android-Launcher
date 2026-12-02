@@ -41,7 +41,9 @@ internal object ImportSteps {
      * `null` means this title has no use for the file.
      */
     fun slotFor(gameId: String, name: String): String? {
-        val music = if (gameId == "th06") Th06ImportRules.isMusicArchive(name) else Th07ImportRules.isMusicFile(name)
+        // TH06's music is a set of track files, TH07's is one archive; in both
+        // cases it fills one optional slot and never blocks a launch.
+        val music = if (gameId == "th06") Th06ImportRules.isMusicFile(name) else Th07ImportRules.isMusicAsset(name)
         if (music) return STEP_MUSIC
         if (gameId == "th06") return Th06ImportRules.roleOf(name)
         return when {

@@ -17,15 +17,45 @@ import java.io.IOException
  */
 internal object Th06ImportRules {
     /**
-     * Suffixes for the background-music archive. It is a single file, not one of
-     * the six role archives, and the engine opens it directly rather than through
-     * PBG3 (it holds BGM positions and the track data WAVs are read from it).
+     * Things that look like music and are not playable WAV data.
+     *
+     * `thbgm.dat` is TH07's container; TH06 never opens it, and a folder holding
+     * one is a TH07 install or a repack. `thbgm.fmt` is TH07's track table. Neither
+     * can be played by this engine, so neither is offered as music.
      */
-    private val musicSuffixes = listOf("thbgm.dat")
+    private val notMusicSuffixes = listOf("thbgm.dat", "thbgm.fmt")
 
-    /** True when a file name is the BGM archive under any common spelling. */
-    fun isMusicArchive(name: String): Boolean =
-        musicSuffixes.any { suffix -> name.endsWith(suffix, ignoreCase = true) }
+    /**
+     * True for a background-music track: `bgm/th06_01.wav` and the rest.
+     *
+     * TH06 has no music archive. It opens each track by name — `bgm/th06_01.wav`,
+     * `bgm/th06_02.wav`, … — plus a `.pos` file next to each one holding its loop
+     * points, and the whole of `bgm/` is the music. The importer used to look for
+     * `thbgm.dat` here, which TH06 never opens, so no install ever had music and
+     * the game fell back to MIDI, where it runs silently.
+     */
+    fun isMusicTrack(name: String): Boolean {
+        if (notMusicSuffixes.any { suffix -> name.endsWith(suffix, ignoreCase = true) }) {
+            return false
+        }
+        return MUSIC_TRACK_PATTERN.matches(name)
+    }
+
+    /**
+     * True for the loop-point file that goes with a track. Copied alongside it,
+     * because without it the engine cannot loop and plays the track once.
+     */
+    fun isMusicLoopPoints(name: String): Boolean =
+        MUSIC_LOOP_PATTERN.matches(name)
+
+    /** True for any file the importer takes from the folder's music directory. */
+    fun isMusicFile(name: String): Boolean = isMusicTrack(name) || isMusicLoopPoints(name)
+
+    /** `th06_01.wav` … `th06_99.wav`, in any case, under any prefix the folder has. */
+    private val MUSIC_TRACK_PATTERN = Regex(""".*_\d{2}\.wav""", RegexOption.IGNORE_CASE)
+
+    /** The loop points for the same tracks. */
+    private val MUSIC_LOOP_PATTERN = Regex(""".*_\d{2}\.pos""", RegexOption.IGNORE_CASE)
 
     /**
      * Role suffixes in engine order (CM, ED, IN, MD, ST, TL). `ED` is listed

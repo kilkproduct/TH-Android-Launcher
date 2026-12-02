@@ -10,8 +10,24 @@ internal object Th07ImportRules {
      */
     val gameFile = "th07.dat"
 
-    /** Background music archive, requested as its own step, like TH06's. */
+    /** Background music archive. Optional: the engine runs silently without it. */
     val musicFile = "thbgm.dat"
+
+    /**
+     * The track table that goes with [musicFile], and the counterpart of TH06's
+     * `.pos` files: it holds each track's title and offsets inside the archive.
+     *
+     * The engine opens `bgm/thbgm.fmt` during startup and refuses to start when it
+     * cannot — `Supervisor::AddedCallback` returns ZUN_ERROR on it. Keeping it in
+     * `requiredFiles` would refuse every install that has no music at all, which
+     * is most of them, so instead the import treats the two as a pair: if the
+     * folder has `thbgm.dat` it must have the table too, or the archive would be
+     * installed and the game would still not start.
+     */
+    val musicTableFile = "thbgm.fmt"
+
+    /** True when a name is the music table, wherever the folder keeps it. */
+    fun isMusicTableFile(name: String): Boolean = name.equals(musicTableFile, ignoreCase = true)
 
     /** Font the engine uses for its menu text; requested only if absent. */
     val fontFile = "msgothic.ttc"
@@ -51,8 +67,11 @@ internal object Th07ImportRules {
         return fields.int == 0x5641575a && fields.int == 1 && fields.int == 0x700
     }
 
-    /** True when a file name is the BGM archive under any common spelling. */
+    /** True when a file name is the BGM archive. */
     fun isMusicFile(name: String): Boolean = name.equals(musicFile, ignoreCase = true)
+
+    /** True when a file name is either half of the music: archive or table. */
+    fun isMusicAsset(name: String): Boolean = isMusicFile(name) || isMusicTableFile(name)
 
     /** True when a file name is the font the engine loads. */
     fun isFontFile(name: String): Boolean = name.equals(fontFile, ignoreCase = true)

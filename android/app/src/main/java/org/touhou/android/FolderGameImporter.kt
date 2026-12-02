@@ -29,7 +29,7 @@ internal class FolderGameImporter(private val resolver: ContentResolver) {
     sealed class Outcome {
         /**
          * [names] are the files written. [musicIncluded] distinguishes a folder
-         * that had the BGM archive from one that did not, so the launcher can say
+         * that had playable music from one that did not, so the launcher can say
          * which state Play will be in instead of leaving it to be discovered.
          */
         data class Installed(
@@ -58,12 +58,8 @@ internal class FolderGameImporter(private val resolver: ContentResolver) {
         if (documents.isEmpty()) {
             return Outcome.Rejected("That folder is empty or cannot be read. Pick the folder with your game files.")
         }
-        val plan = when (
-            val result = FolderImport.plan(
-                gameId,
-                documents.map { FolderImport.Candidate(it.name, it.directory) }
-            )
-        ) {
+        val candidates = documents.map { FolderImport.Candidate(it.name, it.directory) }
+        val plan = when (val result = FolderImport.plan(gameId, candidates)) {
             is FolderImport.Result.Rejection -> return Outcome.Rejected(result.reason)
             is FolderImport.Result.Ready -> result.plan
         }
@@ -126,8 +122,15 @@ internal class FolderGameImporter(private val resolver: ContentResolver) {
         val installed = kept + staged.map { it.second.name }
         return Outcome.Installed(
             names = installed.sorted(),
-            musicIncluded = installed.any { name ->
-                if (gameId == "th06") Th06ImportRules.isMusicArchive(name) else Th07ImportRules.isMusicFile(name)
+            musicIncluded = when (gameId) {
+                // TH06's music is one file per track; TH07's is an archive plus
+                // the table the engine reads before it will start. Reporting
+                // "music installed" for an archive without its table would be a
+                // promise the launch cannot keep.
+                "th06" -> installed.any { Th06ImportRules.isMusicTrack(it) }
+                "th07" -> installed.any { Th07ImportRules.isMusicFile(it) } &&
+                    installed.any { Th07ImportRules.isMusicTableFile(it) }
+                else -> false
             },
             missingFont = gameId == "th06" && plan.none { it.role == ImportSteps.STEP_FONT }
         )
@@ -171,7 +174,13 @@ internal class FolderGameImporter(private val resolver: ContentResolver) {
         return entries
     }
 
-    /** True for the folder names real installs give their music. */
+    /**
+     * True for the folder names installs give their music.
+     *
+     * Both titles are read from `bgm/`: TH06 keeps its tracks there as
+     * `th06_NN.wav`, and TH07 keeps `thbgm.fmt` there. A folder that spells it
+     * `music/` is read the same way rather than refused.
+     */
     private fun isMusicDirectory(name: String): Boolean =
         name.equals("bgm", ignoreCase = true) || name.equals("music", ignoreCase = true)
 
@@ -233,8 +242,10 @@ internal class FolderGameImporter(private val resolver: ContentResolver) {
     private fun verifyArchives(staged: List<Pair<File, File>>): Set<String> {
         val unreadable = mutableSetOf<String>()
         for ((temp, destination) in staged) {
-            if (!destination.name.endsWith(".dat", ignoreCase = true)) continue
-            if (Th06ImportRules.isMusicArchive(destination.name)) continue
+            // Only the six PBG3 role archives are checked. Everything else — the
+            // font, the music tracks, the score file — is not a PBG3 archive and
+            // would read as "unreadable" if it were tested as one.
+            if (Th06ImportRules.roleOf(destination.name) == null) continue
             val entries = runCatching { Pbg3Native.indexEntryNames(temp.absolutePath) }
                 .getOrDefault(emptyArray())
             if (entries.isEmpty()) unreadable += destination.name

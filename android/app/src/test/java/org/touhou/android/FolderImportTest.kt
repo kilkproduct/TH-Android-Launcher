@@ -17,7 +17,7 @@ class FolderImportTest {
     private val th06Folder = listOf(
         "紅魔郷CM.DAT", "紅魔郷ED.DAT", "紅魔郷IN.DAT",
         "紅魔郷MD.DAT", "紅魔郷ST.DAT", "紅魔郷TL.DAT",
-        "thbgm.dat", "readme.txt", "custom.exe"
+        "th06_01.wav", "th06_01.pos", "readme.txt", "custom.exe"
     )
 
     private fun ready(result: FolderImport.Result): FolderImport.Result.Ready {
@@ -34,19 +34,23 @@ class FolderImportTest {
     fun `a complete th06 folder needs one pick and copies six archives plus music`() {
         val plan = ready(FolderImport.plan("th06", th06Folder)).plan
         val roles = plan.map { it.role }
-        assertEquals(listOf("CM", "ED", "IN", "MD", "ST", "TL", "music"), roles)
+        // Both the track and its loop points count as music: without the .pos the
+        // track cannot loop, so they travel together.
+        assertEquals(listOf("CM", "ED", "IN", "MD", "ST", "TL", "music", "music"), roles)
         assertEquals(6, plan.count { it.required })
         // Nothing else in the folder is copied: the engine never opens a readme.
-        assertEquals(7, plan.size)
+        assertEquals(8, plan.size)
         assertTrue(plan.none { it.sourceName == "readme.txt" || it.sourceName == "custom.exe" })
     }
 
     @Test
     fun `music is copied when present and never required`() {
-        val withoutMusic = th06Folder - "thbgm.dat"
+        val withoutMusic = th06Folder - "th06_01.wav" - "th06_01.pos"
         val plan = ready(FolderImport.plan("th06", withoutMusic)).plan
         assertEquals(6, plan.size)
         assertFalse(plan.any { it.role == ImportSteps.STEP_MUSIC })
+        // Absent music must never refuse the folder, and must never be required.
+        assertEquals(6, plan.count { it.required })
     }
 
     @Test
@@ -88,40 +92,41 @@ class FolderImportTest {
 
     @Test
     fun `music is never counted when deciding whether the archives are readable`() {
-        // thbgm.dat is not a PBG3 archive, so it can never be "unreadable" in that
-        // sense; counting it would refuse a good folder that happens to have music.
+        // A music track is not a PBG3 archive, so it can never be "unreadable" in
+        // that sense; counting it would refuse a good folder that has music.
         val plan = ready(FolderImport.plan("th06", th06Folder)).plan
-        assertNull(FolderImport.unreadableReason(plan, setOf("thbgm.dat")))
+        assertNull(FolderImport.unreadableReason(plan, setOf("th06_01.wav")))
         assertNull(FolderImport.unreadableReason(plan, emptySet()))
     }
 
     @Test
-    fun `music is taken from the BGM subfolder when it is there`() {
-        // Real installs put the music in BGM/ next to the archives, and the
-        // engine plays bgm/th06.wav by that route. Refusing that layout would
-        // refuse a correct install.
-        val candidates = th06Folder.map { FolderImport.Candidate(it, ".") } +
-            listOf(
-                FolderImport.Candidate("thbgm.dat", "BGM"),
-                FolderImport.Candidate("th06.wav", "BGM")
-            )
-        val plan = ready(FolderImport.plan("th06", candidates)).plan
-        val music = plan.single { it.role == ImportSteps.STEP_MUSIC }
-        assertEquals("thbgm.dat", music.sourceName)
-        assertEquals("BGM", music.directory)
-        assertFalse(music.required)
+    fun `every track in the BGM subfolder is copied, flattened into the game folder`() {
+        // This is the layout a Windows install has: the archives at the top level
+        // and the music in BGM/. The engine opens bgm/th06_01.wav by name, so the
+        // track has to leave the subfolder behind on the way in.
+        val archiveOnly = th06Folder - "th06_01.wav" - "th06_01.pos"
+        val candidates = archiveOnly.map { FolderImport.Candidate(it, ".") } + listOf(
+            FolderImport.Candidate("th06_01.wav", "BGM"),
+            FolderImport.Candidate("th06_01.pos", "BGM"),
+            FolderImport.Candidate("th06_02.wav", "BGM"),
+            FolderImport.Candidate("th06_02.pos", "BGM")
+        )
+        val music = ready(FolderImport.plan("th06", candidates)).plan
+            .filter { it.role == ImportSteps.STEP_MUSIC }
+        assertEquals(4, music.size)
+        assertTrue(music.all { it.directory == "BGM" })
+        // Flattened: same name in, same name out, no BGM/ prefix.
+        assertTrue(music.all { it.sourceName == it.targetName && !it.targetName.contains("/") })
+        assertFalse(music.any { it.required })
     }
 
     @Test
-    fun `a top-level archive wins over one in the music folder`() {
-        // Both are the file the engine opens by name, so the result must not
-        // depend on which folder the picker happened to list first.
-        val candidates = listOf(
-            FolderImport.Candidate("thbgm.dat", "BGM"),
-            FolderImport.Candidate("thbgm.dat", ".")
-        ) + th06Folder.map { FolderImport.Candidate(it) }
+    fun `a top-level track wins over a copy in the music folder`() {
+        // The result must not depend on which folder the picker listed first.
+        val candidates = th06Folder.map { FolderImport.Candidate(it, ".") } +
+            listOf(FolderImport.Candidate("th06_01.wav", "BGM"))
         val music = ready(FolderImport.plan("th06", candidates)).plan
-            .single { it.role == ImportSteps.STEP_MUSIC }
+            .single { it.sourceName == "th06_01.wav" }
         assertEquals(".", music.directory)
     }
 
@@ -166,9 +171,36 @@ class FolderImportTest {
     }
 
     @Test
-    fun `th07 music is picked up when it is there`() {
-        val plan = ready(FolderImport.plan("th07", listOf("th07.dat", "msgothic.ttc", "thbgm.dat"))).plan
-        assertEquals(listOf("game", "font", "music"), plan.map { it.role })
+    fun `th07 music is picked up from bgm, archive and table together`() {
+        // The engine reads bgm/thbgm.fmt at startup and streams the archive, so a
+        // usable install has both. The table lives in bgm/, which is why the
+        // importer reads that folder for TH07 too.
+        val candidates = listOf(
+            FolderImport.Candidate("th07.dat"),
+            FolderImport.Candidate("msgothic.ttc"),
+            FolderImport.Candidate("thbgm.dat"),
+            FolderImport.Candidate("thbgm.fmt", "bgm")
+        )
+        val plan = ready(FolderImport.plan("th07", candidates)).plan
+        assertEquals(listOf("game", "font", "music", "music"), plan.map { it.role })
+        assertEquals("bgm", plan.single { it.sourceName == "thbgm.fmt" }.directory)
+    }
+
+    @Test
+    fun `th07 music without its table is refused with the name of the file`() {
+        // Installing the archive alone reports music and then fails to start,
+        // which is the silent close this work is about. Say which file is missing.
+        val reason = rejection(
+            FolderImport.plan("th07", listOf("th07.dat", "msgothic.ttc", "thbgm.dat"))
+        )
+        assertTrue(reason, reason.contains("thbgm.fmt"))
+        assertTrue(reason, reason.contains("bgm/"))
+    }
+
+    @Test
+    fun `th07 runs without any music at all`() {
+        val plan = ready(FolderImport.plan("th07", listOf("th07.dat", "msgothic.ttc"))).plan
+        assertEquals(listOf("game", "font"), plan.map { it.role })
     }
 
     @Test
