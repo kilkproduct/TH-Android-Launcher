@@ -120,22 +120,10 @@ internal object Th06ImportRules {
     }
 
     /**
-     * Music is requested after the archives, as its own step, because it usually
-     * lives in a different directory (the game root rather than the archive
-     * folder) and a user picking one file should not have to find all seven.
-     */
-    fun describeMusicProblem(names: Collection<String>): String = when {
-        names.none { isMusicArchive(it) } ->
-            "No thbgm.dat found. It is the background-music archive that ships beside the game executable."
-        names.count { isMusicArchive(it) } > 1 ->
-            "More than one thbgm.dat was found: ${names.filter { isMusicArchive(it) }.joinToString()}."
-        else -> "The selected file is not a usable thbgm.dat."
-    }
-
-    /**
-     * A user may also select the archives one at a time, so a partial set is a
-     * normal intermediate state rather than an error. These report what is still
-     * missing so the picker can ask for exactly those.
+     * Which roles are not filled by exactly one file.
+     *
+     * A folder that does not have all six is a normal thing to encounter, not an
+     * error: these are reported so the message can name what is missing.
      */
     fun missingRoles(names: Collection<String>): List<String> =
         roleSuffixes.indices
