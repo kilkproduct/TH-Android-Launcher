@@ -236,7 +236,7 @@ class LaunchReportTest {
         assertNull("an empty report", LaunchReport.gameOf(""))
         assertNull("a report about the app", LaunchReport.gameOf("Import failed\n============\n"))
         assertNull("a title that merely starts with the name", LaunchReport.gameOf("TH060 notes\n"))
-        assertNull("an engine this build does not know", LaunchReport.gameOf("TH10 could not start\n"))
+        assertNull("an engine this build does not know", LaunchReport.gameOf("TH11 could not start\n"))
     }
 
     private companion object {
