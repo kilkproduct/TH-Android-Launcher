@@ -33,131 +33,178 @@ file(COPY "${TH09_UPSTREAM_DIR}/th09_web/cpp/sdl/" DESTINATION "${TH09_STAGE_SDL
 file(COPY "${TH09_UPSTREAM_DIR}/portable/sdl/" DESTINATION "${TH09_STAGE_PORTABLE_DIR}")
 file(COPY "${TH09_UPSTREAM_DIR}/portable/input/" DESTINATION "${TH09_STAGE_INPUT_DIR}")
 
+# Helper that applies a literal substring replacement and aborts configure
+# if the expected upstream pattern did not match (prevents silent no-op patches).
+function(th09_patch_replace VAR MATCH REPLACEMENT LABEL)
+    set(_before "${${VAR}}")
+    string(REPLACE "${MATCH}" "${REPLACEMENT}" _after "${_before}")
+    if(_after STREQUAL _before)
+        message(FATAL_ERROR "TH09 configure-time patch failed to match: ${LABEL}")
+    endif()
+    set(${VAR} "${_after}" PARENT_SCOPE)
+endfunction()
+
 # ---------------------------------------------------------------------------
 # 1. Patch AnmLayout.hpp: guard 32-bit-pointer struct size static_asserts
 #    (AnmVmBase and AnmVm are runtime-only VM structs holding raw pointers;
 #    their sizeof grows by pointer width on 64-bit arm64-v8a).
 # ---------------------------------------------------------------------------
 file(READ "${TH09_STAGE_GAME_DIR}/AnmLayout.hpp" TH09_ANM_LAYOUT_HPP)
-string(REPLACE
+th09_patch_replace(TH09_ANM_LAYOUT_HPP
     "static_assert(sizeof(AnmVmBase) == 0x208);"
     "static_assert(sizeof(void*) != 4 || sizeof(AnmVmBase) == 0x208);"
-    TH09_ANM_LAYOUT_HPP
-    "${TH09_ANM_LAYOUT_HPP}"
+    "AnmLayout.hpp AnmVmBase static_assert"
 )
-string(REPLACE
+th09_patch_replace(TH09_ANM_LAYOUT_HPP
     "static_assert(sizeof(AnmVm) == 0x2a4);"
     "static_assert(sizeof(void*) != 4 || sizeof(AnmVm) == 0x2a4);"
-    TH09_ANM_LAYOUT_HPP
-    "${TH09_ANM_LAYOUT_HPP}"
+    "AnmLayout.hpp AnmVm static_assert"
 )
 file(WRITE "${TH09_STAGE_GAME_DIR}/AnmLayout.hpp" "${TH09_ANM_LAYOUT_HPP}")
 
 # ---------------------------------------------------------------------------
-# 2. Patch Renderer.cpp: guard Emscripten-only hooks, use uintptr_t for 64-bit
-#    GL buffer offsets, open fullscreen resizable Android window, and blit
-#    the 640x480 backbuffer into a centered, aspect-preserving 4:3 viewport
-#    on the full Android EGL surface.
+# 2. Patch Renderer.cpp:
+#    - Guard Emscripten-only hooks and exports
+#    - Use std::uintptr_t for 64-bit GL buffer offsets
+#    - Hint landscape orientation, create fullscreen non-resizable window
+#      (so SDL3 does not override sensorLandscape with FULL_USER), and remove
+#      SDL_SetWindowSize(window, 640, 480)
+#    - In Renderer::commit(), query live EGL surface pixel dimensions
+#      (fallback SDL_GetWindowSizeInPixels), clear the full default framebuffer
+#      to black without corrupting drawState.viewport, and blit the 640x480
+#      backbuffer centered with preserved 4:3 aspect ratio filling the screen.
 # ---------------------------------------------------------------------------
 file(READ "${TH09_STAGE_PORTABLE_DIR}/Renderer.cpp" TH09_RENDERER_CPP)
 
-string(REPLACE
+th09_patch_replace(TH09_RENDERER_CPP
     "#include <emscripten.h>"
-    "#ifdef __EMSCRIPTEN__\n#include <emscripten.h>\n#endif\n#include <cstdint>"
-    TH09_RENDERER_CPP
-    "${TH09_RENDERER_CPP}"
+    [=[#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+#endif
+#include <EGL/egl.h>
+#include <cstdint>]=]
+    "Renderer.cpp emscripten include"
 )
-string(REPLACE
-    "EM_JS(int, touhou_clip_control, (), {\n  const e=GL.currentContext.GLctx.getExtension('EXT_clip_control');\n  if(e)e.clipControlEXT(e.LOWER_LEFT_EXT,e.ZERO_TO_ONE_EXT);return !!e;\n});"
-    "#ifdef __EMSCRIPTEN__\nEM_JS(int, touhou_clip_control, (), {\n  const e=GL.currentContext.GLctx.getExtension('EXT_clip_control');\n  if(e)e.clipControlEXT(e.LOWER_LEFT_EXT,e.ZERO_TO_ONE_EXT);return !!e;\n});\n#else\nstatic int touhou_clip_control(){return 0;}\n#endif"
-    TH09_RENDERER_CPP
-    "${TH09_RENDERER_CPP}"
+
+th09_patch_replace(TH09_RENDERER_CPP
+    [=[EM_JS(int, touhou_clip_control, (), {
+  const e=GL.currentContext.GLctx.getExtension('EXT_clip_control');
+  if(e)e.clipControlEXT(e.LOWER_LEFT_EXT,e.ZERO_TO_ONE_EXT);return !!e;
+});]=]
+    [=[#ifdef __EMSCRIPTEN__
+EM_JS(int, touhou_clip_control, (), {
+  const e=GL.currentContext.GLctx.getExtension('EXT_clip_control');
+  if(e)e.clipControlEXT(e.LOWER_LEFT_EXT,e.ZERO_TO_ONE_EXT);return !!e;
+});
+#else
+static int touhou_clip_control(){return 0;}
+#endif]=]
+    "Renderer.cpp touhou_clip_control"
 )
-string(REPLACE
-    "window=SDL_CreateWindow(version==8?\"Touhou 08\":\"Touhou 10\",640,480,SDL_WINDOW_OPENGL);"
-    "window=SDL_CreateWindow(\"Touhou 09\",640,480,SDL_WINDOW_OPENGL|SDL_WINDOW_FULLSCREEN|SDL_WINDOW_RESIZABLE);"
-    TH09_RENDERER_CPP
-    "${TH09_RENDERER_CPP}"
+
+th09_patch_replace(TH09_RENDERER_CPP
+    [=[ window=SDL_CreateWindow(version==8?"Touhou 08":"Touhou 10",640,480,SDL_WINDOW_OPENGL);if(!window){failure=SDL_GetError();return false;}
+ SDL_SetWindowSize(window,640,480);]=]
+    [=[ SDL_SetHint(SDL_HINT_ORIENTATIONS,"LandscapeLeft LandscapeRight");
+ window=SDL_CreateWindow("Touhou 09",640,480,SDL_WINDOW_OPENGL|SDL_WINDOW_FULLSCREEN);if(!window){failure=SDL_GetError();return false;}
+ SDL_SetWindowFullscreen(window,true);
+ SDL_ShowWindow(window);
+ SDL_SyncWindow(window);]=]
+    "Renderer.cpp SDL_CreateWindow fullscreen landscape"
 )
-string(REPLACE
+
+th09_patch_replace(TH09_RENDERER_CPP
     "reinterpret_cast<void*>(base)"
     "reinterpret_cast<void*>(static_cast<std::uintptr_t>(base))"
-    TH09_RENDERER_CPP
-    "${TH09_RENDERER_CPP}"
+    "Renderer.cpp base offset cast"
 )
-string(REPLACE
+th09_patch_replace(TH09_RENDERER_CPP
     "reinterpret_cast<void*>(base+offset)"
     "reinterpret_cast<void*>(static_cast<std::uintptr_t>(base+offset))"
-    TH09_RENDERER_CPP
-    "${TH09_RENDERER_CPP}"
+    "Renderer.cpp base+offset cast"
 )
-string(REPLACE
+th09_patch_replace(TH09_RENDERER_CPP
     "reinterpret_cast<void*>(base+d.layout.uv)"
     "reinterpret_cast<void*>(static_cast<std::uintptr_t>(base+d.layout.uv))"
-    TH09_RENDERER_CPP
-    "${TH09_RENDERER_CPP}"
+    "Renderer.cpp base+uv cast"
 )
-string(REPLACE
+th09_patch_replace(TH09_RENDERER_CPP
     "reinterpret_cast<void*>(b+i*16)"
     "reinterpret_cast<void*>(static_cast<std::uintptr_t>(b+i*16))"
-    TH09_RENDERER_CPP
-    "${TH09_RENDERER_CPP}"
+    "Renderer.cpp instance matrix cast"
 )
-string(REPLACE
+th09_patch_replace(TH09_RENDERER_CPP
     "reinterpret_cast<void*>(b+64)"
     "reinterpret_cast<void*>(static_cast<std::uintptr_t>(b+64))"
-    TH09_RENDERER_CPP
-    "${TH09_RENDERER_CPP}"
+    "Renderer.cpp instance color cast"
 )
-string(REPLACE
+th09_patch_replace(TH09_RENDERER_CPP
     "reinterpret_cast<void*>(b)"
     "reinterpret_cast<void*>(static_cast<std::uintptr_t>(b))"
-    TH09_RENDERER_CPP
-    "${TH09_RENDERER_CPP}"
+    "Renderer.cpp index offset cast"
 )
-string(REPLACE
-    "bool Renderer::commit(){if(!pending)return false;auto s=resolve(owner,pending);auto& g=surface(pending);pending=0;bind_framebuffer(GL_READ_FRAMEBUFFER,g.framebuffer);bind_framebuffer(GL_DRAW_FRAMEBUFFER,0);glDisable(GL_SCISSOR_TEST);glBlitFramebuffer(0,0,s.width,s.height,0,480,640,0,GL_COLOR_BUFFER_BIT,GL_NEAREST);SDL_GL_SwapWindow(window);stats.presentations++;return true;}"
-    "bool Renderer::commit(){\n"
-    " if(!pending)return false;\n"
-    " auto s=resolve(owner,pending);auto& g=surface(pending);pending=0;\n"
-    " bind_framebuffer(GL_READ_FRAMEBUFFER,g.framebuffer);\n"
-    " bind_framebuffer(GL_DRAW_FRAMEBUFFER,0);\n"
-    " glDisable(GL_SCISSOR_TEST);\n"
-    " glColorMask(true,true,true,true);\n"
-    " drawState.pipeline.colorMask=15;\n"
-    " int dw=640,dh=480;\n"
-    " if(window)SDL_GetWindowSizeInPixels(window,&dw,&dh);\n"
-    " if(dw<=0||dh<=0){dw=640;dh=480;}\n"
-    " glViewport(0,0,dw,dh);\n"
-    " glClearColor(0.f,0.f,0.f,1.f);\n"
-    " glClear(GL_COLOR_BUFFER_BIT);\n"
-    " const i32 sw=i32(s.width?s.width:640),sh=i32(s.height?s.height:480);\n"
-    " i32 dstW=dw,dstH=dh;\n"
-    " if(i64(dw)*i64(sh)>i64(dh)*i64(sw)){dstW=i32((i64(dh)*i64(sw))/i64(sh));}else{dstH=i32((i64(dw)*i64(sh))/i64(sw));}\n"
-    " const i32 x0=(dw-dstW)/2,y0=(dh-dstH)/2;\n"
-    " glBlitFramebuffer(0,0,sw,sh,x0,y0+dstH,x0+dstW,y0,GL_COLOR_BUFFER_BIT,GL_LINEAR);\n"
-    " SDL_GL_SwapWindow(window);stats.presentations++;return true;\n"
-    "}"
-    TH09_RENDERER_CPP
-    "${TH09_RENDERER_CPP}"
+
+th09_patch_replace(TH09_RENDERER_CPP
+    [=[bool Renderer::commit(){if(!pending)return false;auto s=resolve(owner,pending);auto& g=surface(pending);pending=0;bind_framebuffer(GL_READ_FRAMEBUFFER,g.framebuffer);bind_framebuffer(GL_DRAW_FRAMEBUFFER,0);glDisable(GL_SCISSOR_TEST);glBlitFramebuffer(0,0,s.width,s.height,0,480,640,0,GL_COLOR_BUFFER_BIT,GL_NEAREST);SDL_GL_SwapWindow(window);stats.presentations++;return true;}]=]
+    [=[bool Renderer::commit(){
+ if(!pending)return false;
+ auto s=resolve(owner,pending);auto& g=surface(pending);pending=0;
+ bind_framebuffer(GL_READ_FRAMEBUFFER,g.framebuffer);
+ bind_framebuffer(GL_DRAW_FRAMEBUFFER,0);
+ glDisable(GL_SCISSOR_TEST);
+ glColorMask(true,true,true,true);
+ drawState.pipeline.colorMask=15;
+ drawState.has_viewport=false;
+ EGLint ew=0,eh=0;
+ EGLDisplay edpy=eglGetCurrentDisplay();
+ EGLSurface esurf=eglGetCurrentSurface(EGL_DRAW);
+ if(edpy!=EGL_NO_DISPLAY&&esurf!=EGL_NO_SURFACE){
+  eglQuerySurface(edpy,esurf,EGL_WIDTH,&ew);
+  eglQuerySurface(edpy,esurf,EGL_HEIGHT,&eh);
+ }
+ int dw=int(ew),dh=int(eh);
+ if((dw<=0||dh<=0)&&window){
+  SDL_GetWindowSizeInPixels(window,&dw,&dh);
+ }
+ if(dw<=0||dh<=0){dw=640;dh=480;}
+ glClearColor(0.f,0.f,0.f,1.f);
+ glClear(GL_COLOR_BUFFER_BIT);
+ const i32 sw=i32(s.width?s.width:640),sh=i32(s.height?s.height:480);
+ i32 dstW=dw,dstH=dh;
+ if(i64(dw)*i64(sh)>i64(dh)*i64(sw)){
+  dstW=i32((i64(dh)*i64(sw))/i64(sh));
+ }else{
+  dstH=i32((i64(dw)*i64(sh))/i64(sw));
+ }
+ const i32 x0=(dw-dstW)/2,y0=(dh-dstH)/2;
+ glBlitFramebuffer(0,0,sw,sh,x0,y0+dstH,x0+dstW,y0,GL_COLOR_BUFFER_BIT,GL_LINEAR);
+ SDL_GL_SwapWindow(window);
+ stats.presentations++;
+ return true;
+}]=]
+    "Renderer.cpp Renderer::commit aspect-preserving fullscreen blit"
 )
-string(REPLACE
-    "__attribute__((export_name(\"sdl_canvas\"))) void sdl_canvas(const char* selector){SDL_SetHint(SDL_HINT_EMSCRIPTEN_CANVAS_SELECTOR,selector);}\n__attribute__((export_name(\"sdl_pump\"))) void sdl_pump(){SDL_Event event;while(SDL_PollEvent(&event)){};}"
-    "#ifdef __EMSCRIPTEN__\n__attribute__((export_name(\"sdl_canvas\"))) void sdl_canvas(const char* selector){SDL_SetHint(SDL_HINT_EMSCRIPTEN_CANVAS_SELECTOR,selector);}\n__attribute__((export_name(\"sdl_pump\"))) void sdl_pump(){SDL_Event event;while(SDL_PollEvent(&event)){};}\n#endif"
-    TH09_RENDERER_CPP
-    "${TH09_RENDERER_CPP}"
+
+th09_patch_replace(TH09_RENDERER_CPP
+    [=[__attribute__((export_name("sdl_canvas"))) void sdl_canvas(const char* selector){SDL_SetHint(SDL_HINT_EMSCRIPTEN_CANVAS_SELECTOR,selector);}
+__attribute__((export_name("sdl_pump"))) void sdl_pump(){SDL_Event event;while(SDL_PollEvent(&event)){};}]=]
+    [=[#ifdef __EMSCRIPTEN__
+__attribute__((export_name("sdl_canvas"))) void sdl_canvas(const char* selector){SDL_SetHint(SDL_HINT_EMSCRIPTEN_CANVAS_SELECTOR,selector);}
+__attribute__((export_name("sdl_pump"))) void sdl_pump(){SDL_Event event;while(SDL_PollEvent(&event)){};}
+#endif]=]
+    "Renderer.cpp Emscripten exports"
 )
+
 file(WRITE "${TH09_STAGE_PORTABLE_DIR}/Renderer.cpp" "${TH09_RENDERER_CPP}")
 
 # ---------------------------------------------------------------------------
 # 3. Patch GraphicsDevice.cpp: remove Emscripten-only keyboard canvas hint.
 # ---------------------------------------------------------------------------
 file(READ "${TH09_STAGE_SDL_DIR}/GraphicsDevice.cpp" TH09_GFX_CPP)
-string(REPLACE
+th09_patch_replace(TH09_GFX_CPP
     "SDL_SetHint(SDL_HINT_EMSCRIPTEN_KEYBOARD_ELEMENT,\"#canvas\");"
     "/* Android native SDL3 window */"
-    TH09_GFX_CPP
-    "${TH09_GFX_CPP}"
+    "GraphicsDevice.cpp Emscripten keyboard hint"
 )
 file(WRITE "${TH09_STAGE_SDL_DIR}/GraphicsDevice.cpp" "${TH09_GFX_CPP}")
 
