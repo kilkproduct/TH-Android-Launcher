@@ -177,6 +177,7 @@ add_library(th09 SHARED
     ${TH09_GAME_SOURCES}
     ${TH09_SDL_SOURCES}
     "${TH09_STAGE_PORTABLE_DIR}/Renderer.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/android_move_vector.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/th09_android_assets.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/th09_android_audio.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/th09_android_font.cpp"
