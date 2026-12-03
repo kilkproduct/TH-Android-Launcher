@@ -48,14 +48,11 @@ the right, y down, magnitude the fraction of full speed from 0 to 1. A centred t
 zeroes, which means "no direction" rather than "walk at speed zero". `TouchBoardView` sends
 it on every touch event, and again as a zero vector when the finger lifts.
 
-The vector is measured from `TouchBoard.reanchor`, not from the point the thumb pressed.
-A stick pinned to its landing point cannot be thrown far enough on a phone: a thumb at the
-screen edge is still only half a screen from where it started, so it never reaches full
-speed, and reversing means dragging all the way back across that point before the ship
-turns around. So once the thumb is *beyond* full throw, the stick moves to the point
-exactly one full throw towards it. The heading is unchanged and the speed stays at maximum
-— the distance is still exactly one full throw — but the thumb is no longer pinned, so
-pulling back turns the ship at once and a thumb at the screen edge has somewhere to go.
+The vector is measured from `TouchBoard.reanchor` and `TouchBoard.instantTurn`, not from
+the point the thumb originally pressed. A tight full throw (`0.075 × height`) plus a
+modest `1.15×` touch movement speed boost keeps movement brisk across TH06, TH07, and
+TH08, and reversing or sharply turning by just ~4 dp immediately snaps the stick origin
+behind the new heading so direction changes are instant with zero backtracking.
 
 The move is idempotent, which matters because it runs on every touch event: afterwards the
 thumb is exactly one full throw from the new centre and the test is a strict `>`, so a

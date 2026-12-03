@@ -795,6 +795,44 @@ class TouchBoardTest {
     }
 
     @Test
+    fun `reversing or turning sharply changes direction instantly without backtracking`() {
+        val w = 2400f
+        val h = 1080f
+        val presses = TouchBoard.Presses()
+        val hand = TouchBoard.Handedness.LEFT
+
+        // Claim the stick in open space and drag right to full throw.
+        presses.move(1, 1400f, 540f, w, h, hand)
+        presses.move(1, 1520f, 540f, w, h, hand)
+        val movingRight = presses.steering()!!
+        val rightVec = TouchBoard.vectorOf(movingRight.originX, movingRight.originY, 1520f, 540f, h)
+        assertEquals("moving right at full speed", 1.0f, rightVec[0], 0.01f)
+
+        // Reverse left in small high-refresh (120/240 Hz) steps totalling just 12px (~4 dp):
+        // must snap to full-speed LEFT immediately without crossing the old origin.
+        presses.move(1, 1516f, 540f, w, h, hand)
+        presses.move(1, 1512f, 540f, w, h, hand)
+        presses.move(1, 1508f, 540f, w, h, hand)
+        val reversed = presses.steering()!!
+        val leftVec = TouchBoard.vectorOf(reversed.originX, reversed.originY, 1508f, 540f, h)
+        assertEquals("reversed left instantly at full speed", -1.0f, leftVec[0], 0.01f)
+        assertEquals("y stays zero on horizontal reversal", 0.0f, leftVec[1], 0.01f)
+
+        // Sharp 90-degree turn straight UP by 12px (~4 dp): must snap to full-speed UP immediately.
+        presses.move(1, 1508f, 528f, w, h, hand)
+        val turnedUp = presses.steering()!!
+        val upVec = TouchBoard.vectorOf(turnedUp.originX, turnedUp.originY, 1508f, 528f, h)
+        assertEquals("x stays zero on vertical turn", 0.0f, upVec[0], 0.01f)
+        assertEquals("turned up instantly at full speed", -1.0f, upVec[1], 0.01f)
+
+        // Tiny resting jitter (2px back down) must NOT reverse the stick.
+        presses.move(1, 1508f, 530f, w, h, hand)
+        val afterJitter = presses.steering()!!
+        val jitterVec = TouchBoard.vectorOf(afterJitter.originX, afterJitter.originY, 1508f, 530f, h)
+        assertTrue("2px resting wobble keeps moving up", jitterVec[1] < -0.9f)
+    }
+
+    @Test
     fun `the buttons land in the same place whatever the game draws behind them`() {
         // TH06 and TH07 put the same board on screens with different picture sizes, because
         // the two engines letterbox differently. The buttons must not care: they are placed

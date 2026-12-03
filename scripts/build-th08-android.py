@@ -495,8 +495,9 @@ mod board_tests {
         } else {
             None
         };
+        const ANDROID_SPEED_BOOST: f32 = 1.15;
         let (mut vx, mut vy) = if let Some((sx, sy)) = analog {
-            (sx * ortho, sy * ortho)
+            (sx * ortho * ANDROID_SPEED_BOOST, sy * ortho * ANDROID_SPEED_BOOST)
         } else {
             match self.direction {
                 1 => (0.0, -ortho),

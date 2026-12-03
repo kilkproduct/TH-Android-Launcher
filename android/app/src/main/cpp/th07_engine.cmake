@@ -86,7 +86,9 @@ string(REPLACE "${TH07_PLAYER_ANCHOR}" [=[    // Android: a direction from the o
     float th07AndroidDirection[2] = {0.0f, 0.0f};
     if (android_move_vector_get(th07AndroidDirection))
     {
-        const f32 maxSpeed = this->isFocus ? this->shooterData->speedFocus : this->shooterData->speed;
+        constexpr f32 kAndroidSpeedBoost = 1.15f;
+        const f32 maxSpeed = (this->isFocus ? this->shooterData->speedFocus : this->shooterData->speed) *
+                             kAndroidSpeedBoost;
         horizontalSpeed = th07AndroidDirection[0] * maxSpeed;
         verticalSpeed = th07AndroidDirection[1] * maxSpeed;
     }

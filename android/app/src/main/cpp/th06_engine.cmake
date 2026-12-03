@@ -550,9 +550,11 @@ string(REPLACE "${TH06_PLAYER_ANIM_ANCHOR}" [=[    if (th06AndroidAnalog)
         // a unit vector by that value instead divides twice and walks every diagonal at
         // seventy per cent speed. The stick supplies the direction and the fraction; this
         // supplies the one speed the game has.
-        const float maxSpeed = IS_PRESSED(TH_BUTTON_FOCUS)
-                                   ? this->characterData.orthogonalMovementSpeedFocus
-                                   : this->characterData.orthogonalMovementSpeed;
+        constexpr float kAndroidSpeedBoost = 1.15f;
+        const float maxSpeed = (IS_PRESSED(TH_BUTTON_FOCUS)
+                                    ? this->characterData.orthogonalMovementSpeedFocus
+                                    : this->characterData.orthogonalMovementSpeed) *
+                               kAndroidSpeedBoost;
         horizontalSpeed = th06AndroidDirection[0] * maxSpeed;
         verticalSpeed = th06AndroidDirection[1] * maxSpeed;
 
