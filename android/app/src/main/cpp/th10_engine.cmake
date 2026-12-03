@@ -192,20 +192,23 @@ file(WRITE "${TH10_STAGE_DIR}/src/FontHost.cpp" "${TH10_FONT_HOST_CPP}")
 #    (libc++ on Android minSdk 26 omits floating-point std::from_chars).
 # ---------------------------------------------------------------------------
 set(TH10_STAGE_HINTS "${TH10_STAGE_DIR}/game/StageHints.cpp")
+file(READ "${TH10_STAGE_HINTS}" TH10_STAGE_HINTS_CPP)
 
 th10_patch_replace(
-    "${TH10_STAGE_HINTS}"
+    TH10_STAGE_HINTS_CPP
     "#include <charconv>"
     "#include <cstdlib>"
     "StageHints.cpp: include cstdlib for Android strtod fallback"
 )
 
 th10_patch_replace(
-    "${TH10_STAGE_HINTS}"
+    TH10_STAGE_HINTS_CPP
     "static double decimal(const char* text) noexcept {while(whitespace(*text))++text;if(*text=='+')++text;double value=0;std::from_chars(text,text+std::strlen(text),value);return value;}"
     "static double decimal(const char* text) noexcept {while(whitespace(*text))++text;if(*text=='+')++text;char* end=nullptr;const double value=std::strtod(text,&end);return end==text?0.0:value;}"
     "StageHints.cpp: use std::strtod instead of libc++ unavailable floating-point std::from_chars"
 )
+
+file(WRITE "${TH10_STAGE_HINTS}" "${TH10_STAGE_HINTS_CPP}")
 
 # ---------------------------------------------------------------------------
 # 4. Build libth10.so from patched upstream sources + Android host adapters
