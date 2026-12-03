@@ -84,6 +84,46 @@ class Th10ImportAndValidationTest {
     }
 
     @Test
+    fun planFolderAcceptsMoriyaShrineThcrapStandaloneLayout() {
+        val candidates = listOf(
+            FolderImport.Candidate("th10.dat", "."),
+            FolderImport.Candidate("thbgm.dat", "."),
+            FolderImport.Candidate("th10.exe", "."),
+            FolderImport.Candidate("th10 (thpatch-en).exe", "."),
+            FolderImport.Candidate("custom.exe", "."),
+            FolderImport.Candidate("scoreth10.dat", "."),
+            FolderImport.Candidate("readme.txt", "."),
+        )
+        val result = FolderImport.planForFolder("th10", candidates)
+        assertTrue(result is FolderImport.Result.Ready)
+        val plan = (result as FolderImport.Result.Ready).plan
+        assertEquals(listOf("th10.dat", "thbgm.dat", "scoreth10.dat"), plan.map { it.targetName })
+    }
+
+    @Test
+    fun planFolderAcceptsStaticPatchedTh10eDatFallbackAndPrefersTh10Dat() {
+        val fallbackOnly = Th10ImportRules.planFolder(
+            listOf(
+                FolderImport.Candidate("th10e.dat", "."),
+                FolderImport.Candidate("thbgm.dat", "."),
+            )
+        )
+        assertTrue(fallbackOnly is FolderImport.Result.Ready)
+        val fallbackPlan = (fallbackOnly as FolderImport.Result.Ready).plan
+        assertEquals("th10e.dat", fallbackPlan.first { it.targetName == "th10.dat" }.sourceName)
+
+        val both = Th10ImportRules.planFolder(
+            listOf(
+                FolderImport.Candidate("th10e.dat", "."),
+                FolderImport.Candidate("th10.dat", "."),
+            )
+        )
+        assertTrue(both is FolderImport.Result.Ready)
+        val bothPlan = (both as FolderImport.Result.Ready).plan
+        assertEquals("th10.dat", bothPlan.first { it.targetName == "th10.dat" }.sourceName)
+    }
+
+    @Test
     fun planFolderFindsOptionalBgmInSubfolderAndPrefersRoot() {
         val subOnly = Th10ImportRules.planFolder(
             listOf(

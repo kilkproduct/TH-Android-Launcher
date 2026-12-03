@@ -61,6 +61,7 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../android/app/src/main/cpp/th10-upstream
         ../android/app/src/main/cpp/th10-upstream/game/ArchiveCatalog.cpp
         ../android/app/src/main/cpp/th10-upstream/game/ResourceArchive.cpp
         ../android/app/src/main/cpp/th10-upstream/game/ResourceCodec.cpp
+        ../android/app/src/main/cpp/th10-upstream/game/ResourceEncoder.cpp
         ../android/app/src/main/cpp/th10-upstream/game/ResourceFiles.cpp
         ../android/app/src/main/cpp/th10-upstream/platform/FileSystem.cpp
         ../android/app/src/main/cpp/th10-upstream/platform/FileExports.cpp

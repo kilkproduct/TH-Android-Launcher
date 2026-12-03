@@ -24,6 +24,19 @@ internal object Th10ImportRules {
     const val ROLE_SAVE = "save"
 
     fun isContentName(name: String): Boolean = name.equals(CONTENT_FILE, ignoreCase = true)
+
+    /**
+     * Alternate content archive names used by some static English/Chinese patched
+     * distributions (including older Moriya Shrine packs). Always installed as
+     * `th10.dat` so the engine opens it without changes.
+     */
+    fun isAlternateContentName(name: String): Boolean =
+        name.equals("th10e.dat", ignoreCase = true) ||
+            name.equals("th10c.dat", ignoreCase = true)
+
+    fun isAnyContentCandidateName(name: String): Boolean =
+        isContentName(name) || isAlternateContentName(name)
+
     fun isBgmName(name: String): Boolean = name.equals(BGM_FILE, ignoreCase = true)
     fun isFontName(name: String): Boolean =
         name.equals(FONT_FILE, ignoreCase = true) || name.equals("msgothic.ttf", ignoreCase = true)
@@ -65,6 +78,7 @@ internal object Th10ImportRules {
         }
         val topLevel = candidates.filter { it.directory == "." }
         val content = topLevel.firstOrNull { isContentName(it.name) }
+            ?: topLevel.firstOrNull { isAlternateContentName(it.name) }
             ?: return FolderImport.Result.Rejection(
                 "That folder is missing th10.dat. Pick the folder containing your Touhou 10 game files."
             )

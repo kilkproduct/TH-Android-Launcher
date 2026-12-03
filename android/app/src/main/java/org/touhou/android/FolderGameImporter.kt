@@ -59,7 +59,7 @@ internal class FolderGameImporter(private val resolver: ContentResolver) {
         ) {
             "Unsupported title $gameId"
         }
-        val documents = listFolder(treeUri)
+        val documents = listFolder(treeUri, gameId)
         if (documents.isEmpty()) {
             return Outcome.Rejected("That folder is empty or cannot be read. Pick the folder with your game files.")
         }
@@ -278,9 +278,29 @@ internal class FolderGameImporter(private val resolver: ContentResolver) {
      * Nothing else is descended into: recursing the whole tree would copy
      * unrelated subfolders wholesale, and no other folder holds game data.
      */
-    private fun listFolder(treeUri: Uri): List<Entry> {
+    private fun listFolder(treeUri: Uri, gameId: String): List<Entry> {
         val rootId = DocumentsContract.getTreeDocumentId(treeUri)
         val (rootFiles, rootDirectories) = listChildren(treeUri, rootId, ".")
+        if (gameId == "th10" && rootFiles.none { Th10ImportRules.isAnyContentCandidateName(it.name) }) {
+            // Moriya Shrine and other archive downloads often extract with one extra
+            // wrapper folder (e.g. `Touhou 10 - Mountain of Faith/th10.dat`). If the
+            // chosen folder has no th10*.dat at root, check immediate game subfolders
+            // one level deep (skipping thcrap/music/replay/snapshot folders).
+            for (directory in rootDirectories) {
+                if (isMusicDirectory(directory.name) || isIgnoredTh10Subdirectory(directory.name)) continue
+                val subId = DocumentsContract.getDocumentId(directory.uri)
+                val (subFiles, subDirs) = listChildren(treeUri, subId, ".")
+                if (subFiles.any { Th10ImportRules.isAnyContentCandidateName(it.name) }) {
+                    val nested = subFiles.toMutableList()
+                    for (musicDir in subDirs) {
+                        if (!isMusicDirectory(musicDir.name)) continue
+                        val musicId = DocumentsContract.getDocumentId(musicDir.uri)
+                        nested += listChildren(treeUri, musicId, musicDir.name).first
+                    }
+                    return nested
+                }
+            }
+        }
         val entries = rootFiles.toMutableList()
         // Only the music folder is entered; everything else is left alone.
         for (directory in rootDirectories) {
@@ -290,6 +310,12 @@ internal class FolderGameImporter(private val resolver: ContentResolver) {
         }
         return entries
     }
+
+    private fun isIgnoredTh10Subdirectory(name: String): Boolean =
+        name.equals("thcrap", ignoreCase = true) ||
+            name.equals("replay", ignoreCase = true) ||
+            name.equals("snapshot", ignoreCase = true) ||
+            name.equals("screenshots", ignoreCase = true)
 
     /**
      * True for the folder names installs give their music.

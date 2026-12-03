@@ -277,11 +277,139 @@ void test_tha1_roundtrip_and_save_isolation() {
     fs::remove_all(root);
 }
 
+// Regression test against real ZUN 0x4359b0 LZSS encoding (ResourceEncoder::encode_lzss),
+// which writes backreferences and only flushes complete output bytes so the trailing
+// 14-bit zero terminator relies on EOF zero-fill. Exercises 30 distinct entry counts to
+// cover every trailing bit alignment (0..7) and every 128-byte cipher tail remainder
+// (< 32, odd, even, multi-block).
+void test_real_zun_lzss_validator_parity() {
+    namespace fs = std::filesystem;
+    HeapCodecMemory mem;
+    const fs::path root =
+        fs::temp_directory_path() / ("th10_zun_lzss_test_" + std::to_string(getpid()));
+    fs::remove_all(root);
+    const fs::path data_dir = root / "games" / "th10";
+    const fs::path save_dir = root / "saves" / "th10";
+    fs::create_directories(data_dir);
+    fs::create_directories(save_dir);
+    host::paths().data = data_dir.string();
+    host::paths().save = save_dir.string();
+    sdl_files_root(0u);
+
+    std::vector<u8> dict(8192u, 0u);
+    std::vector<LzssSearchNode> nodes(8193u);
+    LzssSearch search{nodes.data(), dict.data()};
+
+    for (int extra = 0; extra < 30; ++extra) {
+        std::vector<SyntheticFile> files = {
+            {"th10_100a.ver", {}},
+            {"sig.anm", {'S', 'I', 'G', '0', 1, 2, 3, 4}},
+            {"front.anm", {'F', 'R', 'N', 'T', 5, 6, 7, 8}},
+            {"title.anm", {'T', 'I', 'T', 'L', 9, 10, 11, 12}},
+            {"thbgm.fmt", {'B', 'G', 'M', 'F', 13, 14, 15, 16}},
+            {"stage01.std", {'S', 'T', '0', '1', 17, 18, 19, 20}},
+            {"stgenm01.anm", {'E', 'N', '0', '1', 21, 22, 23, 24}},
+            {"st01logo.anm", {'L', 'G', '0', '1', 25, 26, 27, 28}},
+            {"stage01.ecl", {'E', 'C', '0', '1', 29, 30, 31, 32}},
+        };
+        for (int i = 0; i < extra; ++i) {
+            files.push_back({"se_extra_" + std::to_string(i) + ".wav", {static_cast<u8>(i), 1, 2, 3}});
+        }
+
+        std::vector<u8> body(16u, 0u);
+        std::vector<u8> index;
+        for (const auto& f : files) {
+            const auto offset = static_cast<u32>(body.size());
+            std::vector<u8> enc = f.payload;
+            if (!enc.empty()) {
+                u8 sum = 0u;
+                for (char c : f.name) sum = static_cast<u8>(sum + static_cast<u8>(c));
+                const auto& cipher = kEntryCiphers[sum & 7u];
+                transform_resource(
+                    enc.data(),
+                    static_cast<i32>(enc.size()),
+                    cipher.key,
+                    cipher.step,
+                    cipher.block,
+                    cipher.limit,
+                    true,
+                    mem);
+                body.insert(body.end(), enc.begin(), enc.end());
+            }
+            for (char c : f.name) index.push_back(static_cast<u8>(c));
+            const std::size_t padded = (f.name.size() + 4u) & ~std::size_t(3u);
+            index.resize(index.size() + (padded - f.name.size()), 0u);
+            write_le32(index, offset);
+            write_le32(index, static_cast<u32>(f.payload.size()));
+            write_le32(index, 0u);
+        }
+
+        std::fill(dict.begin(), dict.end(), 0u);
+        u32 packed_len = 0u;
+        u8* packed_raw = encode_lzss(
+            index.data(),
+            static_cast<i32>(index.size()),
+            packed_len,
+            search,
+            mem);
+        assert(packed_raw != nullptr && packed_len > 0u);
+        std::vector<u8> packed(packed_raw, packed_raw + packed_len);
+        mem.release_bytes(packed_raw);
+
+        transform_resource(
+            packed.data(),
+            static_cast<i32>(packed.size()),
+            0x3eu,
+            0x9bu,
+            128,
+            static_cast<i32>(packed.size()),
+            true,
+            mem);
+
+        std::vector<u8> header;
+        write_le32(header, 0x31414854u);
+        write_le32(header, static_cast<u32>(index.size()) + 0x075bcd15u);
+        write_le32(header, static_cast<u32>(packed.size()) + 0x3ade68b1u);
+        write_le32(header, static_cast<u32>(files.size()) - 0xf7e7f8acu);
+        transform_resource(header.data(), 16, 0x1bu, 0x37u, 16, 16, true, mem);
+
+        std::memcpy(body.data(), header.data(), 16u);
+        body.insert(body.end(), packed.begin(), packed.end());
+
+        // 1. Validator must accept every ZUN-encoded archive.
+        assert(th10::importcheck::is_valid_tha1_content(body.data(), body.size()));
+
+        // 2. Real TH10 engine must also attach & read thbgm.fmt from it.
+        if (extra == 0 || extra == 7 || extra == 29) {
+            {
+                std::ofstream out(data_dir / "th10.dat", std::ios::binary | std::ios::trunc);
+                out.write(
+                    reinterpret_cast<const char*>(body.data()),
+                    static_cast<std::streamsize>(body.size()));
+            }
+            browser::FileSystem* fs_obj = files_create();
+            assert(fs_obj != nullptr);
+            assert(files_attach(fs_obj, "th10.dat") != 0u);
+            ResourceFiles rf{*fs_obj};
+            u32 read_size = 0u;
+            u8* loaded = rf.load("../../bgm/thbgm.fmt", &read_size, false);
+            assert(loaded != nullptr && read_size == 8u);
+            assert(std::memcmp(loaded, "BGMF", 4u) == 0);
+            fs_obj->release_bytes(loaded);
+            files_destroy(fs_obj);
+        }
+    }
+
+    assert(sdl_file_handles() == 0u);
+    fs::remove_all(root);
+}
+
 } // namespace
 
 int main() {
     test_text_format_and_stage_table();
     test_archive_seek();
     test_tha1_roundtrip_and_save_isolation();
+    test_real_zun_lzss_validator_parity();
     return 0;
 }

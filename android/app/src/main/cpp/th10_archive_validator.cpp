@@ -79,12 +79,24 @@ public:
     BitReader(const std::uint8_t* data, std::size_t len) noexcept
         : data_(data), len_(len) {}
 
-    bool past_end() const noexcept { return pos_ > len_; }
+    bool overread() const noexcept { return overread_bits_ > 0u; }
 
+    // Mirrors th10::ResourceBits::bit() in game/ResourceCodec.cpp: supplies
+    // implicit zero bits past EOF so ZUN's encoder (0x4359b0), which only
+    // flushes complete bytes and relies on EOF zero-fill to finish the
+    // trailing 14-bit zero terminator, decodes identically to the real game.
     std::uint32_t read_bit() noexcept {
         if (mask_ == 0x80u) {
-            byte_ = (pos_ < len_) ? data_[pos_] : 0u;
-            ++pos_;
+            if (pos_ < len_) {
+                byte_ = data_[pos_++];
+                in_eof_ = false;
+            } else {
+                byte_ = 0u;
+                in_eof_ = true;
+            }
+        }
+        if (in_eof_) {
+            ++overread_bits_;
         }
         const std::uint32_t value = ((byte_ & mask_) != 0u) ? 1u : 0u;
         mask_ >>= 1u;
@@ -108,9 +120,13 @@ private:
     std::size_t pos_ = 0u;
     std::uint32_t mask_ = 0x80u;
     std::uint32_t byte_ = 0u;
+    bool in_eof_ = false;
+    std::size_t overread_bits_ = 0u;
 };
 
 // Mirrors th10::decode_lzss from game/ResourceCodec.cpp with explicit bounds checks.
+// Implicit zero bits past EOF are permitted only to complete the 14-bit zero
+// end-of-stream terminator (matching ZUN's 0x4359b0 encoder and thtk's th_unlzss).
 bool decompress_lzss(
     const std::uint8_t* src,
     std::size_t src_len,
@@ -124,12 +140,12 @@ bool decompress_lzss(
 
     for (;;) {
         const std::uint32_t flag = reader.read_bit();
-        if (reader.past_end()) {
-            return false;
-        }
         if (flag != 0u) {
+            if (written >= capacity) {
+                return false;
+            }
             const std::uint32_t byte = reader.read_bits(8u);
-            if (reader.past_end() || written >= capacity) {
+            if (reader.overread()) {
                 return false;
             }
             const auto value = static_cast<std::uint8_t>(byte);
@@ -138,15 +154,12 @@ bool decompress_lzss(
             head = (head + 1u) & (kLzssDictSize - 1u);
         } else {
             const std::uint32_t offset = reader.read_bits(13u);
-            if (reader.past_end()) {
-                return false;
-            }
             if (offset == 0u) {
                 dst.resize(written);
                 return true;
             }
             const std::uint32_t count = reader.read_bits(4u) + 3u;
-            if (reader.past_end() || count > capacity - written) {
+            if (reader.overread() || count > capacity - written) {
                 return false;
             }
             for (std::uint32_t i = 0u; i < count; ++i) {
@@ -156,7 +169,23 @@ bool decompress_lzss(
                 head = (head + 1u) & (kLzssDictSize - 1u);
             }
         }
+        if (written == capacity) {
+            // Matching thtk th_unlzss: once the full declared index size has been
+            // decoded, trailing terminator/padding bits cannot contribute more data.
+            dst.resize(written);
+            return true;
+        }
     }
+}
+
+const char* basename_of(const char* path) noexcept {
+    const char* last = path;
+    for (const char* p = path; *p != '\0'; ++p) {
+        if (*p == '/' || *p == '\\') {
+            last = p + 1;
+        }
+    }
+    return last;
 }
 
 bool equals_ignore_case(const char* a, const char* b) noexcept {
@@ -168,6 +197,45 @@ bool equals_ignore_case(const char* a, const char* b) noexcept {
         }
     }
     return *a == '\0' && *b == '\0';
+}
+
+bool ends_with_ignore_case(const char* text, const char* suffix) noexcept {
+    const std::size_t text_len = std::strlen(text);
+    const std::size_t suffix_len = std::strlen(suffix);
+    if (text_len < suffix_len) {
+        return false;
+    }
+    return equals_ignore_case(text + (text_len - suffix_len), suffix);
+}
+
+// Checks thXX_*.ver / thXX.ver version markers (same convention as thtk/detect.c).
+// Returns: 10 for TH10, another positive game number for a different Touhou game,
+// or 0 if the entry is not a thXX*.ver marker.
+int parse_touhou_ver_game_id(const char* name) noexcept {
+    if (!ends_with_ignore_case(name, ".ver")) {
+        return 0;
+    }
+    const auto c0 = static_cast<unsigned char>(name[0]);
+    const auto c1 = static_cast<unsigned char>(name[1]);
+    if (std::tolower(c0) != 't' || std::tolower(c1) != 'h') {
+        return 0;
+    }
+    const char* p = name + 2;
+    if (!std::isdigit(static_cast<unsigned char>(*p))) {
+        return 0;
+    }
+    int number = 0;
+    while (std::isdigit(static_cast<unsigned char>(*p))) {
+        if (number > 10000) {
+            return 0;
+        }
+        number = number * 10 + (*p - '0');
+        ++p;
+    }
+    if (*p != '_' && *p != '.') {
+        return 0;
+    }
+    return number;
 }
 
 } // namespace
@@ -218,6 +286,7 @@ bool is_valid_tha1_content(const std::uint8_t* bytes, std::size_t length) noexce
     bool has_bgm_fmt = false;
     bool has_startup_anm = false;
     bool has_stage_sentinel = false;
+    bool has_th10_ver = false;
 
     std::size_t cursor = 0u;
     std::uint32_t prev_offset = 16u;
@@ -233,10 +302,11 @@ bool is_valid_tha1_content(const std::uint8_t* bytes, std::size_t length) noexce
             return false;
         }
         const std::size_t name_len = cursor - name_start;
-        if (name_len == 0u || name_len > 256u) {
+        if (name_len == 0u || name_len > 259u) {
             return false;
         }
-        const char* name = reinterpret_cast<const char*>(index.data() + name_start);
+        const char* raw_name = reinterpret_cast<const char*>(index.data() + name_start);
+        const char* name = basename_of(raw_name);
         const std::size_t padded = (name_len + 4u) & ~std::size_t(3u);
         if (padded > index.size() - name_start) {
             return false;
@@ -255,20 +325,33 @@ bool is_valid_tha1_content(const std::uint8_t* bytes, std::size_t length) noexce
         }
         prev_offset = entry_offset;
 
+        const int ver_game = parse_touhou_ver_game_id(name);
+        if (ver_game != 0) {
+            if (ver_game != 10) {
+                // Explicitly reject another THA1 Touhou title (e.g. TH09.5, TH11, TH12+).
+                return false;
+            }
+            has_th10_ver = true;
+        }
+
         if (equals_ignore_case(name, "thbgm.fmt")) {
             has_bgm_fmt = true;
         }
-        if (equals_ignore_case(name, "sig.anm") || equals_ignore_case(name, "front.anm")) {
+        if (equals_ignore_case(name, "sig.anm") ||
+            equals_ignore_case(name, "front.anm") ||
+            equals_ignore_case(name, "title.anm")) {
             has_startup_anm = true;
         }
         if (equals_ignore_case(name, "stage01.std") ||
+            equals_ignore_case(name, "stage01.ecl") ||
             equals_ignore_case(name, "st01logo.anm") ||
-            equals_ignore_case(name, "stgenm01.anm")) {
+            equals_ignore_case(name, "stgenm01.anm") ||
+            equals_ignore_case(name, "pl00.anm")) {
             has_stage_sentinel = true;
         }
     }
 
-    return has_bgm_fmt && has_startup_anm && has_stage_sentinel;
+    return has_bgm_fmt && has_startup_anm && (has_stage_sentinel || has_th10_ver);
 }
 
 bool is_valid_bgm_header(

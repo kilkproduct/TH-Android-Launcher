@@ -68,8 +68,8 @@ public:
         }
     }
 
-    std::vector<std::uint8_t> finish() {
-        if (mask_ != 0x80u) {
+    std::vector<std::uint8_t> finish(bool flush_partial = true) {
+        if (flush_partial && mask_ != 0x80u) {
             out_.push_back(cur_);
             cur_ = 0u;
             mask_ = 0x80u;
@@ -83,16 +83,19 @@ private:
     std::uint8_t mask_ = 0x80u;
 };
 
-std::vector<std::uint8_t> encode_lzss_literals(const std::vector<std::uint8_t>& raw) {
+std::vector<std::uint8_t> encode_lzss_literals(
+    const std::vector<std::uint8_t>& raw,
+    bool flush_partial = true,
+    std::uint32_t trailing_zero_bits = 14u) {
     BitWriter writer;
     for (std::uint8_t byte : raw) {
         writer.write_bit(1u);
         writer.write_bits(byte, 8u);
     }
-    // End-of-stream marker: flag 0 + 13-bit offset 0.
-    writer.write_bit(0u);
-    writer.write_bits(0u, 13u);
-    return writer.finish();
+    // End-of-stream marker: flag 0 + 13-bit offset 0 (ZUN 0x4359b0 omits partial
+    // final byte; thtk appends 4 extra zero bits and flushes).
+    writer.write_bits(0u, trailing_zero_bits);
+    return writer.finish(flush_partial);
 }
 
 struct SyntheticEntry {
@@ -100,7 +103,10 @@ struct SyntheticEntry {
     std::vector<std::uint8_t> payload;
 };
 
-std::vector<std::uint8_t> build_synthetic_tha1(const std::vector<SyntheticEntry>& entries) {
+std::vector<std::uint8_t> build_synthetic_tha1(
+    const std::vector<SyntheticEntry>& entries,
+    bool flush_partial = true,
+    std::uint32_t trailing_zero_bits = 14u) {
     std::vector<std::uint8_t> body(16u, 0u);
     std::vector<std::uint8_t> index;
 
@@ -118,7 +124,8 @@ std::vector<std::uint8_t> build_synthetic_tha1(const std::vector<SyntheticEntry>
         write_le32(index, 0u);
     }
 
-    const std::vector<std::uint8_t> lzss = encode_lzss_literals(index);
+    const std::vector<std::uint8_t> lzss =
+        encode_lzss_literals(index, flush_partial, trailing_zero_bits);
     const std::vector<std::uint8_t> encrypted_index =
         block_encrypt(lzss, 0x3eu, 0x9bu, 128u, lzss.size());
 
@@ -147,12 +154,58 @@ int main() {
     });
     assert(th10::importcheck::is_valid_tha1_content(valid.data(), valid.size()));
 
+    // 1b. ZUN's 0x4359b0 encoder emits ONLY complete bytes, relying on EOF zero bits
+    // to finish the trailing 14-bit zero terminator (regression test for real/Moriya Shrine th10.dat).
+    const std::vector<std::uint8_t> zun_unflushed = build_synthetic_tha1(
+        {
+            {"th10_100a.ver", {}},
+            {"sig.anm", {1, 2, 3, 4}},
+            {"front.anm", {5, 6, 7, 8}},
+            {"title.anm", {9, 10}},
+            {"thbgm.fmt", {11, 12, 13, 14}},
+            {"stage01.std", {15, 16, 17, 18}},
+            {"stage01.ecl", {19, 20}},
+        },
+        /*flush_partial=*/false,
+        /*trailing_zero_bits=*/14u);
+    assert(th10::importcheck::is_valid_tha1_content(zun_unflushed.data(), zun_unflushed.size()));
+
+    // 1c. thtk/thdat-packed TH10 archive (18-bit zero terminator + flushed partial byte).
+    const std::vector<std::uint8_t> thtk_packed = build_synthetic_tha1(
+        {
+            {"th10_100a.ver", {}},
+            {"bgm/thbgm.fmt", {1, 2}},
+            {"title.anm", {3, 4}},
+            {"pl00.anm", {5, 6}},
+        },
+        /*flush_partial=*/true,
+        /*trailing_zero_bits=*/18u);
+    assert(th10::importcheck::is_valid_tha1_content(thtk_packed.data(), thtk_packed.size()));
+
     // 2. Rejects THA1 archive missing TH10 sentinel entries (e.g. another game).
     const std::vector<std::uint8_t> wrong_game = build_synthetic_tha1({
         {"thbgm.fmt", {1, 2, 3}},
         {"other.anm", {4, 5, 6}},
     });
     assert(!th10::importcheck::is_valid_tha1_content(wrong_game.data(), wrong_game.size()));
+
+    // 2b. Rejects another THA1 Touhou title (e.g. TH11 or TH12 renamed to th10.dat).
+    const std::vector<std::uint8_t> th11_archive = build_synthetic_tha1({
+        {"th11_100a.ver", {}},
+        {"sig.anm", {1, 2}},
+        {"front.anm", {3, 4}},
+        {"thbgm.fmt", {5, 6}},
+        {"stage01.std", {7, 8}},
+    });
+    assert(!th10::importcheck::is_valid_tha1_content(th11_archive.data(), th11_archive.size()));
+
+    const std::vector<std::uint8_t> th095_archive = build_synthetic_tha1({
+        {"th095_102a.ver", {}},
+        {"sig.anm", {1, 2}},
+        {"thbgm.fmt", {5, 6}},
+        {"stage01.std", {7, 8}},
+    });
+    assert(!th10::importcheck::is_valid_tha1_content(th095_archive.data(), th095_archive.size()));
 
     // 3. Rejects truncated archive.
     assert(!th10::importcheck::is_valid_tha1_content(valid.data(), 16u));
