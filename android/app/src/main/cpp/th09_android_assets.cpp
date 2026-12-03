@@ -58,7 +58,7 @@ bool Assets::open(const char* path) {
         return false;
     }
     length = u32(size);
-    if (!archive.open_index(*this)) {
+    if (!archive.open(*this)) {
         error = archive.error.empty() ? "Invalid TH09 PBGZ archive index" : archive.error;
         SDL_CloseIO(file);
         file = nullptr;

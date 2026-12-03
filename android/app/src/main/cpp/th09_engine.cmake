@@ -18,13 +18,20 @@ set(TH09_STAGE_DIR "${CMAKE_CURRENT_BINARY_DIR}/th09_patched")
 set(TH09_STAGE_GAME_DIR "${TH09_STAGE_DIR}/th09_web/cpp/game")
 set(TH09_STAGE_SDL_DIR "${TH09_STAGE_DIR}/th09_web/cpp/sdl")
 set(TH09_STAGE_PORTABLE_DIR "${TH09_STAGE_DIR}/portable/sdl")
+set(TH09_STAGE_INPUT_DIR "${TH09_STAGE_DIR}/portable/input")
 
 file(REMOVE_RECURSE "${TH09_STAGE_DIR}")
-file(MAKE_DIRECTORY "${TH09_STAGE_GAME_DIR}" "${TH09_STAGE_SDL_DIR}" "${TH09_STAGE_PORTABLE_DIR}")
+file(MAKE_DIRECTORY
+    "${TH09_STAGE_GAME_DIR}"
+    "${TH09_STAGE_SDL_DIR}"
+    "${TH09_STAGE_PORTABLE_DIR}"
+    "${TH09_STAGE_INPUT_DIR}"
+)
 
 file(COPY "${TH09_UPSTREAM_DIR}/th09_web/cpp/game/" DESTINATION "${TH09_STAGE_GAME_DIR}")
 file(COPY "${TH09_UPSTREAM_DIR}/th09_web/cpp/sdl/" DESTINATION "${TH09_STAGE_SDL_DIR}")
 file(COPY "${TH09_UPSTREAM_DIR}/portable/sdl/" DESTINATION "${TH09_STAGE_PORTABLE_DIR}")
+file(COPY "${TH09_UPSTREAM_DIR}/portable/input/" DESTINATION "${TH09_STAGE_INPUT_DIR}")
 
 # ---------------------------------------------------------------------------
 # 1. Patch AnmLayout.hpp: guard 32-bit-pointer struct size static_asserts
@@ -47,145 +54,108 @@ string(REPLACE
 file(WRITE "${TH09_STAGE_GAME_DIR}/AnmLayout.hpp" "${TH09_ANM_LAYOUT_HPP}")
 
 # ---------------------------------------------------------------------------
-# 2. Patch Renderer.hpp: add displayWidth / displayHeight fields for aspect-
-#    preserving full-screen blitting on arbitrary Android display resolutions.
-# ---------------------------------------------------------------------------
-file(READ "${TH09_STAGE_PORTABLE_DIR}/Renderer.hpp" TH09_RENDERER_HPP)
-string(REPLACE
-    "u32 width=640,height=480;"
-    "u32 width=640,height=480,displayWidth=640,displayHeight=480;"
-    TH09_RENDERER_HPP
-    "${TH09_RENDERER_HPP}"
-)
-file(WRITE "${TH09_STAGE_PORTABLE_DIR}/Renderer.hpp" "${TH09_RENDERER_HPP}")
-
-# ---------------------------------------------------------------------------
-# 3. Patch Renderer.cpp: guard Emscripten-only hooks, use uintptr_t for 64-bit
-#    GL buffer offsets, and blit the 640x480 backbuffer into a centered,
-#    aspect-preserving 4:3 viewport on the full Android EGL surface.
+# 2. Patch Renderer.cpp: guard Emscripten-only hooks, use uintptr_t for 64-bit
+#    GL buffer offsets, open fullscreen resizable Android window, and blit
+#    the 640x480 backbuffer into a centered, aspect-preserving 4:3 viewport
+#    on the full Android EGL surface.
 # ---------------------------------------------------------------------------
 file(READ "${TH09_STAGE_PORTABLE_DIR}/Renderer.cpp" TH09_RENDERER_CPP)
 
 string(REPLACE
     "#include <emscripten.h>"
-    "#ifdef __EMSCRIPTEN__\n#include <emscripten.h>\n#endif"
+    "#ifdef __EMSCRIPTEN__\n#include <emscripten.h>\n#endif\n#include <cstdint>"
     TH09_RENDERER_CPP
     "${TH09_RENDERER_CPP}"
 )
 string(REPLACE
-    "EM_JS(int,touhou_clip_control,(),{const g=Module.ctx;const e=g&&g.getExtension('EXT_clip_control');if(!e)return 0;e.clipControlEXT(e.LOWER_LEFT_EXT,e.ZERO_TO_ONE_EXT);return 1;});"
-    "#ifdef __EMSCRIPTEN__\nEM_JS(int,touhou_clip_control,(),{const g=Module.ctx;const e=g&&g.getExtension('EXT_clip_control');if(!e)return 0;e.clipControlEXT(e.LOWER_LEFT_EXT,e.ZERO_TO_ONE_EXT);return 1;});\n#else\nstatic int touhou_clip_control(){return 0;}\n#endif"
+    "EM_JS(int, touhou_clip_control, (), {\n  const e=GL.currentContext.GLctx.getExtension('EXT_clip_control');\n  if(e)e.clipControlEXT(e.LOWER_LEFT_EXT,e.ZERO_TO_ONE_EXT);return !!e;\n});"
+    "#ifdef __EMSCRIPTEN__\nEM_JS(int, touhou_clip_control, (), {\n  const e=GL.currentContext.GLctx.getExtension('EXT_clip_control');\n  if(e)e.clipControlEXT(e.LOWER_LEFT_EXT,e.ZERO_TO_ONE_EXT);return !!e;\n});\n#else\nstatic int touhou_clip_control(){return 0;}\n#endif"
     TH09_RENDERER_CPP
     "${TH09_RENDERER_CPP}"
 )
 string(REPLACE
-    "extern \"C\" EMSCRIPTEN_KEEPALIVE int sdl_canvas(const u8* rgba,int w,int h){"
-    "#ifdef __EMSCRIPTEN__\nextern \"C\" EMSCRIPTEN_KEEPALIVE int sdl_canvas(const u8* rgba,int w,int h){"
-    TH09_RENDERER_CPP
-    "${TH09_RENDERER_CPP}"
-)
-string(REPLACE
-    "return 1;}\nnamespace touhou::sdl {"
-    "return 1;}\n#endif\nnamespace touhou::sdl {"
+    "window=SDL_CreateWindow(version==8?\"Touhou 08\":\"Touhou 10\",640,480,SDL_WINDOW_OPENGL);"
+    "window=SDL_CreateWindow(\"Touhou 09\",640,480,SDL_WINDOW_OPENGL|SDL_WINDOW_FULLSCREEN|SDL_WINDOW_RESIZABLE);"
     TH09_RENDERER_CPP
     "${TH09_RENDERER_CPP}"
 )
 string(REPLACE
     "reinterpret_cast<void*>(base)"
-    "reinterpret_cast<void*>(static_cast<uintptr_t>(base))"
+    "reinterpret_cast<void*>(static_cast<std::uintptr_t>(base))"
     TH09_RENDERER_CPP
     "${TH09_RENDERER_CPP}"
 )
 string(REPLACE
     "reinterpret_cast<void*>(base+offset)"
-    "reinterpret_cast<void*>(static_cast<uintptr_t>(base+offset))"
+    "reinterpret_cast<void*>(static_cast<std::uintptr_t>(base+offset))"
     TH09_RENDERER_CPP
     "${TH09_RENDERER_CPP}"
 )
 string(REPLACE
     "reinterpret_cast<void*>(base+d.layout.uv)"
-    "reinterpret_cast<void*>(static_cast<uintptr_t>(base+d.layout.uv))"
+    "reinterpret_cast<void*>(static_cast<std::uintptr_t>(base+d.layout.uv))"
     TH09_RENDERER_CPP
     "${TH09_RENDERER_CPP}"
 )
 string(REPLACE
     "reinterpret_cast<void*>(b+i*16)"
-    "reinterpret_cast<void*>(static_cast<uintptr_t>(b+i*16))"
+    "reinterpret_cast<void*>(static_cast<std::uintptr_t>(b+i*16))"
     TH09_RENDERER_CPP
     "${TH09_RENDERER_CPP}"
 )
 string(REPLACE
     "reinterpret_cast<void*>(b+64)"
-    "reinterpret_cast<void*>(static_cast<uintptr_t>(b+64))"
+    "reinterpret_cast<void*>(static_cast<std::uintptr_t>(b+64))"
     TH09_RENDERER_CPP
     "${TH09_RENDERER_CPP}"
 )
 string(REPLACE
     "reinterpret_cast<void*>(b)"
-    "reinterpret_cast<void*>(static_cast<uintptr_t>(b))"
+    "reinterpret_cast<void*>(static_cast<std::uintptr_t>(b))"
     TH09_RENDERER_CPP
     "${TH09_RENDERER_CPP}"
 )
 string(REPLACE
-    "void Renderer::commit(){flush();if(readFramebuffer!=backbuffer){glBindFramebuffer(GL_READ_FRAMEBUFFER,backbuffer);readFramebuffer=backbuffer;}if(drawFramebuffer!=0){glBindFramebuffer(GL_DRAW_FRAMEBUFFER,0);drawFramebuffer=0;}glDisable(GL_SCISSOR_TEST);glBlitFramebuffer(0,0,width,height,0,height,width,0,GL_COLOR_BUFFER_BIT,GL_NEAREST);}"
-    "void Renderer::commit(){\n"
-    " flush();\n"
-    " if(readFramebuffer!=backbuffer){glBindFramebuffer(GL_READ_FRAMEBUFFER,backbuffer);readFramebuffer=backbuffer;}\n"
-    " if(drawFramebuffer!=0){glBindFramebuffer(GL_DRAW_FRAMEBUFFER,0);drawFramebuffer=0;}\n"
+    "bool Renderer::commit(){if(!pending)return false;auto s=resolve(owner,pending);auto& g=surface(pending);pending=0;bind_framebuffer(GL_READ_FRAMEBUFFER,g.framebuffer);bind_framebuffer(GL_DRAW_FRAMEBUFFER,0);glDisable(GL_SCISSOR_TEST);glBlitFramebuffer(0,0,s.width,s.height,0,480,640,0,GL_COLOR_BUFFER_BIT,GL_NEAREST);SDL_GL_SwapWindow(window);stats.presentations++;return true;}"
+    "bool Renderer::commit(){\n"
+    " if(!pending)return false;\n"
+    " auto s=resolve(owner,pending);auto& g=surface(pending);pending=0;\n"
+    " bind_framebuffer(GL_READ_FRAMEBUFFER,g.framebuffer);\n"
+    " bind_framebuffer(GL_DRAW_FRAMEBUFFER,0);\n"
     " glDisable(GL_SCISSOR_TEST);\n"
     " glColorMask(true,true,true,true);\n"
     " drawState.pipeline.colorMask=15;\n"
-    " const i32 dw=displayWidth?i32(displayWidth):i32(width);\n"
-    " const i32 dh=displayHeight?i32(displayHeight):i32(height);\n"
+    " int dw=640,dh=480;\n"
+    " if(window)SDL_GetWindowSizeInPixels(window,&dw,&dh);\n"
+    " if(dw<=0||dh<=0){dw=640;dh=480;}\n"
     " glViewport(0,0,dw,dh);\n"
     " glClearColor(0.f,0.f,0.f,1.f);\n"
     " glClear(GL_COLOR_BUFFER_BIT);\n"
+    " const i32 sw=i32(s.width?s.width:640),sh=i32(s.height?s.height:480);\n"
     " i32 dstW=dw,dstH=dh;\n"
-    " if(i64(dw)*i64(height)>i64(dh)*i64(width)){dstW=i32((i64(dh)*i64(width))/i64(height));}else{dstH=i32((i64(dw)*i64(height))/i64(width));}\n"
+    " if(i64(dw)*i64(sh)>i64(dh)*i64(sw)){dstW=i32((i64(dh)*i64(sw))/i64(sh));}else{dstH=i32((i64(dw)*i64(sh))/i64(sw));}\n"
     " const i32 x0=(dw-dstW)/2,y0=(dh-dstH)/2;\n"
-    " glBlitFramebuffer(0,0,i32(width),i32(height),x0,y0+dstH,x0+dstW,y0,GL_COLOR_BUFFER_BIT,GL_LINEAR);\n"
+    " glBlitFramebuffer(0,0,sw,sh,x0,y0+dstH,x0+dstW,y0,GL_COLOR_BUFFER_BIT,GL_LINEAR);\n"
+    " SDL_GL_SwapWindow(window);stats.presentations++;return true;\n"
     "}"
+    TH09_RENDERER_CPP
+    "${TH09_RENDERER_CPP}"
+)
+string(REPLACE
+    "__attribute__((export_name(\"sdl_canvas\"))) void sdl_canvas(const char* selector){SDL_SetHint(SDL_HINT_EMSCRIPTEN_CANVAS_SELECTOR,selector);}\n__attribute__((export_name(\"sdl_pump\"))) void sdl_pump(){SDL_Event event;while(SDL_PollEvent(&event)){};}"
+    "#ifdef __EMSCRIPTEN__\n__attribute__((export_name(\"sdl_canvas\"))) void sdl_canvas(const char* selector){SDL_SetHint(SDL_HINT_EMSCRIPTEN_CANVAS_SELECTOR,selector);}\n__attribute__((export_name(\"sdl_pump\"))) void sdl_pump(){SDL_Event event;while(SDL_PollEvent(&event)){};}\n#endif"
     TH09_RENDERER_CPP
     "${TH09_RENDERER_CPP}"
 )
 file(WRITE "${TH09_STAGE_PORTABLE_DIR}/Renderer.cpp" "${TH09_RENDERER_CPP}")
 
 # ---------------------------------------------------------------------------
-# 4. Patch GraphicsDevice.hpp & GraphicsDevice.cpp: remove Emscripten keyboard
-#    hint and update Renderer::displayWidth/displayHeight from SDL window pixels.
+# 3. Patch GraphicsDevice.cpp: remove Emscripten-only keyboard canvas hint.
 # ---------------------------------------------------------------------------
-file(READ "${TH09_STAGE_SDL_DIR}/GraphicsDevice.hpp" TH09_GFX_HPP)
-string(REPLACE
-    "void present();"
-    "void present();\n    void sync_display_size();"
-    TH09_GFX_HPP
-    "${TH09_GFX_HPP}"
-)
-file(WRITE "${TH09_STAGE_SDL_DIR}/GraphicsDevice.hpp" "${TH09_GFX_HPP}")
-
 file(READ "${TH09_STAGE_SDL_DIR}/GraphicsDevice.cpp" TH09_GFX_CPP)
 string(REPLACE
     "SDL_SetHint(SDL_HINT_EMSCRIPTEN_KEYBOARD_ELEMENT,\"#canvas\");"
     "/* Android native SDL3 window */"
-    TH09_GFX_CPP
-    "${TH09_GFX_CPP}"
-)
-string(REPLACE
-    "window=SDL_CreateWindow(\"TH09\",640,480,SDL_WINDOW_OPENGL);"
-    "window=SDL_CreateWindow(\"TH09\",640,480,SDL_WINDOW_OPENGL|SDL_WINDOW_FULLSCREEN|SDL_WINDOW_RESIZABLE);"
-    TH09_GFX_CPP
-    "${TH09_GFX_CPP}"
-)
-string(REPLACE
-    "if(!backend->initialize(640,480)){error=\"GLES initialization failed\";return false;}"
-    "if(!backend->initialize(640,480)){error=\"GLES initialization failed\";return false;}\n    sync_display_size();"
-    TH09_GFX_CPP
-    "${TH09_GFX_CPP}"
-)
-string(REPLACE
-    "void GraphicsDevice::present(){if(!backend)return;backend->commit();SDL_GL_SwapWindow(window);}"
-    "void GraphicsDevice::sync_display_size(){if(!window||!backend)return;int w=640,h=480;if(SDL_GetWindowSizeInPixels(window,&w,&h)&&w>0&&h>0){backend->displayWidth=u32(w);backend->displayHeight=u32(h);}}\n"
-    "void GraphicsDevice::present(){if(!backend)return;sync_display_size();backend->commit();SDL_GL_SwapWindow(window);}"
     TH09_GFX_CPP
     "${TH09_GFX_CPP}"
 )
@@ -217,6 +187,7 @@ target_include_directories(th09 PRIVATE
     "${TH09_STAGE_SDL_DIR}"
     "${TH09_STAGE_GAME_DIR}"
     "${TH09_STAGE_PORTABLE_DIR}"
+    "${TH09_STAGE_INPUT_DIR}"
     "${CMAKE_CURRENT_SOURCE_DIR}"
 )
 
