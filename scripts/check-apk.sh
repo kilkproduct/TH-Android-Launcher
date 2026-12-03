@@ -38,7 +38,7 @@ font_size=$(unzip -l "$apk" assets/font/MPLUS1p-Regular.ttf | awk '/MPLUS1p-Regu
   exit 1
 }
 
-required_libraries=(th06_validation main th06main th08 th09 SDL2 SDL2_image SDL2_ttf SDL3 SDL3_image SDL3_ttf)
+required_libraries=(th06_validation main th06main th08 th09 th10 SDL2 SDL2_image SDL2_ttf SDL3 SDL3_image SDL3_ttf)
 for abi in "${expected_abis[@]}"; do
   for library in "${required_libraries[@]}"; do
     grep -q "^lib/$abi/lib$library.so$" <<< "$libs" || {
@@ -109,6 +109,13 @@ jni_expectations=(
   "org/touhou/android/Th09GameActivity.nativeNetworkReceive:th09"
   "org/touhou/android/Th09GameActivity.nativeNetworkEnd:th09"
   "org/touhou/android/Th09GameActivity.nativeNetworkInfo:th09"
+  "org/touhou/android/Th10Native.isValidContentArchive:th06_validation"
+  "org/touhou/android/Th10Native.isValidBgmArchive:th06_validation"
+  "org/touhou/android/Th10GameActivity.nativeSetPaths:th10"
+  "org/touhou/android/Th10GameActivity.nativeSetAudioFocus:th10"
+  "org/touhou/android/Th10GameActivity.nativeSetTouchVector:th10"
+  "org/touhou/android/Th10GameActivity.nativeIsInPauseMenu:th10"
+  "org/touhou/android/Th10GameActivity.nativeIsInGameplay:th10"
   "org/touhou/android/Th08BoardNative.setKey:th08"
   "org/touhou/android/Th08BoardNative.setStick:th08"
   "org/touhou/android/Th08BoardNative.clearInput:th08"

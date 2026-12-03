@@ -192,6 +192,18 @@
       "version": "pinned by android/app/src/main/rust/th08-upstream/Cargo.lock",
       "license": "MIT OR Apache-2.0 (see Cargo.lock / crate manifests)",
       "status": "Compiled into libth08.so via cargo --locked"
+    },
+    {
+      "name": "Ritosa2333/th09",
+      "version": "e1d44cf4a7eb13eecfacfed5120f112b058d8e7c",
+      "license": "MIT",
+      "status": "Pinned TH09 native C++17 engine submodule (android/app/src/main/cpp/th09-upstream); built as libth09.so for arm64-v8a"
+    },
+    {
+      "name": "saekaze/th10-switch (with Ritosa2333/th10 core and Berkeley SoftFloat 3e)",
+      "version": "a75770404838c71a59c36e1d6d933107f345a72c (1.00a-r7)",
+      "license": "CC0-1.0 (port glue) AND MIT (Ritosa2333/th10 core) AND BSD-3-Clause (Berkeley SoftFloat 3e)",
+      "status": "Pinned TH10 native C++17 engine submodule (android/app/src/main/cpp/th10-upstream); built as libth10.so for arm64-v8a with build-tree-only Android GLES3/font staging patches; notice files in THIRD_PARTY_LICENSES/"
     }
   ],
   "game_data": {

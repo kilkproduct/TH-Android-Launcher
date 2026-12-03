@@ -1,10 +1,10 @@
 cmake_minimum_required(VERSION 3.22.1)
-project(touhou_native LANGUAGES CXX)
+project(touhou_native LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 add_library(th06_validation SHARED pbg3_validator.cpp pbg4_validator.cpp pbgz_validator.cpp
-    th09_archive_validator.cpp jni_bridge.cpp th06_android_crash.cpp)
+    th09_archive_validator.cpp th10_archive_validator.cpp jni_bridge.cpp th06_android_crash.cpp)
 # The JNI bridge calls into the TH06 engine's storage adapter.
 
 target_compile_options(th06_validation PRIVATE -Wall -Wextra -Werror -Wconversion -Wsign-conversion)
@@ -13,6 +13,7 @@ target_link_options(th06_validation PRIVATE -Wl,-z,max-page-size=16384)
 include(${CMAKE_CURRENT_SOURCE_DIR}/th07_engine.cmake)
 include(${CMAKE_CURRENT_SOURCE_DIR}/th06_engine.cmake)
 include(${CMAKE_CURRENT_SOURCE_DIR}/th09_engine.cmake)
+include(${CMAKE_CURRENT_SOURCE_DIR}/th10_engine.cmake)
 
 # Cross-library reference: jni_bridge.cpp (libth06_validation.so) calls
 # th06_android_storage_set_paths(), which lives in libmain.so.

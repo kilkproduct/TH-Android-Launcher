@@ -6,7 +6,19 @@ native libraries and upstream engine components integrated into
 all permissive/weak-copyleft notices listed below).
 
 See also `licenses/THIRD_PARTY_NOTICES.md` and `licenses/dependencies.json` for
-the complete inventory covering TH06, TH07, TH08, and TH09.
+the complete inventory covering TH06, TH07, TH08, TH09, and TH10.
+
+## TH10 Native Integration Components
+
+| Component | Upstream / Source | License | GPL-3.0 Compatibility | Shipped in Android APK? | Notice File |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `th10-upstream` Switch/SDL2 port & build glue | `https://github.com/saekaze/th10-switch` (`a75770404838c71a59c36e1d6d933107f345a72c`, `1.00a-r7`) | CC0-1.0 | Compatible | Yes (`libth10.so`) | `th10-switch-CC0-1.0.txt` |
+| `th10-upstream` core C++17 game & platform reconstruction | `https://github.com/Ritosa2333/th10` (confirmed in `Ritosa2333/th10#3`) | MIT | Compatible | Yes (`libth10.so`) | `th10-Ritosa2333-MIT.txt` |
+| Berkeley SoftFloat Release 3e (`rebuild/third_party/softfloat.c`) | John R. Hauser / Regents of the University of California | BSD-3-Clause | Compatible | Yes (compiled inside `libth10.so`) | `SoftFloat-3e-BSD-3-Clause.txt` |
+| `miniaudio` (`portable/sdl/third_party/miniaudio.h`) | David Reid | MIT-0 / Public Domain (dual) | Compatible | Yes (compiled inside `libth10.so`) | `miniaudio-MIT-or-PD.txt` |
+| `stb_image` / `stb_vorbis` (`portable/sdl/third_party/`) | Sean Barrett | MIT / Public Domain (dual) | Compatible | Yes (compiled inside `libth10.so`) | `stb_image-MIT-or-PD.txt`, `stb_vorbis-MIT-or-PD.txt` |
+| `SDL2` | Simple DirectMedia Layer (`libsdl-org/SDL`) | zlib | Compatible | Yes (`libSDL2.so`, shared with TH06) | `../licenses/THIRD_PARTY_NOTICES.md` |
+| `FreeType` | FreeType Project | FreeType License (FTL) / GPL-2.0+ | Compatible | Yes (statically linked in `libth10.so`) | `FreeType-FTL.txt` |
 
 ## TH09 Native Integration Components
 

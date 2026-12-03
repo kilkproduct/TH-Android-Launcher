@@ -40,6 +40,10 @@ jobs:
           th09=android/app/src/main/cpp/th09-upstream
           git submodule update --init --depth 1 "$th09"
           test "$(git -C "$th09" rev-parse HEAD)" = e1d44cf4a7eb13eecfacfed5120f112b058d8e7c
+
+          th10=android/app/src/main/cpp/th10-upstream
+          git submodule update --init --depth 1 "$th10"
+          test "$(git -C "$th10" rev-parse HEAD)" = a75770404838c71a59c36e1d6d933107f345a72c
       - name: Install pinned Rust toolchain for TH08 Android ARM64 build
         run: |
           set -euo pipefail

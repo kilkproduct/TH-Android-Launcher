@@ -10,14 +10,16 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - name: Initialize pinned TH06 and TH08 engine sources used by native tests
+      - name: Initialize pinned TH06, TH08, and TH10 engine sources used by native tests
         run: |
           set -euo pipefail
           git submodule update --init --depth 1 android/app/src/main/cpp/sdl2
           git submodule update --init --depth 1 android/app/src/main/cpp/th06-upstream
           git submodule update --init --depth 1 android/app/src/main/rust/th08-upstream
+          git submodule update --init --depth 1 android/app/src/main/cpp/th10-upstream
           test -f android/app/src/main/cpp/th06-upstream/src/pbg3/Pbg3Archive.cpp
           test "$(git -C android/app/src/main/rust/th08-upstream rev-parse HEAD)" = 7eb235211e71de8d48906908195bfd66ca75068d
+          test "$(git -C android/app/src/main/cpp/th10-upstream rev-parse HEAD)" = a75770404838c71a59c36e1d6d933107f345a72c
       - name: Build native validators and run PBG3/PBG4/PBGZ/filesystem tests
         run: |
           cmake -S native -B build/native -DCMAKE_BUILD_TYPE=Release
@@ -69,6 +71,11 @@ jobs:
           th09=android/app/src/main/cpp/th09-upstream
           git submodule update --init --depth 1 "$th09"
           test "$(git -C "$th09" rev-parse HEAD)" = e1d44cf4a7eb13eecfacfed5120f112b058d8e7c
+
+          # TH10: portable C++17 engine (saekaze/th10-switch CC0-1.0 + Ritosa2333/th10 MIT + SoftFloat BSD-3-Clause).
+          th10=android/app/src/main/cpp/th10-upstream
+          git submodule update --init --depth 1 "$th10"
+          test "$(git -C "$th10" rev-parse HEAD)" = a75770404838c71a59c36e1d6d933107f345a72c
       - name: Install pinned Rust toolchain for TH08 Android ARM64 build
         run: |
           set -euo pipefail

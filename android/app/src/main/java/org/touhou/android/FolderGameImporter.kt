@@ -53,7 +53,10 @@ internal class FolderGameImporter(private val resolver: ContentResolver) {
      * picker costs no copy at all in the common case.
      */
     fun import(gameId: String, treeUri: Uri, gamesRoot: File): Outcome {
-        require(gameId == "th06" || gameId == "th07" || gameId == "th08" || gameId == "th09") {
+        require(
+            gameId == "th06" || gameId == "th07" || gameId == "th08" ||
+                gameId == "th09" || gameId == "th10"
+        ) {
             "Unsupported title $gameId"
         }
         val documents = listFolder(treeUri)
@@ -85,7 +88,13 @@ internal class FolderGameImporter(private val resolver: ContentResolver) {
                 val destination = File(target, step.targetName)
                 val offeredSize = sizeOf(uri)
                 val already = existing[step.targetName]
-                if (already != null && already.length() > 0L && already.length() == offeredSize) {
+                val needsTh10Repair = gameId == "th10" &&
+                    already != null &&
+                    Th10ImportRules.isContentName(step.targetName) &&
+                    !Th10InstallValidation.isValidContentFile(already)
+                if (already != null && !needsTh10Repair &&
+                    already.length() > 0L && already.length() == offeredSize
+                ) {
                     // Same name and same size: the installed copy is already this
                     // file, so there is nothing to rewrite.
                     kept += already.name
@@ -179,6 +188,40 @@ internal class FolderGameImporter(private val resolver: ContentResolver) {
             staged.removeAll(badBgm)
         }
 
+        if (gameId == "th10") {
+            val badBgm = mutableListOf<Pair<File, File>>()
+            for (pair in staged) {
+                val (temp, destination) = pair
+                when {
+                    Th10ImportRules.isContentName(destination.name) -> {
+                        if (!Th10InstallValidation.isValidContentFile(temp)) {
+                            discard(staged)
+                            return Outcome.Rejected(
+                                "${destination.name} is not a valid Touhou 10 (v1.00a) archive. " +
+                                    "Pick a folder containing th10.dat (THA1)."
+                            )
+                        }
+                    }
+                    Th10ImportRules.isBgmName(destination.name) -> {
+                        // Music is optional: skip a wrong-game or corrupt thbgm.dat rather than blocking Play.
+                        if (!Th10InstallValidation.isValidBgmFile(temp)) {
+                            runCatching { temp.delete() }
+                            badBgm += pair
+                        }
+                    }
+                    destination.name.equals(Th10ImportRules.FONT_FILE, ignoreCase = true) -> {
+                        if (!Th10InstallValidation.isValidFontFile(temp)) {
+                            discard(staged)
+                            return Outcome.Rejected(
+                                "${destination.name} is not a valid TrueType/OpenType font file."
+                            )
+                        }
+                    }
+                }
+            }
+            staged.removeAll(badBgm)
+        }
+
         // Move into place only now that every file was read and looked at.
         for ((temp, destination) in staged) {
             if (destination.exists() && !destination.delete()) {
@@ -203,6 +246,7 @@ internal class FolderGameImporter(private val resolver: ContentResolver) {
                     installed.any { Th07ImportRules.isMusicTableFile(it) }
                 "th08" -> installed.any { Th08ImportRules.isBgmName(it) }
                 "th09" -> installed.any { Th09ImportRules.isBgmName(it) }
+                "th10" -> installed.any { Th10ImportRules.isBgmName(it) }
                 else -> false
             },
             missingFont = gameId == "th06" && plan.none { it.role == ImportSteps.STEP_FONT }

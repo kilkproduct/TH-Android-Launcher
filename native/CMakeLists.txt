@@ -42,6 +42,42 @@ target_compile_features(th09_archive_validator_test PRIVATE cxx_std_17)
 target_compile_options(th09_archive_validator_test PRIVATE -Wall -Wextra -Werror -Wconversion -Wsign-conversion -UNDEBUG)
 add_test(NAME th09_archive_validator COMMAND th09_archive_validator_test)
 
+add_executable(th10_archive_validator_test
+    ../android/app/src/main/cpp/th10_archive_validator.cpp
+    ../android/app/src/main/cpp/th10_archive_validator_test.cpp)
+target_include_directories(th10_archive_validator_test PRIVATE ../android/app/src/main/cpp)
+target_compile_features(th10_archive_validator_test PRIVATE cxx_std_17)
+target_compile_options(th10_archive_validator_test PRIVATE -Wall -Wextra -Werror -Wconversion -Wsign-conversion -UNDEBUG)
+add_test(NAME th10_archive_validator COMMAND th10_archive_validator_test)
+
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../android/app/src/main/cpp/th10-upstream/game/ArchiveLifecycle.cpp")
+    add_executable(th10_engine_host_test
+        ../android/app/src/main/cpp/th10_engine_host_test.cpp
+        ../android/app/src/main/cpp/th10_archive_validator.cpp
+        ../android/app/src/main/cpp/th10-upstream/game/PointerHandles.cpp
+        ../android/app/src/main/cpp/th10-upstream/game/TextFormat.cpp
+        ../android/app/src/main/cpp/th10-upstream/game/ArchiveStreams.cpp
+        ../android/app/src/main/cpp/th10-upstream/game/ArchiveLifecycle.cpp
+        ../android/app/src/main/cpp/th10-upstream/game/ArchiveCatalog.cpp
+        ../android/app/src/main/cpp/th10-upstream/game/ResourceArchive.cpp
+        ../android/app/src/main/cpp/th10-upstream/game/ResourceCodec.cpp
+        ../android/app/src/main/cpp/th10-upstream/game/ResourceFiles.cpp
+        ../android/app/src/main/cpp/th10-upstream/platform/FileSystem.cpp
+        ../android/app/src/main/cpp/th10-upstream/platform/FileExports.cpp
+        ../android/app/src/main/cpp/th10-upstream/platform/MenuData.cpp
+        ../android/app/src/main/cpp/th10-upstream/src/FileHost.cpp)
+    target_include_directories(th10_engine_host_test PRIVATE
+        ../android/app/src/main/cpp
+        ../android/app/src/main/cpp/th10-upstream
+        ../android/app/src/main/cpp/th10-upstream/src)
+    target_compile_features(th10_engine_host_test PRIVATE cxx_std_17)
+    target_compile_definitions(th10_engine_host_test PRIVATE TH_NATIVE_PLATFORM=1 TH_SDL3=1)
+    target_compile_options(th10_engine_host_test PRIVATE
+        -O2 -ffp-contract=off -fno-strict-aliasing -fno-exceptions -fno-rtti
+        -Wno-attributes -UNDEBUG)
+    add_test(NAME th10_engine_host COMMAND th10_engine_host_test)
+endif()
+
 add_executable(th07_filesystem_path_test
     ../android/app/src/main/cpp/th07_filesystem_path_test.cpp)
 target_include_directories(th07_filesystem_path_test PRIVATE ../android/app/src/main/cpp)

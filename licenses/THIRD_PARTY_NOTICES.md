@@ -42,7 +42,8 @@ The current app integrates a native Kotlin launcher, TH06 data-import/PBG3 valid
 ## Discovery candidates, not integrated dependencies
 
 - `CNTianQi233/th06-sdl2` remains a discovery candidate; it is **not** linked. It was not chosen because it builds 32-bit only (`-m32`, `abiFilters armeabi-v7a`) whereas the packaged ABI is `arm64-v8a`.
-- TH09–TH20 remain discovery/research candidates only; none are integrated.
+- TH11–TH20 remain discovery/research candidates only; none are integrated.
+- **TH09 (`Ritosa2333/th09`, MIT)** and **TH10 (`saekaze/th10-switch` CC0-1.0 / `Ritosa2333/th10` MIT + Berkeley SoftFloat 3e BSD-3-Clause)** are integrated as native ARM64 libraries (`libth09.so`, `libth10.so`); see `THIRD_PARTY_LICENSES/README.md` for full upstream notice files.
 
 ## Distribution warning
 

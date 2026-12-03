@@ -134,6 +134,19 @@ internal object TitleCatalog {
             ctaContainerLight = Color(0xFF1B6B46),
             ctaContentLight = Color(0xFFFFFFFF),
         ),
+        TitleMeta(
+            id = "th10",
+            code = "TH10",
+            year = "2007",
+            subtitle = "Mountain of Faith",
+            posterRes = R.drawable.th10_poster,
+            accentDark = Color(0xFFFF934F),
+            accentLight = Color(0xFFA84308),
+            ctaContainerDark = Color(0xFFD95B16),
+            ctaContentDark = Color(0xFFFFFFFF),
+            ctaContainerLight = Color(0xFFA84308),
+            ctaContentLight = Color(0xFFFFFFFF),
+        ),
     )
 
     fun of(gameId: String): TitleMeta =
