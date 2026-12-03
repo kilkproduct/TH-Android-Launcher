@@ -265,6 +265,17 @@ pub extern "system" fn Java_org_touhou_android_Th08BoardNative_isPauseMenu<'c>(
 }"""
     replace_exact(gameimport_rs, old_gameimport, new_gameimport, "Th08BoardNative JNI bindings")
 
+    # 4b. Rebind th08-thcrap's Packs JNI bridge into org.touhou.android.Th08PatchNative
+    # so the launcher can install English patches from https://srv.thpatch.net/ directly
+    # into <saves/th08>/packs/lang_en using the engine's built-in thcrap pack builder.
+    translations_rs = stage / "src" / "translations.rs"
+    replace_exact(
+        translations_rs,
+        "pub extern \"system\" fn Java_org_th08_port_Packs_call<'c>(",
+        "pub extern \"system\" fn Java_org_touhou_android_Th08PatchNative_call<'c>(",
+        "Th08PatchNative JNI binding",
+    )
+
     # 5. Add atomic shared-TouchBoard key/stick/pulse bridge in th08-core::input.
     input_rs = stage / "crates" / "th08-core" / "src" / "input.rs"
     old_input_tail = """        i.tick();

@@ -79,6 +79,9 @@ class MainActivity : ComponentActivity() {
     private var th06FontInstalled by mutableStateOf(false)
     private var th07FontInstalled by mutableStateOf(false)
     private var th08FontInstalled by mutableStateOf(false)
+    private var th06Patched by mutableStateOf(false)
+    private var th07Patched by mutableStateOf(false)
+    private var th08Patched by mutableStateOf(false)
     /** Set while a translation is being downloaded and written. */
     private var translatingGame by mutableStateOf<String?>(null)
     private var announcement by mutableStateOf(STARTER_ANNOUNCEMENT)
@@ -199,6 +202,9 @@ class MainActivity : ComponentActivity() {
                     th06FontInstalled = th06FontInstalled,
                     th07FontInstalled = th07FontInstalled,
                     th08FontInstalled = th08FontInstalled,
+                    th06Patched = th06Patched,
+                    th07Patched = th07Patched,
+                    th08Patched = th08Patched,
                     importingGame = importingGame,
                     translatingGame = translatingGame,
                     announcement = announcement,
@@ -223,6 +229,7 @@ class MainActivity : ComponentActivity() {
                     onMessageSeen = { showMessageOverTitle = false },
                     currentReport = launchReport,
                     onCopyLog = { copyLaunchReport() },
+                    onClearLog = { clearLaunchReport() },
                     fontSetup = fontSetupState,
                     onSetupPermission = ::requestFontStoragePermission,
                     onSetupPickFolder = ::requestFontFolderScan,
@@ -252,24 +259,15 @@ class MainActivity : ComponentActivity() {
         val sessionNeverEnded = LaunchCrashNote.sessionWasStarting(root)
         val note = LaunchCrashNote.consume(root)
         if (note == null) {
-            // No signal record, but a session that never finished: the process died
-            // some other way, such as a managed exception or a kill. The report was
-            // already composed when that happened, so it is shown as it stands
-            // rather than rebuilt from files that may no longer say anything.
             if (!sessionNeverEnded || launchReport != null) return
             val stored = LaunchReport.last(filesDir) ?: return
-            announcement = LaunchReport.summary(stored)
             launchReport = stored
-            messageGame = LaunchReport.gameOf(stored)
-            showMessageOverTitle = true
             return
         }
-        announcement = LaunchCrashNote.describe(note)
-        messageGame = "th06"
-        showMessageOverTitle = true
+        val reason = LaunchCrashNote.describe(note)
         // The note is already deleted by consume(), so the report is the only copy
-        // left: built now, and kept on disk so it outlives the app that crashed.
-        publishLaunchReport(title = "TH06", reason = announcement, crashNote = note)
+        // left: built now, kept on disk, and shown in Settings -> Error logs.
+        publishLaunchReport(title = "TH06", reason = reason, crashNote = note)
     }
 
     /**
@@ -368,12 +366,13 @@ class MainActivity : ComponentActivity() {
      */
     private fun copyLaunchReport() {
         val report = launchReport ?: return
-        val clipboard = getSystemService(ClipboardManager::class.java)
-        if (clipboard == null) {
-            announcement = "Could not reach the clipboard on this device."
-            return
-        }
-        clipboard.setPrimaryClip(ClipData.newPlainText("Launch error", report))
+        val clipboard = getSystemService(ClipboardManager::class.java) ?: return
+        clipboard.setPrimaryClip(ClipData.newPlainText("Error log", report))
+    }
+
+    private fun clearLaunchReport() {
+        launchReport = null
+        runCatching { File(filesDir, LaunchReport.FILE_NAME).delete() }
     }
 
     /** What the report says about the device, on one line. */
@@ -398,23 +397,8 @@ class MainActivity : ComponentActivity() {
      */
     private fun showLaunchFailure(intent: Intent?) {
         val title = intent?.getStringExtra(EXTRA_LAUNCH_FAILURE_TITLE) ?: return
-        // The reason may already end in a full stop; joining it without one would
-        // read as a typo on the only screen that explains the failure.
         val reason = intent.getStringExtra(EXTRA_LAUNCH_FAILURE_REASON).orEmpty().trim()
         val log = intent.getStringExtra(EXTRA_LAUNCH_FAILURE_LOG)
-        // The reason has to be the first thing read after a game that stopped.
-        showMessageOverTitle = true
-        // Only attribute it when the message can actually be placed. An id no card
-        // matches would be shown nowhere: the library line is skipped for anything
-        // attributed, so an unknown title falls back to the library, where it is still
-        // read.
-        messageGame = title.lowercase().let { id ->
-            if (id == "th06" || id == "th07" || id == "th08") id else null
-        }
-        // No longer names the log path: it is in private storage, where a phone
-        // user cannot reach it. The copy button puts its contents on the clipboard
-        // instead, which is the only form of that path anyone can act on.
-        announcement = "$title could not start. $reason"
         publishLaunchReport(title = title, reason = reason, crashNote = null, extraLog = log?.let { File(it) })
         // Consume it, so a rotation does not replay a failure that is over.
         intent.removeExtra(EXTRA_LAUNCH_FAILURE_TITLE)
@@ -426,10 +410,12 @@ class MainActivity : ComponentActivity() {
         if (activeImport == null) importingGame = null
         showLaunchFailure(intent)
         // A crash is reported before the activity's onDestroy can run, so it
-        // arrives as a note on disk rather than as an intent extra. This is the
-        // only path by which "Play closed the app" reaches the screen.
+        // arrives as a note on disk rather than as an intent extra.
         reportCrashNote()
         reportTh08Error()
+        if (launchReport == null) {
+            launchReport = LaunchReport.last(filesDir)
+        }
         refreshGameStates()
         backfillFonts()
     }
@@ -439,9 +425,6 @@ class MainActivity : ComponentActivity() {
         val saveDir = File(filesDir, Th08LaunchConfig.SAVE_RELATIVE_DIR)
         val errorText = Th08LaunchConfig.consumeLastError(saveDir) ?: return
         val reason = Th08LaunchConfig.headline(errorText)
-        announcement = "TH08 could not start. $reason"
-        messageGame = "th08"
-        showMessageOverTitle = true
         publishLaunchReport(
             title = "TH08",
             reason = reason,
@@ -456,18 +439,18 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun launchGame(gameId: String) {
-        // A previous failure's report is cleared here, not when the button is
-        // pressed: if this launch fails it builds its own, and if it succeeds the
-        // button must not offer to copy the last one.
+        // Clear any previous error log when starting a new session.
         launchReport = null
         runCatching { File(filesDir, LaunchReport.FILE_NAME).delete() }
         if (gameId == "th08") {
             val dataDir = File(filesDir, Th08LaunchConfig.DATA_RELATIVE_DIR)
             val validation = Th08InstallValidation.inspect(dataDir)
             if (validation is Th08InstallValidation.Outcome.Rejected) {
-                announcement = "TH08 could not start. ${validation.reason}"
-                messageGame = "th08"
-                showMessageOverTitle = true
+                publishLaunchReport(
+                    title = "TH08",
+                    reason = validation.reason,
+                    crashNote = null
+                )
                 return
             }
             val saveDir = File(filesDir, Th08LaunchConfig.SAVE_RELATIVE_DIR)
@@ -807,43 +790,65 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * Fetches the English patch for [gameId] and writes it over the installed
-     * archives, then re-checks the install so Play reflects what is on disk.
+     * Fetches the English patch for [gameId] from Touhou Patch Center (`srv.thpatch.net`).
+     *
+     * - TH08 runs `libth08.so`'s built-in `th08-thcrap` compiler via [Th08PatchNative]
+     *   and enables `game_text = en` in `saves/th08/port.cfg`.
+     * - TH06 and TH07 download translated textures, text diffs, and Music Room comments
+     *   into `<filesDir>/games/<gameId>/thpatch/`.
      */
     private fun installTranslation(gameId: String) {
         if (translatingGame != null || importingGame != null) return
         if (!PatchInstallPlan.supportedFor(gameId)) {
-            announcement = "Translations are not available for ${titleName(gameId)}: its text " +
-                "lives inside ${titleName(gameId)}'s own data, which cannot be replaced file by file."
+            announcement = "English patch installation is not available for ${titleName(gameId)}."
             return
         }
         translatingGame = gameId
+        messageGame = gameId
         announcement = "Contacting Touhou Patch Center for the English patch…"
+        val storage = filesDir
         worker.submit {
-            val installer = TranslationInstaller(File(filesDir, "games"))
             val result = runCatching {
-                val offer = installer.offersFor(gameId).firstOrNull()
-                    ?: error("Touhou Patch Center lists no English patch this game can load")
-                val patch = installer.patch(offer.repository, offer.patchId)
-                installer.install(gameId, patch) { message ->
-                    publish { announcement = "$message for ${titleName(gameId)}…" }
+                if (gameId == "th08") {
+                    val outcome = Th08PatchNative.installEnglish(
+                        dataDir = File(storage, Th08LaunchConfig.DATA_RELATIVE_DIR),
+                        saveDir = File(storage, Th08LaunchConfig.SAVE_RELATIVE_DIR),
+                        onProgress = { line -> publish { announcement = line } }
+                    )
+                    val pct = outcome.coveragePercent?.let { " (${it.toInt()}% translated)" }.orEmpty()
+                    "English patch installed for TH08$pct."
+                } else {
+                    val installer = TranslationInstaller(File(storage, "games"))
+                    val offer = installer.offersFor(gameId).firstOrNull()
+                        ?: error("Touhou Patch Center lists no English patch for ${titleName(gameId)}")
+                    val patch = installer.patch(offer.repository, offer.patchId)
+                    val names = installer.install(gameId, patch) { message ->
+                        publish { announcement = "$message for ${titleName(gameId)}…" }
+                    }
+                    if (names.isEmpty()) {
+                        "The translation changed no files."
+                    } else {
+                        "English patch installed (${names.size} files from Touhou Patch Center)."
+                    }
                 }
             }
             publish {
                 translatingGame = null
                 refreshGameStates()
-                announcement = result.fold(
-                    onSuccess = { names ->
-                        if (names.isEmpty()) {
-                            "The translation changed no files."
-                        } else {
-                            "English translation installed (${names.joinToString(", ")})."
-                        }
+                result.fold(
+                    onSuccess = { summary ->
+                        messageGame = gameId
+                        announcement = summary
                     },
                     onFailure = { failure ->
-                        "Could not install the translation: " +
-                            (failure.message ?: failure.javaClass.simpleName) +
-                            " Nothing was changed."
+                        val detail = failure.message ?: failure.javaClass.simpleName
+                        publishLaunchReport(
+                            title = gameId.uppercase(),
+                            reason = "English patch failed: $detail",
+                            crashNote = failure.stackTraceToString()
+                        )
+                        messageGame = gameId
+                        announcement = "English patch failed. See Error logs in Settings for details."
                     }
                 )
             }
@@ -879,6 +884,9 @@ class MainActivity : ComponentActivity() {
         th06FontInstalled = registry.hasFont("th06")
         th07FontInstalled = registry.hasFont("th07")
         th08FontInstalled = registry.hasFont("th08")
+        th06Patched = registry.hasEnglishPatch("th06")
+        th07Patched = registry.hasEnglishPatch("th07")
+        th08Patched = registry.hasEnglishPatch("th08")
         // The app-level copy is separate from the per-title ones: it is what a
         // game imported later receives, and what the first-launch screen checks.
         appFontInstalled = FontStore.isInstalled(filesDir)

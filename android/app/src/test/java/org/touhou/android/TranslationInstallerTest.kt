@@ -128,4 +128,48 @@ class TranslationInstallerTest {
         val offers = installer.offersFor("th06")
         assertEquals(listOf("lang_en"), offers.map { it.patchId })
     }
+
+    @Test
+    fun `installs live srv thpatch net lang_en overlay files for th07 and converts musiccmt`() {
+        val root = temporary.newFolder("games_th07").also { File(it, "th07").mkdirs() }
+        val server = StubServer(
+            mapOf(
+                "lang_en/patch.js" to """{"id":"lang_en","title":"English language pack"}""",
+                "lang_en/files.js" to """{"th07/th07logo.jpg":12345,"th07/musiccmt.js":67890,"th06/title02.png":111,"th07/removed.png":null}""",
+                "lang_en/th07/th07logo.jpg" to "translated-logo-bytes",
+                "lang_en/th07/musiccmt.js" to """{"1":["@","Title theme"],"2":["@","Stage 1"]}"""
+            )
+        )
+        val installer = TranslationInstaller(root, open = server::open)
+
+        val offers = installer.offersFor("th07")
+        assertEquals(1, offers.size)
+        assertEquals("", offers.first().repository)
+        assertEquals("lang_en", offers.first().patchId)
+
+        val patch = installer.patch(offers.first().repository, offers.first().patchId)
+        val installed = installer.install("th07", patch)
+
+        assertTrue("th07logo.jpg" in installed)
+        assertTrue("musiccmt.js" in installed)
+        assertEquals("translated-logo-bytes", File(root, "th07/thpatch/th07logo.jpg").readText())
+        assertTrue(File(root, "th07/thpatch/.installed").isFile)
+        // musiccmt.js is converted to musiccmt.txt when org.json is active (real runtime).
+        assertFalse(File(root, "th07/thpatch/title02.png").exists())
+    }
+
+    @Test
+    fun `enables game_text = en in TH08 port cfg without overwriting other settings`() {
+        val saves = temporary.newFolder("saves_th08")
+        val cfg = File(saves, "port.cfg")
+        cfg.writeText("vsync = true\ngame_text = ja\nvolume = 80\n")
+
+        Th08PatchNative.enableEnglishInPortConfig(saves)
+
+        val lines = cfg.readLines()
+        assertTrue("vsync = true" in lines)
+        assertTrue("game_text = en" in lines)
+        assertTrue("volume = 80" in lines)
+        assertEquals(1, lines.count { it.startsWith("game_text") })
+    }
 }

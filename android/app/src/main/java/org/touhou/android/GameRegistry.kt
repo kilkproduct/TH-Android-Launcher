@@ -5,7 +5,8 @@ import java.io.File
 
 /** Registration is derived from atomically installed private game directories, never external paths. */
 internal class GameRegistry(context: Context) {
-    private val root = File(context.filesDir, "games")
+    private val filesDir = context.filesDir
+    private val root = File(filesDir, "games")
     fun isImported(gameId: String): Boolean = when (gameId) {
         "th06" -> {
             val dir = File(root, gameId)
@@ -46,5 +47,15 @@ internal class GameRegistry(context: Context) {
             val font = File(directory, name)
             font.isFile && font.length() > 0L
         }
+    }
+
+    /** Whether an English patch from Touhou Patch Center has been installed for [gameId]. */
+    fun hasEnglishPatch(gameId: String): Boolean = when (gameId) {
+        "th08" -> Th08PatchNative.hasEnglishPack(File(filesDir, Th08LaunchConfig.SAVE_RELATIVE_DIR))
+        "th06", "th07" -> File(
+            File(File(root, gameId), TranslationInstaller.OVERLAY_DIR_NAME),
+            TranslationInstaller.INSTALLED_MARKER
+        ).isFile
+        else -> false
     }
 }

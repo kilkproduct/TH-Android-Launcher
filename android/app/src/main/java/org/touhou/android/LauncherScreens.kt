@@ -34,6 +34,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -43,6 +44,7 @@ import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.FontDownload
@@ -56,6 +58,8 @@ import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -143,6 +147,9 @@ internal fun TouhouApp(
     th06FontInstalled: Boolean,
     th07FontInstalled: Boolean,
     th08FontInstalled: Boolean,
+    th06Patched: Boolean,
+    th07Patched: Boolean,
+    th08Patched: Boolean,
     importingGame: String?,
     translatingGame: String?,
     announcement: String,
@@ -159,6 +166,7 @@ internal fun TouhouApp(
     onMessageSeen: () -> Unit,
     currentReport: String?,
     onCopyLog: () -> Unit,
+    onClearLog: () -> Unit,
     fontSetup: FontSetupUi,
     onSetupPermission: () -> Unit,
     onSetupPickFolder: () -> Unit,
@@ -185,6 +193,9 @@ internal fun TouhouApp(
     val fontMap = remember(th06FontInstalled, th07FontInstalled, th08FontInstalled) {
         mapOf("th06" to th06FontInstalled, "th07" to th07FontInstalled, "th08" to th08FontInstalled)
     }
+    val patchedMap = remember(th06Patched, th07Patched, th08Patched) {
+        mapOf("th06" to th06Patched, "th07" to th07Patched, "th08" to th08Patched)
+    }
     val readyCount = installedMap.values.count { it }
 
     val screenMode = when {
@@ -209,6 +220,7 @@ internal fun TouhouApp(
             if (screenMode == ScreenMode.Collection || screenMode == ScreenMode.Settings) {
                 LauncherBottomBar(
                     current = destination,
+                    hasErrorLog = currentReport != null,
                     onSelect = { next ->
                         destinationName = next.name
                         selectedGame = null
@@ -254,6 +266,7 @@ internal fun TouhouApp(
                                 meta = TitleCatalog.of(activeId),
                                 installed = installedMap[activeId] == true,
                                 fontInstalled = fontMap[activeId] == true,
+                                patched = patchedMap[activeId] == true,
                                 leftHanded = leftHanded,
                                 isImporting = importingGame == activeId,
                                 isTranslating = translatingGame == activeId,
@@ -266,8 +279,6 @@ internal fun TouhouApp(
                                 } else {
                                     null
                                 },
-                                currentReport = currentReport,
-                                onCopyLog = onCopyLog,
                                 onImport = { onImport(activeId) },
                                 onPlay = { onPlay(activeId) },
                                 onTranslate = { onTranslate(activeId) },
@@ -278,10 +289,6 @@ internal fun TouhouApp(
                             installedMap = installedMap,
                             importingGame = importingGame,
                             translatingGame = translatingGame,
-                            statusGame = messageGame,
-                            status = announcement,
-                            showCopyLog = LaunchReport.shouldOffer(announcement, currentReport),
-                            onCopyLog = onCopyLog,
                             onOpenGame = { selectedGame = it },
                             onQuickPlay = onPlay,
                         )
@@ -290,6 +297,9 @@ internal fun TouhouApp(
                             onDarkThemeChanged = onDarkThemeChanged,
                             leftHanded = leftHanded,
                             onLeftHandedChanged = onLeftHandedChanged,
+                            currentReport = currentReport,
+                            onCopyLog = onCopyLog,
+                            onClearLog = onClearLog,
                         )
                     }
                     Spacer(Modifier.height(8.dp))
@@ -370,11 +380,12 @@ private fun LauncherTopBar(
                                 .background(palette.brandAccent)
                         )
                         Text(
-                            text = "TOUHOU",
-                            style = MaterialTheme.typography.headlineSmall.copy(
-                                letterSpacing = 1.6.sp,
+                            text = "Touhou Launcher",
+                            style = MaterialTheme.typography.titleLarge.copy(
                                 fontWeight = FontWeight.Bold,
                             ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.semantics { heading() },
                         )
                     }
@@ -403,6 +414,7 @@ private fun LauncherTopBar(
 @Composable
 private fun LauncherBottomBar(
     current: LauncherDestination,
+    hasErrorLog: Boolean,
     onSelect: (LauncherDestination) -> Unit,
 ) {
     val palette = LocalTouhouPalette.current
@@ -418,10 +430,25 @@ private fun LauncherBottomBar(
                     selected = selected,
                     onClick = { onSelect(dest) },
                     icon = {
-                        Icon(
-                            imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                            contentDescription = null,
-                        )
+                        if (dest == LauncherDestination.Settings && hasErrorLog) {
+                            BadgedBox(
+                                badge = {
+                                    Badge(
+                                        containerColor = MaterialTheme.colorScheme.error,
+                                    )
+                                }
+                            ) {
+                                Icon(
+                                    imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
+                                    contentDescription = "Settings, error log available",
+                                )
+                            }
+                        } else {
+                            Icon(
+                                imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
+                                contentDescription = null,
+                            )
+                        }
                     },
                     label = {
                         Text(
@@ -451,10 +478,6 @@ private fun CollectionScreen(
     installedMap: Map<String, Boolean>,
     importingGame: String?,
     translatingGame: String?,
-    statusGame: String?,
-    status: String,
-    showCopyLog: Boolean,
-    onCopyLog: () -> Unit,
     onOpenGame: (String) -> Unit,
     onQuickPlay: (String) -> Unit,
 ) {
@@ -470,10 +493,7 @@ private fun CollectionScreen(
                 TitleCatalog.all.forEach { meta ->
                     val installed = installedMap[meta.id] == true
                     val busy = importingGame == meta.id || translatingGame == meta.id
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
+                    Box(modifier = Modifier.weight(1f)) {
                         GalleryPosterCard(
                             meta = meta,
                             installed = installed,
@@ -481,13 +501,6 @@ private fun CollectionScreen(
                             onOpen = { onOpenGame(meta.id) },
                             onQuickPlay = { onQuickPlay(meta.id) },
                         )
-                        if (statusGame == meta.id) {
-                            TitleAlertBanner(
-                                message = status,
-                                showCopyLog = showCopyLog,
-                                onCopyLog = onCopyLog,
-                            )
-                        }
                     }
                 }
             }
@@ -506,29 +519,12 @@ private fun CollectionScreen(
                         onOpen = { onOpenGame(meta.id) },
                         onQuickPlay = { onQuickPlay(meta.id) },
                     )
-                    if (statusGame == meta.id) {
-                        TitleAlertBanner(
-                            message = status,
-                            showCopyLog = showCopyLog,
-                            onCopyLog = onCopyLog,
-                        )
-                    }
                 }
             }
         }
     }
 
-    if (statusGame == null && status.isNotBlank()) {
-        val isError = showCopyLog
-        NoticeCard(
-            message = status,
-            isError = isError,
-            showCopyLog = showCopyLog,
-            onCopyLog = onCopyLog,
-        )
-    }
-
-    if (readyCount == 0 && statusGame == null && !showCopyLog) {
+    if (readyCount == 0) {
         Surface(
             shape = MaterialTheme.shapes.medium,
             color = MaterialTheme.colorScheme.surfaceContainer,
@@ -912,12 +908,11 @@ private fun TitleDetailScreen(
     meta: TitleMeta,
     installed: Boolean,
     fontInstalled: Boolean,
+    patched: Boolean,
     leftHanded: Boolean,
     isImporting: Boolean,
     isTranslating: Boolean,
     statusOverride: String?,
-    currentReport: String?,
-    onCopyLog: () -> Unit,
     onImport: () -> Unit,
     onPlay: () -> Unit,
     onTranslate: () -> Unit,
@@ -1084,7 +1079,7 @@ private fun TitleDetailScreen(
                         text = if (isImporting) {
                             "Copying and validating archives into private storage. Keep the app open."
                         } else {
-                            "Downloading the English patch from Touhou Patch Center and updating text archives."
+                            "Downloading English patch files from Touhou Patch Center (srv.thpatch.net)."
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1093,12 +1088,9 @@ private fun TitleDetailScreen(
             }
         }
     } else if (statusOverride != null && statusOverride.isNotBlank()) {
-        val offerCopy = LaunchReport.shouldOffer(statusOverride, currentReport)
         NoticeCard(
             message = statusOverride,
-            isError = offerCopy,
-            showCopyLog = offerCopy,
-            onCopyLog = onCopyLog,
+            isError = false,
         )
     }
 
@@ -1160,11 +1152,19 @@ private fun TitleDetailScreen(
                 )
                 DetailRow(
                     icon = Icons.Rounded.Translate,
-                    iconTint = MaterialTheme.colorScheme.primary,
-                    iconBg = MaterialTheme.colorScheme.primaryContainer,
-                    title = "English translation",
-                    subtitle = "Optional community patch from Touhou Patch Center.",
-                    actionLabel = if (isTranslating) "Installing…" else "Install",
+                    iconTint = if (patched) palette.readyContent else MaterialTheme.colorScheme.primary,
+                    iconBg = if (patched) palette.readyContainer else MaterialTheme.colorScheme.primaryContainer,
+                    title = "English patch (thpatch)",
+                    subtitle = if (patched) {
+                        "English patch installed from Touhou Patch Center (srv.thpatch.net)."
+                    } else {
+                        "Optional community English patch from Touhou Patch Center (srv.thpatch.net)."
+                    },
+                    actionLabel = when {
+                        isTranslating -> "Installing…"
+                        patched -> "Update"
+                        else -> "Install"
+                    },
                     actionEnabled = !busy,
                     onAction = onTranslate,
                 )
@@ -1253,8 +1253,20 @@ private fun SettingsScreen(
     onDarkThemeChanged: (Boolean) -> Unit,
     leftHanded: Boolean,
     onLeftHandedChanged: (Boolean) -> Unit,
+    currentReport: String?,
+    onCopyLog: () -> Unit,
+    onClearLog: () -> Unit,
 ) {
     val palette = LocalTouhouPalette.current
+
+    // Show active error logs right at the top of Settings so players don't have to hunt for them.
+    if (currentReport != null) {
+        SettingsErrorLogsSection(
+            report = currentReport,
+            onCopyLog = onCopyLog,
+            onClearLog = onClearLog,
+        )
+    }
 
     // Appearance section
     SettingsSectionCard(title = "Appearance") {
@@ -1312,6 +1324,15 @@ private fun SettingsScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+    }
+
+    // Empty-state error logs section at the bottom when no errors have occurred.
+    if (currentReport == null) {
+        SettingsErrorLogsSection(
+            report = null,
+            onCopyLog = onCopyLog,
+            onClearLog = onClearLog,
+        )
     }
 
     // Storage & privacy note
@@ -1706,29 +1727,135 @@ private fun FontSetupScreen(
 }
 
 // ---------------------------------------------------------------------------
-// Shared alerts, status cards, and copy-log control
+// Settings error logs section & shared status cards
 // ---------------------------------------------------------------------------
 
 @Composable
-private fun TitleAlertBanner(
-    message: String,
-    showCopyLog: Boolean,
+private fun SettingsErrorLogsSection(
+    report: String?,
     onCopyLog: () -> Unit,
+    onClearLog: () -> Unit,
 ) {
-    NoticeCard(
-        message = message,
-        isError = true,
-        showCopyLog = showCopyLog,
-        onCopyLog = onCopyLog,
-    )
+    val palette = LocalTouhouPalette.current
+    SettingsSectionCard(title = "Error logs") {
+        if (report == null) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.CheckCircle,
+                        contentDescription = null,
+                        tint = palette.readyContent,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = "No error logs recorded",
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                    Text(
+                        text = "Launch errors, native crash notes, and patch failures appear here so you can inspect or copy them.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        } else {
+            val summary = remember(report) { LaunchReport.summary(report) }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.ErrorOutline,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier
+                            .padding(top = 2.dp)
+                            .size(20.dp),
+                    )
+                    Text(
+                        text = summary,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier
+                            .weight(1f)
+                            .semantics { liveRegion = LiveRegionMode.Polite },
+                    )
+                }
+
+                Surface(
+                    shape = MaterialTheme.shapes.small,
+                    color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                    border = BorderStroke(1.dp, palette.hairline),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 84.dp, max = 260.dp),
+                ) {
+                    SelectionContainer {
+                        Text(
+                            text = report,
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontFamily = FontFamily.Monospace,
+                                lineHeight = 18.sp,
+                            ),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .verticalScroll(rememberScrollState())
+                                .padding(12.dp),
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(modifier = Modifier.weight(1f)) {
+                        CopyLogButton(visible = true, onCopy = onCopyLog)
+                    }
+                    TextButton(
+                        onClick = onClearLog,
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.DeleteOutline,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text("Clear")
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable
 private fun NoticeCard(
     message: String,
     isError: Boolean,
-    showCopyLog: Boolean,
-    onCopyLog: () -> Unit,
 ) {
     val container = if (isError) {
         MaterialTheme.colorScheme.errorContainer
@@ -1746,32 +1873,27 @@ private fun NoticeCard(
         border = if (isError) null else BorderStroke(1.dp, LocalTouhouPalette.current.hairline),
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Column(
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.Top,
         ) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.Top,
-            ) {
-                Icon(
-                    imageVector = if (isError) Icons.Rounded.ErrorOutline else Icons.Rounded.Info,
-                    contentDescription = null,
-                    tint = content,
-                    modifier = Modifier.size(18.dp),
-                )
-                Text(
-                    text = message,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = content,
-                    modifier = Modifier
-                        .weight(1f)
-                        .semantics { liveRegion = LiveRegionMode.Polite },
-                )
-            }
-            CopyLogButton(visible = showCopyLog, onCopy = onCopyLog)
+            Icon(
+                imageVector = if (isError) Icons.Rounded.ErrorOutline else Icons.Rounded.Info,
+                contentDescription = null,
+                tint = content,
+                modifier = Modifier.size(18.dp),
+            )
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodyMedium,
+                color = content,
+                modifier = Modifier
+                    .weight(1f)
+                    .semantics { liveRegion = LiveRegionMode.Polite },
+            )
         }
     }
 }
@@ -1807,7 +1929,7 @@ private fun CopyLogButton(visible: Boolean, onCopy: () -> Unit) {
         )
         Spacer(Modifier.width(8.dp))
         Text(
-            text = if (copied) "Error log copied to clipboard" else "Copy error log",
+            text = if (copied) "Error log copied" else "Copy error log",
             style = MaterialTheme.typography.labelLarge,
         )
     }

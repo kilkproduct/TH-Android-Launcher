@@ -103,6 +103,7 @@ jni_expectations=(
   "org/touhou/android/Th08BoardNative.setStick:th08"
   "org/touhou/android/Th08BoardNative.clearInput:th08"
   "org/touhou/android/Th08BoardNative.isPauseMenu:th08"
+  "org/touhou/android/Th08PatchNative.call:th08"
   "org/touhou/android/Pbg3Native.hasVersionEntry:th06_validation"
   "org/touhou/android/Pbg3Native.indexEntryNames:th06_validation"
 )

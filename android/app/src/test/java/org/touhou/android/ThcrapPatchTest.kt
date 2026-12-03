@@ -112,12 +112,12 @@ class ThcrapPatchTest {
 
     @Test
     fun `the server file listing names what a patch ships`() {
-        // The shape a thcrap server generates: name -> [size, crc32]. Directories
-        // have an empty value and are not files to fetch.
+        // The shape a thcrap server generates: name -> [size, crc32] or crc32 integer.
+        // Directories ("") and deletions (null) are skipped.
         val listing = ThcrapPatch.parseFileList(
-            """{"紅魔郷TL.dat":[1234,5678],"th06.png":[99,1],"bgm":""}"""
+            """{"紅魔郷TL.dat":[1234,5678],"th06/title02.png":991122,"bgm":"","th06/deleted.png":null}"""
         )
-        assertEquals(setOf("紅魔郷TL.dat", "th06.png"), listing!!.toSet())
+        assertEquals(setOf("紅魔郷TL.dat", "th06/title02.png"), listing!!.toSet())
         assertNull(ThcrapPatch.parseFileList("<html>not a listing</html>"))
     }
 
@@ -154,10 +154,45 @@ class ThcrapPatchTest {
     }
 
     @Test
-    fun `th07 translations are reported unsupported rather than silently ignored`() {
-        // TH07 keeps its text inside th07.dat, so shadowing files cannot translate
-        // it; saying so is better than installing files that change nothing.
+    fun `all three titles support thpatch English installation`() {
         assertTrue(PatchInstallPlan.supportedFor("th06"))
-        assertFalse(PatchInstallPlan.supportedFor("th07"))
+        assertTrue(PatchInstallPlan.supportedFor("th07"))
+        assertTrue(PatchInstallPlan.supportedFor("th08"))
+        assertFalse(PatchInstallPlan.supportedFor("th09"))
+    }
+
+    @Test
+    fun `plans per-game thpatch overlay files and rejects traversal`() {
+        val patch = ThcrapPatch.parse(
+            "",
+            "lang_en",
+            """{
+              "id":"lang_en",
+              "files":[
+                "stringdefs.js",
+                "th06/title02.png",
+                "th06/msg1.dat.jdiff",
+                "th07/th07logo.jpg",
+                "th07/musiccmt.js",
+                "th07/../escape.png",
+                "th08/spells.js"
+              ]
+            }""".trimIndent()
+        )!!
+        assertEquals(
+            listOf("stringdefs.js", "th06/title02.png", "th06/msg1.dat.jdiff"),
+            PatchInstallPlan.installableFiles("th06", patch)
+        )
+        assertEquals(
+            listOf("stringdefs.js", "th07/th07logo.jpg", "th07/musiccmt.js"),
+            PatchInstallPlan.installableFiles("th07", patch)
+        )
+        assertEquals(
+            listOf("stringdefs.js", "th08/spells.js"),
+            PatchInstallPlan.installableFiles("th08", patch)
+        )
+        assertEquals("title02.png", PatchInstallPlan.overlayRelativePath("th06", "th06/title02.png"))
+        assertEquals("th07logo.jpg", PatchInstallPlan.overlayRelativePath("th07", "th07/th07logo.jpg"))
+        assertNull(PatchInstallPlan.overlayRelativePath("th07", "th07/../escape.png"))
     }
 }

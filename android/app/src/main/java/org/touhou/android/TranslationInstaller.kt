@@ -1,5 +1,6 @@
 package org.touhou.android
 
+import org.json.JSONObject
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
@@ -7,17 +8,19 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 /**
- * Fetches a translation patch from Touhou Patch Center and installs its archives
- * over the game's own, so the engine loads translated data with no runtime hooks.
+ * Fetches an English translation patch from Touhou Patch Center (`https://srv.thpatch.net`)
+ * over HTTPS and installs it into the game's private storage directory.
  *
- * thcrap normally runs as a Windows DLL that patches a live process. Nothing
- * here does that: a patch ships replacement game data, and this copies the parts
- * the engine opens. That is the only mechanism available on this port, and it
- * keeps the engine untouched.
- *
- * The server layout is the one Touhou Patch Center documents: a repository
- * directory per patch, a `patch.js` manifest inside it, and each manifest file
- * alongside. Files are fetched over HTTPS only.
+ * - Real Touhou Patch Center serves `lang_en` directly at `https://srv.thpatch.net/lang_en/`
+ *   with `patch.js`, `files.js`, and per-game folders (`th06/`, `th07/`, `th08/`).
+ * - For TH06 & TH07, loose patch files (textures, dialogue/ending diffs, spell names,
+ *   and Music Room comments) are installed atomically under `<games>/<gameId>/thpatch/`,
+ *   which `th06_android_storage.cpp` and `th07_android_filesystem.cpp` read ahead of the
+ *   user's unmodified archives. `musiccmt.js` is also converted to `thpatch/musiccmt.txt`.
+ * - Custom repositories shipping TH06 `.dat` archive replacements remain supported and
+ *   replace the matching archive atomically.
+ * - For TH08, [MainActivity] invokes [Th08PatchNative.installEnglish] so `libth08.so`'s
+ *   built-in `th08-thcrap` engine builds the complete native presentation pack.
  */
 internal class TranslationInstaller(
     /** Root of the private game installs, i.e. `filesDir/games`. */
@@ -43,97 +46,125 @@ internal class TranslationInstaller(
     /**
      * Patches published for one game.
      *
-     * The offer list is static because the server has no index endpoint that
-     * returns a machine-readable catalogue; these are the host and repository
-     * names Touhou Patch Center publishes. A patch whose manifest cannot be read
-     * is omitted rather than offered and then failing at install time.
+     * Checks Touhou Patch Center's live root layout (`lang_en`) first, then legacy
+     * repository-prefixed paths (`thpatch/lang_en`, `nmlgc/base_tsa`).
      */
     fun offersFor(gameId: String): List<Offer> {
         if (!PatchInstallPlan.supportedFor(gameId)) return emptyList()
         val offers = mutableListOf<Offer>()
+        val seenPatchIds = mutableSetOf<String>()
         for ((repository, patchId) in CATALOGUE) {
+            if (patchId in seenPatchIds) continue
             val patch = runCatching { patch(repository, patchId) }.getOrNull() ?: continue
             if (!patch.supports(gameId)) continue
+            seenPatchIds += patch.id
             offers += Offer(repository, patch.id, patch.title, supported = true)
         }
         return offers
     }
 
-    /**
-     * Reads one patch, resolving what it ships.
-     *
-     * The manifest usually does not list the files; the server's generated
-     * `files.js` does, and that is what a thcrap client reads too. Only when the
-     * manifest names files itself is the listing skipped, since the manifest is
-     * the author's statement about the patch while the listing is an inventory of
-     * a folder that may also hold build by-products.
-     */
+    /** Reads one patch manifest and, when the manifest omits `files`, resolves `files.js`. */
     fun patch(repository: String, patchId: String): ThcrapPatch {
-        val manifest = ThcrapPatch.parse(repository, patchId, readText("$repository/$patchId/patch.js"))
-            ?: throw IOException("$repository/$patchId has no readable patch.js")
-        return manifest.files?.let { manifest } ?: patchFiles(repository, patchId)?.let { manifest.withFiles(it) } ?: manifest
+        val prefix = remotePrefix(repository, patchId)
+        val manifest = ThcrapPatch.parse(repository, patchId, readText("${prefix}patch.js"))
+            ?: throw IOException("${prefix.trimEnd('/')} has no readable patch.js")
+        return manifest.files?.let { manifest } ?: patchFiles(prefix)?.let { manifest.withFiles(it) } ?: manifest
     }
 
-    /**
-     * The server's generated listing for a patch folder, or null when the server
-     * does not publish one. A missing listing is not an error by itself: the
-     * manifest may still have named its files.
-     */
-    private fun patchFiles(repository: String, patchId: String): List<String>? {
+    private fun patchFiles(prefix: String): List<String>? {
         val text = try {
-            readText("$repository/$patchId/files.js")
+            readText("${prefix}files.js")
         } catch (missing: IOException) {
-            // No listing for this folder; the manifest may still have named files.
-            // Anything else is a real fetch failure and must reach the player.
             return null
         }
         return ThcrapPatch.parseFileList(text)
     }
 
     /**
-     * Downloads [patch] and writes its archive files into the game directory.
+     * Downloads [patch] and writes its files atomically into `<root>/<gameId>`.
      *
-     * Each file is written to a temporary name and renamed into place, so an
-     * interrupted download cannot leave a half-written archive that the engine
-     * would then fail to open. Returns the installed file names.
+     * TH06 `.dat` archive replacements are written at the game directory root; loose
+     * `thpatch` files are written under `<root>/<gameId>/thpatch/`. Returns the
+     * installed file names.
      */
     fun install(gameId: String, patch: ThcrapPatch, progress: Progress = Progress { }): List<String> {
-        // The game lives at <root>/<gameId>; nothing is fetched until the game
-        // itself is present, so a translation can never be installed over an
-        // empty directory and then look like a broken install.
         val gameDir = File(root, gameId)
         if (!gameDir.isDirectory) throw IOException("Import $gameId before installing a translation")
         val existing = gameDir.listFiles()?.map { it.name } ?: emptyList()
         val installable = PatchInstallPlan.installableFiles(gameId, patch)
         if (installable.isEmpty()) {
-            throw IOException(if (!PatchInstallPlan.supportedFor(gameId)) {
-                "$gameId cannot be translated by replacing data files"
-            } else {
-                "${patch.title} ships no files this game can load"
-            })
+            throw IOException(
+                if (!PatchInstallPlan.supportedFor(gameId)) {
+                    "$gameId cannot be translated by replacing data files"
+                } else {
+                    "${patch.title} ships no files this game can load"
+                }
+            )
         }
 
         val installed = mutableListOf<String>()
-        for (path in installable) {
-            val targetName = PatchInstallPlan.installedNameFor(gameId, path, existing)
-                ?: continue
-            progress.report("Downloading $targetName")
-            val bytes = read("${patch.pathPrefix}$path")
-            val target = File(gameDir, targetName)
-            val temp = File(gameDir, ".incoming-$targetName")
-            temp.writeBytes(bytes)
-            if (!temp.renameTo(target)) {
-                temp.delete()
-                throw IOException("Could not replace $targetName")
+        val overlayRoot = File(gameDir, OVERLAY_DIR_NAME)
+        val total = installable.size
+        var overlayInstalled = false
+
+        installable.forEachIndexed { index, path ->
+            val archiveName = PatchInstallPlan.installedNameFor(gameId, path, existing)
+            if (archiveName != null) {
+                progress.report("Downloading $archiveName (${index + 1}/$total)")
+                val bytes = read("${patch.pathPrefix}$path")
+                writeAtomically(gameDir, File(gameDir, archiveName), bytes)
+                installed += archiveName
+            } else {
+                val rel = PatchInstallPlan.overlayRelativePath(gameId, path) ?: return@forEachIndexed
+                val shortName = rel.substringAfterLast('/')
+                progress.report("Downloading $shortName (${index + 1}/$total)")
+                val bytes = read("${patch.pathPrefix}$path")
+                val target = File(overlayRoot, rel)
+                val parent = target.parentFile ?: overlayRoot
+                if (!parent.isDirectory && !parent.mkdirs()) {
+                    throw IOException("Could not create patch folder ${parent.name}")
+                }
+                writeAtomically(parent, target, bytes)
+                installed += rel
+                overlayInstalled = true
+
+                if (rel.equals("musiccmt.js", ignoreCase = true)) {
+                    convertMusicCmtJsonToTxt(bytes.toString(Charsets.UTF_8))?.let { txt ->
+                        writeAtomically(overlayRoot, File(overlayRoot, "musiccmt.txt"), txt.toByteArray(Charsets.UTF_8))
+                    }
+                }
             }
-            installed += targetName
+        }
+
+        if (overlayInstalled || installed.isNotEmpty()) {
+            if (!overlayRoot.isDirectory) overlayRoot.mkdirs()
+            val markerContent = "patch=${patch.id}\nfiles=${installed.size}\n".toByteArray(Charsets.UTF_8)
+            writeAtomically(overlayRoot, File(overlayRoot, INSTALLED_MARKER), markerContent)
         }
         return installed
     }
 
+    private fun writeAtomically(parentDir: File, target: File, bytes: ByteArray) {
+        val temp = File(parentDir, ".incoming-${target.name}")
+        try {
+            temp.writeBytes(bytes)
+            if (target.exists() && !target.delete()) {
+                throw IOException("Could not replace ${target.name}")
+            }
+            if (!temp.renameTo(target)) {
+                throw IOException("Could not replace ${target.name}")
+            }
+        } finally {
+            if (temp.exists()) temp.delete()
+        }
+    }
+
     /** Remote directory a patch's files live in. */
     private val ThcrapPatch.pathPrefix: String
-        get() = "$repository/$id/"
+        get() = remotePrefix(repository, id)
+
+    private fun remotePrefix(repository: String, patchId: String): String =
+        if (repository.isEmpty()) "$patchId/" else "$repository/$patchId/"
 
     private fun read(path: String): ByteArray =
         open("$baseUrl/$path").use { it.readBytes() }
@@ -144,18 +175,43 @@ internal class TranslationInstaller(
     companion object {
         /** Touhou Patch Center's content server. */
         const val DEFAULT_BASE_URL = "https://srv.thpatch.net"
+        const val OVERLAY_DIR_NAME = "thpatch"
+        const val INSTALLED_MARKER = ".installed"
 
         /**
-         * Translated patches offered in the launcher.
-         *
-         * `lang_en` carries the English script for the Windows titles;
-         * `nmlgc/base_tsa` ships the shared assets both depend on. Both are
-         * published by Touhou Patch Center and licensed CC BY-SA 4.0.
+         * English patch locations checked on Touhou Patch Center:
+         * 1. `"" to "lang_en"` -> `https://srv.thpatch.net/lang_en/` (live thpatch.net layout)
+         * 2. `"thpatch" to "lang_en"` -> repository-prefixed mirrors/tests
+         * 3. `"nmlgc" to "base_tsa"` -> shared base assets when mirrored on the same host
          */
         private val CATALOGUE = listOf(
+            "" to "lang_en",
             "thpatch" to "lang_en",
             "nmlgc" to "base_tsa"
         )
+
+        /**
+         * Converts thpatch's `musiccmt.js` (`{"1": ["@", "line1", ...], ...}`) into
+         * the `@`-delimited `musiccmt.txt` format read by TH06 and TH07.
+         */
+        internal fun convertMusicCmtJsonToTxt(jsonText: String): String? = runCatching {
+            val obj = JSONObject(jsonText)
+            val numericKeys = mutableListOf<Int>()
+            val iter = obj.keys()
+            while (iter.hasNext()) {
+                iter.next().toIntOrNull()?.let(numericKeys::add)
+            }
+            numericKeys.sort()
+            if (numericKeys.isEmpty()) return null
+            val out = StringBuilder()
+            for (track in numericKeys) {
+                val arr = obj.optJSONArray(track.toString()) ?: continue
+                for (i in 0 until arr.length()) {
+                    out.append(arr.optString(i, "")).append("\r\n")
+                }
+            }
+            out.toString().takeIf { it.isNotBlank() }
+        }.getOrNull()
 
         /**
          * Opens [url] for reading, following redirects and failing on HTTP errors
@@ -166,7 +222,7 @@ internal class TranslationInstaller(
                 connectTimeout = 15_000
                 readTimeout = 30_000
                 instanceFollowRedirects = true
-                setRequestProperty("User-Agent", "TouhouAndroidNative")
+                setRequestProperty("User-Agent", "TouhouLauncherAndroid")
             }
             val code = connection.responseCode
             if (code !in 200..299) {
