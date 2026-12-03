@@ -110,16 +110,14 @@ class Th08GameActivity : NativeActivity() {
     }
 
     private fun handedness(): TouchBoard.Handedness {
-        if (intent?.hasExtra(EXTRA_LEFT_HANDED) == true) {
-            return if (intent.getBooleanExtra(EXTRA_LEFT_HANDED, false)) {
-                TouchBoard.Handedness.LEFT
-            } else {
-                TouchBoard.Handedness.RIGHT
-            }
+        val leftHanded = if (intent?.hasExtra(EXTRA_LEFT_HANDED) == true) {
+            intent.getBooleanExtra(EXTRA_LEFT_HANDED, true)
+        } else {
+            val stored = getSharedPreferences(TouchPreferences.FILE, MODE_PRIVATE)
+                .getString(TouchPreferences.HANDEDNESS, null)
+            TouchPreferences.isLeftHanded(stored)
         }
-        val stored = getSharedPreferences(TouchPreferences.FILE, MODE_PRIVATE)
-            .getString(TouchPreferences.HANDEDNESS, null)
-        return TouchPreferences.handedness(stored)
+        return if (leftHanded) TouchBoard.Handedness.LEFT else TouchBoard.Handedness.RIGHT
     }
 
     private fun ensureTouchBoardShown() {
