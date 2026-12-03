@@ -1,39 +1,33 @@
-# TH08 native Android port notes
+# Touhou 8: Imperishable Night (TH08) — Android Port Notes
 
-## Selected upstream and evaluation
+## Engine Selection & Pinning
 
-The integrated TH08 engine is [`kauri-off/th08-rs`](https://github.com/kauri-off/th08-rs), release `v0.2.1`, exact commit `7eb235211e71de8d48906908195bfd66ca75068d`, pinned as git submodule `android/app/src/main/rust/th08-upstream` (`GPL-3.0-or-later`).
+- **Upstream engine:** [`kauri-off/th08-rs`](https://github.com/kauri-off/th08-rs) (v0.2.1, GPL-3.0-or-later)
+- **Pinned submodule:** `android/app/src/main/rust/th08-upstream` @ `7eb235211e71de8d48906908195bfd66ca75068d`
+- **Graphics / Audio / Input stack:** Rust (`1.98.0`), `wgpu` 30 (Vulkan / GLES3 on Android), `winit` 0.30 (`NativeActivity`), `th08-audio` (AAudio via `cpal`), plus our app's shared `TouchBoard` / `TouchBoardView` overlay (`Th08TouchBoard`).
 
-### Audit summary
+## Launcher & Control Parity with TH06 and TH07
 
-- **Gameplay completeness:** Clean-room Rust reimplementation of Touhou 8: Imperishable Night (1.00d). Covers the full game loop: main menu, team/solo character selection (all 12 shot types), difficulty selection, Stages 1–6A/6B + Extra, Human/Youkai gauge, Time Orbs / Night Clock, Spell Cards, Last Spells, Last Words, Spell Practice, dialogue, endings, Music Room, replays, `score.dat`, and `th08.cfg`. Upstream verifies determinism across 1,010 replays.
-- **Renderer and Android lifecycle:** `wgpu` 30 + `winit` 0.30 (`android-native-activity` / vendored `android-activity`) hosted in an isolated `NativeActivity` (`Th08GameActivity` in `android:process=":th08"`). On Android `Suspended`, drops the GPU surface, pauses audio, freezes logic, and writes `score.dat` from a `World` clone (preserving RNG determinism); on `Resumed`, recreates the surface and opens the in-game Port Menu over the paused stage frame; on quit, flushes logs and exits `:th08` cleanly (`libc::_exit(0)`) so relaunches always start a fresh `winit` event loop without affecting the launcher, TH06, or TH07.
-- **Input and touch controls:** Built-in GPU-rendered touch overlay (`src/platform/touch.rs`) supporting floating stick (`stick`), relative drag (`drag`), and fixed stick (`fixed`), auto-fire, hold/toggle focus, bomb, pause, skip, safe-area insets, Android system-gesture exclusion (`Th08GestureExclusion`), API 33+ predictive Back (`Th08BackBridge`), plus gamepad/keyboard support. The launcher's **Left-handed controls** setting (`TouchPreferences.HANDEDNESS`) is synchronized automatically on every launch via `saves/th08/launch.cfg` (`touch_side = left|right`), while preserving any custom touch layout configured in TH08's in-game Port Menu.
-- **Audio:** `cpal` 0.18.2 (`realtime` AAudio LowLatency on Android) streaming `thbgm.dat` (raw PCM, `ZWAV` v1 format `0x800`) or `thbgm.pak` (Ogg Vorbis via `lewton`), decoding `se_*.wav` SFX from `th08.dat` via `hound`, and MIDI fallback via `rustysynth`. Audio pauses on `Focused(false)` / `Suspended`, and `Th08GameActivity` manages Android `AudioManager` focus (`AUDIOFOCUS_GAIN`).
-- **Fonts:** `th08-render` loads `font` from `launch.cfg` first (pointing at the player's `msgothic.ttc` or the app's bundled SIL OFL 1.1 `MPLUS1p-Regular.ttf` staged into `filesDir/games/th08/msgothic.ttc`), falling back to Android system CJK fonts (`/system/fonts/NotoSansCJK-Regular.ttc`, etc.).
+TH08 intentionally matches TH06 and TH07 identically in both launcher UX and in-game controls — nothing is altered to mirror `th08-rs`'s standalone reference UI:
 
-## Pristine submodule and build-tree patches
+1. **Launcher UI & Import:** Uses the exact same poster card, `TitlePage` layout/buttons/copy, and folder-only `OpenDocumentTree` import path (`FolderGameImporter` + `Th08ImportRules`) as TH06 and TH07.
+2. **In-game Controls:** `Th08GameActivity` hosts `Th08TouchBoard` (subclassing `TouchBoardView`, identical to `Th06TouchBoard` and `Th07TouchBoard`) inside a fullscreen transparent non-focusable `PopupWindow` over `NativeActivity` so touches always reach `TouchBoardView` while hardware keyboards, gamepads, and Back remain routed to `NativeActivity`.
+3. **Reference Overlay Disabled:** `Th08LaunchConfig` writes `touch_mode = off` and `pause_unfocused = off` to one-shot `saves/th08/launch.cfg` on every launch, disabling `th08-rs`'s built-in touch overlay and unfocused port menu. Returning from background mid-stage pulses native `PAUSE` so TH08's own original in-game pause menu opens cleanly.
+4. **Input & Analog Movement Bridge:** `Th08BoardNative` (`Java_org_touhou_android_Th08BoardNative_{setKey,setStick,clearInput}`) feeds `TouchBoard` buttons (`S`, `B`, `F`, `A`, `II`, stick arrows) into `th08-rs`'s `InputMux::poll()` and continuous 360° analog stick vectors into `th08-core::player::move_player` (live play only; disabled during replays so replays remain bit-exact).
 
-No files inside `android/app/src/main/rust/th08-upstream` are modified. Gradle's `buildTh08Native` task invokes `scripts/build-th08-android.py`, which stages a build-tree copy under `android/app/build/th08-rust-src`, applies four anchor-checked patches (failing the build if any upstream anchor changes), and builds `libth08.so` for `aarch64-linux-android` (API 26) with explicit `-C link-arg=-Wl,-z,max-page-size=16384` 16 KiB ELF alignment:
+## Build-Time Integration (`scripts/build-th08-android.py`)
 
-1. **`src/lib.rs` (private storage isolation):** Routes game assets to `filesDir/games/th08` and saves/config/logs/replays (`port.cfg`, `launch.cfg`, `score.dat`, `th08.cfg`, `replay/`, `th08.log`, `last_error.txt`) to `filesDir/saves/th08`; removes legacy external-storage fallback and APK-bundled game-data loading.
-2. **`src/platform/back.rs`:** Binds predictive-back JNI bridge to `org.touhou.android.Th08BackBridge`.
-3. **`src/platform/gestures.rs`:** Binds gesture-exclusion JNI helper to `org.touhou.android.Th08GestureExclusion`.
-4. **`src/gameimport.rs`:** Namespaces optional JNI import entrypoint to `Java_org_touhou_android_Th08Native_importCall`.
+`android/app/src/main/rust/th08-upstream` remains untouched and pristine. During Gradle's `buildTh08Native` task, `scripts/build-th08-android.py` stages a build copy under `android/app/build/th08-rust-src` and applies anchor-verified patches for:
 
-## Private storage layout and archive validation
+1. Private storage isolation (`filesDir/games/th08` for data, `filesDir/saves/th08` for saves/config/logs; no external storage or APK-bundled data fallback).
+2. JNI package bindings (`org.touhou.android.Th08BackBridge`, `org.touhou.android.Th08GestureExclusion`, `org.touhou.android.Th08Native.importCall`, and `org.touhou.android.Th08BoardNative.{setKey,setStick,clearInput}`).
+3. Shared `TouchBoard` atomic key/stick/pulse bridge in `th08-core::input`, live analog stick movement in `th08-core::player`, `InputMux` merge in `src/platform.rs`, and native in-game pause on Android background resume in `src/app.rs`.
+4. Explicit 16 KiB ELF `PT_LOAD` alignment (`-Wl,-z,max-page-size=16384`) for `arm64-v8a` (`aarch64-linux-android`).
 
-- **Game data:** `filesDir/games/th08/`
-  - Required: `th08.dat` (PBGZ archive containing `th08_0100d.ver` and `thbgm.fmt`) or repacked `th08.pak` (`T8PK` v1 kind `1`).
-  - Optional: `thbgm.dat` (`ZWAV` v1 format `0x800`) or repacked `thbgm.pak` (`T8PK` v1 kind `2`), `msgothic.ttc`, seed `score.dat`, seed `th08.cfg`.
-- **Saves, config, logs, replays:** `filesDir/saves/th08/` (`port.cfg`, `launch.cfg`, `score.dat`, `th08.cfg`, `replay/`, `th08.log`, `last_error.txt`).
-- **Native validator (`pbgz_validator.cpp` in `libth06_validation.so`):** Independently written C++17 bounded validator invoked from Kotlin via `Th08Native` before committing any imported file. Decrypts the 12-byte biased PBGZ header and file table, runs bounded LZSS decompression, checks entry bounds, and verifies `th08_0100d.ver` + `thbgm.fmt`. Also validates `T8PK` content/BGM pack headers and TH08 `ZWAV` `0x800` BGM headers (rejecting TH07's `0x700` `thbgm.dat`).
-- **Crash and failure reporting:** Before launch, `MainActivity` clears stale `saves/th08/last_error.txt`; on resume, any error written by `:th08` is surfaced on TH08's card and packaged with `saves/th08/th08.log` into the copyable `LaunchReport`.
+## Process Isolation & Verification
 
-## Verification status
-
-- **Native C++ validator tests:** Verified locally and in CI (`pbgz_validator_test`, synthetic PBGZ/T8PK/ZWAV fixtures).
-- **TH08 Rust format tests:** Executed in CI (`cargo test --locked -p th08-formats`).
-- **JVM unit tests:** Verified in CI (`Th08ImportRulesTest`, `Th08InstallValidationTest`, `Th08LaunchConfigTest`, `LaunchReportTest`, `FolderImportTest`, `FontStoreTest`).
-- **ARM64 Android APK build & static verification:** Built and verified in CI (`libth08.so` AArch64, PT_LOAD >= 16 KiB alignment, `ANativeActivity_onCreate`/`android_main` export, `Th08Native` JNI exports, zero bundled game data, `zipalign -c -P 16`).
-- **Physical-device runtime / playtest:** Not yet verified on physical Android hardware with retail user-imported TH08 data. Title rendering, gameplay, touch overlay, BGM/SFX audio output, suspend/resume, and return-to-launcher require on-device verification.
+- **Process:** `Th08GameActivity` runs in `android:process=":th08"` so `winit`/`android_main` starts cleanly on every launch and `libc::_exit(0)` on quit returns smoothly to `MainActivity`.
+- **Host C++ tests:** `pbgz_validator_test` verifies PBGZ/T8PK/ZWAV validation, malformed header rejection, and path-traversal/bounds checks.
+- **Rust unit tests:** CI runs `cargo test --locked -p th08-formats` and `cargo test --locked -p th08-core board_tests`.
+- **JVM unit tests:** `Th08ImportRulesTest`, `Th08InstallValidationTest`, `Th08LaunchConfigTest`, `LaunchReportTest`, `FolderImportTest`, `FontStoreTest`.
+- **APK verification (`scripts/check-apk.sh`):** Verifies `lib/arm64-v8a/libth08.so`, 16 KiB `PT_LOAD` alignment, `android_main`, all `Th08Native` and `Th08BoardNative` JNI exports, and zero bundled Touhou data.

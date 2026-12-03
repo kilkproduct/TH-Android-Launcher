@@ -20,25 +20,28 @@ internal object Th08LaunchConfig {
     /**
      * Renders the one-shot `launch.cfg` passed into `th08-rs` on launch.
      *
-     * Syncs the launcher's left/right handedness preference (`touch_side`) and,
-     * when a usable font file exists in `games/th08/msgothic.ttc`, points
-     * `th08-rs` at it so dialogue rendering matches the player's chosen or
-     * bundled font before falling back to system CJK fonts.
+     * Disables `th08-rs`'s built-in reference touch overlay (`touch_mode = off`)
+     * and unfocused port-menu popup (`pause_unfocused = off`) so TH08 uses the
+     * app's exact shared [TouchBoardView] controls and authentic in-game pause
+     * flow identical to TH06 and TH07. When a usable font file exists in
+     * `games/th08/msgothic.ttc`, points `th08-rs` at it so dialogue rendering
+     * matches the player's chosen or bundled font.
      */
-    fun render(leftHanded: Boolean, fontFile: File?): String = buildString {
-        appendLine("touch_side = ${if (leftHanded) "left" else "right"}")
+    fun render(fontFile: File?): String = buildString {
+        appendLine("touch_mode = off")
+        appendLine("pause_unfocused = off")
         if (fontFile != null && fontFile.isFile && fontFile.length() > 0L) {
             appendLine("font = ${fontFile.absolutePath}")
         }
     }
 
     /** Writes `launch.cfg` atomically into [savesDir]. */
-    fun write(savesDir: File, leftHanded: Boolean, fontFile: File?): Boolean {
+    fun write(savesDir: File, fontFile: File?): Boolean {
         return try {
             if (!savesDir.isDirectory && !savesDir.mkdirs()) return false
             val target = File(savesDir, LAUNCH_CFG_NAME)
             val temp = File(savesDir, ".incoming-$LAUNCH_CFG_NAME")
-            temp.writeText(render(leftHanded, fontFile), Charsets.UTF_8)
+            temp.writeText(render(fontFile), Charsets.UTF_8)
             if (target.exists() && !target.delete()) {
                 temp.delete()
                 return false

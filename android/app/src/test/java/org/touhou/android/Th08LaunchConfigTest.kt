@@ -19,23 +19,24 @@ class Th08LaunchConfigTest {
     val temp = TemporaryFolder()
 
     @Test
-    fun `renders touch handedness and optional font path`() {
-        val rightOnly = Th08LaunchConfig.render(leftHanded = false, fontFile = null)
-        assertEquals("touch_side = right\n", rightOnly)
+    fun `disables reference touch overlay and unfocused port menu with optional font`() {
+        val withoutFont = Th08LaunchConfig.render(fontFile = null)
+        assertEquals("touch_mode = off\npause_unfocused = off\n", withoutFont)
 
         val font = temp.newFile("msgothic.ttc").apply { writeBytes(ByteArray(16) { 1 }) }
-        val leftWithFont = Th08LaunchConfig.render(leftHanded = true, fontFile = font)
-        assertTrue(leftWithFont.contains("touch_side = left"))
-        assertTrue(leftWithFont.contains("font = ${font.absolutePath}"))
+        val withFont = Th08LaunchConfig.render(fontFile = font)
+        assertTrue(withFont.contains("touch_mode = off"))
+        assertTrue(withFont.contains("pause_unfocused = off"))
+        assertTrue(withFont.contains("font = ${font.absolutePath}"))
     }
 
     @Test
     fun `writes launch cfg atomically into save directory`() {
         val saveDir = File(temp.root, "saves/th08")
-        assertTrue(Th08LaunchConfig.write(saveDir, leftHanded = true, fontFile = null))
+        assertTrue(Th08LaunchConfig.write(saveDir, fontFile = null))
         val written = File(saveDir, Th08LaunchConfig.LAUNCH_CFG_NAME)
         assertTrue(written.isFile)
-        assertEquals("touch_side = left\n", written.readText())
+        assertEquals("touch_mode = off\npause_unfocused = off\n", written.readText())
     }
 
     @Test

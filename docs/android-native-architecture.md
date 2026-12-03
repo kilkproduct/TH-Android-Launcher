@@ -14,11 +14,11 @@ TH06 and TH07 have been launched on a physical device (audio verification remain
 
 ## Storage and readiness
 
-SAF-selected folders (`OpenDocumentTree`, for TH06/TH07/TH08) and individual files (`OpenMultipleDocuments`, for TH08) are copied into per-game private storage (`filesDir/games/<gameId>`) and validated before atomic installation; mutable config, scores, replays, and logs stay isolated in `filesDir/saves/<gameId>`. Native C++17 validators in `libth06_validation.so` verify TH06 PBG3, TH07 PBG4, and TH08 PBGZ/T8PK/ZWAV archives. The Kotlin `GameRegistry` gates Play strictly on required files on disk. Retail game data is never bundled.
+SAF-selected folders (`OpenDocumentTree`, identical across TH06, TH07, and TH08) are copied into per-game private storage (`filesDir/games/<gameId>`) and validated before atomic installation; mutable config, scores, replays, and logs stay isolated in `filesDir/saves/<gameId>`. Native C++17 validators in `libth06_validation.so` verify TH06 PBG3, TH07 PBG4, and TH08 PBGZ/T8PK/ZWAV archives. The Kotlin `GameRegistry` gates Play strictly on required files on disk. Retail game data is never bundled.
 
 ## Activity/lifecycle boundary
 
-The on-screen board, its analog movement channel and the pause menu for TH06/TH07 are described in `docs/on-screen-controls.md`. TH08 uses its native GPU-rendered touch overlay (`src/platform/touch.rs`), receiving the launcher's left/right handedness (`touch_side`) and font path (`font`) via one-shot `saves/th08/launch.cfg` before `android_main` runs, and reporting Android predictive Back (`Th08BackBridge`) and gesture-exclusion zones (`Th08GestureExclusion`) over JNI.
+The on-screen board, its analog movement channel, left/right handedness, and pause menu are shared identically across TH06, TH07, and TH08 (described in `docs/on-screen-controls.md`). For TH08, `Th08GameActivity` hosts `Th08TouchBoard` (subclassing `TouchBoardView`) in a fullscreen transparent non-focusable `PopupWindow` wired to `libth08.so` via `Th08BoardNative`, while disabling `th08-rs`'s own reference touch overlay and unfocused port menu (`touch_mode = off`, `pause_unfocused = off`) in one-shot `saves/th08/launch.cfg` before `android_main` runs. Android predictive Back (`Th08BackBridge`) remains bridged over JNI.
 
 Each engine Activity owns its own native surface, event loop, and Android `AudioManager` focus lifecycle; `Th08GameActivity` additionally runs in its own `:th08` process so `winit`/`android_main` teardown (`libc::_exit(0)`) leaves the launcher and TH06/TH07 processes untouched. On return to `MainActivity`, any `saves/th08/last_error.txt` written by TH08 is consumed and turned into a copyable `LaunchReport` alongside `saves/th08/th08.log`.
 

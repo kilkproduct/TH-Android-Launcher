@@ -169,13 +169,328 @@ def patch_staged_workspace(stage: Path) -> None:
     )
 
     # 4. Namespace the optional JNI import entrypoint under org.touhou.android.Th08Native
+    #    and export the shared TouchBoardView JNI bridge (org.touhou.android.Th08BoardNative).
     gameimport_rs = stage / "src" / "gameimport.rs"
-    replace_exact(
-        gameimport_rs,
-        "pub extern \"system\" fn Java_org_th08_port_GameImport_call<'c>(",
-        "pub extern \"system\" fn Java_org_touhou_android_Th08Native_importCall<'c>(",
-        "Th08Native JNI importCall binding",
-    )
+    old_gameimport = """#[unsafe(no_mangle)]
+pub extern "system" fn Java_org_th08_port_GameImport_call<'c>(
+    mut env: jni::EnvUnowned<'c>,
+    _class: jni::objects::JClass<'c>,
+    req: jni::objects::JString<'c>,
+) -> jni::objects::JString<'c> {
+    env.with_env(|env| -> jni::errors::Result<jni::objects::JString<'c>> {
+        let r = req.try_to_string(env)?;
+        jni::objects::JString::from_str(env, th08_repack::import::bridge::handle(&r))
+    })
+    .resolve::<jni::errors::ThrowRuntimeExAndDefault>()
+}"""
+
+    new_gameimport = """#[unsafe(no_mangle)]
+pub extern "system" fn Java_org_touhou_android_Th08Native_importCall<'c>(
+    mut env: jni::EnvUnowned<'c>,
+    _class: jni::objects::JClass<'c>,
+    req: jni::objects::JString<'c>,
+) -> jni::objects::JString<'c> {
+    env.with_env(|env| -> jni::errors::Result<jni::objects::JString<'c>> {
+        let r = req.try_to_string(env)?;
+        jni::objects::JString::from_str(env, th08_repack::import::bridge::handle(&r))
+    })
+    .resolve::<jni::errors::ThrowRuntimeExAndDefault>()
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_org_touhou_android_Th08BoardNative_setKey<'c>(
+    _env: jni::EnvUnowned<'c>,
+    _class: jni::objects::JClass<'c>,
+    key_code: jni::sys::jint,
+    down: jni::sys::jint,
+) {
+    th08_core::input::board_set_key(key_code, down != 0);
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_org_touhou_android_Th08BoardNative_setStick<'c>(
+    _env: jni::EnvUnowned<'c>,
+    _class: jni::objects::JClass<'c>,
+    x: jni::sys::jfloat,
+    y: jni::sys::jfloat,
+) {
+    th08_core::input::board_set_stick(x, y);
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_org_touhou_android_Th08BoardNative_clearInput<'c>(
+    _env: jni::EnvUnowned<'c>,
+    _class: jni::objects::JClass<'c>,
+) {
+    th08_core::input::board_clear();
+}"""
+    replace_exact(gameimport_rs, old_gameimport, new_gameimport, "Th08Native & Th08BoardNative JNI bindings")
+
+    # 5. Add atomic shared-TouchBoard key/stick/pulse bridge in th08-core::input.
+    input_rs = stage / "crates" / "th08-core" / "src" / "input.rs"
+    old_input_tail = """        i.tick();
+        assert_eq!((i.held, i.prev), (0, SHOT | BOMB));
+    }
+}"""
+    new_input_tail = """        i.tick();
+        assert_eq!((i.held, i.prev), (0, SHOT | BOMB));
+    }
+}
+
+mod android_board {
+    use super::{BOMB, DOWN, FOCUS, LEFT, PAUSE, RIGHT, SHOT, UP};
+    use std::sync::atomic::{AtomicU16, AtomicU64, Ordering};
+
+    // Android KeyEvent keycodes emitted by the shared TouchBoardView overlay.
+    const KEYCODE_DPAD_UP: i32 = 19;
+    const KEYCODE_DPAD_DOWN: i32 = 20;
+    const KEYCODE_DPAD_LEFT: i32 = 21;
+    const KEYCODE_DPAD_RIGHT: i32 = 22;
+    const KEYCODE_X: i32 = 52;
+    const KEYCODE_Z: i32 = 54;
+    const KEYCODE_SHIFT_LEFT: i32 = 59;
+    const KEYCODE_ESCAPE: i32 = 111;
+
+    static KEYS: AtomicU16 = AtomicU16::new(0);
+    static PULSE: AtomicU16 = AtomicU16::new(0);
+    static STICK: AtomicU64 = AtomicU64::new(0);
+
+    const fn map_key(key_code: i32) -> u16 {
+        match key_code {
+            KEYCODE_DPAD_UP => UP,
+            KEYCODE_DPAD_DOWN => DOWN,
+            KEYCODE_DPAD_LEFT => LEFT,
+            KEYCODE_DPAD_RIGHT => RIGHT,
+            KEYCODE_Z => SHOT,
+            KEYCODE_X => BOMB,
+            KEYCODE_SHIFT_LEFT => FOCUS,
+            KEYCODE_ESCAPE => PAUSE,
+            _ => 0,
+        }
+    }
+
+    pub fn set_key(key_code: i32, down: bool) {
+        let bit = map_key(key_code);
+        if bit == 0 {
+            return;
+        }
+        if down {
+            KEYS.fetch_or(bit, Ordering::AcqRel);
+        } else {
+            KEYS.fetch_and(!bit, Ordering::AcqRel);
+        }
+    }
+
+    pub fn pulse(bit: u16) {
+        if bit != 0 {
+            PULSE.fetch_or(bit, Ordering::AcqRel);
+        }
+    }
+
+    pub fn poll() -> u16 {
+        KEYS.load(Ordering::Acquire) | PULSE.swap(0, Ordering::AcqRel)
+    }
+
+    pub fn set_stick(x: f32, y: f32) {
+        if !x.is_finite() || !y.is_finite() {
+            STICK.store(0, Ordering::Release);
+            return;
+        }
+        let mag_sq = x * x + y * y;
+        if mag_sq <= 1e-6 {
+            STICK.store(0, Ordering::Release);
+            return;
+        }
+        let (cx, cy) = if mag_sq > 1.0 {
+            let inv = 1.0 / mag_sq.sqrt();
+            (x * inv, y * inv)
+        } else {
+            (x, y)
+        };
+        let packed = (u64::from(cx.to_bits()) << 32) | u64::from(cy.to_bits());
+        STICK.store(packed, Ordering::Release);
+    }
+
+    pub fn stick() -> Option<(f32, f32)> {
+        let packed = STICK.load(Ordering::Acquire);
+        if packed == 0 {
+            return None;
+        }
+        let x = f32::from_bits((packed >> 32) as u32);
+        let y = f32::from_bits(packed as u32);
+        if !x.is_finite() || !y.is_finite() || (x == 0.0 && y == 0.0) {
+            return None;
+        }
+        Some((x, y))
+    }
+
+    pub fn clear() {
+        KEYS.store(0, Ordering::Release);
+        PULSE.store(0, Ordering::Release);
+        STICK.store(0, Ordering::Release);
+    }
+}
+
+pub fn board_set_key(key_code: i32, down: bool) {
+    android_board::set_key(key_code, down);
+}
+
+pub fn board_pulse(bit: u16) {
+    android_board::pulse(bit);
+}
+
+pub fn board_poll() -> u16 {
+    android_board::poll()
+}
+
+pub fn board_set_stick(x: f32, y: f32) {
+    android_board::set_stick(x, y);
+}
+
+pub fn board_stick() -> Option<(f32, f32)> {
+    android_board::stick()
+}
+
+pub fn board_clear() {
+    android_board::clear();
+}
+
+#[cfg(test)]
+mod board_tests {
+    use super::*;
+
+    #[test]
+    fn board_input_roundtrip() {
+        board_clear();
+        assert_eq!(board_poll(), 0);
+        assert_eq!(board_stick(), None);
+
+        board_set_key(54, true); // KEYCODE_Z -> SHOT
+        board_set_key(59, true); // KEYCODE_SHIFT_LEFT -> FOCUS
+        board_set_key(47, true); // KEYCODE_S -> ignored
+        assert_eq!(board_poll(), SHOT | FOCUS);
+
+        board_set_key(54, false);
+        assert_eq!(board_poll(), FOCUS);
+
+        board_pulse(PAUSE);
+        assert_eq!(board_poll(), FOCUS | PAUSE);
+        assert_eq!(board_poll(), FOCUS);
+
+        board_set_stick(3.0, 4.0);
+        let (sx, sy) = board_stick().expect("clamped stick");
+        assert!((sx - 0.6).abs() < 1e-5);
+        assert!((sy - 0.8).abs() < 1e-5);
+
+        board_set_stick(f32::NAN, 0.5);
+        assert_eq!(board_stick(), None);
+
+        board_clear();
+        assert_eq!(board_poll(), 0);
+        assert_eq!(board_stick(), None);
+    }
+}"""
+    replace_exact(input_rs, old_input_tail, new_input_tail, "th08-core android_board input bridge")
+
+    # 6. Apply continuous analog stick vector from TouchBoardView during live non-replay play
+    #    (identical smooth movement feel to TH06 and TH07).
+    player_rs = stage / "crates" / "th08-core" / "src" / "player.rs"
+    old_player_move = """        let (mut vx, mut vy) = match self.direction {
+            1 => (0.0, -ortho),
+            2 => (0.0, ortho),
+            3 => (-ortho, 0.0),
+            4 => (ortho, 0.0),
+            5 => (-diag, -diag),
+            6 => (diag, -diag),
+            7 => (-diag, diag),
+            8 => (diag, diag),
+            _ => (0.0, 0.0),
+        };"""
+    new_player_move = """        let analog = if (*sys.flags & crate::gamemgr::F_REPLAY) == 0 {
+            crate::input::board_stick()
+        } else {
+            None
+        };
+        let (mut vx, mut vy) = if let Some((sx, sy)) = analog {
+            (sx * ortho, sy * ortho)
+        } else {
+            match self.direction {
+                1 => (0.0, -ortho),
+                2 => (0.0, ortho),
+                3 => (-ortho, 0.0),
+                4 => (ortho, 0.0),
+                5 => (-diag, -diag),
+                6 => (diag, -diag),
+                7 => (-diag, diag),
+                8 => (diag, diag),
+                _ => (0.0, 0.0),
+            }
+        };"""
+    replace_exact(player_rs, old_player_move, new_player_move, "player analog stick movement")
+
+    # 7. Merge shared TouchBoard input into InputMux::poll and clear on focus loss.
+    platform_rs = stage / "src" / "platform.rs"
+    old_mux = """impl InputMux {
+    // Focus loss stands in for a failing device read on every source (see `Keyboard::failed`).
+    pub fn set_focus(&mut self, focused: bool) {
+        self.keyboard.set_focus(focused);
+        self.touch.set_focus(focused);
+    }
+
+    // One Input_Poll (touch pulses advance per poll). Vanilla th08 is single-player: player 1's word
+    // stays 0.
+    pub fn poll(&mut self) -> Words {
+        let mut w = [0; MAX_PLAYERS];
+        w[0] = self.keyboard.word() | self.touch.poll();
+        w
+    }
+}"""
+    new_mux = """impl InputMux {
+    // Focus loss stands in for a failing device read on every source (see `Keyboard::failed`).
+    pub fn set_focus(&mut self, focused: bool) {
+        self.keyboard.set_focus(focused);
+        self.touch.set_focus(focused);
+        if !focused {
+            th08_core::input::board_clear();
+        }
+    }
+
+    // One Input_Poll (touch pulses advance per poll). Vanilla th08 is single-player: player 1's word
+    // stays 0.
+    pub fn poll(&mut self) -> Words {
+        let mut w = [0; MAX_PLAYERS];
+        w[0] = self.keyboard.word() | self.touch.poll() | th08_core::input::board_poll();
+        w
+    }
+}"""
+    replace_exact(platform_rs, old_mux, new_mux, "InputMux shared TouchBoard merge")
+
+    # 8. On Android background resume mid-stage, open TH08's native in-game pause menu
+    #    instead of th08-rs's reference PortMenu overlay.
+    app_rs = stage / "src" / "app.rs"
+    old_reattach = """        if let Shell::Running(r) = &mut self.shell {
+            r.held_dirty = true;
+            if in_stage(r) {
+                self.open_port_menu();
+            } else {
+                r.pacer.resume(Instant::now());
+            }
+        }"""
+    new_reattach = """        if let Shell::Running(r) = &mut self.shell {
+            r.held_dirty = true;
+            if in_stage(r) {
+                #[cfg(target_os = "android")]
+                {
+                    th08_core::input::board_pulse(th08_core::input::PAUSE);
+                    r.pacer.resume(Instant::now());
+                }
+                #[cfg(not(target_os = "android"))]
+                self.open_port_menu();
+            } else {
+                r.pacer.resume(Instant::now());
+            }
+        }"""
+    replace_exact(app_rs, old_reattach, new_reattach, "Android reattach native pause")
 
 
 def host_ndk_tag() -> str:

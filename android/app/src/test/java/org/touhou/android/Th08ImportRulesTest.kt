@@ -9,7 +9,8 @@ import org.junit.rules.TemporaryFolder
 import java.io.File
 
 /**
- * Pure-JVM tests for TH08 folder and individual-file import rules.
+ * Pure-JVM tests for TH08 folder import rules (using the same folder selection
+ * flow as TH06 and TH07).
  *
  * TH08 keeps `thbgm.fmt` and all SFX inside `th08.dat` (PBGZ) or `th08.pak`
  * (T8PK), and optionally streams BGM from `thbgm.dat` or `thbgm.pak`.
@@ -60,61 +61,6 @@ class Th08ImportRulesTest {
         assertTrue(result is FolderImport.Result.Rejection)
         val reason = (result as FolderImport.Result.Rejection).reason
         assertTrue(reason, reason.contains("th08.dat"))
-    }
-
-    @Test
-    fun `individual file import accepts th08 dat and optional thbgm dat`() {
-        val plan = Th08ImportRules.planIndividualFiles(
-            listOf("TH08.DAT", "THBGM.DAT"),
-            alreadyHasContent = false
-        )
-        assertTrue(plan is Th08ImportRules.IndividualPlan.Ready)
-        val ready = plan as Th08ImportRules.IndividualPlan.Ready
-        assertEquals(listOf("th08.dat", "thbgm.dat"), ready.files.map { it.targetName })
-        assertTrue(ready.ignoredNames.isEmpty())
-    }
-
-    @Test
-    fun `individual file import rejects bgm-only pick before content is installed`() {
-        val plan = Th08ImportRules.planIndividualFiles(
-            listOf("thbgm.dat"),
-            alreadyHasContent = false
-        )
-        assertTrue(plan is Th08ImportRules.IndividualPlan.Rejected)
-        val reason = (plan as Th08ImportRules.IndividualPlan.Rejected).reason
-        assertTrue(reason, reason.contains("th08.dat"))
-    }
-
-    @Test
-    fun `individual file import allows adding thbgm dat later to an existing install`() {
-        val plan = Th08ImportRules.planIndividualFiles(
-            listOf("thbgm.dat"),
-            alreadyHasContent = true
-        )
-        assertTrue(plan is Th08ImportRules.IndividualPlan.Ready)
-        val ready = plan as Th08ImportRules.IndividualPlan.Ready
-        assertEquals(listOf("thbgm.dat"), ready.files.map { it.targetName })
-    }
-
-    @Test
-    fun `individual file import rejects unrelated game archives`() {
-        val plan = Th08ImportRules.planIndividualFiles(
-            listOf("th07.dat", "readme.txt"),
-            alreadyHasContent = false
-        )
-        assertTrue(plan is Th08ImportRules.IndividualPlan.Rejected)
-    }
-
-    @Test
-    fun `individual file import prefers pak over dat when both are picked together`() {
-        val plan = Th08ImportRules.planIndividualFiles(
-            listOf("th08.dat", "th08.pak", "thbgm.dat", "thbgm.pak", "notes.txt"),
-            alreadyHasContent = false
-        )
-        assertTrue(plan is Th08ImportRules.IndividualPlan.Ready)
-        val ready = plan as Th08ImportRules.IndividualPlan.Ready
-        assertEquals(listOf("th08.pak", "thbgm.pak"), ready.files.map { it.targetName })
-        assertEquals(listOf("notes.txt"), ready.ignoredNames)
     }
 
     @Test

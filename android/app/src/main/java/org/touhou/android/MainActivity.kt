@@ -102,8 +102,6 @@ class MainActivity : ComponentActivity() {
     private var importingGame by mutableStateOf<String?>(null)
     /** Set while a folder pick is outstanding. */
     private lateinit var folderPicker: ActivityResultLauncher<Uri?>
-    /** Individual multi-file SAF picker for TH08 (`th08.dat`, `thbgm.dat`, `.pak`). */
-    private lateinit var th08FilesPicker: ActivityResultLauncher<Array<String>>
     /**
      * Where a picked font is headed: a title id, or null for the app-wide install
      * the first-launch screen performs before any game exists.
@@ -145,8 +143,6 @@ class MainActivity : ComponentActivity() {
     private var th06FontInstalled by mutableStateOf(false)
     private var th07FontInstalled by mutableStateOf(false)
     private var th08FontInstalled by mutableStateOf(false)
-    /** Whether optional TH08 BGM archive (thbgm.dat / thbgm.pak) is installed. */
-    private var th08MusicInstalled by mutableStateOf(false)
     /** Set while a translation is being downloaded and written. */
     private var translatingGame by mutableStateOf<String?>(null)
     private var announcement by mutableStateOf(STARTER_ANNOUNCEMENT)
@@ -188,15 +184,6 @@ class MainActivity : ComponentActivity() {
                 return@registerForActivityResult
             }
             importFolder(tree)
-        }
-        // Individual multi-file SAF selection for TH08 (th08.dat/th08.pak + optional thbgm.dat/thbgm.pak).
-        th08FilesPicker = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-            if (uris.isEmpty()) {
-                pendingGame = null
-                importingGame = null
-                return@registerForActivityResult
-            }
-            importTh08Files(uris)
         }
         // The font is one file which both engines open by name, so it is picked
         // with the same file picker rather than by importing a game folder again.
@@ -250,7 +237,6 @@ class MainActivity : ComponentActivity() {
                     th06FontInstalled = th06FontInstalled,
                     th07FontInstalled = th07FontInstalled,
                     th08FontInstalled = th08FontInstalled,
-                    th08MusicInstalled = th08MusicInstalled,
                     importingGame = importingGame,
                     translatingGame = translatingGame,
                     announcement = announcement,
@@ -267,7 +253,6 @@ class MainActivity : ComponentActivity() {
                             .apply()
                     },
                     onImport = ::requestImport,
-                    onImportFiles = ::requestTh08Files,
                     onPlay = ::launchGame,
                     onTranslate = ::installTranslation,
                     onInstallFont = ::requestFont,
@@ -786,68 +771,6 @@ class MainActivity : ComponentActivity() {
         folderPicker.launch(null)
     }
 
-    /** Opens SAF individual multi-file selection for TH08 (`th08.dat`, `thbgm.dat`, `.pak`). */
-    private fun requestTh08Files() {
-        if (importingGame != null) return
-        pendingGame = "th08"
-        announcement = "Select th08.dat (or th08.pak), and optionally thbgm.dat (or thbgm.pak) for music."
-        th08FilesPicker.launch(arrayOf("*/*"))
-    }
-
-    private fun importTh08Files(uris: List<Uri>) {
-        if (activeImport != null) {
-            importingGame = activeImport
-            return
-        }
-        pendingGame = null
-        importingGame = "th08"
-        messageGame = "th08"
-        announcement = "Copying and validating TH08 files…"
-        importJob = worker.submit {
-            activeImport = "th08"
-            try {
-                val outcome = Th08FileImporter(contentResolver).importFiles(uris, filesDir)
-                publish {
-                    messageGame = "th08"
-                    announcement = when (outcome) {
-                        is Th08FileImporter.Outcome.Installed -> {
-                            refreshGameStates()
-                            val list = outcome.names.joinToString(", ")
-                            val musicNote = if (outcome.musicIncluded) {
-                                "Music archive installed."
-                            } else {
-                                "No thbgm.dat/thbgm.pak installed yet — the game runs with SFX only; " +
-                                    "you can pick thbgm.dat later to add music."
-                            }
-                            "TH08 installed ($list). $musicNote"
-                        }
-                        is Th08FileImporter.Outcome.Rejected -> {
-                            refreshGameStates()
-                            outcome.reason
-                        }
-                    }
-                    refreshGameStates()
-                }
-            } catch (failure: Exception) {
-                publish {
-                    messageGame = "th08"
-                    announcement = "Could not install TH08. " +
-                        (failure.message ?: failure.javaClass.simpleName) +
-                        " Files already in place were kept."
-                    refreshGameStates()
-                }
-            } finally {
-                importJob = null
-                publish {
-                    importingGame = null
-                    pendingGame = null
-                    refreshGameStates()
-                }
-                activeImport = null
-            }
-        }
-    }
-
     /**
      * Copies a whole game folder in one go.
      *
@@ -995,7 +918,6 @@ class MainActivity : ComponentActivity() {
         th06FontInstalled = registry.hasFont("th06")
         th07FontInstalled = registry.hasFont("th07")
         th08FontInstalled = registry.hasFont("th08")
-        th08MusicInstalled = Th08ImportRules.hasMusic(File(filesDir, Th08LaunchConfig.DATA_RELATIVE_DIR))
         // The app-level copy is separate from the per-title ones: it is what a
         // game imported later receives, and what the first-launch screen checks.
         appFontInstalled = FontStore.isInstalled(filesDir)
@@ -1161,7 +1083,6 @@ private fun TouhouApp(
     th06FontInstalled: Boolean,
     th07FontInstalled: Boolean,
     th08FontInstalled: Boolean,
-    th08MusicInstalled: Boolean,
     importingGame: String?,
     translatingGame: String?,
     announcement: String,
@@ -1171,7 +1092,6 @@ private fun TouhouApp(
     leftHanded: Boolean,
     onLeftHandedChanged: (Boolean) -> Unit,
     onImport: (String) -> Unit,
-    onImportFiles: () -> Unit,
     onPlay: (String) -> Unit,
     onTranslate: (String) -> Unit,
     onInstallFont: (String) -> Unit,
@@ -1317,7 +1237,6 @@ private fun TouhouApp(
                             "th08" -> th08FontInstalled
                             else -> false
                         },
-                        musicInstalled = if (game == "th08") th08MusicInstalled else false,
                         isImporting = importingGame == game,
                         isTranslating = translatingGame == game,
                         statusOverride = if (
@@ -1332,7 +1251,6 @@ private fun TouhouApp(
                         currentReport = currentReport,
                         onCopyLog = onCopyLog,
                         onImport = onImport,
-                        onImportFiles = onImportFiles,
                         onPlay = onPlay,
                         onTranslate = onTranslate,
                         onInstallFont = onInstallFont
@@ -1739,7 +1657,6 @@ private fun TitlePage(
     gameId: String,
     installed: Boolean,
     fontInstalled: Boolean,
-    musicInstalled: Boolean,
     isImporting: Boolean,
     isTranslating: Boolean,
     statusOverride: String?,
@@ -1747,7 +1664,6 @@ private fun TitlePage(
     currentReport: String?,
     onCopyLog: () -> Unit,
     onImport: (String) -> Unit,
-    onImportFiles: () -> Unit,
     onPlay: (String) -> Unit,
     onTranslate: (String) -> Unit,
     onInstallFont: (String) -> Unit
@@ -1798,43 +1714,14 @@ private fun TitlePage(
                 }
             }
             OutlinedButton(
-                onClick = { if (gameId == "th08") onImportFiles() else onImport(gameId) },
+                onClick = { onImport(gameId) },
                 enabled = !isImporting && !isTranslating,
                 shape = ButtonShape,
                 // Full width when it is the only control on the row.
                 modifier = if (playableTitle(gameId)) Modifier.weight(1f).height(44.dp)
                 else Modifier.fillMaxWidth().height(44.dp)
             ) {
-                Text(
-                    when {
-                        gameId == "th08" && installed -> "Import / add files"
-                        gameId == "th08" -> "Select game files"
-                        installed -> "Choose the folder again"
-                        else -> "Select game folder"
-                    }
-                )
-            }
-        }
-
-        if (gameId == "th08") {
-            OutlinedButton(
-                onClick = { onImport(gameId) },
-                enabled = !isImporting && !isTranslating,
-                shape = ButtonShape,
-                modifier = Modifier.fillMaxWidth().height(44.dp)
-            ) {
                 Text(if (installed) "Choose the folder again" else "Select game folder")
-            }
-            if (installed) {
-                Text(
-                    if (musicInstalled) {
-                        "TH08 data ready · Music archive installed (thbgm.dat / thbgm.pak)."
-                    } else {
-                        "TH08 data ready · No music archive yet (optional: select thbgm.dat or thbgm.pak)."
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
             }
         }
 
@@ -1919,13 +1806,8 @@ private fun TitlePage(
                 )
             }
             !installed -> Text(
-                if (gameId == "th08") {
-                    "No game data installed. Select th08.dat (or th08.pak) — and optionally " +
-                        "thbgm.dat (or thbgm.pak) for music — using individual files or a game folder."
-                } else {
-                    "No game data installed. Select the folder that contains your own copy of this " +
-                        "game's files. Music is used if it is in the folder and never required."
-                },
+                "No game data installed. Select the folder that contains your own copy of this " +
+                    "game's files. Music is used if it is in the folder and never required.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

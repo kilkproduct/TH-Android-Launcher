@@ -97,6 +97,9 @@ jni_expectations=(
   "org/touhou/android/Th07Native.hasSupportedGameVersion:th06_validation"
   "org/touhou/android/Th08Native.isValidContentArchive:th06_validation"
   "org/touhou/android/Th08Native.isValidBgmArchive:th06_validation"
+  "org/touhou/android/Th08BoardNative.setKey:th08"
+  "org/touhou/android/Th08BoardNative.setStick:th08"
+  "org/touhou/android/Th08BoardNative.clearInput:th08"
   "org/touhou/android/Pbg3Native.hasVersionEntry:th06_validation"
   "org/touhou/android/Pbg3Native.indexEntryNames:th06_validation"
 )
