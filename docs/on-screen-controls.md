@@ -98,21 +98,33 @@ because a NaN in a position is permanent.
 
 ## The pause menu
 
-Pause presses Escape, which is `TH_BUTTON_MENU` in both engines: it opens the game menu and
-closes it again.
+Pause presses Escape, which is `TH_BUTTON_MENU` / `PAUSE` across all three engines.
 
-Two things made this feel broken before:
+Four separate input issues previously broke pause-menu navigation on touchscreens:
 
-1. **An in-flight steering thumb could jump the pause cursor.** The pause menu reads
-   `WAS_PRESSED(UP) || WAS_PRESSED(DOWN)` to move the selection, so a thumb that was
-   already dragging when the player tapped Pause could immediately flip the cursor onto
-   Quit. On the rising edge of Pause, `TouchBoard.Presses.suppressSteering()` drops the
-   currently active steering pointer until that finger lifts; any fresh touch or drag
-   after Pause emits arrow keys normally so the player can scroll through all pause menu
-   options.
-2. **Escape was consumed twice on the opening frame.** The frame that opens the menu also
-   ran the menu's own update, which read the same Escape and closed it again. The TH06
-   patch disables that one call site.
+1. **An in-flight steering thumb could jump the pause cursor.** On the rising edge of
+   Pause (and whenever the engine reports the pause menu open),
+   `TouchBoard.Presses.suppressSteering()` drops the currently active steering pointer
+   until that finger lifts.
+2. **Pause menus read strict rising edges with no key repeat.** TH06 (`WAS_PRESSED`),
+   TH07 (`WAS_PRESSED_RAW`), and TH08 (`inp.pressed`) advance the pause cursor once per
+   rising edge of UP/DOWN without auto-repeat, so holding a continuous stick direction
+   could never scroll past the first option and reversing required crossing back past the
+   original touchdown anchor. All three engines now expose their real pause/retry menu
+   state (`Th06Native.isInPauseMenu`, `Th07GameActivity.isInPauseMenu`,
+   `Th08BoardNative.isInPauseMenu`). While paused, `TouchBoardView` switches non-button
+   touches to `TouchBoard.MenuScroller` + `TouchBoard.KeyPulseQueue`, emitting discrete
+   50 ms pulses separated by 50 ms release gaps as the finger drags or flicks up/down.
+3. **Quick swipes and taps (< 16 ms) were lost between 60 Hz polls.** Both
+   `KeyPulseQueue` and `MinHoldTracker` keep menu scroll steps and action button taps
+   held for at least 50 ms (~3 frames at 60 Hz) so fast swipes and confirmations always
+   register.
+4. **Latched `Auto` shoot blocked confirmation.** While the pause menu is active,
+   `TouchBoardView` temporarily suspends latched auto-shoot so `KEYCODE_Z` is released
+   and tapping `Shoot` delivers a crisp rising edge to confirm the selected option,
+   automatically resuming `Auto` once gameplay continues.
+5. **Escape was consumed twice on the opening frame in TH06.** The TH06 patch disables
+   that one close-on-Escape call site.
 
 ## What is not claimed
 

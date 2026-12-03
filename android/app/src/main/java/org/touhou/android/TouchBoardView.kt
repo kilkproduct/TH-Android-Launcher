@@ -7,6 +7,7 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
+import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
 /**
@@ -58,14 +59,33 @@ internal abstract class TouchBoardView(
     protected open fun onTouchStarted() {}
 
     /**
+     * True while the underlying engine's pause or retry menu is active on screen.
+     *
+     * When true, non-button touches switch from continuous analog steering to discrete
+     * vertical scroll pulses via [TouchBoard.MenuScroller] + [TouchBoard.KeyPulseQueue],
+     * and latched auto-shoot is temporarily suspended so tapping Shoot always sends a
+     * crisp rising edge to confirm the highlighted option.
+     */
+    protected open fun isInPauseMenu(): Boolean = false
+
+    /**
      * Whether the last frame had the pause key down, so only a rising edge suppresses
      * any already-active steering thumb -- the same edge the engine's `WAS_PRESSED`
      * reads to open the pause menu.
      */
     private var pauseHeldLastFrame = false
+    private var wasInPauseMenu = false
 
     private val presses = TouchBoard.Presses()
     private val autoShoot = TouchBoard.AutoShoot()
+    private val menuScroller = TouchBoard.MenuScroller()
+    private val pulseQueue = TouchBoard.KeyPulseQueue()
+    private val minHold = TouchBoard.MinHoldTracker()
+
+    /** Re-runs [syncKeys] when a timed scroll pulse or minimum button hold expires. */
+    private val syncTickRunnable = Runnable {
+        syncKeys(SystemClock.uptimeMillis())
+    }
 
     /** Keys this view currently holds down, so a release is always matched. */
     private val downKeys = LinkedHashSet<SdlKey>()
@@ -189,14 +209,18 @@ internal abstract class TouchBoardView(
                 // gesture takes over, and a key left down would be held forever.
                 if (event.actionMasked == MotionEvent.ACTION_CANCEL) {
                     presses.clear()
+                    menuScroller.clear()
                 } else {
-                    presses.release(event.getPointerId(event.actionIndex))
+                    val pointerId = event.getPointerId(event.actionIndex)
+                    presses.release(pointerId)
+                    menuScroller.onRelease(pointerId)
                 }
-                syncKeys()
+                val nowMs = SystemClock.uptimeMillis()
+                syncKeys(nowMs)
                 // The stick is a position, not a key, so releasing the finger has to be
                 // said out loud: without this the engine keeps walking in whatever
                 // direction the finger was last pointing, for the rest of the stage.
-                if (presses.steering() == null) {
+                if (wasInPauseMenu || presses.steering() == null) {
                     onStick(0f, 0f)
                 } else {
                     syncStick(boardHeight, event)
@@ -240,15 +264,55 @@ internal abstract class TouchBoardView(
      */
     private fun update(event: MotionEvent, boardWidth: Float, boardHeight: Float) {
         if (event.pointerCount == 0) return
+        val nowMs = SystemClock.uptimeMillis()
+        val inPauseMenu = syncPauseMenuTransition()
         for (i in 0 until event.pointerCount) {
             val id = event.getPointerId(i)
             val x = event.getX(i)
             val y = event.getY(i)
-            presses.move(id, x, y, boardWidth, boardHeight, handedness)
-            presses.direction(id, x, y, boardWidth)
+            if (inPauseMenu) {
+                presses.moveButtonsOnly(id, x, y, boardWidth, boardHeight, handedness)
+                val steps = menuScroller.onMove(
+                    pointerId = id,
+                    x = x,
+                    y = y,
+                    width = boardWidth,
+                    height = boardHeight,
+                    handedness = handedness,
+                    suppressedPointerId = presses.suppressedPointer(),
+                )
+                for (step in steps) {
+                    pulseQueue.enqueue(step, nowMs)
+                }
+            } else {
+                presses.move(id, x, y, boardWidth, boardHeight, handedness)
+                presses.direction(id, x, y, boardWidth)
+            }
         }
-        syncKeys()
-        syncStick(boardHeight, event)
+        syncKeys(nowMs)
+        if (inPauseMenu) {
+            onStick(0f, 0f)
+        } else {
+            syncStick(boardHeight, event)
+        }
+    }
+
+    /**
+     * Keeps menu-scrolling and analog-steering state synchronized with the engine's
+     * real pause-menu flag whenever the menu opens or closes.
+     */
+    private fun syncPauseMenuTransition(): Boolean {
+        val inPauseMenu = isInPauseMenu()
+        if (inPauseMenu && !wasInPauseMenu) {
+            presses.suppressSteering()
+            menuScroller.clear()
+            onStick(0f, 0f)
+        } else if (!inPauseMenu && wasInPauseMenu) {
+            menuScroller.clear()
+            pulseQueue.clear()
+        }
+        wasInPauseMenu = inPauseMenu
+        return inPauseMenu
     }
 
     /**
@@ -290,7 +354,8 @@ internal abstract class TouchBoardView(
      * re-press its key 60 times a second; SDL would treat those repeats as key-down
      * repeats and the engine's menus would scroll.
      */
-    private fun syncKeys() {
+    private fun syncKeys(nowMs: Long = SystemClock.uptimeMillis()) {
+        val inPauseMenu = syncPauseMenuTransition()
         val held = presses.held()
 
         // On the rising edge of PAUSE, drop whichever thumb was already steering mid-dodge
@@ -300,8 +365,18 @@ internal abstract class TouchBoardView(
         if (pauseHeld && !pauseHeldLastFrame) presses.suppressSteering()
         pauseHeldLastFrame = pauseHeld
 
-        val wanted = LinkedHashSet(TouchBoard.wantedKeys(held, autoShoot.engaged))
-        wanted.addAll(presses.heldDirection().keys)
+        // Suspend latched auto-shoot while the pause menu is open so KEYCODE_Z is free to
+        // deliver a crisp rising edge when the player taps Shoot to confirm an option;
+        // auto-shoot resumes automatically as soon as gameplay continues.
+        val effectiveAutoShoot = autoShoot.engaged && !inPauseMenu
+
+        val wanted = LinkedHashSet(TouchBoard.wantedKeys(held, effectiveAutoShoot))
+        wanted.addAll(minHold.activeKeys(nowMs))
+        if (inPauseMenu) {
+            pulseQueue.activeKey(nowMs)?.let { wanted.add(it) }
+        } else {
+            wanted.addAll(presses.heldDirection().keys)
+        }
 
         // Ordered by the enum rather than by a set, so the order keys are pressed in is
         // deterministic: a diagonal must not sometimes press up-then-left and sometimes
@@ -310,6 +385,9 @@ internal abstract class TouchBoardView(
         for (key in SdlKey.entries) {
             if (key in wanted && downKeys.add(key)) {
                 keyDown(key.androidKeyCode)
+                if (TouchBoard.isActionButtonKey(key) && !(effectiveAutoShoot && key in TouchBoard.control("AUTO").keys)) {
+                    minHold.notePressed(key, nowMs)
+                }
             }
         }
         // Copy first: sending a key-up can synchronously drop focus and re-enter.
@@ -319,12 +397,32 @@ internal abstract class TouchBoardView(
                 keyUp(key.androidKeyCode)
             }
         }
+
+        scheduleNextSync(nowMs)
+    }
+
+    private fun scheduleNextSync(nowMs: Long) {
+        removeCallbacks(syncTickRunnable)
+        val pulseDeadline = pulseQueue.nextDeadlineMs(nowMs)
+        val holdDeadline = minHold.nextDeadlineMs(nowMs)
+        val next = listOfNotNull(pulseDeadline, holdDeadline).minOrNull() ?: return
+        val delayMs = (next - nowMs).coerceAtLeast(1L)
+        postDelayed(syncTickRunnable, delayMs)
     }
 
     /** Releases everything, for when the activity pauses or the board goes away. */
     fun releaseAll() {
+        removeCallbacks(syncTickRunnable)
         presses.clear()
-        syncKeys()
+        menuScroller.clear()
+        pulseQueue.clear()
+        minHold.clear()
+        wasInPauseMenu = false
+        pauseHeldLastFrame = false
+        for (key in downKeys.toList()) {
+            downKeys.remove(key)
+            keyUp(key.androidKeyCode)
+        }
         // A finger down when the app went away would otherwise leave the player
         // walking in the direction it was last pointing.
         onStick(0f, 0f)

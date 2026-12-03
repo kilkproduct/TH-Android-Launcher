@@ -14,6 +14,7 @@
 // FileSystem.cpp from the engine target and compiles this file instead.
 
 #include "FileSystem.hpp"
+#include "GameManager.hpp"
 
 #include <SDL2/SDL.h>
 
@@ -362,6 +363,11 @@ static char g_fatalMessage[512];
 extern "C" TH06_EXPORT const char *th06_android_fatal_message(void)
 {
     return g_fatalMessage;
+}
+
+extern "C" TH06_EXPORT int th06_android_in_pause_menu(void)
+{
+    return (g_GameManager.isInGameMenu != 0 || g_GameManager.isInRetryMenu != 0) ? 1 : 0;
 }
 
 extern "C" TH06_EXPORT void th06_android_record_fatal(const char *message)

@@ -37,6 +37,11 @@ internal object Th08BoardNative {
         runCatching { clearInput() }
     }
 
+    fun isInPauseMenu(): Boolean {
+        if (!ensureLoaded()) return false
+        return runCatching { isPauseMenu() != 0 }.getOrDefault(false)
+    }
+
     @JvmStatic
     private external fun setKey(keyCode: Int, down: Int)
 
@@ -45,4 +50,7 @@ internal object Th08BoardNative {
 
     @JvmStatic
     private external fun clearInput()
+
+    @JvmStatic
+    private external fun isPauseMenu(): Int
 }

@@ -788,4 +788,122 @@ class TouchBoardTest {
         }
     }
 
+    @Test
+    fun `pause menu scroller emits one step per scroll increment and reverses immediately`() {
+        val w = 2400f
+        val h = 1080f
+        val step = h * TouchBoard.PAUSE_SCROLL_STEP_FRACTION
+        val scroller = TouchBoard.MenuScroller()
+
+        // Touch down in open space sets anchor without emitting a step.
+        assertTrue(scroller.onMove(1, w / 2f, 300f, w, h, TouchBoard.Handedness.LEFT).isEmpty())
+
+        // Dragging down across two option increments emits two distinct DOWN steps.
+        assertEquals(
+            listOf(SdlKey.KEYCODE_DPAD_DOWN),
+            scroller.onMove(1, w / 2f, 300f + step + 2f, w, h, TouchBoard.Handedness.LEFT)
+        )
+        assertEquals(
+            listOf(SdlKey.KEYCODE_DPAD_DOWN),
+            scroller.onMove(1, w / 2f, 300f + step * 2f + 2f, w, h, TouchBoard.Handedness.LEFT)
+        )
+
+        // Reversing direction immediately steps UP after a single increment — no need
+        // to cross back over the original touchdown y = 300.
+        assertEquals(
+            listOf(SdlKey.KEYCODE_DPAD_UP),
+            scroller.onMove(1, w / 2f, 300f + step - 2f, w, h, TouchBoard.Handedness.LEFT)
+        )
+
+        // Lifting releases the scroll finger so a fresh touch can re-anchor anywhere.
+        scroller.onRelease(1)
+        assertTrue(scroller.onMove(2, w / 2f, 700f, w, h, TouchBoard.Handedness.LEFT).isEmpty())
+        assertEquals(
+            listOf(SdlKey.KEYCODE_DPAD_UP),
+            scroller.onMove(2, w / 2f, 700f - step - 2f, w, h, TouchBoard.Handedness.LEFT)
+        )
+    }
+
+    @Test
+    fun `pause menu scroller ignores action buttons and suppressed pre-pause thumb`() {
+        val w = 2400f
+        val h = 1080f
+        val step = h * TouchBoard.PAUSE_SCROLL_STEP_FRACTION
+        val scroller = TouchBoard.MenuScroller()
+
+        // A finger that was already dodging when Pause opened stays ignored until lifted.
+        assertTrue(scroller.onMove(1, w / 2f, 300f, w, h, TouchBoard.Handedness.LEFT, suppressedPointerId = 1).isEmpty())
+        assertTrue(scroller.onMove(1, w / 2f, 300f + step * 3f, w, h, TouchBoard.Handedness.LEFT, suppressedPointerId = 1).isEmpty())
+
+        // A tap landing on Shoot does not claim the scroller.
+        val (sx, sy) = centre(TouchBoard.control("SHOOT"), w, h, TouchBoard.Handedness.LEFT)
+        assertTrue(scroller.onMove(2, sx, sy, w, h, TouchBoard.Handedness.LEFT).isEmpty())
+        assertTrue(scroller.onMove(2, sx, sy + step * 2f, w, h, TouchBoard.Handedness.LEFT).isEmpty())
+
+        // Meanwhile a fresh non-button finger scrolls even right beside the pause button.
+        val pause = TouchBoard.rect(TouchBoard.control("PAUSE"), w, h, TouchBoard.Handedness.LEFT)
+        val belowPauseX = (pause[0] + pause[2]) / 2f
+        val belowPauseY = pause[3] + 20f
+        assertTrue(scroller.onMove(3, belowPauseX, belowPauseY, w, h, TouchBoard.Handedness.LEFT).isEmpty())
+        assertEquals(
+            listOf(SdlKey.KEYCODE_DPAD_DOWN),
+            scroller.onMove(3, belowPauseX, belowPauseY + step + 2f, w, h, TouchBoard.Handedness.LEFT)
+        )
+    }
+
+    @Test
+    fun `key pulse queue separates consecutive scroll pulses with a full release gap`() {
+        val queue = TouchBoard.KeyPulseQueue()
+        val hold = TouchBoard.PULSE_HOLD_MS
+        val gap = TouchBoard.PULSE_GAP_MS
+
+        // Two rapid scroll steps arrive 10 ms apart.
+        queue.enqueue(SdlKey.KEYCODE_DPAD_DOWN, nowMs = 100L)
+        queue.enqueue(SdlKey.KEYCODE_DPAD_DOWN, nowMs = 110L)
+
+        // First pulse stays active for PULSE_HOLD_MS (~3 frames at 60 Hz).
+        assertEquals(SdlKey.KEYCODE_DPAD_DOWN, queue.activeKey(100L))
+        assertEquals(SdlKey.KEYCODE_DPAD_DOWN, queue.activeKey(100L + hold - 1L))
+        assertEquals(100L + hold, queue.nextDeadlineMs(110L))
+
+        // At 100 + hold, first pulse releases and enters PULSE_GAP_MS cooldown so the
+        // engine sees a clean falling edge before the second rising edge.
+        assertNull(queue.activeKey(100L + hold))
+        assertNull(queue.activeKey(100L + hold + gap - 1L))
+        assertEquals(100L + hold + gap, queue.nextDeadlineMs(100L + hold))
+
+        // After the gap, the second queued step fires cleanly for its own PULSE_HOLD_MS.
+        assertEquals(SdlKey.KEYCODE_DPAD_DOWN, queue.activeKey(100L + hold + gap))
+        assertEquals(SdlKey.KEYCODE_DPAD_DOWN, queue.activeKey(100L + hold + gap + hold - 1L))
+        assertNull(queue.activeKey(100L + hold + gap + hold))
+        assertNull(queue.nextDeadlineMs(100L + hold + gap + hold))
+    }
+
+    @Test
+    fun `minimum hold tracker keeps quick button taps alive across engine frames`() {
+        val tracker = TouchBoard.MinHoldTracker()
+        val hold = TouchBoard.MIN_BUTTON_HOLD_MS
+
+        tracker.notePressed(SdlKey.KEYCODE_Z, nowMs = 200L)
+        assertEquals(setOf(SdlKey.KEYCODE_Z), tracker.activeKeys(210L))
+        assertEquals(200L + hold, tracker.nextDeadlineMs(210L))
+        assertTrue(tracker.activeKeys(200L + hold).isEmpty())
+        assertNull(tracker.nextDeadlineMs(200L + hold))
+    }
+
+    @Test
+    fun `moveButtonsOnly registers Shoot without claiming analog steering`() {
+        val w = 2400f
+        val h = 1080f
+        val presses = TouchBoard.Presses()
+        presses.moveButtonsOnly(1, w / 2f, h / 2f, w, h, TouchBoard.Handedness.LEFT)
+        assertNull(presses.steering())
+        assertTrue(presses.held().isEmpty())
+
+        val (sx, sy) = centre(TouchBoard.control("SHOOT"), w, h, TouchBoard.Handedness.LEFT)
+        presses.moveButtonsOnly(2, sx, sy, w, h, TouchBoard.Handedness.LEFT)
+        assertNull(presses.steering())
+        assertEquals(setOf(TouchBoard.control("SHOOT")), presses.held())
+    }
+
 }

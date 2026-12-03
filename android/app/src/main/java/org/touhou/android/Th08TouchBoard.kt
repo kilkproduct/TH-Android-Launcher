@@ -25,4 +25,6 @@ internal class Th08TouchBoard(
     override fun onStick(x: Float, y: Float) {
         Th08BoardNative.stick(x, y)
     }
+
+    override fun isInPauseMenu(): Boolean = Th08BoardNative.isInPauseMenu()
 }

@@ -24,3 +24,7 @@ extern "C" void th06_android_record_fatal(const char *message);
 
 // That message, read by the JNI bridge after the engine returns.
 extern "C" const char *th06_android_fatal_message(void);
+
+// Non-zero while TH06's in-game pause or retry menu is active on screen.
+extern "C" int th06_android_in_pause_menu(void);
+

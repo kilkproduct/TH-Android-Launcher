@@ -223,6 +223,13 @@ Java_org_touhou_android_Th06Native_setTouchVector(JNIEnv* env, jobject, jfloat x
     android_move_vector_set(x, y);
 }
 
+// True while TH06's in-game pause or retry menu is active, so TouchBoardView can
+// switch from continuous analog dodging to crisp vertical option scrolling.
+extern "C" JNIEXPORT jboolean JNICALL
+Java_org_touhou_android_Th06Native_isInPauseMenu(JNIEnv*, jobject) {
+    return th06_android_in_pause_menu() != 0 ? JNI_TRUE : JNI_FALSE;
+}
+
 // The engine's own fatal message for this launch, or an empty string.
 // Declared in org.touhou.android.Th06Native. Covers the failures that are not a
 // missing file -- no usable GL context, a corrupt config, the font failing to

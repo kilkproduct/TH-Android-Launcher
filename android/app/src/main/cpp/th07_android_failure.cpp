@@ -15,6 +15,7 @@
 
 #if defined(__ANDROID__)
 #include <jni.h>
+#include "th07-upstream/src/GameManager.hpp"
 #endif
 
 #include <cstdio>
@@ -69,5 +70,14 @@ Java_org_touhou_android_Th07GameActivity_nativeLastLaunchFailure(JNIEnv* env, jc
 extern "C" JNIEXPORT void JNICALL
 Java_org_touhou_android_Th07GameActivity_nativeSetTouchVector(JNIEnv*, jclass, jfloat x, jfloat y) {
     android_move_vector_set(x, y);
+}
+
+// True while TH07's in-game pause or retry menu is active, so TouchBoardView can
+// switch from continuous analog dodging to crisp vertical option scrolling.
+extern "C" JNIEXPORT jboolean JNICALL
+Java_org_touhou_android_Th07GameActivity_nativeIsInPauseMenu(JNIEnv*, jclass) {
+    return (g_GameManager.isInPauseMenu != 0 || g_GameManager.isInRetryMenu != 0)
+        ? JNI_TRUE
+        : JNI_FALSE;
 }
 #endif

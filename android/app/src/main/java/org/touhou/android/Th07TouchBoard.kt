@@ -34,4 +34,7 @@ internal class Th07TouchBoard(
     override fun onStick(x: Float, y: Float) {
         runCatching { Th07GameActivity.setNativeTouchVector(x, y) }
     }
+
+    override fun isInPauseMenu(): Boolean =
+        runCatching { Th07GameActivity.isInPauseMenu() }.getOrDefault(false)
 }

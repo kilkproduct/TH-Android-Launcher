@@ -80,6 +80,9 @@ internal object Th06Native {
      */
     external fun setTouchVector(x: Float, y: Float)
 
+    /** True while TH06's in-game pause or retry menu is active on screen. */
+    external fun isInPauseMenu(): Boolean
+
 
     /**
      * Marks the session as starting, so a native crash is attributed to this

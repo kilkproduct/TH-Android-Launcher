@@ -254,6 +254,14 @@ pub extern "system" fn Java_org_touhou_android_Th08BoardNative_clearInput<'c>(
     _class: jni::objects::JClass<'c>,
 ) {
     th08_core::input::board_clear();
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_org_touhou_android_Th08BoardNative_isPauseMenu<'c>(
+    _env: jni::EnvUnowned<'c>,
+    _class: jni::objects::JClass<'c>,
+) -> jni::sys::jint {
+    i32::from(th08_core::input::board_is_pause_menu())
 }"""
     replace_exact(gameimport_rs, old_gameimport, new_gameimport, "Th08BoardNative JNI bindings")
 
@@ -270,7 +278,7 @@ pub extern "system" fn Java_org_touhou_android_Th08BoardNative_clearInput<'c>(
 
 mod android_board {
     use super::{BOMB, DOWN, FOCUS, LEFT, PAUSE, RIGHT, SHOT, UP};
-    use std::sync::atomic::{AtomicU16, AtomicU64, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU64, Ordering};
 
     // Android KeyEvent keycodes emitted by the shared TouchBoardView overlay.
     const KEYCODE_DPAD_UP: i32 = 19;
@@ -285,6 +293,7 @@ mod android_board {
     static KEYS: AtomicU16 = AtomicU16::new(0);
     static PULSE: AtomicU16 = AtomicU16::new(0);
     static STICK: AtomicU64 = AtomicU64::new(0);
+    static PAUSE_MENU: AtomicBool = AtomicBool::new(false);
 
     const fn map_key(key_code: i32) -> u16 {
         match key_code {
@@ -355,10 +364,19 @@ mod android_board {
         Some((x, y))
     }
 
+    pub fn set_pause_menu(active: bool) {
+        PAUSE_MENU.store(active, Ordering::Release);
+    }
+
+    pub fn is_pause_menu() -> bool {
+        PAUSE_MENU.load(Ordering::Acquire)
+    }
+
     pub fn clear() {
         KEYS.store(0, Ordering::Release);
         PULSE.store(0, Ordering::Release);
         STICK.store(0, Ordering::Release);
+        PAUSE_MENU.store(false, Ordering::Release);
     }
 }
 
@@ -382,6 +400,14 @@ pub fn board_stick() -> Option<(f32, f32)> {
     android_board::stick()
 }
 
+pub fn board_set_pause_menu(active: bool) {
+    android_board::set_pause_menu(active);
+}
+
+pub fn board_is_pause_menu() -> bool {
+    android_board::is_pause_menu()
+}
+
 pub fn board_clear() {
     android_board::clear();
 }
@@ -395,6 +421,7 @@ mod board_tests {
         board_clear();
         assert_eq!(board_poll(), 0);
         assert_eq!(board_stick(), None);
+        assert!(!board_is_pause_menu());
 
         board_set_key(54, true); // KEYCODE_Z -> SHOT
         board_set_key(59, true); // KEYCODE_SHIFT_LEFT -> FOCUS
@@ -416,12 +443,27 @@ mod board_tests {
         board_set_stick(f32::NAN, 0.5);
         assert_eq!(board_stick(), None);
 
+        board_set_pause_menu(true);
+        assert!(board_is_pause_menu());
+
         board_clear();
         assert_eq!(board_poll(), 0);
         assert_eq!(board_stick(), None);
+        assert!(!board_is_pause_menu());
     }
 }"""
     replace_exact(input_rs, old_input_tail, new_input_tail, "th08-core android_board input bridge")
+
+    # 5b. Publish TH08 pause / game-over menu state each frame for TouchBoardView.
+    game_rs = stage / "crates" / "th08-core" / "src" / "game.rs"
+    old_game_calc = """        crate::effect::register_pending(self);
+        self.w.frame += 1;
+        f"""
+    new_game_calc = """        crate::effect::register_pending(self);
+        crate::input::board_set_pause_menu(self.w.game.paused != 0 || self.w.game.game_over != 0);
+        self.w.frame += 1;
+        f"""
+    replace_exact(game_rs, old_game_calc, new_game_calc, "th08-core pause menu state publisher")
 
     # 6. Apply continuous analog stick vector from TouchBoardView during live non-replay play
     #    (identical smooth movement feel to TH06 and TH07).
