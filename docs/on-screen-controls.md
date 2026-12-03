@@ -12,7 +12,7 @@ Five buttons and a stick that is the whole rest of the screen.
 | --- | --- | --- |
 | Shoot | Shoot | Fires. Held for a whole stage, so it is the largest. |
 | Bomb | Bomb | Bombs. |
-| Focus | Focus | Slows the player and shows the hitbox. |
+| Focus | Focus | A latch: tap once to focus (slow speed + hitbox) until tapped again to unfocus. |
 | Auto | Auto | A latch: one tap holds Shoot down until the next tap. |
 | Pause | II (corner) | Escape, which opens and closes the game menu. |
 

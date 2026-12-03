@@ -210,7 +210,7 @@ jobs:
         run: bash scripts/check-apk.sh android/app/build/outputs/apk/debug/app-debug.apk arm64-v8a
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: th06-th07-th08-android-arm64-debug
+          name: Touhou Launcher
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 7

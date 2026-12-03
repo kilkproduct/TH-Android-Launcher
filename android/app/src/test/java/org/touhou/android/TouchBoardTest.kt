@@ -67,6 +67,42 @@ class TouchBoardTest {
     }
 
     @Test
+    fun `focus toggles on tap and stays held until tapped again`() {
+        val latch = TouchBoard.FocusLatch()
+        val focus = TouchBoard.control("FOCUS")
+
+        assertFalse("focus must start unfocused", latch.engaged)
+        assertTrue(TouchBoard.wantedKeys(held = emptySet(), autoShoot = false, focusLatched = latch.engaged).isEmpty())
+
+        // First tap engages focus, and lifting the finger keeps Shift held.
+        assertTrue("first tap engages focus", latch.toggle())
+        assertTrue(latch.engaged)
+        assertTrue(
+            SdlKey.KEYCODE_SHIFT_LEFT in TouchBoard.wantedKeys(
+                held = emptySet(),
+                autoShoot = false,
+                focusLatched = latch.engaged
+            )
+        )
+
+        // Second tap disengages focus immediately, even while the finger is still down on Focus.
+        assertFalse("second tap unfocuses", latch.toggle())
+        assertFalse(latch.engaged)
+        assertFalse(
+            SdlKey.KEYCODE_SHIFT_LEFT in TouchBoard.wantedKeys(
+                held = setOf(focus),
+                autoShoot = false,
+                focusLatched = latch.engaged
+            )
+        )
+
+        // Third tap re-engages focus; reset clears it.
+        assertTrue(latch.toggle())
+        latch.reset()
+        assertFalse(latch.engaged)
+    }
+
+    @Test
     fun `the d-pad is the four arrow keys the engine polls`() {
         assertEquals(listOf(SdlKey.KEYCODE_DPAD_UP), TouchBoard.Direction.UP.keys)
         assertEquals(listOf(SdlKey.KEYCODE_DPAD_DOWN), TouchBoard.Direction.DOWN.keys)

@@ -78,6 +78,7 @@ internal abstract class TouchBoardView(
 
     private val presses = TouchBoard.Presses()
     private val autoShoot = TouchBoard.AutoShoot()
+    private val focusLatch = TouchBoard.FocusLatch()
     private val menuScroller = TouchBoard.MenuScroller()
     private val pulseQueue = TouchBoard.KeyPulseQueue()
     private val minHold = TouchBoard.MinHoldTracker()
@@ -169,6 +170,7 @@ internal abstract class TouchBoardView(
             val cx = (r[0] + r[2]) / 2f
             val cy = (r[1] + r[3]) / 2f
             val paint = when {
+                control.name == "FOCUS" -> if (focusLatch.engaged) latchedFill else fill
                 control in held -> heldFill
                 control.name == "AUTO" && autoShoot.engaged -> latchedFill
                 else -> fill
@@ -196,7 +198,7 @@ internal abstract class TouchBoardView(
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
                 onTouchStarted()
-                latchAutoShoot(event)
+                latchToggleButtons(event)
                 update(event, boardWidth, boardHeight)
             }
             MotionEvent.ACTION_MOVE -> {
@@ -234,24 +236,23 @@ internal abstract class TouchBoardView(
     }
 
     /**
-     * Turns auto shoot over when a press lands on A.
+     * Flips toggle buttons (Auto shoot and Focus) when a new press lands on them.
      *
      * Only on the way down, and only on the pointer this event is about: a latch that
      * also ran on ACTION_MOVE would flip on and off while a thumb rested there, and one
      * that ran for every pointer would flip once per finger on the screen.
      */
-    private fun latchAutoShoot(event: MotionEvent) {
+    private fun latchToggleButtons(event: MotionEvent) {
         val index = event.actionIndex.coerceIn(0, event.pointerCount - 1)
-        if (TouchBoard.hitTest(
-                TouchBoard.control("AUTO"),
-                event.getX(index),
-                event.getY(index),
-                width.toFloat(),
-                height.toFloat(),
-                handedness
-            )
-        ) {
+        val x = event.getX(index)
+        val y = event.getY(index)
+        val boardWidth = width.toFloat()
+        val boardHeight = height.toFloat()
+        if (TouchBoard.hitTest(TouchBoard.control("AUTO"), x, y, boardWidth, boardHeight, handedness)) {
             autoShoot.toggle()
+        }
+        if (TouchBoard.hitTest(TouchBoard.control("FOCUS"), x, y, boardWidth, boardHeight, handedness)) {
+            focusLatch.toggle()
         }
     }
 
@@ -370,7 +371,7 @@ internal abstract class TouchBoardView(
         // auto-shoot resumes automatically as soon as gameplay continues.
         val effectiveAutoShoot = autoShoot.engaged && !inPauseMenu
 
-        val wanted = LinkedHashSet(TouchBoard.wantedKeys(held, effectiveAutoShoot))
+        val wanted = LinkedHashSet(TouchBoard.wantedKeys(held, effectiveAutoShoot, focusLatch.engaged))
         wanted.addAll(minHold.activeKeys(nowMs))
         if (inPauseMenu) {
             pulseQueue.activeKey(nowMs)?.let { wanted.add(it) }

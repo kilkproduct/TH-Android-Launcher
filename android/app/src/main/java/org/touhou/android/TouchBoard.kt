@@ -149,17 +149,48 @@ internal object TouchBoard {
     }
 
     /**
-     * Every key that should be down, given the buttons held and whether auto shoot
-     * is on.
+     * A latched toggle for the Focus button.
      *
-     * A single place for this matters: `TouchBoardView` computes it after every
-     * event, and a latch that is not folded in here would be released the moment the
-     * A button's finger lifted.
+     * Tap Focus once to stay focused (slow movement + visible hitbox) until tapped
+     * again to unfocus. Keeping it latched means the player does not have to hold
+     * Focus while also steering or pressing Shoot/Bomb.
      */
-    internal fun wantedKeys(held: Set<Control>, autoShoot: Boolean): Set<SdlKey> {
+    internal class FocusLatch {
+        var engaged: Boolean = false
+            private set
+
+        /** Flips focus on or off and reports its new state. */
+        fun toggle(): Boolean {
+            engaged = !engaged
+            return engaged
+        }
+
+        /** Clears latched focus. */
+        fun reset() {
+            engaged = false
+        }
+    }
+
+    /**
+     * Every key that should be down, given the buttons held and the toggle latches
+     * ([autoShoot] and [focusLatched]).
+     *
+     * Focus is driven solely by [focusLatched] (never by a finger resting on the
+     * Focus circle) so the tap that turns Focus off releases Shift immediately rather
+     * than waiting for the finger to lift.
+     */
+    internal fun wantedKeys(
+        held: Set<Control>,
+        autoShoot: Boolean,
+        focusLatched: Boolean = false,
+    ): Set<SdlKey> {
         val keys = LinkedHashSet<SdlKey>()
-        for (control in held) keys.addAll(control.keys)
+        for (control in held) {
+            if (control.name == "FOCUS") continue
+            keys.addAll(control.keys)
+        }
         if (autoShoot) keys.addAll(control("AUTO").keys)
+        if (focusLatched) keys.addAll(control("FOCUS").keys)
         return keys
     }
 
@@ -485,12 +516,11 @@ internal object TouchBoard {
     /** Caps queued scroll pulses so a single wild touch jump never spins a menu. */
     internal const val MAX_QUEUED_PULSES = 6
 
-    /** True for action buttons whose brief taps benefit from a minimum multi-frame hold. */
+    /** True for momentary action buttons whose brief taps benefit from a minimum multi-frame hold. */
     internal fun isActionButtonKey(key: SdlKey): Boolean = when (key) {
         SdlKey.KEYCODE_Z,
         SdlKey.KEYCODE_S,
         SdlKey.KEYCODE_X,
-        SdlKey.KEYCODE_SHIFT_LEFT,
         SdlKey.KEYCODE_ESCAPE -> true
         else -> false
     }
