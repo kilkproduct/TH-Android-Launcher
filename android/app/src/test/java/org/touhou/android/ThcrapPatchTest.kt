@@ -154,11 +154,12 @@ class ThcrapPatchTest {
     }
 
     @Test
-    fun `all three titles support thpatch English installation`() {
+    fun `all four titles support thpatch English installation`() {
         assertTrue(PatchInstallPlan.supportedFor("th06"))
         assertTrue(PatchInstallPlan.supportedFor("th07"))
         assertTrue(PatchInstallPlan.supportedFor("th08"))
-        assertFalse(PatchInstallPlan.supportedFor("th09"))
+        assertTrue(PatchInstallPlan.supportedFor("th09"))
+        assertFalse(PatchInstallPlan.supportedFor("th10"))
     }
 
     @Test

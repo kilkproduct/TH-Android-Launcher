@@ -241,6 +241,6 @@ class FolderImportTest {
 
     @Test
     fun `an unknown title is inert`() {
-        assertTrue(FolderImport.plan("th09", listOf("th09.dat")) is FolderImport.Result.Rejection)
+        assertTrue(FolderImport.plan("th10", listOf("th10.dat")) is FolderImport.Result.Rejection)
     }
 }
