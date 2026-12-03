@@ -144,12 +144,39 @@ th09_patch_replace(TH09_RENDERER_CPP
     "Renderer.cpp index offset cast"
 )
 
+# Enable the mobile-GPU-safe per-batch buffer replacement and VAO layout caching
+# path on Android as well as Emscripten. On mobile GLES3 drivers (Adreno/Mali),
+# glBufferSubData into a single 1 MiB in-flight VBO triggers driver stalls or
+# full-buffer ghost copies on every draw call (~100-300 draws/frame).
+th09_patch_replace(TH09_RENDERER_CPP
+    [=[#ifdef __EMSCRIPTEN__
+ // Replace the backing store for each submitted batch.]=]
+    [=[#if defined(__EMSCRIPTEN__) || defined(__ANDROID__)
+ // Replace the backing store for each submitted batch.]=]
+    "Renderer.cpp mobile GLES3 per-batch buffer replacement"
+)
+th09_patch_replace(TH09_RENDERER_CPP
+    [=[#ifdef __EMSCRIPTEN__
+ if(setup){
+#else
+ {
+#endif]=]
+    [=[#if defined(__EMSCRIPTEN__) || defined(__ANDROID__)
+ if(setup){
+#else
+ {
+#endif]=]
+    "Renderer.cpp mobile GLES3 VAO layout caching"
+)
+
 th09_patch_replace(TH09_RENDERER_CPP
     [=[bool Renderer::commit(){if(!pending)return false;auto s=resolve(owner,pending);auto& g=surface(pending);pending=0;bind_framebuffer(GL_READ_FRAMEBUFFER,g.framebuffer);bind_framebuffer(GL_DRAW_FRAMEBUFFER,0);glDisable(GL_SCISSOR_TEST);glBlitFramebuffer(0,0,s.width,s.height,0,480,640,0,GL_COLOR_BUFFER_BIT,GL_NEAREST);SDL_GL_SwapWindow(window);stats.presentations++;return true;}]=]
     [=[bool Renderer::commit(){
  if(!pending)return false;
  auto s=resolve(owner,pending);auto& g=surface(pending);pending=0;
  bind_framebuffer(GL_READ_FRAMEBUFFER,g.framebuffer);
+ static constexpr GLenum depth_attachment=GL_DEPTH_ATTACHMENT;
+ glInvalidateFramebuffer(GL_READ_FRAMEBUFFER,1,&depth_attachment);
  bind_framebuffer(GL_DRAW_FRAMEBUFFER,0);
  glDisable(GL_SCISSOR_TEST);
  glColorMask(true,true,true,true);
@@ -241,6 +268,7 @@ target_include_directories(th09 PRIVATE
 
 target_compile_features(th09 PRIVATE cxx_std_17)
 target_compile_definitions(th09 PRIVATE
+    NDEBUG
     TH_NATIVE_PLATFORM=1
     TH09_DEVELOPMENT_HARNESS=0
 )

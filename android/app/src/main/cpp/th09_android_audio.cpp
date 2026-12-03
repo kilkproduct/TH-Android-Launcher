@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <mutex>
 
 namespace th09::sdl {
 namespace {
@@ -35,10 +36,16 @@ float volume(i32 db) {
     return std::pow(10.f, float(db) / 2000.f);
 }
 
-// Streaming miniaudio data source that reads raw 44.1 kHz 16-bit stereo PCM
-// directly from retail `thbgm.dat` using the exact `(offset, intro, total)`
+// Buffered streaming miniaudio data source that reads raw 44.1 kHz 16-bit
+// stereo PCM from retail `thbgm.dat` using the exact `(offset, intro, total)`
 // track geometry stored in `thbgm.fmt` inside `th09.dat`.
+//
+// Uses a 64 KiB read-ahead buffer (~0.37 s of stereo 16-bit 44.1 kHz PCM) so
+// audio decoding issues one sequential file read every ~370 ms instead of
+// seeking and reading flash storage on every tiny mixer slice.
 struct ZwavStreamSource {
+    static constexpr size_t kReadAheadBytes = 65536;
+
     ma_data_source_base base{};
     SDL_IOStream* file = nullptr;
     u64 base_offset = 0;
@@ -48,25 +55,72 @@ struct ZwavStreamSource {
     u32 sample_rate = 44100;
     u32 frame_bytes = 4;
 
+    std::vector<u8> buffer;
+    u64 buf_start_byte = 0;
+    size_t buf_len = 0;
+    u64 file_pos = ~u64(0);
+
+    bool refill(u64 byte_pos, u64 remaining_track_bytes) {
+        if (!file || remaining_track_bytes < frame_bytes) {
+            buf_len = 0;
+            return false;
+        }
+        if (file_pos != byte_pos) {
+            if (SDL_SeekIO(file, Sint64(byte_pos), SDL_IO_SEEK_SET) < 0) {
+                file_pos = ~u64(0);
+                buf_len = 0;
+                return false;
+            }
+            file_pos = byte_pos;
+        }
+        const size_t want = size_t(std::min<u64>(kReadAheadBytes, remaining_track_bytes));
+        const size_t aligned_want = (want / frame_bytes) * frame_bytes;
+        if (aligned_want == 0) {
+            buf_len = 0;
+            return false;
+        }
+        if (buffer.size() < aligned_want) {
+            buffer.resize(aligned_want);
+        }
+        const size_t got = SDL_ReadIO(file, buffer.data(), aligned_want);
+        file_pos += got;
+        buf_start_byte = byte_pos;
+        buf_len = (got / frame_bytes) * frame_bytes;
+        return buf_len >= frame_bytes;
+    }
+
     static ma_result on_read(ma_data_source* ds, void* out, ma_uint64 frames, ma_uint64* read_out) {
         auto* self = reinterpret_cast<ZwavStreamSource*>(ds);
         if (read_out) *read_out = 0;
         if (!self || !self->file || !out || frames == 0) return MA_SUCCESS;
         if (self->cursor >= self->total_frames) return MA_AT_END;
 
-        const ma_uint64 avail = self->total_frames - self->cursor;
-        const ma_uint64 to_read = std::min(frames, avail);
-        const u64 byte_pos = self->base_offset + self->cursor * self->frame_bytes;
-        const size_t byte_count = size_t(to_read * self->frame_bytes);
+        const ma_uint64 to_read = std::min<ma_uint64>(frames, self->total_frames - self->cursor);
+        u8* dst = static_cast<u8*>(out);
+        ma_uint64 done = 0;
 
-        if (SDL_SeekIO(self->file, Sint64(byte_pos), SDL_IO_SEEK_SET) < 0) {
-            return MA_IO_ERROR;
+        while (done < to_read) {
+            const u64 byte_pos = self->base_offset + self->cursor * self->frame_bytes;
+            if (byte_pos < self->buf_start_byte || byte_pos >= self->buf_start_byte + self->buf_len) {
+                const u64 remaining_bytes = (self->total_frames - self->cursor) * self->frame_bytes;
+                if (!self->refill(byte_pos, remaining_bytes)) {
+                    break;
+                }
+            }
+            const size_t buf_offset = size_t(byte_pos - self->buf_start_byte);
+            const ma_uint64 avail_frames = (self->buf_len - buf_offset) / self->frame_bytes;
+            if (avail_frames == 0) break;
+
+            const ma_uint64 copy_frames = std::min<ma_uint64>(to_read - done, avail_frames);
+            const size_t copy_bytes = size_t(copy_frames * self->frame_bytes);
+            std::memcpy(dst, self->buffer.data() + buf_offset, copy_bytes);
+            dst += copy_bytes;
+            self->cursor += copy_frames;
+            done += copy_frames;
         }
-        const size_t got = SDL_ReadIO(self->file, out, byte_count);
-        const ma_uint64 got_frames = got / self->frame_bytes;
-        self->cursor += got_frames;
-        if (read_out) *read_out = got_frames;
-        return got_frames > 0 ? MA_SUCCESS : MA_AT_END;
+
+        if (read_out) *read_out = done;
+        return done > 0 ? MA_SUCCESS : MA_AT_END;
     }
 
     static ma_result on_seek(ma_data_source* ds, ma_uint64 frame_index) {
@@ -134,6 +188,9 @@ struct ZwavStreamSource {
         channels = ch;
         sample_rate = rate;
         frame_bytes = align;
+        buf_start_byte = 0;
+        buf_len = 0;
+        file_pos = ~u64(0);
         ma_data_source_config cfg = ma_data_source_config_init();
         cfg.vtable = vtable();
         if (ma_data_source_init(&cfg, &base) != MA_SUCCESS) {
@@ -169,12 +226,12 @@ struct AudioDevice::Impl {
         }
     };
 
+    mutable std::mutex mutex;
     ma_engine engine{};
     SDL_AudioStream* stream = nullptr;
     bool engine_ready = false;
     bool ready = false;
     bool suspended = false;
-    bool refill = true;
     bool music_paused = false;
     std::array<std::unique_ptr<Voice>, 54> sounds;
     std::array<std::vector<u8>, 39> samples;
@@ -186,13 +243,65 @@ struct AudioDevice::Impl {
     mutable u32 stats[8]{};
 
     ~Impl() {
+        // Destroy the SDL audio stream first so the audio thread stops invoking
+        // audio_callback before any miniaudio sounds or engine state are freed.
+        if (stream) {
+            SDL_DestroyAudioStream(stream);
+            stream = nullptr;
+        }
+        std::lock_guard<std::mutex> lock(mutex);
+        ready = false;
         music.reset();
         for (auto& sound : sounds) sound.reset();
-        if (stream) SDL_DestroyAudioStream(stream);
-        if (engine_ready) ma_engine_uninit(&engine);
+        if (engine_ready) {
+            ma_engine_uninit(&engine);
+            engine_ready = false;
+        }
     }
 
-    bool attach_decoder(Voice& v) {
+    // Runs on SDL3's audio thread so audio mixing and buffered BGM reads never
+    // stall the main render/simulation loop.
+    static void SDLCALL audio_callback(
+        void* userdata,
+        SDL_AudioStream* stream,
+        int additional_amount,
+        int /*total_amount*/) {
+        auto* a = static_cast<Impl*>(userdata);
+        if (!a || !stream || additional_amount <= 0) return;
+
+        int remaining_frames = (additional_amount + 7) / 8;
+        float pcm[1024 * 2];
+        while (remaining_frames > 0) {
+            const int chunk = std::min(remaining_frames, 1024);
+            ma_uint64 read_frames = 0;
+            {
+                std::lock_guard<std::mutex> lock(a->mutex);
+                if (!a->ready || !a->engine_ready) {
+                    std::memset(pcm, 0, size_t(chunk) * 2 * sizeof(float));
+                    read_frames = ma_uint64(chunk);
+                } else if (ma_engine_read_pcm_frames(
+                               &a->engine, pcm, ma_uint64(chunk), &read_frames) != MA_SUCCESS) {
+                    a->stats[3] = 1;
+                    return;
+                } else {
+                    ++a->stats[1];
+                    a->stats[2] += u32(read_frames);
+                }
+            }
+            if (read_frames == 0) break;
+            for (ma_uint64 i = 0; i < read_frames * 2; ++i) {
+                pcm[i] = std::clamp(pcm[i], -1.f, 1.f);
+            }
+            if (!SDL_PutAudioStreamData(stream, pcm, int(read_frames * 8))) {
+                std::lock_guard<std::mutex> lock(a->mutex);
+                a->stats[3] = 2;
+                return;
+            }
+            remaining_frames -= int(read_frames);
+        }
+    }
+
+    bool attach_decoder_locked(Voice& v) {
         if (ma_sound_init_from_data_source(
                 &engine, &v.decoder, MA_SOUND_FLAG_NO_SPATIALIZATION, nullptr, &v.sound) != MA_SUCCESS) {
             return false;
@@ -201,7 +310,7 @@ struct AudioDevice::Impl {
         return true;
     }
 
-    bool attach_zwav(Voice& v) {
+    bool attach_zwav_locked(Voice& v) {
         if (!v.zwav) return false;
         if (ma_sound_init_from_data_source(
                 &engine, &v.zwav->base, MA_SOUND_FLAG_NO_SPATIALIZATION, nullptr, &v.sound) != MA_SUCCESS) {
@@ -211,8 +320,19 @@ struct AudioDevice::Impl {
         return true;
     }
 
-    Voice* voice(u32 n) {
+    Voice* voice_locked(u32 n) {
         return n && n <= sounds.size() ? sounds[n - 1].get() : nullptr;
+    }
+
+    void refresh_volume_locked(bool music_enabled, i32 music_volume) {
+        if (music) {
+            ma_sound_set_volume(
+                &music->sound,
+                music_enabled
+                    ? volume(SoundEffects::adjusted_volume(
+                          fade && fade_total ? fade * 5000 / fade_total - 5000 : 0, music_volume, true))
+                    : 0.f);
+        }
     }
 };
 
@@ -235,16 +355,6 @@ bool AudioDevice::initialize(ResourceReader& resources) {
     }
     a.engine_ready = true;
 
-    SDL_SetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES, "2048");
-    const SDL_AudioSpec spec{SDL_AUDIO_F32, 2, 44100};
-    if (SDL_InitSubSystem(SDL_INIT_AUDIO)) {
-        a.stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, nullptr, nullptr);
-    }
-    if (!a.stream) {
-        error = SDL_GetError();
-        return false;
-    }
-
     for (u32 n = 0; n < a.samples.size(); ++n) {
         if (!resources.read(sound_samples[n], a.samples[n])) {
             error = std::string("Missing sound: ") + sound_samples[n];
@@ -260,7 +370,7 @@ bool AudioDevice::initialize(ResourceReader& resources) {
             return false;
         }
         voice->decoded = true;
-        if (!a.attach_decoder(*voice)) {
+        if (!a.attach_decoder_locked(*voice)) {
             error = "Unable to attach sound voice";
             return false;
         }
@@ -272,8 +382,22 @@ bool AudioDevice::initialize(ResourceReader& resources) {
         error = "Missing TH09 music layout";
         return false;
     }
-    SDL_ResumeAudioStreamDevice(a.stream);
+
     a.ready = true;
+    a.suspended = false;
+
+    SDL_SetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES, "1024");
+    const SDL_AudioSpec spec{SDL_AUDIO_F32, 2, 44100};
+    if (SDL_InitSubSystem(SDL_INIT_AUDIO)) {
+        a.stream = SDL_OpenAudioDeviceStream(
+            SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, &Impl::audio_callback, &a);
+    }
+    if (!a.stream) {
+        a.ready = false;
+        error = SDL_GetError();
+        return false;
+    }
+    SDL_ResumeAudioStreamDevice(a.stream);
     error.clear();
     return true;
 }
@@ -282,6 +406,7 @@ bool AudioDevice::music(i32 track) {
     auto& a = *impl;
     if (!a.ready) return false;
     if (track < 0) {
+        std::lock_guard<std::mutex> lock(a.mutex);
         if (a.music) ma_sound_stop(&a.music->sound);
         a.track = -1;
         return true;
@@ -310,15 +435,18 @@ bool AudioDevice::music(i32 track) {
         return false;
     }
 
-    if (a.track == track && a.music) {
-        a.fade = 0;
-        a.music_paused = false;
-        ma_sound_seek_to_pcm_frame(&a.music->sound, 0);
-        ma_sound_set_volume(
-            &a.music->sound,
-            music_enabled ? volume(SoundEffects::adjusted_volume(0, music_volume, true)) : 0.f);
-        ma_sound_start(&a.music->sound);
-        return true;
+    {
+        std::lock_guard<std::mutex> lock(a.mutex);
+        if (a.track == track && a.music) {
+            a.fade = 0;
+            a.music_paused = false;
+            ma_sound_seek_to_pcm_frame(&a.music->sound, 0);
+            ma_sound_set_volume(
+                &a.music->sound,
+                music_enabled ? volume(SoundEffects::adjusted_volume(0, music_volume, true)) : 0.f);
+            ma_sound_start(&a.music->sound);
+            return true;
+        }
     }
 
     const u32 offset = word(format + 16);
@@ -332,23 +460,19 @@ bool AudioDevice::music(i32 track) {
         return false;
     }
 
+    // Open the next music stream outside the audio mutex so file I/O does not
+    // block the audio thread.
     auto next = std::make_unique<Impl::Voice>();
-    bool loaded = false;
+    bool has_zwav = false;
+    bool has_ogg = false;
 
-    // Primary path: stream lossless PCM directly from user-imported `thbgm.dat`.
     const std::string bgm_path = th09::android::data_path("thbgm.dat");
     auto zwav = std::make_unique<ZwavStreamSource>();
     if (zwav->init(bgm_path, offset, total, channels, rate, align)) {
         ma_data_source_set_loop_point_in_pcm_frames(&zwav->base, intro / align, total / align);
         next->zwav = std::move(zwav);
-        if (a.attach_zwav(*next)) {
-            loaded = true;
-        }
-    }
-
-    // Secondary path: optional pre-extracted `<dataDir>/music/<stem>.ogg`.
-    if (!loaded) {
-        next = std::make_unique<Impl::Voice>();
+        has_zwav = true;
+    } else {
         const std::string ogg_path =
             th09::android::data_path((std::string("music/") + stem + ".ogg").c_str());
         auto config = ma_decoder_config_init(ma_format_f32, channels, rate);
@@ -359,15 +483,21 @@ bool AudioDevice::music(i32 track) {
                 length > intro / align) {
                 const ma_uint64 loop_end = std::min<ma_uint64>(length, total / align);
                 ma_data_source_set_loop_point_in_pcm_frames(&next->decoder, intro / align, loop_end);
-                if (a.attach_decoder(*next)) {
-                    loaded = true;
-                }
+                has_ogg = true;
             }
         }
     }
 
+    std::lock_guard<std::mutex> lock(a.mutex);
+    bool attached = false;
+    if (has_zwav) {
+        attached = a.attach_zwav_locked(*next);
+    } else if (has_ogg) {
+        attached = a.attach_decoder_locked(*next);
+    }
+
     // Graceful silent fallback when `thbgm.dat` is not installed (matches TH06/TH07/TH08).
-    if (!loaded) {
+    if (!attached) {
         if (a.music) ma_sound_stop(&a.music->sound);
         a.music.reset();
         a.track = track;
@@ -403,12 +533,14 @@ bool AudioDevice::music_file(const char* name) {
 
 void AudioDevice::fade_music(i32 frames) {
     auto& a = *impl;
+    std::lock_guard<std::mutex> lock(a.mutex);
     a.fade = a.fade_total = std::max(0, frames);
     if (!frames && a.music) ma_sound_stop(&a.music->sound);
 }
 
 void AudioDevice::pause_music(bool paused) {
     auto& a = *impl;
+    std::lock_guard<std::mutex> lock(a.mutex);
     if (!a.music || a.music_paused == paused) return;
     a.music_paused = paused;
     if (paused) ma_sound_stop(&a.music->sound);
@@ -417,57 +549,28 @@ void AudioDevice::pause_music(bool paused) {
 
 void AudioDevice::refresh_volume() {
     auto& a = *impl;
-    if (a.music) {
-        ma_sound_set_volume(
-            &a.music->sound,
-            music_enabled
-                ? volume(SoundEffects::adjusted_volume(
-                      a.fade ? a.fade * 5000 / a.fade_total - 5000 : 0, music_volume, true))
-                : 0.f);
-    }
+    std::lock_guard<std::mutex> lock(a.mutex);
+    a.refresh_volume_locked(music_enabled, music_volume);
 }
 
 void AudioDevice::update() {
     auto& a = *impl;
     effects.process();
+    std::lock_guard<std::mutex> lock(a.mutex);
     if (a.music && a.fade && !a.music_paused) {
         --a.fade;
         if (!a.fade) ma_sound_stop(&a.music->sound);
     }
-    refresh_volume();
+    a.refresh_volume_locked(music_enabled, music_volume);
 }
 
 void AudioDevice::pump() {
-    auto& a = *impl;
-    if (!a.ready || !a.stream || a.suspended) return;
-    i32 queued = std::max(0, SDL_GetAudioStreamQueued(a.stream)) / 8;
-    if (!a.refill && queued < 4096) a.refill = true;
-    if (!a.refill) return;
-    if (queued >= 6144) {
-        a.refill = false;
-        return;
-    }
-    for (i32 n = 0; n < 6 && queued < 6144; ++n) {
-        float pcm[2048]{};
-        ma_uint64 frames = 0;
-        if (ma_engine_read_pcm_frames(&a.engine, pcm, 1024, &frames) != MA_SUCCESS) {
-            a.stats[3] = 1;
-            return;
-        }
-        for (auto& v : pcm) v = std::clamp(v, -1.f, 1.f);
-        if (!SDL_PutAudioStreamData(a.stream, pcm, sizeof(pcm))) {
-            a.stats[3] = 2;
-            return;
-        }
-        ++a.stats[1];
-        a.stats[2] += 1024;
-        queued += 1024;
-    }
-    if (queued >= 6144) a.refill = false;
+    // Audio frames are pulled asynchronously on SDL3's audio callback thread.
 }
 
 void AudioDevice::suspend(bool paused) {
     auto& a = *impl;
+    if (a.suspended == paused) return;
     a.suspended = paused;
     if (a.stream) {
         if (paused) SDL_PauseAudioStreamDevice(a.stream);
@@ -476,15 +579,21 @@ void AudioDevice::suspend(bool paused) {
 }
 
 void AudioDevice::sound_stop(u32 n) {
-    if (auto* v = impl->voice(n)) ma_sound_stop(&v->sound);
+    auto& a = *impl;
+    std::lock_guard<std::mutex> lock(a.mutex);
+    if (auto* v = a.voice_locked(n)) ma_sound_stop(&v->sound);
 }
 
 void AudioDevice::sound_position(u32 n, u32 frame) {
-    if (auto* v = impl->voice(n)) ma_sound_seek_to_pcm_frame(&v->sound, frame);
+    auto& a = *impl;
+    std::lock_guard<std::mutex> lock(a.mutex);
+    if (auto* v = a.voice_locked(n)) ma_sound_seek_to_pcm_frame(&v->sound, frame);
 }
 
 void AudioDevice::sound_pan(u32 n, i32 value) {
-    if (auto* v = impl->voice(n)) {
+    auto& a = *impl;
+    std::lock_guard<std::mutex> lock(a.mutex);
+    if (auto* v = a.voice_locked(n)) {
         ma_sound_set_pan_mode(&v->sound, ma_pan_mode_balance);
         ma_sound_set_pan(
             &v->sound,
@@ -494,15 +603,20 @@ void AudioDevice::sound_pan(u32 n, i32 value) {
 }
 
 void AudioDevice::sound_volume(u32 n, i32 value) {
-    if (auto* v = impl->voice(n)) ma_sound_set_volume(&v->sound, volume(value));
+    auto& a = *impl;
+    std::lock_guard<std::mutex> lock(a.mutex);
+    if (auto* v = a.voice_locked(n)) ma_sound_set_volume(&v->sound, volume(value));
 }
 
 void AudioDevice::sound_play(u32 n) {
-    if (auto* v = impl->voice(n)) ma_sound_start(&v->sound);
+    auto& a = *impl;
+    std::lock_guard<std::mutex> lock(a.mutex);
+    if (auto* v = a.voice_locked(n)) ma_sound_start(&v->sound);
 }
 
 const u32* AudioDevice::statistics() const {
     auto& a = *impl;
+    std::lock_guard<std::mutex> lock(a.mutex);
     a.stats[0] = a.ready;
     a.stats[4] = a.stream ? u32(std::max(0, SDL_GetAudioStreamQueued(a.stream)) / 8) : 0u;
     a.stats[5] = u32(a.track);

@@ -69,6 +69,23 @@ internal abstract class TouchBoardView(
     protected open fun isInPauseMenu(): Boolean = false
 
     /**
+     * True when the engine implements auto-shoot itself (for example TH09, where holding
+     * `Z` charges a spell instead of firing, so auto-shoot must pulse `Z` in native code
+     * rather than holding `KEYCODE_Z` continuously).
+     */
+    protected open fun handlesAutoShootNatively(): Boolean = false
+
+    /** Notifies subclasses when the on-screen AUTO latch toggles on or off. */
+    protected open fun onAutoShootChanged(engaged: Boolean) {}
+
+    /**
+     * True while the engine consumes the continuous 360-degree stick vector exclusively
+     * and synthetic 8-way `DPAD_*` keys should not be emitted alongside it (preventing
+     * race-induced 8-way lurches when starting or releasing the touch stick).
+     */
+    protected open fun suppressStickDirectionKeys(): Boolean = false
+
+    /**
      * Whether the last frame had the pause key down, so only a rising edge suppresses
      * any already-active steering thumb -- the same edge the engine's `WAS_PRESSED`
      * reads to open the pause menu.
@@ -250,6 +267,7 @@ internal abstract class TouchBoardView(
         val boardHeight = height.toFloat()
         if (TouchBoard.hitTest(TouchBoard.control("AUTO"), x, y, boardWidth, boardHeight, handedness)) {
             autoShoot.toggle()
+            onAutoShootChanged(autoShoot.engaged)
         }
         if (TouchBoard.hitTest(TouchBoard.control("FOCUS"), x, y, boardWidth, boardHeight, handedness)) {
             focusLatch.toggle()
@@ -368,14 +386,16 @@ internal abstract class TouchBoardView(
 
         // Suspend latched auto-shoot while the pause menu is open so KEYCODE_Z is free to
         // deliver a crisp rising edge when the player taps Shoot to confirm an option;
-        // auto-shoot resumes automatically as soon as gameplay continues.
-        val effectiveAutoShoot = autoShoot.engaged && !inPauseMenu
+        // auto-shoot resumes automatically as soon as gameplay continues. Engines that
+        // pulse auto-shoot natively (TH09) receive the toggle via [onAutoShootChanged]
+        // instead of holding KEYCODE_Z down here.
+        val effectiveAutoShoot = autoShoot.engaged && !inPauseMenu && !handlesAutoShootNatively()
 
         val wanted = LinkedHashSet(TouchBoard.wantedKeys(held, effectiveAutoShoot, focusLatch.engaged))
         wanted.addAll(minHold.activeKeys(nowMs))
         if (inPauseMenu) {
             pulseQueue.activeKey(nowMs)?.let { wanted.add(it) }
-        } else {
+        } else if (!suppressStickDirectionKeys()) {
             wanted.addAll(presses.heldDirection().keys)
         }
 

@@ -360,6 +360,25 @@ public final class Th09GameActivity extends SDLActivity {
         }
     }
 
+    static boolean isInGameplay() {
+        if (!nativeAvailable) return false;
+        try {
+            return nativeIsInGameplay();
+        } catch (UnsatisfiedLinkError | NoClassDefFoundError unavailable) {
+            nativeAvailable = false;
+            return false;
+        }
+    }
+
+    static void setNativeAutoShoot(boolean enabled) {
+        if (!nativeAvailable) return;
+        try {
+            nativeSetAutoShoot(enabled);
+        } catch (UnsatisfiedLinkError | NoClassDefFoundError unavailable) {
+            nativeAvailable = false;
+        }
+    }
+
     private static void setNativeAudioFocus(boolean focused) {
         if (!nativeAvailable) return;
         try {
@@ -384,6 +403,8 @@ public final class Th09GameActivity extends SDLActivity {
     private static native void nativeSetAudioFocus(boolean focused);
     private static native void nativeSetTouchVector(float x, float y);
     private static native boolean nativeIsInPauseMenu();
+    private static native boolean nativeIsInGameplay();
+    private static native void nativeSetAutoShoot(boolean enabled);
     private static native void nativeSetPausedForNetplay(boolean paused);
     private static native void nativeNetworkBegin(int seed, int side, int unlocked, int difficulty, int focus);
     private static native void nativeNetworkReceive(int frame, int keys, int moving, float x, float y);

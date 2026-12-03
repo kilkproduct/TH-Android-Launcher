@@ -134,7 +134,14 @@ jmethodID g_on_net_hash = nullptr;
 
 std::atomic<bool> g_audio_focused{true};
 std::atomic<bool> g_in_pause_menu{false};
+std::atomic<bool> g_in_gameplay{false};
+std::atomic<bool> g_auto_shoot{false};
 std::atomic<bool> g_netplay_pause_loop{false};
+
+// Non-repeat key-downs observed since the last simulation tick so rapid taps
+// that both press and release between frames are never silently dropped.
+bool g_latched_scancodes[SDL_SCANCODE_COUNT]{};
+u32 g_auto_fire_frame = 0;
 
 struct PendingNetBegin {
     bool pending = false;
@@ -442,8 +449,11 @@ struct AndroidApplication final
     }
 
     void save_configuration() {
-        saved_configuration.capture(settings);
-        write_binary_file(th09::android::save_path("th09.cfg"), saved_configuration.data().data(), 204);
+        if (g_network.active) return;
+        if (saved_configuration.capture(settings)) {
+            title_configuration();
+            write_binary_file(th09::android::save_path("th09.cfg"), saved_configuration.data().data(), 204);
+        }
     }
 
     void save_snapshot() {
@@ -944,39 +954,71 @@ u16 joy_keys(const AndroidApplication& app, i32 side) {
     return keys;
 }
 
+bool is_active_gameplay(const AndroidApplication& app) {
+    return !app.in_title && app.session && app.world &&
+           !app.paused && !app.over && !app.complete &&
+           !app.session->is_demo() && !app.session->is_replay &&
+           app.session->phase == SessionPhase::match &&
+           app.world->dialogue->id < 0 && app.world->dialogue->id != -2;
+}
+
 void sample_inputs(AndroidApplication& app, u16 out[3]) {
     bool keys[256]{};
     const auto* physical = SDL_GetKeyboardState(nullptr);
     for (const auto& k : keyboard_map) {
-        if (k.hosted || (k.native != SDL_SCANCODE_UNKNOWN && physical[k.native])) {
+        const bool down = k.hosted ||
+            (k.native != SDL_SCANCODE_UNKNOWN &&
+             (physical[k.native] || g_latched_scancodes[k.native]));
+        if (down) {
             if (k.vk) keys[k.vk] = true;
             if (k.vk >= 160 && k.vk <= 165) keys[16 + (k.vk - 160) / 2] = true;
             if (k.scan == 28 || k.scan == 156) keys[13] = true;
         }
     }
+    if (physical[SDL_SCANCODE_AC_BACK] || g_latched_scancodes[SDL_SCANCODE_AC_BACK]) {
+        keys[27] = true;
+    }
+    std::memset(g_latched_scancodes, 0, sizeof(g_latched_scancodes));
 
     if (app.session) {
         app.session->clear_motion();
     }
 
+    const bool gameplay = is_active_gameplay(app);
+
+    // Authentic TH09 auto-shoot: in TH09 holding Z for >=10 frames stops firing
+    // and enters spell-charge mode, so latched AUTO must pulse Z every 6 frames
+    // (3 frames pressed, 3 frames released, matching upstream Application.cpp).
+    // Holding manual SHOOT (keys[90] already true) seamlessly overrides AUTO so
+    // the player can still charge Lv1-Lv4 attacks while AUTO is latched on.
+    if (gameplay && g_auto_shoot.load(std::memory_order_relaxed) && !keys[90]) {
+        keys[90] = ((g_auto_fire_frame++ % 6) < 3);
+    } else {
+        g_auto_fire_frame = 0;
+    }
+
     // Apply smooth 360-degree continuous analog vector from TouchBoardView during gameplay.
     float stick[2] = {0.f, 0.f};
-    if (!app.in_title && app.session && app.world && !app.paused && !app.over && !app.complete &&
-        app.session->phase == SessionPhase::match && android_move_vector_get(stick)) {
+    if (gameplay && android_move_vector_get(stick)) {
         const i32 side = g_network.active
             ? g_network.side
             : (app.world->configuration.controllers[0] ? 1 : 0);
-        const auto& player = *app.world->battle->fields[side].player;
-        const bool focus = app.world->configuration.automatic_focus[side]
-            ? player.input.fire_frames >= 7
-            : keys[16];
-        // Keep exact original speed cap during online netplay so both peers stay in lockstep;
-        // apply the launcher's 1.15x mobile responsiveness boost in local/offline modes.
-        const float boost = g_network.active ? 1.0f : 1.15f;
-        const float speed = (focus ? player.resource.movement.focused : player.resource.movement.normal) * boost;
-        const float vx = stick[0] * speed;
-        const float vy = stick[1] * speed;
-        app.session->motion_input[side] = {true, vx, vy, !g_network.active};
+        if (!app.world->configuration.controllers[side]) {
+            const auto& player = *app.world->battle->fields[side].player;
+            const bool focus = app.world->configuration.automatic_focus[side]
+                ? player.input.fire_frames >= 7
+                : keys[16];
+            // Keep exact original speed cap during online netplay so both peers stay in lockstep;
+            // apply the launcher's 1.15x mobile responsiveness boost in local/offline modes.
+            const float boost = g_network.active ? 1.0f : 1.15f;
+            const float speed = (focus ? player.resource.movement.focused : player.resource.movement.normal) * boost;
+            const float vx = stick[0] * speed;
+            const float vy = stick[1] * speed;
+            app.session->motion_input[side] = {true, vx, vy, !g_network.active};
+            // Keep synthetic 8-way direction bits out of the digital stream while
+            // the continuous touch vector is driving the player.
+            keys[37] = keys[38] = keys[39] = keys[40] = false;
+        }
     }
 
     out[2] = keyboard_input(keys, 2) | joy_keys(app, 0) | joy_keys(app, 1);
@@ -1065,6 +1107,10 @@ int main(int, char**) {
     close_controllers();
     android_move_vector_clear();
     g_in_pause_menu.store(false, std::memory_order_relaxed);
+    g_in_gameplay.store(false, std::memory_order_relaxed);
+    g_auto_shoot.store(false, std::memory_order_relaxed);
+    g_auto_fire_frame = 0;
+    std::memset(g_latched_scancodes, 0, sizeof(g_latched_scancodes));
 
     SDL_InitSubSystem(SDL_INIT_JOYSTICK);
     i32 joy_count = 0;
@@ -1102,6 +1148,13 @@ int main(int, char**) {
                 case SDL_EVENT_TERMINATING:
                     running = false;
                     break;
+                case SDL_EVENT_KEY_DOWN:
+                    if (!event.key.repeat &&
+                        event.key.scancode > SDL_SCANCODE_UNKNOWN &&
+                        event.key.scancode < SDL_SCANCODE_COUNT) {
+                        g_latched_scancodes[event.key.scancode] = true;
+                    }
+                    break;
                 case SDL_EVENT_WILL_ENTER_BACKGROUND:
                 case SDL_EVENT_DID_ENTER_BACKGROUND:
                     backgrounded = true;
@@ -1109,6 +1162,7 @@ int main(int, char**) {
                     app->audio.suspend(true);
                     app->save_snapshot();
                     android_move_vector_clear();
+                    std::memset(g_latched_scancodes, 0, sizeof(g_latched_scancodes));
                     break;
                 case SDL_EVENT_WILL_ENTER_FOREGROUND:
                 case SDL_EVENT_DID_ENTER_FOREGROUND:
@@ -1137,7 +1191,6 @@ int main(int, char**) {
         if (!running) break;
 
         drain_netplay_queue(*app);
-        app->update_cached_network_info();
 
         const bool audio_should_suspend =
             backgrounded || !g_audio_focused.load(std::memory_order_relaxed);
@@ -1156,8 +1209,13 @@ int main(int, char**) {
 
         const u32 ticks = cadence.advance(dt);
         if (ticks == 0) {
-            app->audio.pump();
-            SDL_Delay(1);
+            const double remaining_s = std::max(0.0, cadence.interval - cadence.debt);
+            const u64 remaining_ns = std::min<u64>(u64(remaining_s * 1e9), 8000000ull);
+            if (remaining_ns > 1500000ull) {
+                SDL_DelayNS(remaining_ns - 1000000ull);
+            } else if (remaining_ns > 0) {
+                SDL_DelayPrecise(remaining_ns);
+            }
             continue;
         }
 
@@ -1232,8 +1290,8 @@ int main(int, char**) {
 
         const bool in_menu = !app->in_title && (app->paused || app->over || app->complete);
         g_in_pause_menu.store(in_menu, std::memory_order_relaxed);
+        g_in_gameplay.store(is_active_gameplay(*app), std::memory_order_relaxed);
         app->update_cached_network_info();
-        app->audio.pump();
     }
 
     if (!app->error.empty()) {
@@ -1243,6 +1301,8 @@ int main(int, char**) {
     }
 
     g_in_pause_menu.store(false, std::memory_order_relaxed);
+    g_in_gameplay.store(false, std::memory_order_relaxed);
+    g_auto_shoot.store(false, std::memory_order_relaxed);
     g_network.end();
     close_controllers();
     app.reset();
@@ -1303,6 +1363,16 @@ Java_org_touhou_android_Th09GameActivity_nativeSetTouchVector(JNIEnv*, jclass, j
 extern "C" JNIEXPORT jboolean JNICALL
 Java_org_touhou_android_Th09GameActivity_nativeIsInPauseMenu(JNIEnv*, jclass) {
     return g_in_pause_menu.load(std::memory_order_relaxed) ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_org_touhou_android_Th09GameActivity_nativeIsInGameplay(JNIEnv*, jclass) {
+    return g_in_gameplay.load(std::memory_order_relaxed) ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_org_touhou_android_Th09GameActivity_nativeSetAutoShoot(JNIEnv*, jclass, jboolean enabled) {
+    g_auto_shoot.store(enabled == JNI_TRUE, std::memory_order_relaxed);
 }
 
 extern "C" JNIEXPORT void JNICALL
