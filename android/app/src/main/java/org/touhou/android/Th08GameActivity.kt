@@ -14,30 +14,24 @@ import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
 import android.widget.PopupWindow
-import android.window.OnBackInvokedCallback
-import android.window.OnBackInvokedDispatcher
 import java.io.File
 
 /**
  * NativeActivity hosting the isolated TH08 Rust engine (`libth08.so`) in
  * `android:process=":th08"`.
  *
- * Runs in its own process so `winit`/`android_main` starts cleanly on every
- * launch and `libc::_exit(0)` on quit returns smoothly to [MainActivity]
- * without affecting TH06, TH07, or the launcher process.
- *
- * On-screen controls are the exact shared [TouchBoardView] ([Th08TouchBoard])
- * used by TH06 and TH07, hosted inside a fullscreen transparent non-focusable
- * [PopupWindow] so `NativeActivity`'s native `AInputQueue` does not intercept
- * touch dispatch while hardware keyboards, gamepads, and Back remain routed to
- * the Activity. `th08-rs`'s own reference touch overlay is turned off via
- * `saves/th08/launch.cfg` (`touch_mode = off`).
+ * Uses only the pre-existing shared launcher infrastructure:
+ * - [FontStore] / [BundledFont] for `games/th08/msgothic.ttc`
+ * - [Th08TouchBoard] (shared [TouchBoardView] controls) hosted in a fullscreen
+ *   transparent non-focusable [PopupWindow] so `NativeActivity`'s `AInputQueue`
+ *   does not intercept touch dispatch
+ * - [TouchPreferences] for left/right handedness
  */
 class Th08GameActivity : NativeActivity() {
 
-    private var backCallback: OnBackInvokedCallback? = null
     private var audioManager: AudioManager? = null
     private var audioFocusRequest: AudioFocusRequest? = null
+    private var touchBoard: Th08TouchBoard? = null
     private var touchBoardPopup: PopupWindow? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -53,15 +47,6 @@ class Th08GameActivity : NativeActivity() {
         }
         enterImmersiveMode()
         window.decorView.post { ensureTouchBoardShown() }
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            val callback = OnBackInvokedCallback { Th08BackBridge.invokeSafely() }
-            backCallback = callback
-            onBackInvokedDispatcher.registerOnBackInvokedCallback(
-                OnBackInvokedDispatcher.PRIORITY_DEFAULT,
-                callback
-            )
-        }
     }
 
     override fun onResume() {
@@ -72,6 +57,7 @@ class Th08GameActivity : NativeActivity() {
     }
 
     override fun onPause() {
+        touchBoard?.releaseAll()
         Th08BoardNative.clear()
         abandonAudioFocus()
         super.onPause()
@@ -86,27 +72,20 @@ class Th08GameActivity : NativeActivity() {
     }
 
     override fun onDestroy() {
+        touchBoard?.releaseAll()
         Th08BoardNative.clear()
         dismissTouchBoard()
         abandonAudioFocus()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            backCallback?.let { onBackInvokedDispatcher.unregisterOnBackInvokedCallback(it) }
-            backCallback = null
-        }
         super.onDestroy()
     }
 
     private fun prepareLaunchEnvironment() {
-        val dataDir = File(filesDir, Th08LaunchConfig.DATA_RELATIVE_DIR)
         val saveDir = File(filesDir, Th08LaunchConfig.SAVE_RELATIVE_DIR)
         runCatching {
             if (!saveDir.isDirectory) saveDir.mkdirs()
-            // Ensure player-installed or bundled font is available in games/th08.
             FontStore.installInto("th08", filesDir)
             BundledFont.installIntoGames(assets, filesDir)
         }
-        val fontFile = File(dataDir, Th08ImportRules.FONT_FILE).takeIf { it.isFile && it.length() > 0L }
-        Th08LaunchConfig.write(saveDir, fontFile = fontFile)
     }
 
     private fun handedness(): TouchBoard.Handedness {
@@ -142,11 +121,13 @@ class Th08GameActivity : NativeActivity() {
         }
         runCatching {
             popup.showAtLocation(decor, Gravity.NO_GRAVITY, 0, 0)
+            touchBoard = board
             touchBoardPopup = popup
         }
     }
 
     private fun dismissTouchBoard() {
+        touchBoard = null
         val popup = touchBoardPopup ?: return
         touchBoardPopup = null
         runCatching {

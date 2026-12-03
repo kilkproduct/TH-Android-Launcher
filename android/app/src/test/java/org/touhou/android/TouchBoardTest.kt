@@ -139,6 +139,10 @@ class TouchBoardTest {
             assertTrue("${control.name} has no label", control.label.isNotBlank())
             assertTrue("${control.name} presses no key", TouchBoard.keysFor(control).isNotEmpty())
         }
+        assertEquals("Shoot", TouchBoard.control("SHOOT").label)
+        assertEquals("Focus", TouchBoard.control("FOCUS").label)
+        assertEquals("Bomb", TouchBoard.control("BOMB").label)
+        assertEquals("Auto", TouchBoard.control("AUTO").label)
     }
 
     @Test

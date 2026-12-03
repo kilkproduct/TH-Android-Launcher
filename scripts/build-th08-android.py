@@ -89,7 +89,9 @@ def replace_exact(path: Path, old: str, new: str, label: str) -> None:
 def patch_staged_workspace(stage: Path) -> None:
     """Apply minimal org.touhou.android integration patches to the staged tree."""
     # 1. Isolate TH08 private storage to filesDir/games/th08 and filesDir/saves/th08,
-    #    with no external storage fallback and no APK-bundled game-data path.
+    #    remove th08-rs's launch.cfg handoff script, disable th08-rs's reference touch
+    #    overlay and unfocused port menu, and auto-load games/th08/msgothic.ttc
+    #    identically to TH06 and TH07.
     lib_rs = stage / "src" / "lib.rs"
     old_lib_block = """    let data = app.internal_data_path();
     crashlog::set_dir(data.as_deref());
@@ -145,31 +147,73 @@ def patch_staged_workspace(stage: Path) -> None:
         soundfonts: Vec::new(),
     };
     let mut s = settings::Settings::game_environment(dirs);
-    launch_once(&mut s);
+    s.touch.mode = crate::platform::touch::TouchMode::Off;
+    s.pause_unfocused = false;
+    if let Some(ref dir) = imported {
+        let font = dir.join("msgothic.ttc");
+        if font.is_file() {
+            s.font = Some(font.to_string_lossy().into_owned());
+        }
+    }
     let game = imported;"""
 
     replace_exact(lib_rs, old_lib_block, new_lib_block, "android_main private storage layout")
 
-    # 2. Bind OnBackInvokedCallback JNI bridge to org.touhou.android.Th08BackBridge
+    old_launch_once = """// The Compose launcher's settings for this start only (developer rows): `key = value` lines in
+// `<internal>/launch.cfg`, applied over port.cfg and env, then deleted.
+#[cfg(target_os = "android")]
+fn launch_once(s: &mut settings::Settings) {
+    let Some(path) = s.dirs.config.as_ref().map(|d| d.join("launch.cfg")) else {
+        return;
+    };
+    let Ok(text) = std::fs::read_to_string(&path) else {
+        return;
+    };
+    let _ = std::fs::remove_file(&path);
+    for l in text
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+    {
+        if let Some((k, v)) = l.split_once('=')
+            && let Err(e) = s.set_from(settings::Origin::Cli, k.trim(), v.trim())
+        {
+            log::error!("launch.cfg: {l:?}: {e}");
+        }
+    }
+}"""
+    replace_exact(lib_rs, old_launch_once, "", "remove th08-rs launch_once script")
+
+    # 2. Remove th08-rs's Android BackBridge JNI script (TH06/TH07 have no custom BackBridge).
     back_rs = stage / "src" / "platform" / "back.rs"
-    replace_exact(
-        back_rs,
-        'jni_str!("org.th08.port.BackBridge")',
-        'jni_str!("org.touhou.android.Th08BackBridge")',
-        "Th08BackBridge class binding",
-    )
+    old_back_rs = back_rs.read_text(encoding="utf-8")
+    new_back_rs = """//! Android BackBridge removed: org.touhou.android uses only standard Activity lifecycle.
 
-    # 3. Bind Android gesture exclusion helper to org.touhou.android.Th08GestureExclusion
+#[cfg(target_os = "android")]
+pub fn bind(_window: &std::sync::Arc<winit::window::Window>) {}
+
+pub fn callback_active() -> bool {
+    false
+}
+
+pub fn take() -> u32 {
+    0
+}
+"""
+    if "org.th08.port.BackBridge" in old_back_rs or old_back_rs != new_back_rs:
+        back_rs.write_text(new_back_rs, encoding="utf-8")
+
+    # 3. Remove th08-rs's Android GestureExclusion JNI script (existed only for th08-rs touch UI).
     gestures_rs = stage / "src" / "platform" / "gestures.rs"
-    replace_exact(
-        gestures_rs,
-        'jni_str!("org.th08.port.GestureExclusion")',
-        'jni_str!("org.touhou.android.Th08GestureExclusion")',
-        "Th08GestureExclusion class binding",
-    )
+    old_gestures_rs = gestures_rs.read_text(encoding="utf-8")
+    new_gestures_rs = """//! Android GestureExclusion removed: org.touhou.android uses the shared TouchBoardView.
 
-    # 4. Namespace the optional JNI import entrypoint under org.touhou.android.Th08Native
-    #    and export the shared TouchBoardView JNI bridge (org.touhou.android.Th08BoardNative).
+pub fn set_exclusion(_: &[[i32; 4]]) {}
+"""
+    if "org.th08.port.GestureExclusion" in old_gestures_rs or old_gestures_rs != new_gestures_rs:
+        gestures_rs.write_text(new_gestures_rs, encoding="utf-8")
+
+    # 4. Replace th08-rs's GameImport JNI script with ONLY our shared TouchBoardView JNI bridge.
     gameimport_rs = stage / "src" / "gameimport.rs"
     old_gameimport = """#[unsafe(no_mangle)]
 pub extern "system" fn Java_org_th08_port_GameImport_call<'c>(
@@ -185,19 +229,6 @@ pub extern "system" fn Java_org_th08_port_GameImport_call<'c>(
 }"""
 
     new_gameimport = """#[unsafe(no_mangle)]
-pub extern "system" fn Java_org_touhou_android_Th08Native_importCall<'c>(
-    mut env: jni::EnvUnowned<'c>,
-    _class: jni::objects::JClass<'c>,
-    req: jni::objects::JString<'c>,
-) -> jni::objects::JString<'c> {
-    env.with_env(|env| -> jni::errors::Result<jni::objects::JString<'c>> {
-        let r = req.try_to_string(env)?;
-        jni::objects::JString::from_str(env, th08_repack::import::bridge::handle(&r))
-    })
-    .resolve::<jni::errors::ThrowRuntimeExAndDefault>()
-}
-
-#[unsafe(no_mangle)]
 pub extern "system" fn Java_org_touhou_android_Th08BoardNative_setKey<'c>(
     _env: jni::EnvUnowned<'c>,
     _class: jni::objects::JClass<'c>,
@@ -224,7 +255,7 @@ pub extern "system" fn Java_org_touhou_android_Th08BoardNative_clearInput<'c>(
 ) {
     th08_core::input::board_clear();
 }"""
-    replace_exact(gameimport_rs, old_gameimport, new_gameimport, "Th08Native & Th08BoardNative JNI bindings")
+    replace_exact(gameimport_rs, old_gameimport, new_gameimport, "Th08BoardNative JNI bindings")
 
     # 5. Add atomic shared-TouchBoard key/stick/pulse bridge in th08-core::input.
     input_rs = stage / "crates" / "th08-core" / "src" / "input.rs"
@@ -465,9 +496,56 @@ mod board_tests {
 }"""
     replace_exact(platform_rs, old_mux, new_mux, "InputMux shared TouchBoard merge")
 
-    # 8. On Android background resume mid-stage, open TH08's native in-game pause menu
-    #    instead of th08-rs's reference PortMenu overlay.
+    # 8. Remove all th08-rs UI overlays (TouchOverlay, TransportOverlay) and PortMenu on Android
+    #    so only TH08's own game menus and our pre-existing shared TouchBoardView exist.
     app_rs = stage / "src" / "app.rs"
+    old_overlays = """                // Touch overlay: drawn by the renderer after the blit.
+                if r.settings.touch.active() {
+                    gfx(&mut r.ctx).overlay =
+                        Some(Box::new(crate::platform::overlay::TouchOverlay::new(
+                            crate::i18n::resolve(r.settings.language),
+                        )));
+                }
+                gfx(&mut r.ctx).hud =
+                    Some(Box::new(crate::platform::overlay::TransportOverlay::new(
+                        crate::i18n::resolve(r.settings.language),
+                    )));"""
+    new_overlays = """                // th08-rs overlays (TouchOverlay, TransportOverlay) disabled on Android.
+                #[cfg(not(target_os = "android"))]
+                {
+                    if r.settings.touch.active() {
+                        gfx(&mut r.ctx).overlay =
+                            Some(Box::new(crate::platform::overlay::TouchOverlay::new(
+                                crate::i18n::resolve(r.settings.language),
+                            )));
+                    }
+                    gfx(&mut r.ctx).hud =
+                        Some(Box::new(crate::platform::overlay::TransportOverlay::new(
+                            crate::i18n::resolve(r.settings.language),
+                        )));
+                }"""
+    replace_exact(app_rs, old_overlays, new_overlays, "disable th08-rs overlays on Android")
+
+    old_port_menu = """    fn open_port_menu(&mut self) {
+        let Shell::Running(mut r) = std::mem::replace(&mut self.shell, Shell::Loading) else {
+            return;
+        };"""
+    new_port_menu = """    fn open_port_menu(&mut self) {
+        #[cfg(target_os = "android")]
+        {
+            if let Shell::Running(r) = &self.shell
+                && in_stage(r)
+            {
+                th08_core::input::board_pulse(th08_core::input::PAUSE);
+            }
+            return;
+        }
+        #[allow(unreachable_code)]
+        let Shell::Running(mut r) = std::mem::replace(&mut self.shell, Shell::Loading) else {
+            return;
+        };"""
+    replace_exact(app_rs, old_port_menu, new_port_menu, "disable th08-rs PortMenu on Android")
+
     old_reattach = """        if let Shell::Running(r) = &mut self.shell {
             r.held_dirty = true;
             if in_stage(r) {

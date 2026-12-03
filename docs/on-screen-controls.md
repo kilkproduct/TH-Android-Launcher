@@ -1,20 +1,20 @@
 # On-screen controls
 
-Both games are keyboard games. On a phone neither can be played without a board of
-some kind, and TH06 could not get past its title screen at all until one existed. This
-is how the board works, for both engines.
+All three titles (TH06, TH07, and TH08) are keyboard games. On a phone none can be played
+without a board of some kind, and TH06 could not get past its title screen at all until one
+existed. This is how the shared board works across TH06, TH07, and TH08.
 
 ## The layout
 
-Five circle buttons and a stick that is the whole rest of the screen.
+Five buttons and a stick that is the whole rest of the screen.
 
 | Button | Label | Purpose |
 | --- | --- | --- |
-| Shoot | S | Fires. Held for a whole stage, so it is the largest. |
-| Bomb | B | Bombs. |
-| Focus | F | Slows the player and shows the hitbox. |
-| Auto | A | A latch: one tap holds Shoot down until the next tap. |
-| Pause | (corner) | Escape, which opens and closes the game menu. |
+| Shoot | Shoot | Fires. Held for a whole stage, so it is the largest. |
+| Bomb | Bomb | Bombs. |
+| Focus | Focus | Slows the player and shows the hitbox. |
+| Auto | Auto | A latch: one tap holds Shoot down until the next tap. |
+| Pause | II (corner) | Escape, which opens and closes the game menu. |
 
 The cluster takes the bottom corner and the stick is everything else. That is deliberate:
 a stick you have to find is a stick that gets you killed, so the whole screen steers and

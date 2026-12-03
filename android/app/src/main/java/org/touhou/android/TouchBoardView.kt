@@ -164,8 +164,16 @@ internal abstract class TouchBoardView(
             }
             canvas.drawCircle(cx, cy, radius, paint)
             canvas.drawCircle(cx, cy, radius, stroke)
-            label.textSize = (radius * 0.9f).coerceIn(18f, 64f)
-            canvas.drawText(control.label, cx, cy + label.textSize * 0.36f, label)
+            val baseSize = (radius * 0.55f).coerceIn(14f, 44f)
+            label.textSize = baseSize
+            val maxTextWidth = radius * 1.65f
+            val measured = label.measureText(control.label)
+            if (measured > maxTextWidth && measured > 0f) {
+                label.textSize = (baseSize * (maxTextWidth / measured)).coerceAtLeast(10f)
+            }
+            val fm = label.fontMetrics
+            val baseline = cy - (fm.ascent + fm.descent) / 2f
+            canvas.drawText(control.label, cx, baseline, label)
         }
     }
 

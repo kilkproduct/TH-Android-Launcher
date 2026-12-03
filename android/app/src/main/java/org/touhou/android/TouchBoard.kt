@@ -103,21 +103,21 @@ internal object TouchBoard {
         // The right thumb's four. Focus and bomb sit on the outer edge, where a thumb
         // rests; shoot is the widest and closest to the middle, because it is held for
         // the whole game. AUTO repeats shoot and nothing else -- see wantedKeys.
-        Control("FOCUS", "F", listOf(SdlKey.KEYCODE_SHIFT_LEFT), column = 0, row = 0),
+        Control("FOCUS", "Focus", listOf(SdlKey.KEYCODE_SHIFT_LEFT), column = 0, row = 0),
         // Z is shoot and S is TH_BUTTON_S, which only the title screen and an
         // unreachable cheat code read, so both are safe to hold. X is NOT here: it is
         // TH_BUTTON_BOMB, and Player.cpp bombs on the rising edge of that, so a first
-        // tap of S would have spent a bomb. Confirming menus is a patch to the engine
+        // tap of Shoot would have spent a bomb. Confirming menus is a patch to the engine
         // instead, where SHOOT alone confirms.
-        Control("SHOOT", "S", listOf(SdlKey.KEYCODE_Z, SdlKey.KEYCODE_S),
+        Control("SHOOT", "Shoot", listOf(SdlKey.KEYCODE_Z, SdlKey.KEYCODE_S),
             column = 1, row = 0, columnSpan = 2),
         // X only. This also pressed the Android gamepad button B, which looks right
         // and does nothing: both SDL2's and SDL3's Android key tables map
         // AKEYCODE_BUTTON_B to SDL_SCANCODE_UNKNOWN, so the key never reached the
         // engine. X is TH_BUTTON_BOMB by itself.
-        Control("BOMB", "B", listOf(SdlKey.KEYCODE_X),
+        Control("BOMB", "Bomb", listOf(SdlKey.KEYCODE_X),
             column = 0, row = 1, columnSpan = 2),
-        Control("AUTO", "A", listOf(SdlKey.KEYCODE_Z, SdlKey.KEYCODE_S),
+        Control("AUTO", "Auto", listOf(SdlKey.KEYCODE_Z, SdlKey.KEYCODE_S),
             column = 2, row = 1),
         // Sits in the top corner, out of both thumbs' way.
         Control("PAUSE", "II", listOf(SdlKey.KEYCODE_ESCAPE),
