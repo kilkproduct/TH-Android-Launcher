@@ -126,6 +126,10 @@ internal object TouchBoard {
 
     internal fun control(name: String): Control = controls.first { it.name == name }
 
+    /** Controls shown and hit-tested on a board (TH09 omits AUTO so charges cannot be bypassed). */
+    internal fun activeControls(includeAutoShoot: Boolean = true): List<Control> =
+        if (includeAutoShoot) controls else controls.filter { it.name != "AUTO" }
+
     /** The key presses one control makes. */
     internal fun keysFor(control: Control): List<SdlKey> = control.keys
 
@@ -323,8 +327,15 @@ internal object TouchBoard {
     }
 
     /** The button under the point, if any. */
-    internal fun buttonAt(x: Float, y: Float, width: Float, height: Float, handedness: Handedness): Control? =
-        controls.firstOrNull { hitTest(it, x, y, width, height, handedness) }
+    internal fun buttonAt(
+        x: Float,
+        y: Float,
+        width: Float,
+        height: Float,
+        handedness: Handedness,
+        includeAutoShoot: Boolean = true,
+    ): Control? =
+        activeControls(includeAutoShoot).firstOrNull { hitTest(it, x, y, width, height, handedness) }
 
     /**
      * True when a touch at this point should steer the player.
@@ -341,9 +352,10 @@ internal object TouchBoard {
         handedness: Handedness,
         held: Set<Control>,
         alreadySteering: Boolean = false,
+        includeAutoShoot: Boolean = true,
     ): Boolean {
         if (alreadySteering) return true
-        if (buttonAt(x, y, width, height, handedness) != null) return false
+        if (buttonAt(x, y, width, height, handedness, includeAutoShoot) != null) return false
         return !inDeadZone(x, y, width, height, handedness)
     }
 
@@ -547,10 +559,11 @@ internal object TouchBoard {
             height: Float,
             handedness: Handedness,
             suppressedPointerId: Int? = null,
+            includeAutoShoot: Boolean = true,
         ): List<SdlKey> {
             if (pointerId == suppressedPointerId) return emptyList()
             if (activePointerId == null) {
-                if (buttonAt(x, y, width, height, handedness) != null) return emptyList()
+                if (buttonAt(x, y, width, height, handedness, includeAutoShoot) != null) return emptyList()
                 activePointerId = pointerId
                 anchorY = y
                 return emptyList()
@@ -708,12 +721,17 @@ internal object TouchBoard {
             width: Float,
             height: Float,
             handedness: Handedness,
+            includeAutoShoot: Boolean = true,
         ): List<Control> {
             // Only a finger that finds the joystick empty (and wasn't suppressed when
             // pause opened) can claim it.
             if (stick == null &&
                 pointerId != suppressedPointerId &&
-                steersAt(x, y, width, height, handedness, byPointer[pointerId].orEmpty().toSet())
+                steersAt(
+                    x, y, width, height, handedness,
+                    byPointer[pointerId].orEmpty().toSet(),
+                    includeAutoShoot = includeAutoShoot,
+                )
             ) {
                 stick = Stick(pointerId, x, y)
             } else if (stick?.pointerId == pointerId) {
@@ -729,7 +747,7 @@ internal object TouchBoard {
             val hits = if (stick?.pointerId == pointerId) {
                 emptyList()
             } else {
-                controls.filter { hitTest(it, x, y, width, height, handedness) }
+                activeControls(includeAutoShoot).filter { hitTest(it, x, y, width, height, handedness) }
             }
             if (hits.isEmpty()) {
                 byPointer.remove(pointerId)
@@ -751,8 +769,9 @@ internal object TouchBoard {
             width: Float,
             height: Float,
             handedness: Handedness,
+            includeAutoShoot: Boolean = true,
         ): List<Control> {
-            val hits = controls.filter { hitTest(it, x, y, width, height, handedness) }
+            val hits = activeControls(includeAutoShoot).filter { hitTest(it, x, y, width, height, handedness) }
             if (hits.isEmpty()) {
                 byPointer.remove(pointerId)
             } else {

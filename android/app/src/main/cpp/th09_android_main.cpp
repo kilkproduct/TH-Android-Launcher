@@ -135,13 +135,11 @@ jmethodID g_on_net_hash = nullptr;
 std::atomic<bool> g_audio_focused{true};
 std::atomic<bool> g_in_pause_menu{false};
 std::atomic<bool> g_in_gameplay{false};
-std::atomic<bool> g_auto_shoot{false};
 std::atomic<bool> g_netplay_pause_loop{false};
 
 // Non-repeat key-downs observed since the last simulation tick so rapid taps
 // that both press and release between frames are never silently dropped.
 bool g_latched_scancodes[SDL_SCANCODE_COUNT]{};
-u32 g_auto_fire_frame = 0;
 
 struct PendingNetBegin {
     bool pending = false;
@@ -986,17 +984,6 @@ void sample_inputs(AndroidApplication& app, u16 out[3]) {
 
     const bool gameplay = is_active_gameplay(app);
 
-    // Authentic TH09 auto-shoot: in TH09 holding Z for >=10 frames stops firing
-    // and enters spell-charge mode, so latched AUTO must pulse Z every 6 frames
-    // (3 frames pressed, 3 frames released, matching upstream Application.cpp).
-    // Holding manual SHOOT (keys[90] already true) seamlessly overrides AUTO so
-    // the player can still charge Lv1-Lv4 attacks while AUTO is latched on.
-    if (gameplay && g_auto_shoot.load(std::memory_order_relaxed) && !keys[90]) {
-        keys[90] = ((g_auto_fire_frame++ % 6) < 3);
-    } else {
-        g_auto_fire_frame = 0;
-    }
-
     // Apply smooth 360-degree continuous analog vector from TouchBoardView during gameplay.
     float stick[2] = {0.f, 0.f};
     if (gameplay && android_move_vector_get(stick)) {
@@ -1108,8 +1095,6 @@ int main(int, char**) {
     android_move_vector_clear();
     g_in_pause_menu.store(false, std::memory_order_relaxed);
     g_in_gameplay.store(false, std::memory_order_relaxed);
-    g_auto_shoot.store(false, std::memory_order_relaxed);
-    g_auto_fire_frame = 0;
     std::memset(g_latched_scancodes, 0, sizeof(g_latched_scancodes));
 
     SDL_InitSubSystem(SDL_INIT_JOYSTICK);
@@ -1302,7 +1287,6 @@ int main(int, char**) {
 
     g_in_pause_menu.store(false, std::memory_order_relaxed);
     g_in_gameplay.store(false, std::memory_order_relaxed);
-    g_auto_shoot.store(false, std::memory_order_relaxed);
     g_network.end();
     close_controllers();
     app.reset();
@@ -1368,11 +1352,6 @@ Java_org_touhou_android_Th09GameActivity_nativeIsInPauseMenu(JNIEnv*, jclass) {
 extern "C" JNIEXPORT jboolean JNICALL
 Java_org_touhou_android_Th09GameActivity_nativeIsInGameplay(JNIEnv*, jclass) {
     return g_in_gameplay.load(std::memory_order_relaxed) ? JNI_TRUE : JNI_FALSE;
-}
-
-extern "C" JNIEXPORT void JNICALL
-Java_org_touhou_android_Th09GameActivity_nativeSetAutoShoot(JNIEnv*, jclass, jboolean enabled) {
-    g_auto_shoot.store(enabled == JNI_TRUE, std::memory_order_relaxed);
 }
 
 extern "C" JNIEXPORT void JNICALL

@@ -980,4 +980,27 @@ class TouchBoardTest {
         assertEquals(setOf(TouchBoard.control("SHOOT")), presses.held())
     }
 
+    @Test
+    fun `disabling auto shoot removes AUTO from active controls and ignores its cell`() {
+        val w = 2400f
+        val h = 1080f
+        val active = TouchBoard.activeControls(includeAutoShoot = false)
+        assertEquals(setOf("FOCUS", "SHOOT", "BOMB", "PAUSE"), active.map { it.name }.toSet())
+
+        val (ax, ay) = centre(TouchBoard.control("AUTO"), w, h, TouchBoard.Handedness.LEFT)
+        assertNull(TouchBoard.buttonAt(ax, ay, w, h, TouchBoard.Handedness.LEFT, includeAutoShoot = false))
+
+        val presses = TouchBoard.Presses()
+        val hits = presses.move(1, ax, ay, w, h, TouchBoard.Handedness.LEFT, includeAutoShoot = false)
+        assertTrue(hits.isEmpty())
+        assertTrue(presses.held().isEmpty())
+
+        val pauseHits = presses.moveButtonsOnly(2, ax, ay, w, h, TouchBoard.Handedness.LEFT, includeAutoShoot = false)
+        assertTrue(pauseHits.isEmpty())
+
+        val (sx, sy) = centre(TouchBoard.control("SHOOT"), w, h, TouchBoard.Handedness.LEFT)
+        val shootHits = presses.move(3, sx, sy, w, h, TouchBoard.Handedness.LEFT, includeAutoShoot = false)
+        assertEquals(listOf(TouchBoard.control("SHOOT")), shootHits)
+    }
+
 }

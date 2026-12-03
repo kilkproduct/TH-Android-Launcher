@@ -27,17 +27,8 @@ internal class Th09TouchBoard(
     override fun isInPauseMenu(): Boolean =
         runCatching { Th09GameActivity.isInPauseMenu() }.getOrDefault(false)
 
-    override fun handlesAutoShootNatively(): Boolean = true
-
-    override fun onAutoShootChanged(engaged: Boolean) {
-        runCatching { Th09GameActivity.setNativeAutoShoot(engaged) }
-    }
+    override fun hasAutoShootButton(): Boolean = false
 
     override fun suppressStickDirectionKeys(): Boolean =
         runCatching { Th09GameActivity.isInGameplay() }.getOrDefault(false)
-
-    override fun onDetachedFromWindow() {
-        runCatching { Th09GameActivity.setNativeAutoShoot(false) }
-        super.onDetachedFromWindow()
-    }
 }

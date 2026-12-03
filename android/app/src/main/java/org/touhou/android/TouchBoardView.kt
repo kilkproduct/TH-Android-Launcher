@@ -69,14 +69,10 @@ internal abstract class TouchBoardView(
     protected open fun isInPauseMenu(): Boolean = false
 
     /**
-     * True when the engine implements auto-shoot itself (for example TH09, where holding
-     * `Z` charges a spell instead of firing, so auto-shoot must pulse `Z` in native code
-     * rather than holding `KEYCODE_Z` continuously).
+     * Whether this game shows the latched AUTO shoot button. TH09 disables it because
+     * auto-firing bypasses TH09's hold-to-charge mechanic.
      */
-    protected open fun handlesAutoShootNatively(): Boolean = false
-
-    /** Notifies subclasses when the on-screen AUTO latch toggles on or off. */
-    protected open fun onAutoShootChanged(engaged: Boolean) {}
+    protected open fun hasAutoShootButton(): Boolean = true
 
     /**
      * True while the engine consumes the continuous 360-degree stick vector exclusively
@@ -163,7 +159,7 @@ internal abstract class TouchBoardView(
         val held = presses.held()
 
         val round = RectF()
-        for (control in TouchBoard.controls) {
+        for (control in TouchBoard.activeControls(hasAutoShootButton())) {
             val r = TouchBoard.rect(control, boardWidth, boardHeight, handedness)
             if (control.isCornerButton) {
                 // Square with rounded corners: it is a system key, not a game button,
@@ -265,9 +261,10 @@ internal abstract class TouchBoardView(
         val y = event.getY(index)
         val boardWidth = width.toFloat()
         val boardHeight = height.toFloat()
-        if (TouchBoard.hitTest(TouchBoard.control("AUTO"), x, y, boardWidth, boardHeight, handedness)) {
+        if (hasAutoShootButton() &&
+            TouchBoard.hitTest(TouchBoard.control("AUTO"), x, y, boardWidth, boardHeight, handedness)
+        ) {
             autoShoot.toggle()
-            onAutoShootChanged(autoShoot.engaged)
         }
         if (TouchBoard.hitTest(TouchBoard.control("FOCUS"), x, y, boardWidth, boardHeight, handedness)) {
             focusLatch.toggle()
@@ -285,12 +282,13 @@ internal abstract class TouchBoardView(
         if (event.pointerCount == 0) return
         val nowMs = SystemClock.uptimeMillis()
         val inPauseMenu = syncPauseMenuTransition()
+        val includeAutoShoot = hasAutoShootButton()
         for (i in 0 until event.pointerCount) {
             val id = event.getPointerId(i)
             val x = event.getX(i)
             val y = event.getY(i)
             if (inPauseMenu) {
-                presses.moveButtonsOnly(id, x, y, boardWidth, boardHeight, handedness)
+                presses.moveButtonsOnly(id, x, y, boardWidth, boardHeight, handedness, includeAutoShoot)
                 val steps = menuScroller.onMove(
                     pointerId = id,
                     x = x,
@@ -299,12 +297,13 @@ internal abstract class TouchBoardView(
                     height = boardHeight,
                     handedness = handedness,
                     suppressedPointerId = presses.suppressedPointer(),
+                    includeAutoShoot = includeAutoShoot,
                 )
                 for (step in steps) {
                     pulseQueue.enqueue(step, nowMs)
                 }
             } else {
-                presses.move(id, x, y, boardWidth, boardHeight, handedness)
+                presses.move(id, x, y, boardWidth, boardHeight, handedness, includeAutoShoot)
                 presses.direction(id, x, y, boardWidth)
             }
         }
@@ -386,10 +385,8 @@ internal abstract class TouchBoardView(
 
         // Suspend latched auto-shoot while the pause menu is open so KEYCODE_Z is free to
         // deliver a crisp rising edge when the player taps Shoot to confirm an option;
-        // auto-shoot resumes automatically as soon as gameplay continues. Engines that
-        // pulse auto-shoot natively (TH09) receive the toggle via [onAutoShootChanged]
-        // instead of holding KEYCODE_Z down here.
-        val effectiveAutoShoot = autoShoot.engaged && !inPauseMenu && !handlesAutoShootNatively()
+        // auto-shoot resumes automatically as soon as gameplay continues.
+        val effectiveAutoShoot = hasAutoShootButton() && autoShoot.engaged && !inPauseMenu
 
         val wanted = LinkedHashSet(TouchBoard.wantedKeys(held, effectiveAutoShoot, focusLatch.engaged))
         wanted.addAll(minHold.activeKeys(nowMs))
