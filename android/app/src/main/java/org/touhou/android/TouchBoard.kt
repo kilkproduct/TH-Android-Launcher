@@ -274,26 +274,14 @@ internal object TouchBoard {
     /**
      * How far a thumb has to travel to reach full speed, as a fraction of the height.
      *
-     * Tight enough (~27 dp on a 1080p landscape phone) that normal dodging reaches full
-     * speed immediately without dragging halfway across the screen.
+     * Tight enough (~22 dp on a 1080p landscape phone) that normal dodging reaches full
+     * speed quickly and reversing via continuous [reanchor] feels immediate, while still
+     * preserving smooth proportional speed and unrestricted 360-degree micro-dodging.
      */
-    internal const val FULL_THROW_FRACTION = 0.075f
+    internal const val FULL_THROW_FRACTION = 0.06f
 
     /** Below this much travel the stick is treated as centred, in dp. */
-    internal const val CENTRE_DEAD_ZONE_DP = 4f
-
-    /**
-     * Cumulative thumb movement (in dp) in a new direction before the stick origin snaps
-     * behind the thumb for an instant turn or reversal, filtering tiny touch jitter while
-     * still firing across high-refresh (120/240 Hz) touch events.
-     */
-    internal const val INSTANT_TURN_DP = 4f
-
-    /**
-     * Cosine threshold for [instantTurn]: any movement deviating by more than ~60°
-     * from the current heading (including 90° turns and 180° reversals) snaps immediately.
-     */
-    private const val INSTANT_TURN_DOT = 0.5f
+    internal const val CENTRE_DEAD_ZONE_DP = 2.5f
 
     /**
      * How far past full throw the thumb must be before the stick follows, as a fraction.
@@ -435,56 +423,12 @@ internal object TouchBoard {
     internal fun directionKeys(originX: Float, originY: Float, x: Float, y: Float, screenWidth: Float): List<SdlKey> =
         directionOf(originX, originY, x, y, screenWidth).keys
 
-    /**
-     * The finger steering, the point its vector is measured from, and the reversal peak
-     * ([anchorX], [anchorY]) used to detect instant direction changes across high-refresh
-     * touch sampling without losing gentle curves or resting jitter.
-     */
+    /** The finger steering and the floating centre its 360-degree vector is measured from. */
     internal class Stick(
         val pointerId: Int,
         val originX: Float,
         val originY: Float,
-        val anchorX: Float = originX,
-        val anchorY: Float = originY,
     )
-
-    /**
-     * Snaps the stick origin directly behind the thumb when the player turns sharply or
-     * reverses direction, so direction changes happen immediately instead of requiring
-     * the thumb to backtrack across the old origin.
-     *
-     * Returns `[newOriginX, newOriginY]` when a turn/reversal fired, or `null` otherwise.
-     */
-    internal fun instantTurn(
-        originX: Float,
-        originY: Float,
-        anchorX: Float,
-        anchorY: Float,
-        x: Float,
-        y: Float,
-        height: Float,
-    ): FloatArray? {
-        val centre = minOf(height * CENTRE_DEAD_ZONE_DP / 360f, height * FULL_THROW_FRACTION * 0.5f)
-        val curDx = anchorX - originX
-        val curDy = anchorY - originY
-        val curDist = kotlin.math.sqrt(curDx * curDx + curDy * curDy)
-        if (curDist <= centre) return null
-
-        val turnDx = x - anchorX
-        val turnDy = y - anchorY
-        val turnDist = kotlin.math.sqrt(turnDx * turnDx + turnDy * turnDy)
-        val turnThreshold = minOf(height * INSTANT_TURN_DP / 360f, height * FULL_THROW_FRACTION * 0.5f)
-        if (turnDist < turnThreshold) return null
-
-        val dot = (curDx / curDist) * (turnDx / turnDist) + (curDy / curDist) * (turnDy / turnDist)
-        if (dot >= INSTANT_TURN_DOT) return null
-
-        val fullThrow = fullThrowOf(height)
-        return floatArrayOf(
-            x - (turnDx / turnDist) * fullThrow,
-            y - (turnDy / turnDist) * fullThrow,
-        )
-    }
 
     /**
      * Where the stick should be measured from, given where the thumb is now.
@@ -774,53 +718,9 @@ internal object TouchBoard {
                 stick = Stick(pointerId, x, y)
             } else if (stick?.pointerId == pointerId) {
                 val current = stick!!
-                val turned = instantTurn(
-                    current.originX,
-                    current.originY,
-                    current.anchorX,
-                    current.anchorY,
-                    x,
-                    y,
-                    height
-                )
-                if (turned != null) {
-                    // Instant turn or reversal: snap origin behind the new heading immediately.
-                    stick = Stick(pointerId, turned[0], turned[1], x, y)
-                } else {
-                    // Advance the reversal peak when extending or curving smoothly along the
-                    // current heading, and keep re-anchoring past full throw.
-                    val centre = minOf(height * CENTRE_DEAD_ZONE_DP / 360f, height * FULL_THROW_FRACTION * 0.5f)
-                    val curDx = current.anchorX - current.originX
-                    val curDy = current.anchorY - current.originY
-                    val curDist = kotlin.math.sqrt(curDx * curDx + curDy * curDy)
-                    val newDx = x - current.originX
-                    val newDy = y - current.originY
-                    val newDist = kotlin.math.sqrt(newDx * newDx + newDy * newDy)
-                    val stepDx = x - current.anchorX
-                    val stepDy = y - current.anchorY
-                    val stepDist = kotlin.math.sqrt(stepDx * stepDx + stepDy * stepDy)
-                    val turnThreshold = minOf(height * INSTANT_TURN_DP / 360f, height * FULL_THROW_FRACTION * 0.5f)
-
-                    val advanceAnchor = when {
-                        curDist <= centre -> newDist > centre
-                        stepDist >= turnThreshold -> {
-                            val dot = (curDx / curDist) * (stepDx / stepDist) +
-                                (curDy / curDist) * (stepDy / stepDist)
-                            dot >= INSTANT_TURN_DOT
-                        }
-                        else -> newDist > curDist
-                    }
-                    val nextAnchorX = if (advanceAnchor) x else current.anchorX
-                    val nextAnchorY = if (advanceAnchor) y else current.anchorY
-
-                    val moved = reanchor(current.originX, current.originY, x, y, height)
-                    stick = if (moved != null) {
-                        Stick(pointerId, moved[0], moved[1], x, y)
-                    } else if (advanceAnchor) {
-                        Stick(pointerId, current.originX, current.originY, nextAnchorX, nextAnchorY)
-                    } else {
-                        current
-                    }
+                val moved = reanchor(current.originX, current.originY, x, y, height)
+                if (moved != null) {
+                    stick = Stick(pointerId, moved[0], moved[1])
                 }
             }
 

@@ -795,41 +795,41 @@ class TouchBoardTest {
     }
 
     @Test
-    fun `reversing or turning sharply changes direction instantly without backtracking`() {
+    fun `analog stick supports unrestricted 360 degree continuous steering without angle snapping`() {
         val w = 2400f
         val h = 1080f
+        val full = TouchBoard.fullThrowOf(h)
         val presses = TouchBoard.Presses()
         val hand = TouchBoard.Handedness.LEFT
 
-        // Claim the stick in open space and drag right to full throw.
-        presses.move(1, 1400f, 540f, w, h, hand)
-        presses.move(1, 1520f, 540f, w, h, hand)
-        val movingRight = presses.steering()!!
-        val rightVec = TouchBoard.vectorOf(movingRight.originX, movingRight.originY, 1520f, 540f, h)
-        assertEquals("moving right at full speed", 1.0f, rightVec[0], 0.01f)
+        // Claim the stick in open space and sweep around arbitrary non-cardinal angles
+        // at 50% speed — the origin must stay anchored and never snap to full-throw or 8-way.
+        val cx = 1400f
+        val cy = 540f
+        presses.move(1, cx, cy, w, h, hand)
 
-        // Reverse left in small high-refresh (120/240 Hz) steps totalling just 12px (~4 dp):
-        // must snap to full-speed LEFT immediately without crossing the old origin.
-        presses.move(1, 1516f, 540f, w, h, hand)
-        presses.move(1, 1512f, 540f, w, h, hand)
-        presses.move(1, 1508f, 540f, w, h, hand)
+        for (deg in listOf(15.0, 37.0, 73.0, 123.0, 168.0, 211.0, 262.0, 319.0)) {
+            val rad = Math.toRadians(deg)
+            val tx = cx + (kotlin.math.cos(rad) * full * 0.5).toFloat()
+            val ty = cy + (kotlin.math.sin(rad) * full * 0.5).toFloat()
+            presses.move(1, tx, ty, w, h, hand)
+            val stick = presses.steering()!!
+            val vec = TouchBoard.vectorOf(stick.originX, stick.originY, tx, ty, h)
+            assertEquals("angle $deg° preserves x", (kotlin.math.cos(rad) * 0.5).toFloat(), vec[0], 0.01f)
+            assertEquals("angle $deg° preserves y", (kotlin.math.sin(rad) * 0.5).toFloat(), vec[1], 0.01f)
+            assertEquals("angle $deg° preserves proportional magnitude", 0.5f, vec[2], 0.01f)
+        }
+
+        // Dragging past full throw re-anchors smoothly so reversing back across the tight
+        // circle smoothly reaches full speed in the opposite direction.
+        presses.move(1, cx + full * 2f, cy, w, h, hand)
+        val reanchored = presses.steering()!!
+        assertEquals("re-anchored one full throw behind thumb", cx + full, reanchored.originX, 0.5f)
+        presses.move(1, cx, cy, w, h, hand)
         val reversed = presses.steering()!!
-        val leftVec = TouchBoard.vectorOf(reversed.originX, reversed.originY, 1508f, 540f, h)
-        assertEquals("reversed left instantly at full speed", -1.0f, leftVec[0], 0.01f)
-        assertEquals("y stays zero on horizontal reversal", 0.0f, leftVec[1], 0.01f)
-
-        // Sharp 90-degree turn straight UP by 12px (~4 dp): must snap to full-speed UP immediately.
-        presses.move(1, 1508f, 528f, w, h, hand)
-        val turnedUp = presses.steering()!!
-        val upVec = TouchBoard.vectorOf(turnedUp.originX, turnedUp.originY, 1508f, 528f, h)
-        assertEquals("x stays zero on vertical turn", 0.0f, upVec[0], 0.01f)
-        assertEquals("turned up instantly at full speed", -1.0f, upVec[1], 0.01f)
-
-        // Tiny resting jitter (2px back down) must NOT reverse the stick.
-        presses.move(1, 1508f, 530f, w, h, hand)
-        val afterJitter = presses.steering()!!
-        val jitterVec = TouchBoard.vectorOf(afterJitter.originX, afterJitter.originY, 1508f, 530f, h)
-        assertTrue("2px resting wobble keeps moving up", jitterVec[1] < -0.9f)
+        val revVec = TouchBoard.vectorOf(reversed.originX, reversed.originY, cx, cy, h)
+        assertEquals("smoothly reached full speed in reverse", -1.0f, revVec[0], 0.01f)
+        assertEquals("vertical stays zero", 0.0f, revVec[1], 0.01f)
     }
 
     @Test
