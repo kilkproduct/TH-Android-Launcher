@@ -171,10 +171,10 @@ th09_patch_replace(TH09_RENDERER_CPP
  glClear(GL_COLOR_BUFFER_BIT);
  const i32 sw=i32(s.width?s.width:640),sh=i32(s.height?s.height:480);
  i32 dstW=dw,dstH=dh;
- if(i64(dw)*i64(sh)>i64(dh)*i64(sw)){
-  dstW=i32((i64(dh)*i64(sw))/i64(sh));
+ if(std::int64_t(dw)*std::int64_t(sh)>std::int64_t(dh)*std::int64_t(sw)){
+  dstW=i32((std::int64_t(dh)*std::int64_t(sw))/std::int64_t(sh));
  }else{
-  dstH=i32((i64(dw)*i64(sh))/i64(sw));
+  dstH=i32((std::int64_t(dw)*std::int64_t(sh))/std::int64_t(sw));
  }
  const i32 x0=(dw-dstW)/2,y0=(dh-dstH)/2;
  glBlitFramebuffer(0,0,sw,sh,x0,y0+dstH,x0+dstW,y0,GL_COLOR_BUFFER_BIT,GL_LINEAR);
