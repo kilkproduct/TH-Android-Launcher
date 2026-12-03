@@ -36,6 +36,10 @@ jobs:
           th08=android/app/src/main/rust/th08-upstream
           git submodule update --init --depth 1 "$th08"
           test "$(git -C "$th08" rev-parse HEAD)" = 7eb235211e71de8d48906908195bfd66ca75068d
+
+          th09=android/app/src/main/cpp/th09-upstream
+          git submodule update --init --depth 1 "$th09"
+          test "$(git -C "$th09" rev-parse HEAD)" = e1d44cf4a7eb13eecfacfed5120f112b058d8e7c
       - name: Install pinned Rust toolchain for TH08 Android ARM64 build
         run: |
           set -euo pipefail
@@ -110,7 +114,8 @@ jobs:
           - TH06: native portable engine (`GensokyoClub/th06`, SDL2/GLES) + PBG3 validation and ARM64 package build.
           - TH07: native engine (`some100/th07`, SDL3/GLES3) + PBG4 validation and ARM64 package build.
           - TH08: native Rust engine (`kauri-off/th08-rs`, wgpu/winit/AAudio) in isolated `:th08` process + PBGZ/T8PK/ZWAV validation, SAF individual file & folder import, and ARM64 package build; physical-device runtime verification with retail game data pending.
-          - TH09–TH20: discovery/research only; not yet integrated.
+          - TH09: native C++17 engine (`Ritosa2333/th09`, SDL3/GLES3/miniaudio) in isolated `:th09` process + PBGZ/ZWAV validation, SAF folder import, direct `thbgm.dat` streaming, shared 360° touch controls, and preserved `/netplay` lockstep WebSocket relay client; physical-device runtime verification with user-owned retail `th09.dat` pending.
+          - TH10–TH20: discovery/research only; not yet integrated.
 
           CI build and static APK checks verify compilation, ABI/16 KiB alignment, JNI exports, and zero bundled game assets; physical-device runtime playtesting with retail data must be verified separately.
           EOF

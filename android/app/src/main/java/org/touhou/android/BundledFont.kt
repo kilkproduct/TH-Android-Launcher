@@ -45,6 +45,9 @@ internal object BundledFont {
     /** The font path passed to TH08 via launch.cfg when no player font is present. */
     const val TH08_NAME = "msgothic.ttc"
 
+    /** The font name TH09 opens from its private game directory. */
+    const val TH09_NAME = "msgothic.ttc"
+
     /**
      * Copies the bundled font into every title that has game data but no font.
      *
@@ -53,7 +56,7 @@ internal object BundledFont {
      * they chose, and replacing it would overrule them.
      */
     fun installIntoGames(assets: AssetManager, filesDir: File): List<String> =
-        listOf("th06" to TH06_NAME, "th07" to TH07_NAME, "th08" to TH08_NAME)
+        listOf("th06" to TH06_NAME, "th07" to TH07_NAME, "th08" to TH08_NAME, "th09" to TH09_NAME)
             .filter { (gameId, name) -> installInto(gameId, name, assets, filesDir) }
             .map { (gameId, _) -> gameId }
 

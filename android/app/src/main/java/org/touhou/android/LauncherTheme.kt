@@ -121,6 +121,19 @@ internal object TitleCatalog {
             ctaContainerLight = Color(0xFF8C5B00),
             ctaContentLight = Color(0xFFFFFFFF),
         ),
+        TitleMeta(
+            id = "th09",
+            code = "TH09",
+            year = "2005",
+            subtitle = "Phantasmagoria of Flower View",
+            posterRes = R.drawable.th09_poster,
+            accentDark = Color(0xFF5CD69C),
+            accentLight = Color(0xFF1B6B46),
+            ctaContainerDark = Color(0xFF2FA36D),
+            ctaContentDark = Color(0xFFFFFFFF),
+            ctaContainerLight = Color(0xFF1B6B46),
+            ctaContentLight = Color(0xFFFFFFFF),
+        ),
     )
 
     fun of(gameId: String): TitleMeta =

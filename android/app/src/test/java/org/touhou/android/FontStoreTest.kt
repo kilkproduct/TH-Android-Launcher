@@ -127,4 +127,15 @@ class FontStoreTest {
         assertEquals(listOf("th06", "th07", "th08"), FontStore.installIntoAll(filesDir))
         assertEquals(64L, File(gameDirectory("th08"), FontStore.FILE_NAME).length())
     }
+
+    @Test
+    fun `th09 also receives the app font when installed`() {
+        gameDirectory("th06")
+        gameDirectory("th07")
+        gameDirectory("th08")
+        gameDirectory("th09")
+        installAppFont()
+        assertEquals(listOf("th06", "th07", "th08", "th09"), FontStore.installIntoAll(filesDir))
+        assertEquals(64L, File(gameDirectory("th09"), FontStore.FILE_NAME).length())
+    }
 }

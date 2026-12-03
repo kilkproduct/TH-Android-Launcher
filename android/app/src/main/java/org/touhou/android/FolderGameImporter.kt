@@ -53,7 +53,9 @@ internal class FolderGameImporter(private val resolver: ContentResolver) {
      * picker costs no copy at all in the common case.
      */
     fun import(gameId: String, treeUri: Uri, gamesRoot: File): Outcome {
-        require(gameId == "th06" || gameId == "th07" || gameId == "th08") { "Unsupported title $gameId" }
+        require(gameId == "th06" || gameId == "th07" || gameId == "th08" || gameId == "th09") {
+            "Unsupported title $gameId"
+        }
         val documents = listFolder(treeUri)
         if (documents.isEmpty()) {
             return Outcome.Rejected("That folder is empty or cannot be read. Pick the folder with your game files.")
@@ -143,6 +145,40 @@ internal class FolderGameImporter(private val resolver: ContentResolver) {
             staged.removeAll(badBgm)
         }
 
+        if (gameId == "th09") {
+            val badBgm = mutableListOf<Pair<File, File>>()
+            for (pair in staged) {
+                val (temp, destination) = pair
+                when {
+                    Th09ImportRules.isContentName(destination.name) -> {
+                        if (!Th09InstallValidation.isValidContentFile(temp)) {
+                            discard(staged)
+                            return Outcome.Rejected(
+                                "${destination.name} is not a valid Touhou 9 (v1.50a) archive. " +
+                                    "Pick a folder containing th09.dat (PBGZ)."
+                            )
+                        }
+                    }
+                    Th09ImportRules.isBgmName(destination.name) -> {
+                        // Music is optional: skip a wrong-game or corrupt thbgm.dat rather than blocking Play.
+                        if (!Th09InstallValidation.isValidBgmFile(temp)) {
+                            runCatching { temp.delete() }
+                            badBgm += pair
+                        }
+                    }
+                    destination.name.equals(Th09ImportRules.FONT_FILE, ignoreCase = true) -> {
+                        if (!Th09InstallValidation.isValidFontFile(temp)) {
+                            discard(staged)
+                            return Outcome.Rejected(
+                                "${destination.name} is not a valid TrueType/OpenType font file."
+                            )
+                        }
+                    }
+                }
+            }
+            staged.removeAll(badBgm)
+        }
+
         // Move into place only now that every file was read and looked at.
         for ((temp, destination) in staged) {
             if (destination.exists() && !destination.delete()) {
@@ -166,6 +202,7 @@ internal class FolderGameImporter(private val resolver: ContentResolver) {
                 "th07" -> installed.any { Th07ImportRules.isMusicFile(it) } &&
                     installed.any { Th07ImportRules.isMusicTableFile(it) }
                 "th08" -> installed.any { Th08ImportRules.isBgmName(it) }
+                "th09" -> installed.any { Th09ImportRules.isBgmName(it) }
                 else -> false
             },
             missingFont = gameId == "th06" && plan.none { it.role == ImportSteps.STEP_FONT }

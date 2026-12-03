@@ -28,6 +28,11 @@ internal class GameRegistry(context: Context) {
             // Music (thbgm.dat / thbgm.pak) and custom fonts are optional.
             Th08ImportRules.hasContent(File(root, gameId))
         }
+        "th09" -> {
+            // th09.dat (PBGZ) decides whether TH09 is installed.
+            // Music (thbgm.dat) and custom fonts are optional.
+            Th09ImportRules.hasContent(File(root, gameId))
+        }
         else -> false
     }
 
@@ -52,7 +57,7 @@ internal class GameRegistry(context: Context) {
     /** Whether an English patch from Touhou Patch Center has been installed for [gameId]. */
     fun hasEnglishPatch(gameId: String): Boolean = when (gameId) {
         "th08" -> Th08PatchNative.hasEnglishPack(File(filesDir, Th08LaunchConfig.SAVE_RELATIVE_DIR))
-        "th06", "th07" -> File(
+        "th06", "th07", "th09" -> File(
             File(File(root, gameId), TranslationInstaller.OVERLAY_DIR_NAME),
             TranslationInstaller.INSTALLED_MARKER
         ).isFile

@@ -144,12 +144,15 @@ internal fun TouhouApp(
     th06Installed: Boolean,
     th07Installed: Boolean,
     th08Installed: Boolean,
+    th09Installed: Boolean = false,
     th06FontInstalled: Boolean,
     th07FontInstalled: Boolean,
     th08FontInstalled: Boolean,
+    th09FontInstalled: Boolean = false,
     th06Patched: Boolean,
     th07Patched: Boolean,
     th08Patched: Boolean,
+    th09Patched: Boolean = false,
     importingGame: String?,
     translatingGame: String?,
     announcement: String,
@@ -187,14 +190,14 @@ internal fun TouhouApp(
         }
     }
 
-    val installedMap = remember(th06Installed, th07Installed, th08Installed) {
-        mapOf("th06" to th06Installed, "th07" to th07Installed, "th08" to th08Installed)
+    val installedMap = remember(th06Installed, th07Installed, th08Installed, th09Installed) {
+        mapOf("th06" to th06Installed, "th07" to th07Installed, "th08" to th08Installed, "th09" to th09Installed)
     }
-    val fontMap = remember(th06FontInstalled, th07FontInstalled, th08FontInstalled) {
-        mapOf("th06" to th06FontInstalled, "th07" to th07FontInstalled, "th08" to th08FontInstalled)
+    val fontMap = remember(th06FontInstalled, th07FontInstalled, th08FontInstalled, th09FontInstalled) {
+        mapOf("th06" to th06FontInstalled, "th07" to th07FontInstalled, "th08" to th08FontInstalled, "th09" to th09FontInstalled)
     }
-    val patchedMap = remember(th06Patched, th07Patched, th08Patched) {
-        mapOf("th06" to th06Patched, "th07" to th07Patched, "th08" to th08Patched)
+    val patchedMap = remember(th06Patched, th07Patched, th08Patched, th09Patched) {
+        mapOf("th06" to th06Patched, "th07" to th07Patched, "th08" to th08Patched, "th09" to th09Patched)
     }
     val readyCount = installedMap.values.count { it }
 

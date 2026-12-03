@@ -93,7 +93,7 @@ internal object FontStore {
 
     /** Gives the app's copy to every title that has game data. */
     fun installIntoAll(filesDir: File): List<String> =
-        listOf("th06", "th07", "th08").filter { installInto(it, filesDir) }
+        listOf("th06", "th07", "th08", "th09").filter { installInto(it, filesDir) }
 }
 
 /**
@@ -190,6 +190,7 @@ internal class FontInstaller(private val resolver: ContentResolver) {
         "th06" -> "TH06"
         "th07" -> "TH07"
         "th08" -> "TH08"
+        "th09" -> "TH09"
         else -> gameId.uppercase()
     }
 }

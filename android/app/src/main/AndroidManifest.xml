@@ -56,5 +56,13 @@
             android:preferMinimalPostProcessing="true">
             <meta-data android:name="android.app.lib_name" android:value="th08" />
         </activity>
+        <activity
+            android:name=".Th09GameActivity"
+            android:exported="false"
+            android:process=":th09"
+            android:alwaysRetainTaskState="true"
+            android:screenOrientation="sensorLandscape"
+            android:configChanges="layoutDirection|locale|fontScale|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation|density|colorMode|mcc|mnc|touchscreen"
+            android:preferMinimalPostProcessing="true" />
     </application>
 </manifest>

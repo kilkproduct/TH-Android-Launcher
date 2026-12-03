@@ -38,7 +38,7 @@ font_size=$(unzip -l "$apk" assets/font/MPLUS1p-Regular.ttf | awk '/MPLUS1p-Regu
   exit 1
 }
 
-required_libraries=(th06_validation main th06main th08 SDL2 SDL2_image SDL2_ttf SDL3 SDL3_image SDL3_ttf)
+required_libraries=(th06_validation main th06main th08 th09 SDL2 SDL2_image SDL2_ttf SDL3 SDL3_image SDL3_ttf)
 for abi in "${expected_abis[@]}"; do
   for library in "${required_libraries[@]}"; do
     grep -q "^lib/$abi/lib$library.so$" <<< "$libs" || {
@@ -99,6 +99,16 @@ jni_expectations=(
   "org/touhou/android/Th07Native.hasSupportedGameVersion:th06_validation"
   "org/touhou/android/Th08Native.isValidContentArchive:th06_validation"
   "org/touhou/android/Th08Native.isValidBgmArchive:th06_validation"
+  "org/touhou/android/Th09Native.isValidContentArchive:th06_validation"
+  "org/touhou/android/Th09Native.isValidBgmArchive:th06_validation"
+  "org/touhou/android/Th09GameActivity.nativeSetPaths:th09"
+  "org/touhou/android/Th09GameActivity.nativeSetAudioFocus:th09"
+  "org/touhou/android/Th09GameActivity.nativeSetTouchVector:th09"
+  "org/touhou/android/Th09GameActivity.nativeIsInPauseMenu:th09"
+  "org/touhou/android/Th09GameActivity.nativeNetworkBegin:th09"
+  "org/touhou/android/Th09GameActivity.nativeNetworkReceive:th09"
+  "org/touhou/android/Th09GameActivity.nativeNetworkEnd:th09"
+  "org/touhou/android/Th09GameActivity.nativeNetworkInfo:th09"
   "org/touhou/android/Th08BoardNative.setKey:th08"
   "org/touhou/android/Th08BoardNative.setStick:th08"
   "org/touhou/android/Th08BoardNative.clearInput:th08"
@@ -163,6 +173,16 @@ for abi in "${expected_abis[@]}"; do
       END { exit(found ? 0 : 1) }
     '; then
     echo "libth08.so for $abi does not export ANativeActivity_onCreate or android_main" >&2
+    exit 1
+  fi
+  th09_lib="$work/lib/$abi/libth09.so"
+  if ! readelf --wide --dyn-syms "$th09_lib" 2>/dev/null |
+    awk '
+      { name = $8; sub(/@.*/, "", name) }
+      $4 == "FUNC" && $7 != "UND" && name == "SDL_main" { found = 1 }
+      END { exit(found ? 0 : 1) }
+    '; then
+    echo "libth09.so for $abi does not export SDL_main" >&2
     exit 1
   fi
 done

@@ -122,7 +122,7 @@ internal data class ThcrapPatch(
  */
 internal object PatchInstallPlan {
 
-    private val supportedGames = setOf("th06", "th07", "th08")
+    private val supportedGames = setOf("th06", "th07", "th08", "th09")
     private val th06Roles = listOf("CM", "ED", "IN", "MD", "ST", "TL")
     private val overlayExtensions = setOf(
         ".png",
