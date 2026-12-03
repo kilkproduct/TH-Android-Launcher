@@ -533,19 +533,68 @@ class TouchBoardTest {
     }
 
     @Test
-    fun `the stick stops pressing arrows once a pause menu could be open`() {
-        // The engine's pause menu is two items and reads UP or DOWN as "swap the
-        // selection". A stick that keeps sending arrows while the thumb is still on it
-        // picks Quit for the player, and the game closes -- which is what the pause
-        // button was accused of doing.
-        assertTrue(
-            "before any pause the stick must still steer menus on the title screen",
-            TouchBoard.stickPressesArrows(inMenuSession = false)
-        )
-        assertFalse(
-            "inside a pause the stick must not move the selection",
-            TouchBoard.stickPressesArrows(inMenuSession = true)
-        )
+    fun `pausing drops an active steering thumb until it lifts, then fresh touches scroll the pause menu`() {
+        // When the player taps Pause while their other thumb is still mid-dodge, that
+        // in-flight thumb must stop sending arrows immediately so it does not jump the
+        // pause cursor onto Quit. Lifting it (or touching down fresh) restores arrow
+        // navigation right away so the player can scroll through the pause menu options.
+        val presses = TouchBoard.Presses()
+        val w = 2400f
+        val h = 1080f
+        val handedness = TouchBoard.Handedness.LEFT
+
+        // Finger 0 is steering downward on the right half of the screen.
+        presses.move(0, w * 0.7f, h * 0.5f, w, h, handedness)
+        presses.move(0, w * 0.7f, h * 0.7f, w, h, handedness)
+        presses.direction(0, w * 0.7f, h * 0.7f, w)
+        assertEquals(TouchBoard.Direction.DOWN, presses.heldDirection())
+        assertNotNull(presses.steering())
+
+        // Player taps Pause: active steering thumb is suppressed immediately.
+        presses.suppressSteering()
+        assertEquals(TouchBoard.Direction.NONE, presses.heldDirection())
+        assertNull(presses.steering())
+
+        // Continuing to drag the same suppressed finger does not reclaim the stick or
+        // emit arrow keys while it stays down.
+        presses.move(0, w * 0.7f, h * 0.8f, w, h, handedness)
+        presses.direction(0, w * 0.7f, h * 0.8f, w)
+        assertEquals(TouchBoard.Direction.NONE, presses.heldDirection())
+        assertNull(presses.steering())
+
+        // Lifting the old finger clears suppression; a fresh drag scrolls the pause menu.
+        presses.release(0)
+        presses.move(0, w * 0.7f, h * 0.5f, w, h, handedness)
+        presses.move(0, w * 0.7f, h * 0.7f, w, h, handedness)
+        presses.direction(0, w * 0.7f, h * 0.7f, w)
+        assertEquals(TouchBoard.Direction.DOWN, presses.heldDirection())
+
+        // Scrolling back up also works in the pause menu.
+        presses.release(0)
+        presses.move(1, w * 0.7f, h * 0.5f, w, h, handedness)
+        presses.move(1, w * 0.7f, h * 0.3f, w, h, handedness)
+        presses.direction(1, w * 0.7f, h * 0.3f, w)
+        assertEquals(TouchBoard.Direction.UP, presses.heldDirection())
+    }
+
+    @Test
+    fun `clear releases held directions and stick suppression`() {
+        val presses = TouchBoard.Presses()
+        val w = 2400f
+        val h = 1080f
+        val handedness = TouchBoard.Handedness.LEFT
+
+        presses.move(0, w * 0.7f, h * 0.5f, w, h, handedness)
+        presses.move(0, w * 0.7f, h * 0.7f, w, h, handedness)
+        presses.direction(0, w * 0.7f, h * 0.7f, w)
+        presses.suppressSteering()
+        presses.clear()
+
+        // After clear(), pointer 0 is no longer suppressed and can steer immediately.
+        presses.move(0, w * 0.7f, h * 0.5f, w, h, handedness)
+        presses.move(0, w * 0.7f, h * 0.7f, w, h, handedness)
+        presses.direction(0, w * 0.7f, h * 0.7f, w)
+        assertEquals(TouchBoard.Direction.DOWN, presses.heldDirection())
     }
 
     @Test

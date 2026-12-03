@@ -58,18 +58,9 @@ internal abstract class TouchBoardView(
     protected open fun onTouchStarted() {}
 
     /**
-     * True from the pause key being pressed until it is pressed again.
-     *
-     * That is the stretch in which a pause menu is open or opening, and the stretch in
-     * which the stick must not press arrow keys -- see [TouchBoard.stickPressesArrows].
-     * Tracked from the pause key rather than read from an engine, because the board cannot
-     * see into either engine, and this follows the key that opens and closes the menu.
-     */
-    private var inMenuSession = false
-
-    /**
-     * Whether the last frame had the pause key down, so only a rising edge toggles the
-     * session -- the same edge the engine's own `WAS_PRESSED` looks for.
+     * Whether the last frame had the pause key down, so only a rising edge suppresses
+     * any already-active steering thumb -- the same edge the engine's `WAS_PRESSED`
+     * reads to open the pause menu.
      */
     private var pauseHeldLastFrame = false
 
@@ -205,7 +196,7 @@ internal abstract class TouchBoardView(
                 // The stick is a position, not a key, so releasing the finger has to be
                 // said out loud: without this the engine keeps walking in whatever
                 // direction the finger was last pointing, for the rest of the stage.
-                if (presses.steering() == null || inMenuSession) {
+                if (presses.steering() == null) {
                     onStick(0f, 0f)
                 } else {
                     syncStick(boardHeight, event)
@@ -275,14 +266,6 @@ internal abstract class TouchBoardView(
             return
         }
 
-        // Inside a pause menu the stick keeps its position but must not move the player:
-        // the engine is showing two menu items, and anything still walking would carry on
-        // behind the menu -- a stage does not stop for it.
-        if (inMenuSession) {
-            onStick(0f, 0f)
-            return
-        }
-
         val index = (0 until event.pointerCount).firstOrNull { event.getPointerId(it) == stick.pointerId }
         if (index == null) {
             // The finger that owns the stick is not in this event: it lifted on an
@@ -310,16 +293,15 @@ internal abstract class TouchBoardView(
     private fun syncKeys() {
         val held = presses.held()
 
-        // A pause toggles the menu session on its rising edge, which is the same edge the
-        // engine reads to open or close the menu.
+        // On the rising edge of PAUSE, drop whichever thumb was already steering mid-dodge
+        // so it cannot immediately move the pause cursor onto Quit; a fresh touch then
+        // scrolls through the pause menu options normally.
         val pauseHeld = TouchBoard.control("PAUSE") in held
-        if (pauseHeld && !pauseHeldLastFrame) inMenuSession = !inMenuSession
+        if (pauseHeld && !pauseHeldLastFrame) presses.suppressSteering()
         pauseHeldLastFrame = pauseHeld
 
         val wanted = LinkedHashSet(TouchBoard.wantedKeys(held, autoShoot.engaged))
-        if (TouchBoard.stickPressesArrows(inMenuSession)) {
-            wanted.addAll(presses.heldDirection().keys)
-        }
+        wanted.addAll(presses.heldDirection().keys)
 
         // Ordered by the enum rather than by a set, so the order keys are pressed in is
         // deterministic: a diagonal must not sometimes press up-then-left and sometimes

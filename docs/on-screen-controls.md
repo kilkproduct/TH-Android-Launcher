@@ -103,12 +103,13 @@ closes it again.
 
 Two things made this feel broken before:
 
-1. **The stick kept pressing arrow keys.** The pause menu has two items and reads
-   `WAS_PRESSED(UP) || WAS_PRESSED(DOWN)` as "swap the selection". A thumb still on the
-   stick therefore picked Quit for the player, and the game returned to the title screen.
-   `TouchBoard.stickPressesArrows` stops the stick pressing arrows from the pause key going
-   down until it goes down again -- exactly the stretch in which a menu is open. It is not
-   a permanent latch, because the title screen's menus need arrows like anything else.
+1. **An in-flight steering thumb could jump the pause cursor.** The pause menu reads
+   `WAS_PRESSED(UP) || WAS_PRESSED(DOWN)` to move the selection, so a thumb that was
+   already dragging when the player tapped Pause could immediately flip the cursor onto
+   Quit. On the rising edge of Pause, `TouchBoard.Presses.suppressSteering()` drops the
+   currently active steering pointer until that finger lifts; any fresh touch or drag
+   after Pause emits arrow keys normally so the player can scroll through all pause menu
+   options.
 2. **Escape was consumed twice on the opening frame.** The frame that opens the menu also
    ran the menu's own update, which read the same Escape and closed it again. The TH06
    patch disables that one call site.

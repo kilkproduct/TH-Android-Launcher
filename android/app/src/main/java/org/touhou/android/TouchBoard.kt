@@ -291,24 +291,6 @@ internal object TouchBoard {
         return floatArrayOf(dx / distance * magnitude, dy / distance * magnitude, magnitude)
     }
 
-    /**
-     * Whether the stick's direction should also be pressed as arrow keys.
-     *
-     * Not while a pause menu could be open. The engine's pause menu has exactly two
-     * items and reads `WAS_PRESSED(UP) || WAS_PRESSED(DOWN)` as "swap the selection", so a
-     * stick that keeps sending arrows while the player's thumb is still on it turns the
-     * menu into a coin flip: it picks Quit for them and the game closes. Both engines read
-     * arrows the same way, so this is a rule about the menu, not about one game.
-     *
-     * The pause key is still pressed either way, because that is also how the menu closes:
-     * Escape opens it and Escape closes it.
-     *
-     * [inMenuSession] runs from the pause key being pressed until it is pressed again,
-     * which is exactly the stretch where a menu is open or opening. It is not a permanent
-     * latch: the menus on the title screen need arrows like anything else.
-     */
-    internal fun stickPressesArrows(inMenuSession: Boolean): Boolean = !inMenuSession
-
     /** The button under the point, if any. */
     internal fun buttonAt(x: Float, y: Float, width: Float, height: Float, handedness: Handedness): Control? =
         controls.firstOrNull { hitTest(it, x, y, width, height, handedness) }
@@ -491,6 +473,7 @@ internal object TouchBoard {
         private val byPointer = LinkedHashMap<Int, List<Control>>()
         private var stick: Stick? = null
         private val stickDirections = LinkedHashMap<Int, Direction>()
+        private var suppressedPointerId: Int? = null
 
         /** Records where [pointerId] is now; returns the buttons it is on. */
         fun move(
@@ -501,8 +484,12 @@ internal object TouchBoard {
             height: Float,
             handedness: Handedness,
         ): List<Control> {
-            // Only a finger that finds the joystick empty can claim it.
-            if (stick == null && steersAt(x, y, width, height, handedness, byPointer[pointerId].orEmpty().toSet())) {
+            // Only a finger that finds the joystick empty (and wasn't suppressed when
+            // pause opened) can claim it.
+            if (stick == null &&
+                pointerId != suppressedPointerId &&
+                steersAt(x, y, width, height, handedness, byPointer[pointerId].orEmpty().toSet())
+            ) {
                 stick = Stick(pointerId, x, y)
             } else if (stick?.pointerId == pointerId) {
                 // A thumb dragged past full throw takes the stick with it, so the player
@@ -526,6 +513,20 @@ internal object TouchBoard {
                 byPointer[pointerId] = hits
             }
             return hits
+        }
+
+        /**
+         * Drops whichever finger is currently steering until it lifts.
+         *
+         * Called when Pause is pressed: a thumb that was still mid-dodge must not
+         * immediately carry into the pause menu and flip the cursor onto Quit, while
+         * any fresh touch after Pause scrolls through the pause menu options normally.
+         */
+        fun suppressSteering() {
+            val active = stick ?: return
+            suppressedPointerId = active.pointerId
+            stickDirections.remove(active.pointerId)
+            stick = null
         }
 
         /** The direction the steering finger is holding, or [Direction.NONE]. */
@@ -560,12 +561,14 @@ internal object TouchBoard {
             byPointer.remove(pointerId)
             stickDirections.remove(pointerId)
             if (stick?.pointerId == pointerId) stick = null
+            if (suppressedPointerId == pointerId) suppressedPointerId = null
         }
 
         fun clear() {
             byPointer.clear()
             stickDirections.clear()
             stick = null
+            suppressedPointerId = null
         }
 
         /** Every button currently held by any finger. */
