@@ -12,7 +12,16 @@ The separately inspected `GensokyoClub/th06` `portable` branch (`1c8ad17d8169ad9
 
 ## TH07
 
-The pinned `some100/th07` source (`7f16bd47c81abb3d10865022dcb722cd3e2cfb08`) uses `miniaudio` in `src/SoundPlayer.cpp`, initializes a stereo 44.1 kHz floating-point playback device, and reads title-specific BGM entries and format/loop information from `thbgm.dat`. SFX file paths are WAV names under `data/wav/` (source table near the top of `SoundPlayer.cpp`). `src/MidiOutput.hpp` explicitly says MIDI output is basically unimplemented/stubbed, so MIDI is not an acceptable assumed fallback. The importer currently requires the TH07 content archive, `thbgm.dat`, and `msgothic.ttc`; a successful import/preflight does not demonstrate that the runtime decoder emits audio.
+The pinned `some100/th07` source (`7f16bd47c81abb3d10865022dcb722cd3e2cfb08`) uses `miniaudio` in `src/SoundPlayer.cpp`, initializes a stereo 44.1 kHz floating-point playback device, and reads title-specific BGM entries and format/loop information from `thbgm.dat`. SFX file paths are WAV names under `data/wav/` (source table near the top of `SoundPlayer.cpp`). `src/MidiOutput.hpp` explicitly says MIDI output is basically unimplemented/stubbed, so MIDI is not an acceptable assumed fallback.
+
+## TH08
+
+The pinned `kauri-off/th08-rs` engine (`7eb235211e71de8d48906908195bfd66ca75068d`, `crates/th08-audio`) uses `cpal` 0.18.2 with the `realtime` feature on Android (AAudio LowLatency) and a dedicated streaming mixer:
+
+- **BGM:** Reads loop offsets and track tables from `thbgm.fmt` inside `th08.dat` (or `th08.pak`), and streams stereo 44.1 kHz PCM blocks from user-imported `thbgm.dat` (`ZWAV` v1, format `0x800`) or Ogg Vorbis blocks from repacked `thbgm.pak` via `lewton`. Music is optional; when absent, the engine starts cleanly without BGM while keeping SFX active.
+- **SFX:** Decodes `se_*.wav` sound effects directly from `th08.dat` / `th08.pak` via `hound`.
+- **MIDI fallback:** Optional `rustysynth` SoundFont playback when configured.
+- **Lifecycle & focus:** `Th08GameActivity` requests Android `AudioManager` focus (`AUDIOFOCUS_GAIN` with `USAGE_GAME`) on resume and abandons it on pause/destroy; inside `libth08.so`, `WindowEvent::Focused(false)` and Android `Suspended` immediately hold/pause audio and resume cleanly on foreground return. Physical-device listening verification with retail TH08 data remains pending.
 
 ## Audio systems in cross-title candidates (source/README inspection only)
 

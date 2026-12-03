@@ -14,3 +14,6 @@
 [submodule "android/app/src/main/cpp/sdl2_ttf"]
 	path = android/app/src/main/cpp/sdl2_ttf
 	url = https://github.com/libsdl-org/SDL_ttf.git
+[submodule "android/app/src/main/rust/th08-upstream"]
+	path = android/app/src/main/rust/th08-upstream
+	url = https://github.com/kauri-off/th08-rs.git

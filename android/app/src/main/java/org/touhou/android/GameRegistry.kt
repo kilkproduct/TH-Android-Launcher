@@ -22,6 +22,11 @@ internal class GameRegistry(context: Context) {
             val actual = Th07ImportRules.matchingName(names, Th07ImportRules.gameFile)
             actual != null && (files.firstOrNull { it.name == actual }?.length() ?: 0L) > 0L
         }
+        "th08" -> {
+            // th08.dat (PBGZ) or th08.pak (T8PK) decides whether TH08 is installed.
+            // Music (thbgm.dat / thbgm.pak) and custom fonts are optional.
+            Th08ImportRules.hasContent(File(root, gameId))
+        }
         else -> false
     }
 

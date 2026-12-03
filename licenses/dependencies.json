@@ -1,15 +1,15 @@
 {
   "schema_version": 1,
-  "status_note": "The current Android app targets only arm64-v8a and integrates the Kotlin launcher, TH06 import/PBG3 validation, and pinned TH07 native SDL3 engine. TH08 is not integrated. Device/gameplay/audio acceptance remains unverified; original game data is user-imported only.",
+  "status_note": "The current Android app targets arm64-v8a and integrates the Kotlin launcher plus three isolated native engines: TH06 (GensokyoClub/th06, SDL2/GLES2), TH07 (some100/th07, SDL3/GLES3), and TH08 (kauri-off/th08-rs, Rust/wgpu/winit/AAudio in :th08). Original game data is user-imported only.",
   "application": {
     "language": "Kotlin",
     "license": "not declared in this repository",
-    "scope": "Existing shared launcher, SAF import, lifecycle/audio-focus Activity coordination; gameplay remains native."
+    "scope": "Shared launcher, SAF folder and individual-file import, lifecycle/audio-focus Activity coordination; gameplay remains native."
   },
   "native": {
-    "language": "C++17",
-    "license": "not declared in this repository",
-    "scope": "TH06 PBG3 validation/import preflight and pinned native TH07 gameplay engine with Android filesystem/lifecycle adapters; TH08 is not integrated."
+    "language": "C++17 / C++20 / Rust",
+    "license": "mixed upstream licenses (see dependencies below)",
+    "scope": "TH06 PBG3 / TH07 PBG4 / TH08 PBGZ+T8PK+ZWAV validators and isolated native TH06, TH07, and TH08 gameplay engines with private-storage Android adapters."
   },
   "dependencies": [
     {
@@ -173,7 +173,25 @@
       "version": "font from @expo-google-fonts/m-plus-1p 0.4.2 (upstream The M+ Project Authors)",
       "license": "OFL-1.1",
       "status": "Bundled in the APK at assets/font/, licence at assets/licenses/MPLUS1p-OFL-1.1.txt",
-      "scope": "Font both engines draw all of their text with, given to a title when no font of the user's own is installed. MS Gothic is proprietary and is deliberately not bundled."
+      "scope": "Font the integrated engines draw text with when no font of the user's own is installed. MS Gothic is proprietary and is deliberately not bundled."
+    },
+    {
+      "name": "kauri-off/th08-rs",
+      "version": "7eb235211e71de8d48906908195bfd66ca75068d (v0.2.1)",
+      "license": "GPL-3.0-or-later",
+      "status": "Pinned TH08 native Rust engine submodule (android/app/src/main/rust/th08-upstream); built as libth08.so for arm64-v8a with build-tree-only Android storage and JNI namespace patches; physical-device gameplay/audio pending verification"
+    },
+    {
+      "name": "Rust toolchain",
+      "version": "1.98.0 (aarch64-linux-android)",
+      "license": "MIT OR Apache-2.0",
+      "status": "CI/build toolchain pin matching th08-upstream/rust-toolchain.toml"
+    },
+    {
+      "name": "TH08 Rust runtime crates (wgpu 30, winit 0.30, cpal 0.18.2, lewton, hound, rustysynth)",
+      "version": "pinned by android/app/src/main/rust/th08-upstream/Cargo.lock",
+      "license": "MIT OR Apache-2.0 (see Cargo.lock / crate manifests)",
+      "status": "Compiled into libth08.so via cargo --locked"
     }
   ],
   "game_data": {

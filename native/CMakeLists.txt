@@ -26,6 +26,14 @@ target_compile_features(pbg4_validator_test PRIVATE cxx_std_17)
 target_compile_options(pbg4_validator_test PRIVATE -Wall -Wextra -Werror -Wconversion -Wsign-conversion -UNDEBUG)
 add_test(NAME pbg4_validator COMMAND pbg4_validator_test)
 
+add_executable(pbgz_validator_test
+    ../android/app/src/main/cpp/pbgz_validator.cpp
+    ../android/app/src/main/cpp/pbgz_validator_test.cpp)
+target_include_directories(pbgz_validator_test PRIVATE ../android/app/src/main/cpp)
+target_compile_features(pbgz_validator_test PRIVATE cxx_std_17)
+target_compile_options(pbgz_validator_test PRIVATE -Wall -Wextra -Werror -Wconversion -Wsign-conversion -UNDEBUG)
+add_test(NAME pbgz_validator COMMAND pbgz_validator_test)
+
 add_executable(th07_filesystem_path_test
     ../android/app/src/main/cpp/th07_filesystem_path_test.cpp)
 target_include_directories(th07_filesystem_path_test PRIVATE ../android/app/src/main/cpp)

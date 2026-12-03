@@ -38,7 +38,7 @@ font_size=$(unzip -l "$apk" assets/font/MPLUS1p-Regular.ttf | awk '/MPLUS1p-Regu
   exit 1
 }
 
-required_libraries=(th06_validation main th06main SDL2 SDL2_image SDL2_ttf SDL3 SDL3_image SDL3_ttf)
+required_libraries=(th06_validation main th06main th08 SDL2 SDL2_image SDL2_ttf SDL3 SDL3_image SDL3_ttf)
 for abi in "${expected_abis[@]}"; do
   for library in "${required_libraries[@]}"; do
     grep -q "^lib/$abi/lib$library.so$" <<< "$libs" || {
@@ -95,6 +95,8 @@ jni_expectations=(
   "org/touhou/android/Th06Native.beginSession:th06_validation"
   "org/touhou/android/Th06Native.endSession:th06_validation"
   "org/touhou/android/Th07Native.hasSupportedGameVersion:th06_validation"
+  "org/touhou/android/Th08Native.isValidContentArchive:th06_validation"
+  "org/touhou/android/Th08Native.isValidBgmArchive:th06_validation"
   "org/touhou/android/Pbg3Native.hasVersionEntry:th06_validation"
   "org/touhou/android/Pbg3Native.indexEntryNames:th06_validation"
 )
@@ -142,6 +144,20 @@ for expectation in "${jni_expectations[@]}"; do
       exit 1
     fi
   done
+done
+
+# Verify libth08.so exports NativeActivity's ANativeActivity_onCreate / android_main entry.
+for abi in "${expected_abis[@]}"; do
+  th08_lib="$work/lib/$abi/libth08.so"
+  if ! readelf --wide --dyn-syms "$th08_lib" 2>/dev/null |
+    awk '
+      { name = $8; sub(/@.*/, "", name) }
+      $4 == "FUNC" && $7 != "UND" && (name == "ANativeActivity_onCreate" || name == "android_main") { found = 1 }
+      END { exit(found ? 0 : 1) }
+    '; then
+    echo "libth08.so for $abi does not export ANativeActivity_onCreate or android_main" >&2
+    exit 1
+  fi
 done
 
 sdk_root=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}

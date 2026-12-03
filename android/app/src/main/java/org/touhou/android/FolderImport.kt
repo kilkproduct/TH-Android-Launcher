@@ -68,6 +68,7 @@ internal object FolderImport {
      * because real installs put it in either place.
      */
     fun planForFolder(gameId: String, candidates: List<Candidate>): Result {
+        if (gameId == "th08") return Th08ImportRules.planFolder(candidates)
         val names = candidates.filter { it.directory == "." }.map { it.name }
         val base = when (gameId) {
             "th06" -> th06Plan(names)

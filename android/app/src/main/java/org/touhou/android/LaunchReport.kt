@@ -266,7 +266,7 @@ internal object LaunchReport {
             ?: return null
         // The heading is "<NAME> could not start", so the title is followed by a space.
         // Requiring it keeps a hypothetical "TH060" from matching TH06.
-        for (game in listOf("th06", "th07")) {
+        for (game in listOf("th06", "th07", "th08")) {
             if (heading.startsWith(game, ignoreCase = true) &&
                 heading.getOrNull(game.length) == ' '
             ) {
