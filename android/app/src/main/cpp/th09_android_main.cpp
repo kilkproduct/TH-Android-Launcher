@@ -21,7 +21,6 @@
 #include "TouchController.hpp"
 
 #include <SDL3/SDL.h>
-#include <SDL3/SDL_main.h>
 #include <android/log.h>
 #include <dirent.h>
 #include <jni.h>
@@ -543,7 +542,7 @@ struct AndroidApplication final
         audio.music_volume = settings.music_volume;
         audio.music_enabled = host_music_enabled && settings.music_mode != 0;
         audio.effects.enabled = settings.effects != 0;
-        audio.effects.master_volume = settings.effects_volume;
+        audio.effects.master_volume = settings.sound_volume;
         audio.refresh_volume();
     }
     u32 title_clear_count(i32 c, i32 d) override { return records.clear_count(c, d); }
@@ -1054,6 +1053,10 @@ void drain_netplay_queue(AndroidApplication& app) {
 }
 
 } // namespace
+
+// Include SDL_main.h after TitleScreen::main references so SDL3's `#define main SDL_main`
+// does not rewrite the enum enumerator.
+#include <SDL3/SDL_main.h>
 
 // Native Android SDL3 main entry point invoked by org.libsdl.app.SDLActivity.
 int main(int, char**) {
