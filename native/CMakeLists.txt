@@ -113,6 +113,14 @@ target_compile_features(th12_archive_validator_test PRIVATE cxx_std_20)
 target_compile_options(th12_archive_validator_test PRIVATE -Wall -Wextra -Werror -Wconversion -Wsign-conversion -UNDEBUG)
 add_test(NAME th12_archive_validator COMMAND th12_archive_validator_test)
 
+add_executable(tha1_archive_test
+    ../android/app/src/main/cpp/tha1_archive.cpp
+    ../android/app/src/main/cpp/tha1_archive_test.cpp)
+target_include_directories(tha1_archive_test PRIVATE ../android/app/src/main/cpp)
+target_compile_features(tha1_archive_test PRIVATE cxx_std_17)
+target_compile_options(tha1_archive_test PRIVATE -Wall -Wextra -Werror -Wconversion -Wsign-conversion -UNDEBUG)
+add_test(NAME tha1_archive COMMAND tha1_archive_test)
+
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../android/app/src/main/cpp/th12-upstream/src/Archive.cpp")
     add_executable(th12_engine_host_test
         ../android/app/src/main/cpp/th12_engine_host_test.cpp

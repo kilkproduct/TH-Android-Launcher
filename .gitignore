@@ -20,3 +20,6 @@ local.properties
 
 # Scratch downloads from image search; the cards themselves live in res/drawable-nodpi.
 /image-search/
+
+# Pinned sparse checkout of Ritosa2333/eagler-touhou (fetched by scripts/fetch-eagler-upstream.sh).
+android/app/src/main/cpp/eagler-upstream/

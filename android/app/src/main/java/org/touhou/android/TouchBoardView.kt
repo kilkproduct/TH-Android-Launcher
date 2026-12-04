@@ -75,6 +75,12 @@ internal abstract class TouchBoardView(
     protected open fun hasAutoShootButton(): Boolean = true
 
     /**
+     * Optional dedicated `C`-key special button (e.g. `"Trance"` for TH13, `"Release"`
+     * for TH16, `"EX"` for TH19, `"Hyper"` for TH20). Null omits the button completely.
+     */
+    protected open fun specialActionLabel(): String? = null
+
+    /**
      * True while the engine consumes the continuous 360-degree stick vector exclusively
      * and synthetic 8-way `DPAD_*` keys should not be emitted alongside it (preventing
      * race-induced 8-way lurches when starting or releasing the touch stick).
@@ -103,6 +109,34 @@ internal abstract class TouchBoardView(
 
     /** Keys this view currently holds down, so a release is always matched. */
     private val downKeys = LinkedHashSet<SdlKey>()
+
+    /** Active pointers currently pressing the optional special (`C`) button. */
+    private val specialPointers = LinkedHashSet<Int>()
+
+    /** Computes [left, top, right, bottom] for the optional special (`C`) button above the cluster. */
+    private fun specialButtonRect(boardWidth: Float, boardHeight: Float): FloatArray? {
+        if (specialActionLabel() == null) return null
+        val box = TouchBoard.cluster(boardWidth, boardHeight, handedness)
+        val margin = boardHeight * 0.02f
+        val diameter = (boardHeight * 0.17f).coerceIn(48f, box[2] * 0.48f)
+        val left = if (handedness == TouchBoard.Handedness.RIGHT) {
+            box[0] + box[2] - diameter
+        } else {
+            box[0]
+        }
+        val top = (box[1] - margin - diameter).coerceAtLeast(boardHeight * 0.16f)
+        return floatArrayOf(left, top, left + diameter, top + diameter)
+    }
+
+    private fun hitSpecialButton(x: Float, y: Float, boardWidth: Float, boardHeight: Float): Boolean {
+        val r = specialButtonRect(boardWidth, boardHeight) ?: return false
+        val cx = (r[0] + r[2]) / 2f
+        val cy = (r[1] + r[3]) / 2f
+        val rad = minOf(r[2] - r[0], r[3] - r[1]) / 2f
+        val dx = x - cx
+        val dy = y - cy
+        return dx * dx + dy * dy <= rad * rad
+    }
 
     /** Reusable scratch RectF for corner buttons to avoid per-frame allocations in onDraw. */
     private val roundRect = RectF()
@@ -200,6 +234,7 @@ internal abstract class TouchBoardView(
         }
         if (focusLatch.engaged) mask = mask or (1L shl 40)
         if (autoShoot.engaged) mask = mask or (1L shl 41)
+        if (specialPointers.isNotEmpty()) mask = mask or (1L shl 42)
         return mask
     }
 
@@ -284,6 +319,25 @@ internal abstract class TouchBoardView(
             label.textSize = item.textSize
             canvas.drawText(control.label, item.cx, item.cy + item.baselineOffset, label)
         }
+
+        val specialLabel = specialActionLabel()
+        val sr = specialButtonRect(width.toFloat(), height.toFloat())
+        if (specialLabel != null && sr != null) {
+            val cx = (sr[0] + sr[2]) / 2f
+            val cy = (sr[1] + sr[3]) / 2f
+            val radius = minOf(sr[2] - sr[0], sr[3] - sr[1]) / 2f
+            val paint = if (specialPointers.isNotEmpty()) heldFill else fill
+            canvas.drawCircle(cx, cy, radius, paint)
+            canvas.drawCircle(cx, cy, radius, stroke)
+            val baseSize = (radius * 0.52f).coerceIn(12f, 38f)
+            label.textSize = baseSize
+            val measured = label.measureText(specialLabel)
+            val maxW = radius * 1.65f
+            val ts = if (measured > maxW && measured > 0f) (baseSize * (maxW / measured)).coerceAtLeast(10f) else baseSize
+            label.textSize = ts
+            val fm = label.fontMetrics
+            canvas.drawText(specialLabel, cx, cy - (fm.ascent + fm.descent) / 2f, label)
+        }
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
@@ -308,10 +362,12 @@ internal abstract class TouchBoardView(
                 if (event.actionMasked == MotionEvent.ACTION_CANCEL) {
                     presses.clear()
                     menuScroller.clear()
+                    specialPointers.clear()
                 } else {
                     val pointerId = event.getPointerId(event.actionIndex)
                     presses.release(pointerId)
                     menuScroller.onRelease(pointerId)
+                    specialPointers.remove(pointerId)
                 }
                 val nowMs = SystemClock.uptimeMillis()
                 syncKeys(nowMs)
@@ -366,10 +422,17 @@ internal abstract class TouchBoardView(
         val nowMs = SystemClock.uptimeMillis()
         val inPauseMenu = syncPauseMenuTransition()
         val includeAutoShoot = hasAutoShootButton()
+        specialPointers.clear()
         for (i in 0 until event.pointerCount) {
             val id = event.getPointerId(i)
             val x = event.getX(i)
             val y = event.getY(i)
+            if (hitSpecialButton(x, y, boardWidth, boardHeight)) {
+                specialPointers.add(id)
+                presses.release(id)
+                menuScroller.onRelease(id)
+                continue
+            }
             if (inPauseMenu) {
                 presses.moveButtonsOnly(id, x, y, boardWidth, boardHeight, handedness, includeAutoShoot)
                 val steps = menuScroller.onMove(
@@ -472,6 +535,9 @@ internal abstract class TouchBoardView(
         val effectiveAutoShoot = hasAutoShootButton() && autoShoot.engaged && !inPauseMenu
 
         val wanted = LinkedHashSet(TouchBoard.wantedKeys(held, effectiveAutoShoot, focusLatch.engaged))
+        if (specialPointers.isNotEmpty()) {
+            wanted.add(SdlKey.KEYCODE_C)
+        }
         wanted.addAll(minHold.activeKeys(nowMs))
         if (inPauseMenu) {
             pulseQueue.activeKey(nowMs)?.let { wanted.add(it) }
@@ -518,6 +584,7 @@ internal abstract class TouchBoardView(
         menuScroller.clear()
         pulseQueue.clear()
         minHold.clear()
+        specialPointers.clear()
         wasInPauseMenu = false
         pauseHeldLastFrame = false
         for (key in downKeys.toList()) {

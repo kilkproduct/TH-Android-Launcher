@@ -532,6 +532,7 @@ internal object TouchBoard {
         SdlKey.KEYCODE_Z,
         SdlKey.KEYCODE_S,
         SdlKey.KEYCODE_X,
+        SdlKey.KEYCODE_C,
         SdlKey.KEYCODE_ESCAPE -> true
         else -> false
     }

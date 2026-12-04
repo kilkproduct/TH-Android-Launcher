@@ -79,6 +79,7 @@ class MainActivity : ComponentActivity() {
     private var th10Installed by mutableStateOf(false)
     private var th11Installed by mutableStateOf(false)
     private var th12Installed by mutableStateOf(false)
+    private var th13Installed by mutableStateOf(false)
     /** Whether the font each engine draws its text with is in place. */
     private var th06FontInstalled by mutableStateOf(false)
     private var th07FontInstalled by mutableStateOf(false)
@@ -87,6 +88,7 @@ class MainActivity : ComponentActivity() {
     private var th10FontInstalled by mutableStateOf(false)
     private var th11FontInstalled by mutableStateOf(false)
     private var th12FontInstalled by mutableStateOf(false)
+    private var th13FontInstalled by mutableStateOf(false)
     private var th06Patched by mutableStateOf(false)
     private var th07Patched by mutableStateOf(false)
     private var th08Patched by mutableStateOf(false)
@@ -94,6 +96,7 @@ class MainActivity : ComponentActivity() {
     private var th10Patched by mutableStateOf(false)
     private var th11Patched by mutableStateOf(false)
     private var th12Patched by mutableStateOf(false)
+    private var th13Patched by mutableStateOf(false)
     /** Set while a translation is being downloaded and written. */
     private var translatingGame by mutableStateOf<String?>(null)
     private var announcement by mutableStateOf(STARTER_ANNOUNCEMENT)
@@ -215,6 +218,7 @@ class MainActivity : ComponentActivity() {
                     th10Installed = th10Installed,
                     th11Installed = th11Installed,
                     th12Installed = th12Installed,
+                    th13Installed = th13Installed,
                     th06FontInstalled = th06FontInstalled,
                     th07FontInstalled = th07FontInstalled,
                     th08FontInstalled = th08FontInstalled,
@@ -222,6 +226,7 @@ class MainActivity : ComponentActivity() {
                     th10FontInstalled = th10FontInstalled,
                     th11FontInstalled = th11FontInstalled,
                     th12FontInstalled = th12FontInstalled,
+                    th13FontInstalled = th13FontInstalled,
                     th06Patched = th06Patched,
                     th07Patched = th07Patched,
                     th08Patched = th08Patched,
@@ -229,6 +234,7 @@ class MainActivity : ComponentActivity() {
                     th10Patched = th10Patched,
                     th11Patched = th11Patched,
                     th12Patched = th12Patched,
+                    th13Patched = th13Patched,
                     importingGame = importingGame,
                     translatingGame = translatingGame,
                     announcement = announcement,
@@ -441,6 +447,7 @@ class MainActivity : ComponentActivity() {
         reportTh10Error()
         reportTh11Error()
         reportTh12Error()
+        reportTh13Error()
         if (launchReport == null) {
             launchReport = LaunchReport.last(filesDir)
         }
@@ -509,6 +516,18 @@ class MainActivity : ComponentActivity() {
             reason = reason,
             crashNote = errorText,
             extraLog = File(saveDir, "th12-android.log")
+        )
+    }
+
+    /** Reports a startup or runtime failure written by the isolated `:th13` process. */
+    private fun reportTh13Error() {
+        val saveDir = File(filesDir, Th13LaunchConfig.SAVE_RELATIVE_DIR)
+        val errorText = Th13LaunchConfig.consumeLastError(saveDir) ?: return
+        val reason = Th13LaunchConfig.headline(errorText)
+        publishLaunchReport(
+            title = "TH13",
+            reason = reason,
+            crashNote = errorText
         )
     }
 
@@ -593,6 +612,20 @@ class MainActivity : ComponentActivity() {
                 return
             }
             startActivity(Intent(this, Th12GameActivity::class.java))
+            return
+        }
+        if (gameId == "th13") {
+            val dataDir = File(filesDir, Th13LaunchConfig.DATA_RELATIVE_DIR)
+            val validation = Th13InstallValidation.inspect(dataDir)
+            if (validation is Th13InstallValidation.Outcome.Rejected) {
+                publishLaunchReport(
+                    title = "TH13",
+                    reason = validation.reason,
+                    crashNote = null
+                )
+                return
+            }
+            startActivity(Intent(this, Th13GameActivity::class.java))
             return
         }
         val target = if (gameId == "th06") Th06GameActivity::class.java else Th07GameActivity::class.java
@@ -725,7 +758,7 @@ class MainActivity : ComponentActivity() {
             }.getOrNull()
             // The titles that already have game data get the file straight away;
             // the app-level copy covers every import that comes later.
-            val targets = listOf("th06", "th07", "th08", "th09", "th10", "th11", "th12").filter { GameRegistry(this).isImported(it) }
+            val targets = listOf("th06", "th07", "th08", "th09", "th10", "th11", "th12", "th13").filter { GameRegistry(this).isImported(it) }
             val outcome = FontInstaller(contentResolver).install(uri, displayName, targets, filesDir)
             publish {
                 scanningForFont = false
@@ -1005,7 +1038,7 @@ class MainActivity : ComponentActivity() {
     private fun needsFontSetup(): Boolean = FontSetupState.offer(
         fontWorks = appFontInstalled || th06FontInstalled || th07FontInstalled ||
             th08FontInstalled || th09FontInstalled || th10FontInstalled ||
-            th11FontInstalled || th12FontInstalled,
+            th11FontInstalled || th12FontInstalled || th13FontInstalled,
         bundledAvailable = bundledFontAvailable
     ) == FontSetupState.Offer.REQUIRED
 
@@ -1018,6 +1051,7 @@ class MainActivity : ComponentActivity() {
         th10Installed = registry.isImported("th10")
         th11Installed = registry.isImported("th11")
         th12Installed = registry.isImported("th12")
+        th13Installed = registry.isImported("th13")
         // Reported separately from "installed": the font is what makes a launch
         // that would otherwise stop at startup succeed, so it gets its own state.
         th06FontInstalled = registry.hasFont("th06")
@@ -1027,6 +1061,7 @@ class MainActivity : ComponentActivity() {
         th10FontInstalled = registry.hasFont("th10")
         th11FontInstalled = registry.hasFont("th11")
         th12FontInstalled = registry.hasFont("th12")
+        th13FontInstalled = registry.hasFont("th13")
         th06Patched = registry.hasEnglishPatch("th06")
         th07Patched = registry.hasEnglishPatch("th07")
         th08Patched = registry.hasEnglishPatch("th08")
@@ -1034,6 +1069,7 @@ class MainActivity : ComponentActivity() {
         th10Patched = registry.hasEnglishPatch("th10")
         th11Patched = registry.hasEnglishPatch("th11")
         th12Patched = registry.hasEnglishPatch("th12")
+        th13Patched = registry.hasEnglishPatch("th13")
         // The app-level copy is separate from the per-title ones: it is what a
         // game imported later receives, and what the first-launch screen checks.
         appFontInstalled = FontStore.isInstalled(filesDir)
@@ -1062,7 +1098,7 @@ class MainActivity : ComponentActivity() {
         val assetManager = assets
         val storage = filesDir
         worker.submit {
-            val allGames = listOf("th06", "th07", "th08", "th09", "th10", "th11", "th12")
+            val allGames = listOf("th06", "th07", "th08", "th09", "th10", "th11", "th12", "th13")
             val before = allGames.associateWith { GameRegistry(this).hasFont(it) }
             runCatching {
                 if (appCopy) FontStore.installIntoAll(storage)
@@ -1125,5 +1161,6 @@ private fun titleName(gameId: String): String = when (gameId) {
     "th10" -> "TH10"
     "th11" -> "TH11"
     "th12" -> "TH12"
+    "th13" -> "TH13"
     else -> gameId.uppercase()
 }

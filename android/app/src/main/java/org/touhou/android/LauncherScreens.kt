@@ -178,12 +178,13 @@ internal object LauncherUiLogic {
         "th10" -> "TH10 game files"
         "th11" -> "TH11 game files"
         "th12" -> "TH12 game files (v1.00b)"
+        "th13" -> "TH13 game files (v1.00c)"
         else -> "game files"
     }
 
     /** Optional files automatically picked up from the chosen game files folder. */
     fun optionalFilesSummary(gameId: String): String = when (gameId) {
-        "th06", "th07", "th08", "th09", "th10", "th11", "th12" ->
+        "th06", "th07", "th08", "th09", "th10", "th11", "th12", "th13" ->
             "Background music, custom Japanese fonts, and existing saves are imported automatically when present."
         else -> "Background music, fonts, and saves are imported automatically when present."
     }
@@ -233,6 +234,7 @@ internal fun TouhouApp(
     th10Installed: Boolean,
     th11Installed: Boolean,
     th12Installed: Boolean,
+    th13Installed: Boolean = false,
     th06FontInstalled: Boolean,
     th07FontInstalled: Boolean,
     th08FontInstalled: Boolean,
@@ -240,6 +242,7 @@ internal fun TouhouApp(
     th10FontInstalled: Boolean,
     th11FontInstalled: Boolean,
     th12FontInstalled: Boolean,
+    th13FontInstalled: Boolean = false,
     th06Patched: Boolean,
     th07Patched: Boolean,
     th08Patched: Boolean,
@@ -247,6 +250,7 @@ internal fun TouhouApp(
     th10Patched: Boolean,
     th11Patched: Boolean,
     th12Patched: Boolean,
+    th13Patched: Boolean = false,
     importingGame: String?,
     translatingGame: String?,
     announcement: String,
@@ -285,7 +289,7 @@ internal fun TouhouApp(
 
     val titles = TitleCatalog.all
     val installedMap = remember(
-        th06Installed, th07Installed, th08Installed, th09Installed, th10Installed, th11Installed, th12Installed,
+        th06Installed, th07Installed, th08Installed, th09Installed, th10Installed, th11Installed, th12Installed, th13Installed,
     ) {
         mapOf(
             "th06" to th06Installed,
@@ -295,11 +299,12 @@ internal fun TouhouApp(
             "th10" to th10Installed,
             "th11" to th11Installed,
             "th12" to th12Installed,
+            "th13" to th13Installed,
         )
     }
     val fontMap = remember(
         th06FontInstalled, th07FontInstalled, th08FontInstalled,
-        th09FontInstalled, th10FontInstalled, th11FontInstalled, th12FontInstalled,
+        th09FontInstalled, th10FontInstalled, th11FontInstalled, th12FontInstalled, th13FontInstalled,
     ) {
         mapOf(
             "th06" to th06FontInstalled,
@@ -309,10 +314,11 @@ internal fun TouhouApp(
             "th10" to th10FontInstalled,
             "th11" to th11FontInstalled,
             "th12" to th12FontInstalled,
+            "th13" to th13FontInstalled,
         )
     }
     val patchedMap = remember(
-        th06Patched, th07Patched, th08Patched, th09Patched, th10Patched, th11Patched, th12Patched,
+        th06Patched, th07Patched, th08Patched, th09Patched, th10Patched, th11Patched, th12Patched, th13Patched,
     ) {
         mapOf(
             "th06" to th06Patched,
@@ -322,6 +328,7 @@ internal fun TouhouApp(
             "th10" to th10Patched,
             "th11" to th11Patched,
             "th12" to th12Patched,
+            "th13" to th13Patched,
         )
     }
 

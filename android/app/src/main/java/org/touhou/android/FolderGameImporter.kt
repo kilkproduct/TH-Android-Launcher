@@ -56,7 +56,7 @@ internal class FolderGameImporter(private val resolver: ContentResolver) {
         require(
             gameId == "th06" || gameId == "th07" || gameId == "th08" ||
                 gameId == "th09" || gameId == "th10" || gameId == "th11" ||
-                gameId == "th12"
+                gameId == "th12" || gameId == "th13"
         ) {
             "Unsupported title $gameId"
         }
@@ -104,7 +104,12 @@ internal class FolderGameImporter(private val resolver: ContentResolver) {
                             (Th12ImportRules.isExecutableName(step.targetName) &&
                                 !Th12InstallValidation.isValidExecutableFile(already))
                         )
+                val needsTh13Repair = gameId == "th13" &&
+                    already != null &&
+                    Th13ImportRules.isContentName(step.targetName) &&
+                    !Th13InstallValidation.isValidContentFile(already)
                 if (already != null && !needsTh10Repair && !needsTh11Repair && !needsTh12Repair &&
+                    !needsTh13Repair &&
                     already.length() > 0L && already.length() == offeredSize
                 ) {
                     // Same name and same size: the installed copy is already this
@@ -311,6 +316,39 @@ internal class FolderGameImporter(private val resolver: ContentResolver) {
             staged.removeAll(badBgm)
         }
 
+        if (gameId == "th13") {
+            val badBgm = mutableListOf<Pair<File, File>>()
+            for (pair in staged) {
+                val (temp, destination) = pair
+                when {
+                    Th13ImportRules.isContentName(destination.name) -> {
+                        if (!Th13InstallValidation.isValidContentFile(temp)) {
+                            discard(staged)
+                            return Outcome.Rejected(
+                                "${destination.name} is not a valid Touhou 13 (v1.00c) archive. " +
+                                    "Pick the folder containing your Touhou 13 game files."
+                            )
+                        }
+                    }
+                    Th13ImportRules.isBgmName(destination.name) -> {
+                        if (!Th13InstallValidation.isValidBgmFile(temp)) {
+                            runCatching { temp.delete() }
+                            badBgm += pair
+                        }
+                    }
+                    Th13ImportRules.isFontName(destination.name) -> {
+                        if (!Th13InstallValidation.isValidFontFile(temp)) {
+                            discard(staged)
+                            return Outcome.Rejected(
+                                "${destination.name} is not a valid TrueType/OpenType font file."
+                            )
+                        }
+                    }
+                }
+            }
+            staged.removeAll(badBgm)
+        }
+
         // Move into place only now that every file was read and looked at.
         for ((temp, destination) in staged) {
             if (destination.exists() && !destination.delete()) {
@@ -338,6 +376,7 @@ internal class FolderGameImporter(private val resolver: ContentResolver) {
                 "th10" -> installed.any { Th10ImportRules.isBgmName(it) }
                 "th11" -> installed.any { Th11ImportRules.isBgmName(it) }
                 "th12" -> installed.any { Th12ImportRules.isBgmName(it) }
+                "th13" -> installed.any { Th13ImportRules.isBgmName(it) }
                 else -> false
             },
             missingFont = gameId == "th06" && plan.none { it.role == ImportSteps.STEP_FONT }
