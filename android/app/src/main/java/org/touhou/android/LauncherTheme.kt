@@ -189,6 +189,19 @@ internal object TitleCatalog {
             ctaContainerLight = Color(0xFF0E6E64),
             ctaContentLight = Color(0xFFFFFFFF),
         ),
+        TitleMeta(
+            id = "th16",
+            code = "TH16",
+            year = "2017",
+            subtitle = "Hidden Star in Four Seasons",
+            posterRes = R.drawable.th16_poster,
+            accentDark = Color(0xFFFFC86B),
+            accentLight = Color(0xFF9C4D00),
+            ctaContainerDark = Color(0xFFC46812),
+            ctaContentDark = Color(0xFFFFFFFF),
+            ctaContainerLight = Color(0xFF9C4D00),
+            ctaContentLight = Color(0xFFFFFFFF),
+        ),
     )
 
     fun of(gameId: String): TitleMeta =

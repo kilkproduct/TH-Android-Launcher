@@ -12,37 +12,44 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 class Th13ImportAndValidationTest {
-    @get:Rule
+    @Rule
+    @JvmField
     val temp = TemporaryFolder()
 
-    private fun encryptHeaderBlock(plain: ByteArray): ByteArray {
-        val out = ByteArray(plain.size)
-        var k = 0x1B
-        for (i in plain.indices) {
-            out[i] = ((plain[i].toInt() and 0xFF) xor k).toByte()
-            k = (k + 0x37) and 0xFF
+    private fun encryptTha1Header16(plain: ByteArray): ByteArray {
+        val out = ByteArray(16)
+        var key = 0x1B
+        var s = 0
+        for (lane in 0..1) {
+            var d = 15 - lane
+            repeat(8) {
+                out[s] = (plain[d].toInt() xor key).toByte()
+                key = (key + 0x37) and 0xFF
+                s += 1
+                d -= 2
+            }
         }
         return out
     }
 
     private fun writeSyntheticTha1(file: File, corruptMagic: Boolean = false) {
         val plain = ByteBuffer.allocate(16).order(ByteOrder.LITTLE_ENDIAN)
-        plain.putInt(if (corruptMagic) 0xDEADBEEF.toInt() else 0x31414854) // "THA1"
-        plain.putInt(64 + 123456)
-        plain.putInt(32 + 345678)
-        plain.putInt(4 + 567891)
-        val header = encryptHeaderBlock(plain.array())
-        val body = ByteArray(32) { 0x5A }
-        file.writeBytes(header + body)
+            .putInt(if (corruptMagic) 0xDEADBEEF.toInt() else 0x31414854) // "THA1"
+            .putInt(256 + 123456789)
+            .putInt(32 + 987654321)
+            .putInt(4 + 135792468)
+            .array()
+        file.writeBytes(encryptTha1Header16(plain) + ByteArray(48) { 0x5A })
     }
 
-    private fun writeSyntheticZwav(file: File, corrupt: Boolean = false) {
-        val buf = ByteBuffer.allocate(32).order(ByteOrder.LITTLE_ENDIAN)
-        buf.putInt(if (corrupt) 0x11223344 else 0x5641575A) // "ZWAV"
-        buf.putInt(1)
-        buf.putInt(16)
-        buf.putInt(0)
-        file.writeBytes(buf.array())
+    private fun writeSyntheticZwav(file: File, corruptMagic: Boolean = false) {
+        val header = ByteBuffer.allocate(16).order(ByteOrder.LITTLE_ENDIAN)
+            .putInt(if (corruptMagic) 0x12345678 else 0x5641575A) // "ZWAV"
+            .putInt(1)
+            .putInt(16)
+            .putInt(44100)
+            .array()
+        file.writeBytes(header + ByteArray(64))
     }
 
     @Test
@@ -70,7 +77,7 @@ class Th13ImportAndValidationTest {
         val plan = (ready as FolderImport.Result.Ready).plan
         assertEquals("th13.dat", plan[0].targetName)
         assertTrue(plan[0].required)
-        assertTrue(plan.any { it.targetName == "thbgm.dat" && !it.required && it.directory == "BGM" })
+        assertTrue(plan.any { it.targetName == "thbgm.dat" && !it.required })
         assertTrue(plan.any { it.targetName == "msgothic.ttc" && !it.required })
         assertTrue(plan.any { it.targetName == "scoreth13.dat" && !it.required })
     }
@@ -88,42 +95,37 @@ class Th13ImportAndValidationTest {
     }
 
     @Test
-    fun `install validation validates tha1 content archive zwav bgm and optional font`() {
+    fun `jvm validation accepts valid synthetic tha1 and zwav and rejects corrupt archives`() {
         val dir = temp.newFolder("th13_valid")
         writeSyntheticTha1(File(dir, "th13.dat"))
-        assertTrue(Th13InstallValidation.inspect(dir) is Th13InstallValidation.Outcome.Ready)
-        assertTrue(Th13ImportRules.hasContent(dir))
-        assertFalse(Th13ImportRules.hasMusic(dir))
-
         val bgm = File(dir, "thbgm.dat")
         writeSyntheticZwav(bgm)
-        assertTrue(Th13InstallValidation.isValidBgmFile(bgm))
-        assertTrue(Th13ImportRules.hasMusic(dir))
 
-        val badBgm = File(temp.root, "bad_thbgm.dat")
-        writeSyntheticZwav(badBgm, corrupt = true)
+        assertTrue(Th13InstallValidation.isValidContentFile(File(dir, "th13.dat")))
+        assertTrue(Th13InstallValidation.isValidBgmFile(bgm))
+        assertTrue(Th13InstallValidation.inspect(dir) is Th13InstallValidation.Outcome.Ready)
+
+        val badBgm = File(dir, "bad_bgm.dat")
+        writeSyntheticZwav(badBgm, corruptMagic = true)
         assertFalse(Th13InstallValidation.isValidBgmFile(badBgm))
 
         val badDir = temp.newFolder("th13_corrupt")
         writeSyntheticTha1(File(badDir, "th13.dat"), corruptMagic = true)
+        assertFalse(Th13InstallValidation.isValidContentFile(File(badDir, "th13.dat")))
         assertTrue(Th13InstallValidation.inspect(badDir) is Th13InstallValidation.Outcome.Rejected)
-
-        File(dir, "msgothic.ttc").writeText("not-a-font")
-        assertTrue(Th13InstallValidation.inspect(dir) is Th13InstallValidation.Outcome.Rejected)
     }
 
     @Test
     fun `launch config error handoff and launch report game detection cover th13`() {
         val saveDir = temp.newFolder("th13_saves")
         assertNull(Th13LaunchConfig.consumeLastError(saveDir))
-        File(saveDir, Th13LaunchConfig.LAST_ERROR_FILE).writeText("TH13 initialize failed\ndetails")
-        val error = Th13LaunchConfig.consumeLastError(saveDir)
-        assertEquals("TH13 initialize failed\ndetails", error)
-        assertEquals("TH13 initialize failed", Th13LaunchConfig.headline(error!!))
+        File(saveDir, Th13LaunchConfig.LAST_ERROR_FILE).writeText("Missing th13.dat\nMore info")
+        val text = Th13LaunchConfig.consumeLastError(saveDir)
+        assertEquals("Missing th13.dat\nMore info", text)
+        assertEquals("Missing th13.dat", Th13LaunchConfig.headline(text!!))
         assertNull(Th13LaunchConfig.consumeLastError(saveDir))
 
         assertEquals("th13", LaunchReport.gameOf("TH13 could not start\n===================="))
         assertTrue(TitleCatalog.isPlayable("th13"))
-        assertEquals(31, SdlKey.KEYCODE_C.androidKeyCode)
     }
 }

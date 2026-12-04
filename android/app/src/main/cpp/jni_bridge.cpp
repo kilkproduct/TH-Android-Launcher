@@ -487,6 +487,16 @@ Java_org_touhou_android_Th13Native_isValidBgmArchive(JNIEnv* env, jobject, jstri
     return validate_tha1_bgm_jni(env, path);
 }
 
+extern "C" JNIEXPORT jboolean JNICALL
+Java_org_touhou_android_Th16Native_isValidContentArchive(JNIEnv* env, jobject, jstring path) {
+    return validate_tha1_content_jni(env, path, 16);
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_org_touhou_android_Th16Native_isValidBgmArchive(JNIEnv* env, jobject, jstring path) {
+    return validate_tha1_bgm_jni(env, path);
+}
+
 // The first required game file that failed to open, or an empty string.
 // Declared in org.touhou.android.Th06Native. The launcher shows this instead of
 // letting a failed startup look like the app closing itself.

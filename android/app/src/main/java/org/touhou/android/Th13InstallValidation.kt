@@ -1,25 +1,14 @@
 package org.touhou.android
 
 import java.io.File
-import java.io.RandomAccessFile
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
 
 /**
  * Validation of an imported or staged TH13 directory (`filesDir/games/th13`).
  *
  * Uses the native C++17 THA1/ZWAV validator (`libth06_validation.so`) on Android,
- * with a pure-JVM THA1/ZWAV header fallback for host unit tests.
+ * with the shared pure-JVM THA1/ZWAV header fallback for host unit tests.
  */
 internal object Th13InstallValidation {
-    private const val THA1_MAGIC = 0x31414854
-    private const val ZWAV_MAGIC = 0x5641575A
-    private const val COUNT_BIAS = 123456
-    private const val OFFSET_BIAS = 345678
-    private const val SIZE_BIAS = 567891
-    private const val HEADER_KEY = 0x1B
-    private const val HEADER_STEP = 0x37
-
     sealed class Outcome {
         data object Ready : Outcome()
         data class Rejected(val reason: String) : Outcome()
@@ -61,7 +50,7 @@ internal object Th13InstallValidation {
         if (Th13Native.isAvailable()) {
             return Th13Native.isValidContentArchive(file.absolutePath)
         }
-        return hasValidTha1HeaderJvm(file)
+        return Th11InstallValidation.hasValidTha1HeaderJvm(file)
     }
 
     fun isValidBgmFile(file: File): Boolean {
@@ -69,7 +58,7 @@ internal object Th13InstallValidation {
         if (Th13Native.isAvailable()) {
             return Th13Native.isValidBgmArchive(file.absolutePath)
         }
-        return hasValidBgmHeaderJvm(file)
+        return Th11InstallValidation.hasValidBgmHeaderJvm(file)
     }
 
     fun isValidFontFile(file: File): Boolean {
@@ -82,66 +71,5 @@ internal object Th13InstallValidation {
         } catch (_: Exception) {
             false
         }
-    }
-
-    /** Pure-JVM THA1 structural header check for host unit tests without JNI. */
-    internal fun hasValidTha1HeaderJvm(file: File): Boolean {
-        val size = file.length()
-        if (size < 16L) return false
-        return try {
-            RandomAccessFile(file, "r").use { raf ->
-                val raw = ByteArray(16)
-                if (raf.read(raw) != 16) return false
-                val dec = decryptHeaderBlock(raw)
-                val buf = ByteBuffer.wrap(dec).order(ByteOrder.LITTLE_ENDIAN)
-                val magic = buf.int
-                val decompLen = buf.int - COUNT_BIAS
-                val compLen = buf.int - OFFSET_BIAS
-                val entryCount = buf.int - SIZE_BIAS
-                if (magic != THA1_MAGIC) return false
-                if (entryCount <= 0 || entryCount > 65536) return false
-                if (compLen <= 0 || decompLen <= 0) return false
-                val dirOffset = size - compLen.toLong()
-                dirOffset >= 16L && dirOffset < size
-            }
-        } catch (_: Exception) {
-            false
-        }
-    }
-
-    internal fun hasValidBgmHeaderJvm(file: File): Boolean {
-        val size = file.length()
-        if (size <= 16L) return false
-        return try {
-            RandomAccessFile(file, "r").use { raf ->
-                val raw = ByteArray(16)
-                if (raf.read(raw) != 16) return false
-                val buf = ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN)
-                val magic = buf.int
-                val version = buf.int
-                val headerSize = buf.int
-                magic == ZWAV_MAGIC && version >= 1 && headerSize >= 16 && headerSize.toLong() <= size
-            }
-        } catch (_: Exception) {
-            false
-        }
-    }
-
-    private fun decryptHeaderBlock(src: ByteArray): ByteArray {
-        val out = ByteArray(src.size)
-        var k = HEADER_KEY
-        var i = 0
-        while (i < src.size) {
-            val b0 = src[i].toInt() and 0xFF
-            val b1 = if (i + 1 < src.size) src[i + 1].toInt() and 0xFF else 0
-            out[i] = (b0 xor k).toByte()
-            k = (k + HEADER_STEP) and 0xFF
-            if (i + 1 < src.size) {
-                out[i + 1] = (b1 xor k).toByte()
-                k = (k + HEADER_STEP) and 0xFF
-            }
-            i += 2
-        }
-        return out
     }
 }

@@ -108,8 +108,12 @@ internal class FolderGameImporter(private val resolver: ContentResolver) {
                     already != null &&
                     Th13ImportRules.isContentName(step.targetName) &&
                     !Th13InstallValidation.isValidContentFile(already)
+                val needsTh16Repair = gameId == "th16" &&
+                    already != null &&
+                    Th16ImportRules.isContentName(step.targetName) &&
+                    !Th16InstallValidation.isValidContentFile(already)
                 if (already != null && !needsTh10Repair && !needsTh11Repair && !needsTh12Repair &&
-                    !needsTh13Repair &&
+                    !needsTh13Repair && !needsTh16Repair &&
                     already.length() > 0L && already.length() == offeredSize
                 ) {
                     // Same name and same size: the installed copy is already this
@@ -349,6 +353,39 @@ internal class FolderGameImporter(private val resolver: ContentResolver) {
             staged.removeAll(badBgm)
         }
 
+        if (gameId == "th16") {
+            val badBgm = mutableListOf<Pair<File, File>>()
+            for (pair in staged) {
+                val (temp, destination) = pair
+                when {
+                    Th16ImportRules.isContentName(destination.name) -> {
+                        if (!Th16InstallValidation.isValidContentFile(temp)) {
+                            discard(staged)
+                            return Outcome.Rejected(
+                                "${destination.name} is not a valid Touhou 16 (v1.00a) archive. " +
+                                    "Pick the folder containing your Touhou 16 game files."
+                            )
+                        }
+                    }
+                    Th16ImportRules.isBgmName(destination.name) -> {
+                        if (!Th16InstallValidation.isValidBgmFile(temp)) {
+                            runCatching { temp.delete() }
+                            badBgm += pair
+                        }
+                    }
+                    Th16ImportRules.isFontName(destination.name) -> {
+                        if (!Th16InstallValidation.isValidFontFile(temp)) {
+                            discard(staged)
+                            return Outcome.Rejected(
+                                "${destination.name} is not a valid TrueType/OpenType font file."
+                            )
+                        }
+                    }
+                }
+            }
+            staged.removeAll(badBgm)
+        }
+
         // Move into place only now that every file was read and looked at.
         for ((temp, destination) in staged) {
             if (destination.exists() && !destination.delete()) {
@@ -377,6 +414,7 @@ internal class FolderGameImporter(private val resolver: ContentResolver) {
                 "th11" -> installed.any { Th11ImportRules.isBgmName(it) }
                 "th12" -> installed.any { Th12ImportRules.isBgmName(it) }
                 "th13" -> installed.any { Th13ImportRules.isBgmName(it) }
+                "th16" -> installed.any { Th16ImportRules.isBgmName(it) }
                 else -> false
             },
             missingFont = gameId == "th06" && plan.none { it.role == ImportSteps.STEP_FONT }

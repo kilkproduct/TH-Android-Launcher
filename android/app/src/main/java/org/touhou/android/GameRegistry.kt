@@ -53,6 +53,11 @@ internal class GameRegistry(context: Context) {
             // Music (thbgm.dat) and custom fonts are optional.
             Th13ImportRules.hasContent(File(root, gameId))
         }
+        "th16" -> {
+            // th16.dat (THA1 v16) decides whether TH16 is installed.
+            // Music (thbgm.dat) and custom fonts are optional.
+            Th16ImportRules.hasContent(File(root, gameId))
+        }
         else -> false
     }
 
@@ -77,7 +82,7 @@ internal class GameRegistry(context: Context) {
     /** Whether an English patch from Touhou Patch Center has been installed for [gameId]. */
     fun hasEnglishPatch(gameId: String): Boolean = when (gameId) {
         "th08" -> Th08PatchNative.hasEnglishPack(File(filesDir, Th08LaunchConfig.SAVE_RELATIVE_DIR))
-        "th06", "th07", "th09", "th10", "th11", "th12", "th13" -> File(
+        "th06", "th07", "th09", "th10", "th11", "th12", "th13", "th16" -> File(
             File(File(root, gameId), TranslationInstaller.OVERLAY_DIR_NAME),
             TranslationInstaller.INSTALLED_MARKER
         ).isFile
