@@ -40,10 +40,14 @@ file(WRITE "${TH20_PATCHED_DIR}/include/SDL2/SDL_timer.h" "#pragma once\n#includ
 
 # Stage generated headers so we can ensure strict C++17 Clang compatibility
 # for wasm-rt.h's const null funcref definition without touching upstream.
-file(COPY "${TH20_GEN_DIR}/wasm-rt.h" DESTINATION "${TH20_PATCHED_DIR}/generated")
+# All generated headers (th20.h, wasm-rt.h, wasm-rt-impl.h, wasm-rt-exceptions.h)
+# must be copied together so `#include "wasm-rt.h"` from `th20.h` resolves to
+# the patched copy rather than the unpatched sibling in `${TH20_GEN_DIR}`.
+file(GLOB TH20_GEN_HEADERS CONFIGURE_DEPENDS "${TH20_GEN_DIR}/*.h")
+file(COPY ${TH20_GEN_HEADERS} DESTINATION "${TH20_PATCHED_DIR}/generated")
 file(READ "${TH20_PATCHED_DIR}/generated/wasm-rt.h" TH20_WASM_RT_H)
 string(REPLACE
-    "const wasm_rt_funcref_t wasm_rt_funcref_null_value;"
+    "static const wasm_rt_funcref_t wasm_rt_funcref_null_value;"
     "static const wasm_rt_funcref_t wasm_rt_funcref_null_value = {0};"
     TH20_WASM_RT_H "${TH20_WASM_RT_H}"
 )
@@ -249,7 +253,6 @@ target_include_directories(th20 PRIVATE
     "${TH20_PATCHED_DIR}/include"
     "${TH20_PATCHED_DIR}/native"
     "${TH20_PATCHED_DIR}/generated"
-    "${TH20_GEN_DIR}"
     "${TH20_UPSTREAM_DIR}/upstream/ports/th20/web/cpp/platform"
     "${TH20_UPSTREAM_DIR}/upstream/ports/th20/portable/sdl/third_party"
 )
