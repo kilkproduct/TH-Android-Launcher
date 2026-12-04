@@ -64,7 +64,8 @@ if(_th11_pos EQUAL -1)
 endif()
 string(REPLACE "${_th11_win_old}" "${_th11_win_new}" TH11_RENDERER_SRC "${TH11_RENDERER_SRC}")
 
-string(REPLACE "glBufferSubData(target,offset,count,bytes);" "{\n#ifdef __ANDROID__\n  void* mapped = glMapBufferRange(target, GLintptr(offset), GLsizeiptr(count), GL_MAP_WRITE_BIT | GL_MAP_UNSYNCHRONIZED_BIT);\n  if (mapped) { std::memcpy(mapped, bytes, count); glUnmapBuffer(target); }\n  else { glBufferSubData(target, offset, count, bytes); }\n#else\n  glBufferSubData(target,offset,count,bytes);\n#endif\n }" TH11_RENDERER_SRC "${TH11_RENDERER_SRC}")
+# Keep synchronized glBufferSubData on upstream's ring buffer to avoid Adreno/Mali
+# TBDR unsynchronized map flicker across tiled frames.
 string(REPLACE "reinterpret_cast<void*>(base)" "reinterpret_cast<void*>(static_cast<std::uintptr_t>(base))" TH11_RENDERER_SRC "${TH11_RENDERER_SRC}")
 string(REPLACE "reinterpret_cast<void*>(base+offset)" "reinterpret_cast<void*>(static_cast<std::uintptr_t>(base+offset))" TH11_RENDERER_SRC "${TH11_RENDERER_SRC}")
 string(REPLACE "reinterpret_cast<void*>(base+d.layout.uv)" "reinterpret_cast<void*>(static_cast<std::uintptr_t>(base+d.layout.uv))" TH11_RENDERER_SRC "${TH11_RENDERER_SRC}")

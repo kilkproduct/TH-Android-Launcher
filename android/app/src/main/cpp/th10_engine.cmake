@@ -69,20 +69,8 @@ th10_patch_replace(TH10_RENDERER_CPP
     "Renderer.cpp Android fullscreen window"
 )
 
-th10_patch_replace(TH10_RENDERER_CPP
-    "glBufferSubData(target,offset,count,bytes);"
-    [=[{
-#ifdef __ANDROID__
-  void* mapped = glMapBufferRange(target, GLintptr(offset), GLsizeiptr(count),
-      GL_MAP_WRITE_BIT | GL_MAP_UNSYNCHRONIZED_BIT);
-  if (mapped) { std::memcpy(mapped, bytes, count); glUnmapBuffer(target); }
-  else { glBufferSubData(target, offset, count, bytes); }
-#else
-  glBufferSubData(target,offset,count,bytes);
-#endif
- }]=]
-    "Renderer.cpp mobile unsynchronized glMapBufferRange upload"
-)
+# Keep synchronized glBufferSubData on upstream's ring buffer to avoid Adreno/Mali
+# TBDR unsynchronized map flicker across tiled frames.
 
 th10_patch_replace(TH10_RENDERER_CPP
     "reinterpret_cast<void*>(base)"

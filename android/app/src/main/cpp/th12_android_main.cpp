@@ -82,6 +82,9 @@ void open_first_controller() {
 
 struct InputSnapshot {
     PadSample sample;
+    u32 direct_bits = 0;
+    float stick_x = 0.0f;
+    float stick_y = 0.0f;
     bool snapshot = false;
 };
 
@@ -95,21 +98,15 @@ InputSnapshot read_input() {
         if (k[SDL_SCANCODE_UP]) d |= InUp;
         if (k[SDL_SCANCODE_DOWN]) d |= InDown;
 
-        // Same 7 button slots as upstream desktop/Switch mapping (Key Config re-bindable):
-        // 0 Shot/Confirm (Z), 1 Bomb/Cancel (X), 2 Focus (Shift), 3 Skip (Ctrl),
-        // 4 Pause (Esc), 5 Enter (Return), 6 Retry (R).
-        const bool keys[7]{
-            k[SDL_SCANCODE_Z] != 0,
-            k[SDL_SCANCODE_X] != 0,
-            k[SDL_SCANCODE_LSHIFT] != 0 || k[SDL_SCANCODE_RSHIFT] != 0,
-            k[SDL_SCANCODE_LCTRL] != 0 || k[SDL_SCANCODE_RCTRL] != 0,
-            k[SDL_SCANCODE_ESCAPE] != 0,
-            k[SDL_SCANCODE_RETURN] != 0 || k[SDL_SCANCODE_KP_ENTER] != 0,
-            k[SDL_SCANCODE_R] != 0,
-        };
-        for (u32 b = 0; b < 7; ++b) {
-            if (keys[b]) out.sample.buttons |= (1u << b);
-        }
+        // Keyboard and on-screen touch buttons bypass joy_buttons remapping so
+        // an imported PC th12.cfg or Key Config edit never breaks touch buttons.
+        if (k[SDL_SCANCODE_Z]) out.direct_bits |= InShot;
+        if (k[SDL_SCANCODE_X]) out.direct_bits |= InBomb;
+        if (k[SDL_SCANCODE_LSHIFT] || k[SDL_SCANCODE_RSHIFT]) out.direct_bits |= InFocus;
+        if (k[SDL_SCANCODE_LCTRL] || k[SDL_SCANCODE_RCTRL]) out.direct_bits |= InSkip;
+        if (k[SDL_SCANCODE_ESCAPE] || k[SDL_SCANCODE_AC_BACK]) out.direct_bits |= InPause;
+        if (k[SDL_SCANCODE_RETURN] || k[SDL_SCANCODE_KP_ENTER]) out.direct_bits |= InEnter;
+        if (k[SDL_SCANCODE_R]) out.direct_bits |= InRetry;
         out.snapshot = k[SDL_SCANCODE_F12] != 0;
     }
 
@@ -141,12 +138,8 @@ InputSnapshot read_input() {
         }
     }
 
-    const float tx = g_stick_x.load(std::memory_order_relaxed);
-    const float ty = g_stick_y.load(std::memory_order_relaxed);
-    if (tx < -0.25f) out.sample.directions |= InLeft;
-    if (tx > 0.25f) out.sample.directions |= InRight;
-    if (ty < -0.25f) out.sample.directions |= InUp;
-    if (ty > 0.25f) out.sample.directions |= InDown;
+    out.stick_x = g_stick_x.load(std::memory_order_relaxed);
+    out.stick_y = g_stick_y.load(std::memory_order_relaxed);
 
     return out;
 }
@@ -436,6 +429,8 @@ extern "C" int SDL_main(int argc, char** argv) {
         debt = std::clamp(debt - static_cast<double>(ticks) * interval, -interval * 0.5, 0.1);
 
         const InputSnapshot input = read_input();
+        game->set_android_direct_bits(input.direct_bits);
+        game->set_android_stick(input.stick_x, input.stick_y);
         if (!game->frame(input.sample, ticks, now * 1000.0)) {
             ok = game->error.empty();
             break;

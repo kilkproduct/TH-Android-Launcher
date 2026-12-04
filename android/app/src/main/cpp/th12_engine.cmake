@@ -57,20 +57,50 @@ th12_patch_replace(TH12_TEXTRASTER_SRC
 )
 file(WRITE "${TH12_PATCHED_DIR}/src/TextRaster.cpp" "${TH12_TEXTRASTER_SRC}")
 
-# 2. Patch Game.hpp: expose audio suspend, save_now, and menu/gameplay state queries.
+# 2. Patch Game.hpp & Game.cpp: expose audio suspend, save_now, Android direct
+#    touch/keyboard input bits, native 360-degree analog stick (`th12_motion`),
+#    and accurate pause/gameplay queries matching TH10/TH11.
 file(READ "${TH12_UPSTREAM_DIR}/src/Game.hpp" TH12_GAME_HPP)
 th12_patch_replace(TH12_GAME_HPP
     "    const char* phase_name()const; // host tests and the log"
     [=[    const char* phase_name()const; // host tests and the log
     void set_audio_suspended(bool paused){audio.suspend(paused);}
     void save_now(){if(menus)save_profile();}
+    void set_android_stick(float x,float y){android_stick_x=x;android_stick_y=y;}
+    void set_android_direct_bits(u32 bits){android_direct_bits=bits;}
     bool is_in_gameplay()const{return phase==Phase::Menu&&menus&&(menus->state.scene==MenuScene::Playing||menus->state.scene==MenuScene::Demo)&&!ending;}
-    bool is_in_pause_menu()const{if(phase!=Phase::Menu||!menus||ending)return false;const auto sc=menus->state.scene;return sc==MenuScene::Pause||sc==MenuScene::PauseConfirm||sc==MenuScene::Continue||sc==MenuScene::ResultMenu||sc==MenuScene::Name||sc==MenuScene::ReplaySave||sc==MenuScene::Title||sc==MenuScene::Difficulty||sc==MenuScene::Character||sc==MenuScene::Shot||sc==MenuScene::Practice||sc==MenuScene::Options||sc==MenuScene::KeyConfig||sc==MenuScene::MusicRoom||sc==MenuScene::Replay||sc==MenuScene::ReplayStage||sc==MenuScene::PlayerData;}]=]
+    bool is_in_pause_menu()const{if(phase!=Phase::Menu||!menus||ending)return false;const auto sc=menus->state.scene;return sc==MenuScene::Pause||sc==MenuScene::PauseConfirm||sc==MenuScene::Continue||sc==MenuScene::ResultMenu||sc==MenuScene::Name||sc==MenuScene::ReplaySave;}]=]
     "Game.hpp Android lifecycle & touch state hooks"
+)
+th12_patch_replace(TH12_GAME_HPP
+    "    i32 fixed_seed=-1;        // tools: the RNG seed of new games instead of the clock"
+    [=[    i32 fixed_seed=-1;        // tools: the RNG seed of new games instead of the clock
+    float android_stick_x=0.0f,android_stick_y=0.0f;
+    u32 android_direct_bits=0;]=]
+    "Game.hpp Android stick & direct bits fields"
 )
 file(WRITE "${TH12_PATCHED_DIR}/src/Game.hpp" "${TH12_GAME_HPP}")
 file(READ "${TH12_UPSTREAM_DIR}/src/Game.cpp" TH12_GAME_CPP)
 string(REPLACE "#include \"../core/" "#include \"" TH12_GAME_CPP "${TH12_GAME_CPP}")
+th12_patch_replace(TH12_GAME_CPP
+    "    th12_motion(0,0,0);th12_tick(int(held),int(pressed));++s.hud_age;"
+    [=[    if(!s.replay&&(held&0xf0)==0&&(android_stick_x!=0.0f||android_stick_y!=0.0f)){
+        const double mag=std::hypot(double(android_stick_x),double(android_stick_y));
+        if(mag>0.01){
+            const double sc=mag>1.0?(1.0/mag):1.0;
+            th12_motion(3,int(std::lround(double(android_stick_x)*sc*32767.0)),int(std::lround(double(android_stick_y)*sc*32767.0)));
+        }else{th12_motion(0,0,0);}
+    }else{th12_motion(0,0,0);}
+    th12_tick(int(held),int(pressed));++s.hud_age;]=]
+    "Game.cpp Android 360-degree analog touch motion"
+)
+th12_patch_replace(TH12_GAME_CPP
+    "    if(!x_bound&&(pad.buttons>>5&1))held|=InEnter;if(!y_bound&&(pad.buttons>>6&1))held|=InRetry;\n    return held;"
+    [=[    if(!x_bound&&(pad.buttons>>5&1))held|=InEnter;if(!y_bound&&(pad.buttons>>6&1))held|=InRetry;
+    held|=android_direct_bits;
+    return held;]=]
+    "Game.cpp Android direct keyboard/touch bits"
+)
 file(WRITE "${TH12_PATCHED_DIR}/src/Game.cpp" "${TH12_GAME_CPP}")
 
 # 3. Patch Archive.cpp: check `<data>/thpatch/<basename>` loose English overlay ahead of th12.dat.
@@ -95,15 +125,56 @@ th12_patch_replace(TH12_ARCHIVE_CPP
 )
 file(WRITE "${TH12_PATCHED_DIR}/src/Archive.cpp" "${TH12_ARCHIVE_CPP}")
 
-# 4. Patch Renderer.cpp: unsynchronized glMapBufferRange on Android GLES 3.0 to
-#    prevent Mali/Adreno driver ghost-copy stalls during dense UFO/boss patterns.
+# 4. Patch Renderer.hpp & Renderer.cpp: 4-slot rotating (VAO, VBO) ring buffer
+#    with synchronized glBufferSubData so Adreno/Mali TBDR drivers never overwrite
+#    vertices from in-flight tiled frames (fixes flickering & sprite glitches).
+file(READ "${TH12_UPSTREAM_DIR}/src/Renderer.hpp" TH12_RENDERER_HPP)
+th12_patch_replace(TH12_RENDERER_HPP
+    "    size_t stream_capacity=0,stream_used=0; // bytes: one orphaned vertex buffer per frame, appended to by each draw"
+    [=[    size_t stream_capacity=0,stream_used=0;
+    u32 ring_vbo[4]{};u32 ring_vao[4]{};size_t ring_capacity[4]{};u32 ring_slot=0;]=]
+    "Renderer.hpp 4-slot VBO/VAO ring fields"
+)
+file(WRITE "${TH12_PATCHED_DIR}/src/Renderer.hpp" "${TH12_RENDERER_HPP}")
+
 file(READ "${TH12_UPSTREAM_DIR}/src/Renderer.cpp" TH12_RENDERER_CPP)
 th12_patch_replace(TH12_RENDERER_CPP
-    "    glBufferSubData(GL_ARRAY_BUFFER,GLintptr(stream_used),GLsizeiptr(bytes),batch.data());"
-    [=[    void* mapped=glMapBufferRange(GL_ARRAY_BUFFER,GLintptr(stream_used),GLsizeiptr(bytes),GL_MAP_WRITE_BIT|GL_MAP_UNSYNCHRONIZED_BIT);
-    if(mapped){std::memcpy(mapped,batch.data(),bytes);glUnmapBuffer(GL_ARRAY_BUFFER);}
-    else{glBufferSubData(GL_ARRAY_BUFFER,GLintptr(stream_used),GLsizeiptr(bytes),batch.data());}]=]
-    "Renderer.cpp unsynchronized glMapBufferRange upload"
+    [=[    glGenVertexArrays(1,&vao);glBindVertexArray(vao);glGenBuffers(1,&vbo);glBindBuffer(GL_ARRAY_BUFFER,vbo);
+    const struct {GLuint slot;GLint count;size_t offset;} attributes[]{{0,2,0},{1,2,8},{2,4,16},{3,2,32}};
+    for(const auto& a:attributes){glEnableVertexAttribArray(a.slot);glVertexAttribPointer(a.slot,a.count,GL_FLOAT,GL_FALSE,sizeof(Vertex),reinterpret_cast<const void*>(a.offset));}]=]
+    [=[    const struct {GLuint slot;GLint count;size_t offset;} attributes[]{{0,2,0},{1,2,8},{2,4,16},{3,2,32}};
+    glGenVertexArrays(4,ring_vao);glGenBuffers(4,ring_vbo);
+    for(u32 i=0;i<4;++i){
+        glBindVertexArray(ring_vao[i]);glBindBuffer(GL_ARRAY_BUFFER,ring_vbo[i]);
+        ring_capacity[i]=size_t(1)<<20;
+        glBufferData(GL_ARRAY_BUFFER,GLsizeiptr(ring_capacity[i]),nullptr,GL_STREAM_DRAW);
+        for(const auto& a:attributes){glEnableVertexAttribArray(a.slot);glVertexAttribPointer(a.slot,a.count,GL_FLOAT,GL_FALSE,sizeof(Vertex),reinterpret_cast<const void*>(a.offset));}
+    }
+    ring_slot=0;vao=ring_vao[0];vbo=ring_vbo[0];stream_capacity=ring_capacity[0];stream_used=0;
+    glBindVertexArray(vao);glBindBuffer(GL_ARRAY_BUFFER,vbo);]=]
+    "Renderer.cpp 4-slot ring init"
+)
+th12_patch_replace(TH12_RENDERER_CPP
+    "    if(program)glDeleteProgram(program);if(vbo)glDeleteBuffers(1,&vbo);if(vao)glDeleteVertexArrays(1,&vao);"
+    "    if(program)glDeleteProgram(program);glDeleteBuffers(4,ring_vbo);glDeleteVertexArrays(4,ring_vao);for(u32 i=0;i<4;++i){ring_vbo[i]=ring_vao[i]=0;ring_capacity[i]=0;}"
+    "Renderer.cpp 4-slot ring shutdown"
+)
+th12_patch_replace(TH12_RENDERER_CPP
+    [=[    glClearColor(c.r,c.g,c.b,c.a);glClear(GL_COLOR_BUFFER_BIT);glUseProgram(program);glBindVertexArray(vao);glBindBuffer(GL_ARRAY_BUFFER,vbo);
+    draws=vertices=0;current=0;batch.clear();primitive_=Triangles;blend_=-2;surface_ready=false;material(0);fog_color(0,0,0);
+    // A fresh store for this frame's vertices (the GPU may still read the last one).
+    if(!stream_capacity)stream_capacity=size_t(1)<<20;glBufferData(GL_ARRAY_BUFFER,GLsizeiptr(stream_capacity),nullptr,GL_STREAM_DRAW);stream_used=0;]=]
+    [=[    ring_slot=(ring_slot+1u)&3u;vao=ring_vao[ring_slot];vbo=ring_vbo[ring_slot];stream_capacity=ring_capacity[ring_slot];stream_used=0;
+    glClearColor(c.r,c.g,c.b,c.a);glClear(GL_COLOR_BUFFER_BIT);glUseProgram(program);glBindVertexArray(vao);glBindBuffer(GL_ARRAY_BUFFER,vbo);
+    draws=vertices=0;current=0;batch.clear();primitive_=Triangles;blend_=-2;surface_ready=false;material(0);fog_color(0,0,0);]=]
+    "Renderer.cpp 4-slot ring begin"
+)
+th12_patch_replace(TH12_RENDERER_CPP
+    [=[        while(stream_capacity<bytes)stream_capacity=std::max<size_t>(stream_capacity*2,size_t(1)<<20);
+        glBufferData(GL_ARRAY_BUFFER,GLsizeiptr(stream_capacity),nullptr,GL_STREAM_DRAW);stream_used=0;]=]
+    [=[        while(stream_capacity<stream_used+bytes)stream_capacity=std::max<size_t>(stream_capacity*2,size_t(1)<<20);
+        ring_capacity[ring_slot]=stream_capacity;glBufferData(GL_ARRAY_BUFFER,GLsizeiptr(stream_capacity),nullptr,GL_STREAM_DRAW);stream_used=0;]=]
+    "Renderer.cpp 4-slot ring grow"
 )
 file(WRITE "${TH12_PATCHED_DIR}/src/Renderer.cpp" "${TH12_RENDERER_CPP}")
 
