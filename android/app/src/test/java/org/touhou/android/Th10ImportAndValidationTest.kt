@@ -207,7 +207,7 @@ class Th10ImportAndValidationTest {
 
     @Test
     fun catalogLaunchReportAndFontRulesIncludeTh10WithoutRegressingTh06ToTh09() {
-        assertEquals(listOf("th06", "th07", "th08", "th09", "th10"), TitleCatalog.all.map { it.id })
+        assertEquals(listOf("th06", "th07", "th08", "th09", "th10", "th11"), TitleCatalog.all.map { it.id })
         val th10 = TitleCatalog.all.first { it.id == "th10" }
         assertEquals("TH10", th10.code)
         assertEquals("2007", th10.year)

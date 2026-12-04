@@ -79,6 +79,32 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../android/app/src/main/cpp/th10-upstream
     add_test(NAME th10_engine_host COMMAND th10_engine_host_test)
 endif()
 
+add_executable(th11_archive_validator_test
+    ../android/app/src/main/cpp/th11_archive_validator.cpp
+    ../android/app/src/main/cpp/th11_archive_validator_test.cpp)
+target_include_directories(th11_archive_validator_test PRIVATE ../android/app/src/main/cpp)
+target_compile_features(th11_archive_validator_test PRIVATE cxx_std_17)
+target_compile_options(th11_archive_validator_test PRIVATE -Wall -Wextra -Werror -Wconversion -Wsign-conversion -UNDEBUG)
+add_test(NAME th11_archive_validator COMMAND th11_archive_validator_test)
+
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../android/app/src/main/cpp/th11-upstream/game/Archive.cpp")
+    add_executable(th11_engine_host_test
+        ../android/app/src/main/cpp/th11_engine_host_test.cpp
+        ../android/app/src/main/cpp/th11_archive_validator.cpp
+        ../android/app/src/main/cpp/th11-upstream/game/Archive.cpp
+        ../android/app/src/main/cpp/th11-upstream/game/Lzss.cpp
+        ../android/app/src/main/cpp/th11-upstream/game/ResourceCrypt.cpp)
+    target_include_directories(th11_engine_host_test PRIVATE
+        ../android/app/src/main/cpp
+        ../android/app/src/main/cpp/th11-upstream)
+    target_compile_features(th11_engine_host_test PRIVATE cxx_std_17)
+    target_compile_definitions(th11_engine_host_test PRIVATE TH_NATIVE_PLATFORM=1 TH11_DEVELOPMENT_HARNESS=0)
+    target_compile_options(th11_engine_host_test PRIVATE
+        -O2 -ffp-contract=off -fno-strict-aliasing -fno-exceptions -fno-rtti
+        -Wno-attributes -UNDEBUG)
+    add_test(NAME th11_engine_host COMMAND th11_engine_host_test)
+endif()
+
 add_executable(th07_filesystem_path_test
     ../android/app/src/main/cpp/th07_filesystem_path_test.cpp)
 target_include_directories(th07_filesystem_path_test PRIVATE ../android/app/src/main/cpp)

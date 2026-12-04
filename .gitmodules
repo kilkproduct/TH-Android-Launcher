@@ -23,3 +23,6 @@
 [submodule "android/app/src/main/cpp/th10-upstream"]
 	path = android/app/src/main/cpp/th10-upstream
 	url = https://github.com/saekaze/th10-switch.git
+[submodule "android/app/src/main/cpp/th11-upstream"]
+	path = android/app/src/main/cpp/th11-upstream
+	url = https://github.com/saekaze/th11-switch.git

@@ -204,6 +204,12 @@
       "version": "a75770404838c71a59c36e1d6d933107f345a72c (1.00a-r7)",
       "license": "CC0-1.0 (port glue) AND MIT (Ritosa2333/th10 core) AND BSD-3-Clause (Berkeley SoftFloat 3e)",
       "status": "Pinned TH10 native C++17 engine submodule (android/app/src/main/cpp/th10-upstream); built as libth10.so for arm64-v8a with build-tree-only Android GLES3/font staging patches; notice files in THIRD_PARTY_LICENSES/"
+    },
+    {
+      "name": "saekaze/th11-switch (with Ritosa2333/th11 core and miniaudio)",
+      "version": "085668b174145a96849532f87dc3b6d0f2eb4acf",
+      "license": "CC0-1.0 (port glue) AND MIT (Ritosa2333/th11 core) AND MIT-0 (miniaudio)",
+      "status": "Pinned TH11 native C++17 engine submodule (android/app/src/main/cpp/th11-upstream); built as libth11.so for arm64-v8a with build-tree-only Android GLES3/font staging patches; notice files in THIRD_PARTY_LICENSES/"
     }
   ],
   "game_data": {

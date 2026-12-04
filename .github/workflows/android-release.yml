@@ -44,6 +44,10 @@ jobs:
           th10=android/app/src/main/cpp/th10-upstream
           git submodule update --init --depth 1 "$th10"
           test "$(git -C "$th10" rev-parse HEAD)" = a75770404838c71a59c36e1d6d933107f345a72c
+
+          th11=android/app/src/main/cpp/th11-upstream
+          git submodule update --init --depth 1 "$th11"
+          test "$(git -C "$th11" rev-parse HEAD)" = 085668b174145a96849532f87dc3b6d0f2eb4acf
       - name: Install pinned Rust toolchain for TH08 Android ARM64 build
         run: |
           set -euo pipefail
@@ -119,7 +123,9 @@ jobs:
           - TH07: native engine (`some100/th07`, SDL3/GLES3) + PBG4 validation and ARM64 package build.
           - TH08: native Rust engine (`kauri-off/th08-rs`, wgpu/winit/AAudio) in isolated `:th08` process + PBGZ/T8PK/ZWAV validation, SAF individual file & folder import, and ARM64 package build; physical-device runtime verification with retail game data pending.
           - TH09: native C++17 engine (`Ritosa2333/th09`, SDL3/GLES3/miniaudio) in isolated `:th09` process + PBGZ/ZWAV validation, SAF folder import, direct `thbgm.dat` streaming, shared 360° touch controls, and preserved `/netplay` lockstep WebSocket relay client; physical-device runtime verification with user-owned retail `th09.dat` pending.
-          - TH10–TH20: discovery/research only; not yet integrated.
+          - TH10: native C++17 engine (`saekaze/th10-switch` / `Ritosa2333/th10`, SDL2/GLES3/miniaudio) in isolated `:th10` process + THA1/ZWAV validation, SAF folder import, and ARM64 package build.
+          - TH11: native C++17 engine (`saekaze/th11-switch` / `Ritosa2333/th11`, SDL2/GLES3/miniaudio/FreeType) in isolated `:th11` process + THA1/ZWAV validation, SAF folder import, direct `thbgm.dat` streaming, and ARM64 package build; physical-device runtime verification with retail game data pending.
+          - TH12–TH20: discovery/research only; not yet integrated.
 
           CI build and static APK checks verify compilation, ABI/16 KiB alignment, JNI exports, and zero bundled game assets; physical-device runtime playtesting with retail data must be verified separately.
           EOF

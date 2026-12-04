@@ -38,6 +38,11 @@ internal class GameRegistry(context: Context) {
             // Music (thbgm.dat) and custom fonts are optional.
             Th10ImportRules.hasContent(File(root, gameId))
         }
+        "th11" -> {
+            // th11.dat (THA1) decides whether TH11 is installed.
+            // Music (thbgm.dat) and custom fonts are optional.
+            Th11ImportRules.hasContent(File(root, gameId))
+        }
         else -> false
     }
 

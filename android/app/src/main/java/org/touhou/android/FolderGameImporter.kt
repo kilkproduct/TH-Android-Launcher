@@ -55,7 +55,7 @@ internal class FolderGameImporter(private val resolver: ContentResolver) {
     fun import(gameId: String, treeUri: Uri, gamesRoot: File): Outcome {
         require(
             gameId == "th06" || gameId == "th07" || gameId == "th08" ||
-                gameId == "th09" || gameId == "th10"
+                gameId == "th09" || gameId == "th10" || gameId == "th11"
         ) {
             "Unsupported title $gameId"
         }
@@ -92,7 +92,11 @@ internal class FolderGameImporter(private val resolver: ContentResolver) {
                     already != null &&
                     Th10ImportRules.isContentName(step.targetName) &&
                     !Th10InstallValidation.isValidContentFile(already)
-                if (already != null && !needsTh10Repair &&
+                val needsTh11Repair = gameId == "th11" &&
+                    already != null &&
+                    Th11ImportRules.isContentName(step.targetName) &&
+                    !Th11InstallValidation.isValidContentFile(already)
+                if (already != null && !needsTh10Repair && !needsTh11Repair &&
                     already.length() > 0L && already.length() == offeredSize
                 ) {
                     // Same name and same size: the installed copy is already this
@@ -222,6 +226,40 @@ internal class FolderGameImporter(private val resolver: ContentResolver) {
             staged.removeAll(badBgm)
         }
 
+        if (gameId == "th11") {
+            val badBgm = mutableListOf<Pair<File, File>>()
+            for (pair in staged) {
+                val (temp, destination) = pair
+                when {
+                    Th11ImportRules.isContentName(destination.name) -> {
+                        if (!Th11InstallValidation.isValidContentFile(temp)) {
+                            discard(staged)
+                            return Outcome.Rejected(
+                                "${destination.name} is not a valid Touhou 11 (v1.00a) archive. " +
+                                    "Pick a folder containing th11.dat (THA1)."
+                            )
+                        }
+                    }
+                    Th11ImportRules.isBgmName(destination.name) -> {
+                        // Music is optional: skip a wrong-game or corrupt thbgm.dat rather than blocking Play.
+                        if (!Th11InstallValidation.isValidBgmFile(temp)) {
+                            runCatching { temp.delete() }
+                            badBgm += pair
+                        }
+                    }
+                    Th11ImportRules.isAnyFontName(destination.name) -> {
+                        if (!Th11InstallValidation.isValidFontFile(temp)) {
+                            discard(staged)
+                            return Outcome.Rejected(
+                                "${destination.name} is not a valid TrueType/OpenType font file."
+                            )
+                        }
+                    }
+                }
+            }
+            staged.removeAll(badBgm)
+        }
+
         // Move into place only now that every file was read and looked at.
         for ((temp, destination) in staged) {
             if (destination.exists() && !destination.delete()) {
@@ -247,6 +285,7 @@ internal class FolderGameImporter(private val resolver: ContentResolver) {
                 "th08" -> installed.any { Th08ImportRules.isBgmName(it) }
                 "th09" -> installed.any { Th09ImportRules.isBgmName(it) }
                 "th10" -> installed.any { Th10ImportRules.isBgmName(it) }
+                "th11" -> installed.any { Th11ImportRules.isBgmName(it) }
                 else -> false
             },
             missingFont = gameId == "th06" && plan.none { it.role == ImportSteps.STEP_FONT }
@@ -291,6 +330,24 @@ internal class FolderGameImporter(private val resolver: ContentResolver) {
                 val subId = DocumentsContract.getDocumentId(directory.uri)
                 val (subFiles, subDirs) = listChildren(treeUri, subId, ".")
                 if (subFiles.any { Th10ImportRules.isAnyContentCandidateName(it.name) }) {
+                    val nested = subFiles.toMutableList()
+                    for (musicDir in subDirs) {
+                        if (!isMusicDirectory(musicDir.name)) continue
+                        val musicId = DocumentsContract.getDocumentId(musicDir.uri)
+                        nested += listChildren(treeUri, musicId, musicDir.name).first
+                    }
+                    return nested
+                }
+            }
+        }
+        if (gameId == "th11" && rootFiles.none { Th11ImportRules.isAnyContentCandidateName(it.name) }) {
+            // Check one wrapper folder deep for archive extractions (e.g.
+            // `Touhou 11 - Subterranean Animism/th11.dat`).
+            for (directory in rootDirectories) {
+                if (isMusicDirectory(directory.name) || isIgnoredTh10Subdirectory(directory.name)) continue
+                val subId = DocumentsContract.getDocumentId(directory.uri)
+                val (subFiles, subDirs) = listChildren(treeUri, subId, ".")
+                if (subFiles.any { Th11ImportRules.isAnyContentCandidateName(it.name) }) {
                     val nested = subFiles.toMutableList()
                     for (musicDir in subDirs) {
                         if (!isMusicDirectory(musicDir.name)) continue

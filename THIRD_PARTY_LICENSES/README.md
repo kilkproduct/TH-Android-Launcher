@@ -6,7 +6,17 @@ native libraries and upstream engine components integrated into
 all permissive/weak-copyleft notices listed below).
 
 See also `licenses/THIRD_PARTY_NOTICES.md` and `licenses/dependencies.json` for
-the complete inventory covering TH06, TH07, TH08, TH09, and TH10.
+the complete inventory covering TH06, TH07, TH08, TH09, TH10, and TH11.
+
+## TH11 Native Integration Components
+
+| Component | Upstream / Source | License | GPL-3.0 Compatibility | Shipped in Android APK? | Notice File |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `th11-upstream` Switch/SDL2 port & build glue | `https://github.com/saekaze/th11-switch` (`085668b174145a96849532f87dc3b6d0f2eb4acf`) | CC0-1.0 | Compatible | Yes (`libth11.so`) | `th11-switch-CC0-1.0.txt` |
+| `th11-upstream` core C++17 game & platform reconstruction | `https://github.com/Ritosa2333/th11` | MIT | Compatible | Yes (`libth11.so`) | `th11-Ritosa2333-MIT.txt` |
+| `miniaudio` (`portable/sdl/third_party/miniaudio.h`) | David Reid | MIT-0 / Public Domain (dual) | Compatible | Yes (compiled inside `libth11.so`) | `miniaudio-MIT-or-PD.txt` |
+| `SDL2` | Simple DirectMedia Layer (`libsdl-org/SDL`) | zlib | Compatible | Yes (`libSDL2.so`, shared with TH06/TH10) | `../licenses/THIRD_PARTY_NOTICES.md` |
+| `FreeType` | FreeType Project | FreeType License (FTL) / GPL-2.0+ | Compatible | Yes (statically linked in `libth11.so`) | `FreeType-FTL.txt` |
 
 ## TH10 Native Integration Components
 

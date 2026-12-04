@@ -150,6 +150,19 @@ internal object TitleCatalog {
             ctaContainerLight = Color(0xFFA64308),
             ctaContentLight = Color(0xFFFFFFFF),
         ),
+        TitleMeta(
+            id = "th11",
+            code = "TH11",
+            year = "2008",
+            subtitle = "Subterranean Animism",
+            posterRes = R.drawable.th11_poster,
+            accentDark = Color(0xFFF37DA3),
+            accentLight = Color(0xFF9C1F4A),
+            ctaContainerDark = Color(0xFFC23262),
+            ctaContentDark = Color(0xFFFFFFFF),
+            ctaContainerLight = Color(0xFF9C1F4A),
+            ctaContentLight = Color(0xFFFFFFFF),
+        ),
     )
 
     fun of(gameId: String): TitleMeta =
