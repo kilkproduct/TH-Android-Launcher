@@ -25,8 +25,22 @@ endif()
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 
 set(TH12_PATCHED_DIR "${CMAKE_CURRENT_BINARY_DIR}/th12_patched")
+file(REMOVE_RECURSE "${TH12_PATCHED_DIR}")
 file(MAKE_DIRECTORY "${TH12_PATCHED_DIR}/src")
 file(MAKE_DIRECTORY "${TH12_PATCHED_DIR}/generated")
+file(COPY "${TH12_UPSTREAM_DIR}/src/" DESTINATION "${TH12_PATCHED_DIR}/src")
+
+# Rewrite relative "../core/..." includes in staged host sources so every
+# translation unit compiles exclusively against ${TH12_PATCHED_DIR}/src headers
+# (preventing duplicate #pragma once inclusion of Renderer.hpp / Game.hpp).
+file(GLOB TH12_STAGED_ALL "${TH12_PATCHED_DIR}/src/*.cpp" "${TH12_PATCHED_DIR}/src/*.hpp")
+foreach(_th12_f IN LISTS TH12_STAGED_ALL)
+    file(READ "${_th12_f}" _th12_txt)
+    if(_th12_txt MATCHES "#include \"\\.\\./core/")
+        string(REPLACE "#include \"../core/" "#include \"" _th12_txt "${_th12_txt}")
+        file(WRITE "${_th12_f}" "${_th12_txt}")
+    endif()
+endforeach()
 
 # Generate CP932 -> UTF-16 table via upstream Python script.
 set(TH12_CP932_INC "${TH12_PATCHED_DIR}/generated/cp932_table.inc")
@@ -80,8 +94,7 @@ th12_patch_replace(TH12_GAME_HPP
     "Game.hpp Android stick & direct bits fields"
 )
 file(WRITE "${TH12_PATCHED_DIR}/src/Game.hpp" "${TH12_GAME_HPP}")
-file(READ "${TH12_UPSTREAM_DIR}/src/Game.cpp" TH12_GAME_CPP)
-string(REPLACE "#include \"../core/" "#include \"" TH12_GAME_CPP "${TH12_GAME_CPP}")
+file(READ "${TH12_PATCHED_DIR}/src/Game.cpp" TH12_GAME_CPP)
 th12_patch_replace(TH12_GAME_CPP
     "    th12_motion(0,0,0);th12_tick(int(held),int(pressed));++s.hud_age;"
     [=[    if(!s.replay&&(held&0xf0)==0&&(android_stick_x!=0.0f||android_stick_y!=0.0f)){
@@ -178,29 +191,21 @@ th12_patch_replace(TH12_RENDERER_CPP
 )
 file(WRITE "${TH12_PATCHED_DIR}/src/Renderer.cpp" "${TH12_RENDERER_CPP}")
 
-# Gather core & host sources (excluding Switch-only main.cpp, Platform.cpp, and
-# single-threaded newlib Memory.cpp; Android Bionic Scudo is already thread-cached).
+# Gather core & staged host sources (excluding Switch-only main.cpp, Platform.cpp,
+# and single-threaded newlib Memory.cpp; Android Bionic Scudo is thread-cached).
 file(GLOB TH12_CORE_SOURCES CONFIGURE_DEPENDS "${TH12_UPSTREAM_DIR}/core/game/*.cpp")
 list(APPEND TH12_CORE_SOURCES "${TH12_UPSTREAM_DIR}/core/wasm/Exports.cpp")
 
-file(GLOB TH12_HOST_SOURCES CONFIGURE_DEPENDS "${TH12_UPSTREAM_DIR}/src/*.cpp")
+file(GLOB TH12_HOST_SOURCES CONFIGURE_DEPENDS "${TH12_PATCHED_DIR}/src/*.cpp")
 list(REMOVE_ITEM TH12_HOST_SOURCES
-    "${TH12_UPSTREAM_DIR}/src/main.cpp"
-    "${TH12_UPSTREAM_DIR}/src/Platform.cpp"
-    "${TH12_UPSTREAM_DIR}/src/Memory.cpp"
-    "${TH12_UPSTREAM_DIR}/src/TextRaster.cpp"
-    "${TH12_UPSTREAM_DIR}/src/Archive.cpp"
-    "${TH12_UPSTREAM_DIR}/src/Renderer.cpp"
-    "${TH12_UPSTREAM_DIR}/src/Game.cpp"
+    "${TH12_PATCHED_DIR}/src/main.cpp"
+    "${TH12_PATCHED_DIR}/src/Platform.cpp"
+    "${TH12_PATCHED_DIR}/src/Memory.cpp"
 )
 
 add_library(th12 SHARED
     ${TH12_CORE_SOURCES}
     ${TH12_HOST_SOURCES}
-    "${TH12_PATCHED_DIR}/src/TextRaster.cpp"
-    "${TH12_PATCHED_DIR}/src/Archive.cpp"
-    "${TH12_PATCHED_DIR}/src/Renderer.cpp"
-    "${TH12_PATCHED_DIR}/src/Game.cpp"
     "${TH12_CP932_INC}"
     "${CMAKE_CURRENT_SOURCE_DIR}/th12_android_platform.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/th12_android_main.cpp"
@@ -212,11 +217,11 @@ set_target_properties(th12 PROPERTIES
     CXX_EXTENSIONS OFF
 )
 
-# Staged patched headers take precedence over upstream src/ headers (Game.hpp).
+# Use ONLY staged src/ headers (never upstream src/) so every translation unit
+# shares identical Game.hpp & Renderer.hpp layouts with zero duplicate #pragma once.
 target_include_directories(th12 PRIVATE
     "${TH12_PATCHED_DIR}/src"
     "${TH12_PATCHED_DIR}/generated"
-    "${TH12_UPSTREAM_DIR}/src"
     "${TH12_UPSTREAM_DIR}/core"
     "${TH12_UPSTREAM_DIR}/portable/sdl/third_party"
 )
