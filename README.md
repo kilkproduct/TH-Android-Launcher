@@ -1,6 +1,26 @@
 # Touhou Android Native Collection
 
-A single native Android app (`org.touhou.android`) with a Kotlin launcher and isolated native game engines. TH08 has **not** been integrated. TH07's pinned C++/SDL3 engine and TH06's pinned C++/SDL2 engine are both integrated and both build for `arm64-v8a`. TH06 runs the Scarlet Devil decompilation's portable fork (`GensokyoClub/th06`, GPL-3.0), so its gameplay comes from the imported archives; a simulation previously presented as a TH06 engine was removed because it drew invented shapes. Both titles have been launched and played on a physical device. CI independently proves the ARM64 APK build, the JVM tests, lint and the APK's data-exclusion rules, but no automated check covers gameplay, and music/SFX playback has not been separately confirmed.
+A single native Android app (`org.touhou.android`) with a Kotlin launcher and 14 isolated native `arm64-v8a` game engines covering **Touhou 06–17, 19, and 20** (each running in its own process `:th06` .. `:th17`, `:th19`, `:th20`):
+
+| Title | Native Engine | Upstream Source & License |
+| --- | --- | --- |
+| TH06 — Embodiment of Scarlet Devil | `libth06.so` (C++ / SDL2 / GLES2) | `GensokyoClub/th06` (GPL-3.0) |
+| TH07 — Perfect Cherry Blossom | `libth07.so` (C++ / SDL3 / GLES3) | `th07` portable engine (MIT) |
+| TH08 — Imperishable Night | `libth08.so` (Rust / SDL3 / GLES3) | `th08` Rust engine (MIT) |
+| TH09 — Phantasmagoria of Flower View | `libth09.so` (C++ / SDL3 / GLES3) | `th09` portable engine (MIT) |
+| TH10 — Mountain of Faith | `libth10.so` (C++ / SDL2 / GLES3) | `saekaze/th10-switch` (CC0-1.0 / MIT) |
+| TH11 — Subterranean Animism | `libth11.so` (C++ / SDL2 / GLES3) | `saekaze/th11-switch` (CC0-1.0 / MIT) |
+| TH12 — Undefined Fantastic Object | `libth12.so` (C++ / SDL2 / GLES3) | `saekaze/th12-switch` (CC0-1.0 / MIT) |
+| TH13 — Ten Desires | `libth13.so` (C++ / SDL3 / GLES3) | `Ritosa2333/eagler-touhou` (MIT) |
+| TH14 — Double Dealing Character | `libth14.so` (C++ / SDL3 / GLES3) | `Ritosa2333/eagler-touhou` (MIT) |
+| TH15 — Legacy of Lunatic Kingdom | `libth15.so` (C++ / SDL2 / FreeType / GLES3) | `saekaze/th15-switch` (CC0-1.0 / MIT) |
+| TH16 — Hidden Star in Four Seasons | `libth16.so` (C++ / SDL3 / GLES3) | `Ritosa2333/eagler-touhou` (MIT) |
+| TH17 — Wily Beast and Weakest Creature | `libth17.so` (C++ / SDL2 / SDL2_ttf / GLES3) | `saekaze/th17-switch` (CC0-1.0 / MIT) |
+| TH18 — Unconnected Marketeers | *Not integrated* | Blocked: `owo-aya/th18` has no open-source license and assumes 32-bit pointers (`sizeof(void*) == 4`) |
+| TH19 — Unfinished Dream of All Living Ghost | `libth19.so` (C++ / SDL3 / GLES3) | `Ritosa2333/eagler-touhou` (MIT) |
+| TH20 — Fossilized Wonders | `libth20.so` (wasm2c C + C++ / SDL2 / FreeType / GLES3) | `saekaze/th20-switch` (CC0-1.0 / MIT) |
+
+CI independently proves the ARM64 APK build (all 14 native engines plus `libth06_validation.so`), 16 KiB ELF page alignment, JNI symbol contracts, JVM unit tests, Android lint, native CTest archive validators, and the APK's data-exclusion rules. Note that automated CI checks do not cover end-to-end physical-device gameplay or audio playback for every newly added title.
 
 ## Current work and evidence
 

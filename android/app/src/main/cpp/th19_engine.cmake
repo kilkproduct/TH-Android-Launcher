@@ -549,7 +549,6 @@ target_include_directories(th19 PRIVATE
 
 target_compile_definitions(th19 PRIVATE
     __ANDROID__=1
-    SDL_MAIN_USE_CALLBACKS=0
 )
 
 target_compile_options(th19 PRIVATE
