@@ -154,12 +154,11 @@ class ThcrapPatchTest {
     }
 
     @Test
-    fun `all four titles support thpatch English installation`() {
-        assertTrue(PatchInstallPlan.supportedFor("th06"))
-        assertTrue(PatchInstallPlan.supportedFor("th07"))
-        assertTrue(PatchInstallPlan.supportedFor("th08"))
-        assertTrue(PatchInstallPlan.supportedFor("th09"))
-        assertFalse(PatchInstallPlan.supportedFor("th10"))
+    fun `all seven titles support thpatch English installation`() {
+        for (gameId in listOf("th06", "th07", "th08", "th09", "th10", "th11", "th12")) {
+            assertTrue("Expected thpatch support for $gameId", PatchInstallPlan.supportedFor(gameId))
+        }
+        assertFalse(PatchInstallPlan.supportedFor("th13"))
     }
 
     @Test
@@ -176,7 +175,11 @@ class ThcrapPatchTest {
                 "th07/th07logo.jpg",
                 "th07/musiccmt.js",
                 "th07/../escape.png",
-                "th08/spells.js"
+                "th08/spells.js",
+                "th10/msg01.msg",
+                "th11/st01.msg",
+                "th12/st01a.msg",
+                "th12/e00.end"
               ]
             }""".trimIndent()
         )!!
@@ -192,8 +195,21 @@ class ThcrapPatchTest {
             listOf("stringdefs.js", "th08/spells.js"),
             PatchInstallPlan.installableFiles("th08", patch)
         )
+        assertEquals(
+            listOf("stringdefs.js", "th10/msg01.msg"),
+            PatchInstallPlan.installableFiles("th10", patch)
+        )
+        assertEquals(
+            listOf("stringdefs.js", "th11/st01.msg"),
+            PatchInstallPlan.installableFiles("th11", patch)
+        )
+        assertEquals(
+            listOf("stringdefs.js", "th12/st01a.msg", "th12/e00.end"),
+            PatchInstallPlan.installableFiles("th12", patch)
+        )
         assertEquals("title02.png", PatchInstallPlan.overlayRelativePath("th06", "th06/title02.png"))
         assertEquals("th07logo.jpg", PatchInstallPlan.overlayRelativePath("th07", "th07/th07logo.jpg"))
+        assertEquals("st01a.msg", PatchInstallPlan.overlayRelativePath("th12", "th12/st01a.msg"))
         assertNull(PatchInstallPlan.overlayRelativePath("th07", "th07/../escape.png"))
     }
 }

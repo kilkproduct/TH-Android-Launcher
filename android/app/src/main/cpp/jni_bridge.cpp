@@ -7,6 +7,7 @@
 #include "th09_archive_validator.hpp"
 #include "th10_archive_validator.hpp"
 #include "th11_archive_validator.hpp"
+#include "th12_archive_validator.hpp"
 #include <string>
 #include <jni.h>
 #include <fcntl.h>
@@ -391,6 +392,82 @@ extern "C" JNIEXPORT jstring JNICALL
 Java_org_touhou_android_Th06Native_lastFatalMessage(JNIEnv* env, jobject) {
     const char* message = th06_android_fatal_message();
     return env->NewStringUTF(message != nullptr ? message : "");
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_org_touhou_android_Th12Native_isValidContentArchive(JNIEnv* env, jobject, jstring path) {
+    if (path == nullptr) return JNI_FALSE;
+    const char* utf = env->GetStringUTFChars(path, nullptr);
+    if (utf == nullptr) return JNI_FALSE;
+    const int fd = open(utf, O_RDONLY | O_CLOEXEC);
+    env->ReleaseStringUTFChars(path, utf);
+    if (fd < 0) return JNI_FALSE;
+    struct stat info{};
+    constexpr std::uint64_t maxArchive = 1024ULL * 1024ULL * 1024ULL;
+    if (fstat(fd, &info) != 0 || info.st_size <= 0 ||
+        static_cast<std::uint64_t>(info.st_size) > maxArchive ||
+        static_cast<std::uint64_t>(info.st_size) > std::numeric_limits<std::size_t>::max()) {
+        close(fd);
+        return JNI_FALSE;
+    }
+    const auto length = static_cast<std::size_t>(info.st_size);
+    void* mapping = mmap(nullptr, length, PROT_READ, MAP_PRIVATE, fd, 0);
+    close(fd);
+    if (mapping == MAP_FAILED) return JNI_FALSE;
+    const bool valid = th12::importcheck::is_valid_tha1_content(
+        static_cast<const std::uint8_t*>(mapping), length);
+    munmap(mapping, length);
+    return valid ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_org_touhou_android_Th12Native_isValidExecutable(JNIEnv* env, jobject, jstring path) {
+    if (path == nullptr) return JNI_FALSE;
+    const char* utf = env->GetStringUTFChars(path, nullptr);
+    if (utf == nullptr) return JNI_FALSE;
+    const int fd = open(utf, O_RDONLY | O_CLOEXEC);
+    env->ReleaseStringUTFChars(path, utf);
+    if (fd < 0) return JNI_FALSE;
+    struct stat info{};
+    constexpr std::uint64_t maxExe = 64ULL * 1024ULL * 1024ULL;
+    if (fstat(fd, &info) != 0 || info.st_size <= 0 ||
+        static_cast<std::uint64_t>(info.st_size) > maxExe ||
+        static_cast<std::uint64_t>(info.st_size) > std::numeric_limits<std::size_t>::max()) {
+        close(fd);
+        return JNI_FALSE;
+    }
+    const auto length = static_cast<std::size_t>(info.st_size);
+    void* mapping = mmap(nullptr, length, PROT_READ, MAP_PRIVATE, fd, 0);
+    close(fd);
+    if (mapping == MAP_FAILED) return JNI_FALSE;
+    const bool valid = th12::importcheck::is_valid_th12_executable(
+        static_cast<const std::uint8_t*>(mapping), length);
+    munmap(mapping, length);
+    return valid ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_org_touhou_android_Th12Native_isValidBgmArchive(JNIEnv* env, jobject, jstring path) {
+    if (path == nullptr) return JNI_FALSE;
+    const char* utf = env->GetStringUTFChars(path, nullptr);
+    if (utf == nullptr) return JNI_FALSE;
+    const int fd = open(utf, O_RDONLY | O_CLOEXEC);
+    env->ReleaseStringUTFChars(path, utf);
+    if (fd < 0) return JNI_FALSE;
+    struct stat info{};
+    if (fstat(fd, &info) != 0 || info.st_size <= 16) {
+        close(fd);
+        return JNI_FALSE;
+    }
+    std::uint8_t header[16]{};
+    const ssize_t n = read(fd, header, sizeof(header));
+    close(fd);
+    if (n < 16) return JNI_FALSE;
+    const bool valid = th12::importcheck::is_valid_bgm_header(
+        header,
+        static_cast<std::size_t>(n),
+        static_cast<std::uint64_t>(info.st_size));
+    return valid ? JNI_TRUE : JNI_FALSE;
 }
 
 // The first required game file that failed to open, or an empty string.

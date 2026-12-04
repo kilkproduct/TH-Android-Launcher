@@ -1039,9 +1039,19 @@ int main(int argc, char** argv) {
         const double now = th11::host::seconds();
         debt += std::clamp(now - previous, 0.0, 0.1);
         previous = now;
-        u32 ticks = u32(std::floor((debt + interval * 0.5) / interval));
+        if (debt < interval * 0.85) {
+            g_app->audio.pump();
+            const double remaining_ms = (interval - debt) * 1000.0;
+            if (remaining_ms >= 2.0) {
+                SDL_Delay(static_cast<Uint32>(std::min(remaining_ms - 1.0, 12.0)));
+            } else {
+                SDL_Delay(1);
+            }
+            continue;
+        }
+        u32 ticks = u32(std::floor((debt + interval * 0.15) / interval));
         ticks = std::min(4u, std::max(ticks, 1u));
-        debt = std::clamp(debt - ticks * interval, -interval * 0.5, 0.1);
+        debt = std::clamp(debt - ticks * interval, -interval * 0.25, 0.1);
 
         g_app->graphics.backend.defer = true;
         for (u32 n = 0; n < ticks && ok; ++n) {

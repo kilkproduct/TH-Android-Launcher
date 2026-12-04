@@ -55,7 +55,8 @@ internal class FolderGameImporter(private val resolver: ContentResolver) {
     fun import(gameId: String, treeUri: Uri, gamesRoot: File): Outcome {
         require(
             gameId == "th06" || gameId == "th07" || gameId == "th08" ||
-                gameId == "th09" || gameId == "th10" || gameId == "th11"
+                gameId == "th09" || gameId == "th10" || gameId == "th11" ||
+                gameId == "th12"
         ) {
             "Unsupported title $gameId"
         }
@@ -96,7 +97,14 @@ internal class FolderGameImporter(private val resolver: ContentResolver) {
                     already != null &&
                     Th11ImportRules.isContentName(step.targetName) &&
                     !Th11InstallValidation.isValidContentFile(already)
-                if (already != null && !needsTh10Repair && !needsTh11Repair &&
+                val needsTh12Repair = gameId == "th12" &&
+                    already != null && (
+                        (Th12ImportRules.isContentName(step.targetName) &&
+                            !Th12InstallValidation.isValidContentFile(already)) ||
+                            (Th12ImportRules.isExecutableName(step.targetName) &&
+                                !Th12InstallValidation.isValidExecutableFile(already))
+                        )
+                if (already != null && !needsTh10Repair && !needsTh11Repair && !needsTh12Repair &&
                     already.length() > 0L && already.length() == offeredSize
                 ) {
                     // Same name and same size: the installed copy is already this
@@ -260,6 +268,49 @@ internal class FolderGameImporter(private val resolver: ContentResolver) {
             staged.removeAll(badBgm)
         }
 
+        if (gameId == "th12") {
+            val badBgm = mutableListOf<Pair<File, File>>()
+            for (pair in staged) {
+                val (temp, destination) = pair
+                when {
+                    Th12ImportRules.isContentName(destination.name) -> {
+                        if (!Th12InstallValidation.isValidContentFile(temp)) {
+                            discard(staged)
+                            return Outcome.Rejected(
+                                "${destination.name} is not a valid Touhou 12 (v1.00b) archive. " +
+                                    "Pick the folder containing your Touhou 12 game files."
+                            )
+                        }
+                    }
+                    Th12ImportRules.isExecutableName(destination.name) -> {
+                        if (!Th12InstallValidation.isValidExecutableFile(temp)) {
+                            discard(staged)
+                            return Outcome.Rejected(
+                                "${destination.name} is not a valid Touhou 12 v1.00b executable. " +
+                                    "Pick the folder containing your Touhou 12 v1.00b game files."
+                            )
+                        }
+                    }
+                    Th12ImportRules.isBgmName(destination.name) -> {
+                        // Music is optional: skip a wrong-game or corrupt thbgm.dat rather than blocking Play.
+                        if (!Th12InstallValidation.isValidBgmFile(temp)) {
+                            runCatching { temp.delete() }
+                            badBgm += pair
+                        }
+                    }
+                    Th12ImportRules.isAnyFontName(destination.name) -> {
+                        if (!Th12InstallValidation.isValidFontFile(temp)) {
+                            discard(staged)
+                            return Outcome.Rejected(
+                                "${destination.name} is not a valid TrueType/OpenType font file."
+                            )
+                        }
+                    }
+                }
+            }
+            staged.removeAll(badBgm)
+        }
+
         // Move into place only now that every file was read and looked at.
         for ((temp, destination) in staged) {
             if (destination.exists() && !destination.delete()) {
@@ -286,6 +337,7 @@ internal class FolderGameImporter(private val resolver: ContentResolver) {
                 "th09" -> installed.any { Th09ImportRules.isBgmName(it) }
                 "th10" -> installed.any { Th10ImportRules.isBgmName(it) }
                 "th11" -> installed.any { Th11ImportRules.isBgmName(it) }
+                "th12" -> installed.any { Th12ImportRules.isBgmName(it) }
                 else -> false
             },
             missingFont = gameId == "th06" && plan.none { it.role == ImportSteps.STEP_FONT }
@@ -348,6 +400,24 @@ internal class FolderGameImporter(private val resolver: ContentResolver) {
                 val subId = DocumentsContract.getDocumentId(directory.uri)
                 val (subFiles, subDirs) = listChildren(treeUri, subId, ".")
                 if (subFiles.any { Th11ImportRules.isAnyContentCandidateName(it.name) }) {
+                    val nested = subFiles.toMutableList()
+                    for (musicDir in subDirs) {
+                        if (!isMusicDirectory(musicDir.name)) continue
+                        val musicId = DocumentsContract.getDocumentId(musicDir.uri)
+                        nested += listChildren(treeUri, musicId, musicDir.name).first
+                    }
+                    return nested
+                }
+            }
+        }
+        if (gameId == "th12" && rootFiles.none { Th12ImportRules.isAnyContentCandidateName(it.name) }) {
+            // Check one wrapper folder deep for archive extractions (e.g.
+            // `Touhou 12 - Undefined Fantastic Object/th12.dat` + `th12.exe`).
+            for (directory in rootDirectories) {
+                if (isMusicDirectory(directory.name) || isIgnoredTh10Subdirectory(directory.name)) continue
+                val subId = DocumentsContract.getDocumentId(directory.uri)
+                val (subFiles, subDirs) = listChildren(treeUri, subId, ".")
+                if (subFiles.any { Th12ImportRules.isAnyContentCandidateName(it.name) }) {
                     val nested = subFiles.toMutableList()
                     for (musicDir in subDirs) {
                         if (!isMusicDirectory(musicDir.name)) continue

@@ -654,7 +654,12 @@ int main(int argc, char** argv) {
         }
         if (!ticks) {
             sdl_audio_pump();
-            SDL_Delay(1);
+            const double remaining_ms = (interval - unpaced) * 1000.0;
+            if (remaining_ms >= 2.0) {
+                SDL_Delay(static_cast<Uint32>(std::min(remaining_ms - 1.0, 12.0)));
+            } else {
+                SDL_Delay(1);
+            }
             continue;
         }
 

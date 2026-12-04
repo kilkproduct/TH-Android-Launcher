@@ -5,7 +5,6 @@ import android.os.Handler
 import android.os.Looper
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -89,6 +88,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -97,10 +97,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
@@ -161,7 +161,7 @@ internal object LauncherUiLogic {
         fontInstalled: Boolean,
         patched: Boolean,
     ): String {
-        if (!installed) return "Requires ${requiredArchiveSummary(title.id)} from your PC copy"
+        if (!installed) return "Import game files to play"
         val parts = mutableListOf<String>()
         if (patched) parts += "English patch"
         parts += if (fontInstalled) "Japanese font ready" else "Bundled M+ 1p font"
@@ -169,26 +169,23 @@ internal object LauncherUiLogic {
         return parts.joinToString(" · ")
     }
 
-    /** Exact required PC files shown in the setup sheet for each title. */
+    /** Required game files summary used in setup and diagnostics for each title. */
     fun requiredArchiveSummary(gameId: String): String = when (gameId) {
-        "th06" -> "TH06 data archives (CM/ED/IN/MD/ST/TL)"
-        "th07" -> "th07.dat"
-        "th08" -> "th08.dat or th08.pak"
-        "th09" -> "th09.dat"
-        "th10" -> "th10.dat"
-        "th11" -> "th11.dat"
-        else -> "game data files"
+        "th06" -> "TH06 game files"
+        "th07" -> "TH07 game files"
+        "th08" -> "TH08 game files"
+        "th09" -> "TH09 game files"
+        "th10" -> "TH10 game files"
+        "th11" -> "TH11 game files"
+        "th12" -> "TH12 game files (v1.00b)"
+        else -> "game files"
     }
 
-    /** Optional files automatically picked up from the chosen PC folder. */
+    /** Optional files automatically picked up from the chosen game files folder. */
     fun optionalFilesSummary(gameId: String): String = when (gameId) {
-        "th06" -> "Optional: BGM/*.wav tracks, msgothic.ttc, score.dat"
-        "th07" -> "Optional: thbgm.dat + thbgm.fmt, msgothic.ttc, score.dat"
-        "th08" -> "Optional: thbgm.dat, msgothic.ttc, scoreth08.dat"
-        "th09" -> "Optional: thbgm.dat, msgothic.ttc, scoreth09.dat"
-        "th10" -> "Optional: thbgm.dat, msgothic.ttc, scoreth10.dat, th10.cfg"
-        "th11" -> "Optional: thbgm.dat, msgothic.ttc, msmincho.ttc, scoreth11.dat, th11.cfg"
-        else -> "Optional: BGM archive and fonts"
+        "th06", "th07", "th08", "th09", "th10", "th11", "th12" ->
+            "Background music, custom Japanese fonts, and existing saves are imported automatically when present."
+        else -> "Background music, fonts, and saves are imported automatically when present."
     }
 
     /** True when a transient launcher notice describes a failure or rejection. */
@@ -205,6 +202,25 @@ internal object LauncherUiLogic {
     }
 }
 
+private val TopScrimBrush = Brush.verticalGradient(
+    colors = listOf(Color(0xC809080C), Color.Transparent),
+)
+private val WideHorizontalScrimBrush = Brush.horizontalGradient(
+    0.0f to Color(0x1809080C),
+    0.42f to Color(0x7009080C),
+    0.72f to Color(0xDC09080C),
+    1.0f to Color(0xF509080C),
+)
+private val WideBottomScrimBrush = Brush.verticalGradient(
+    colors = listOf(Color.Transparent, Color(0xF009080C)),
+)
+private val PortraitBottomScrimBrush = Brush.verticalGradient(
+    0.0f to Color.Transparent,
+    0.35f to Color(0x9909080C),
+    0.68f to Color(0xE609080C),
+    1.0f to Color(0xFA09080C),
+)
+
 private enum class LauncherRoute { Stage, Settings }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -216,18 +232,21 @@ internal fun TouhouApp(
     th09Installed: Boolean,
     th10Installed: Boolean,
     th11Installed: Boolean,
+    th12Installed: Boolean,
     th06FontInstalled: Boolean,
     th07FontInstalled: Boolean,
     th08FontInstalled: Boolean,
     th09FontInstalled: Boolean,
     th10FontInstalled: Boolean,
     th11FontInstalled: Boolean,
+    th12FontInstalled: Boolean,
     th06Patched: Boolean,
     th07Patched: Boolean,
     th08Patched: Boolean,
     th09Patched: Boolean,
     th10Patched: Boolean,
     th11Patched: Boolean,
+    th12Patched: Boolean,
     importingGame: String?,
     translatingGame: String?,
     announcement: String,
@@ -266,7 +285,7 @@ internal fun TouhouApp(
 
     val titles = TitleCatalog.all
     val installedMap = remember(
-        th06Installed, th07Installed, th08Installed, th09Installed, th10Installed, th11Installed,
+        th06Installed, th07Installed, th08Installed, th09Installed, th10Installed, th11Installed, th12Installed,
     ) {
         mapOf(
             "th06" to th06Installed,
@@ -275,11 +294,12 @@ internal fun TouhouApp(
             "th09" to th09Installed,
             "th10" to th10Installed,
             "th11" to th11Installed,
+            "th12" to th12Installed,
         )
     }
     val fontMap = remember(
         th06FontInstalled, th07FontInstalled, th08FontInstalled,
-        th09FontInstalled, th10FontInstalled, th11FontInstalled,
+        th09FontInstalled, th10FontInstalled, th11FontInstalled, th12FontInstalled,
     ) {
         mapOf(
             "th06" to th06FontInstalled,
@@ -288,10 +308,11 @@ internal fun TouhouApp(
             "th09" to th09FontInstalled,
             "th10" to th10FontInstalled,
             "th11" to th11FontInstalled,
+            "th12" to th12FontInstalled,
         )
     }
     val patchedMap = remember(
-        th06Patched, th07Patched, th08Patched, th09Patched, th10Patched, th11Patched,
+        th06Patched, th07Patched, th08Patched, th09Patched, th10Patched, th11Patched, th12Patched,
     ) {
         mapOf(
             "th06" to th06Patched,
@@ -300,6 +321,7 @@ internal fun TouhouApp(
             "th09" to th09Patched,
             "th10" to th10Patched,
             "th11" to th11Patched,
+            "th12" to th12Patched,
         )
     }
 
@@ -433,8 +455,13 @@ private fun CoverArtStageScreen(
     onOpenSettings: () -> Unit,
     onSelectPage: (Int) -> Unit,
 ) {
-    val activeTitle = titles[pagerState.currentPage.coerceIn(0, titles.lastIndex)]
-    val readyCount = LauncherUiLogic.installedCount(titles, installedMap)
+    val currentPage by remember(pagerState, titles.size) {
+        derivedStateOf { pagerState.currentPage.coerceIn(0, titles.lastIndex) }
+    }
+    val activeTitle = titles[currentPage]
+    val readyCount = remember(titles, installedMap) {
+        LauncherUiLogic.installedCount(titles, installedMap)
+    }
     val activeInstalled = installedMap[activeTitle.id] == true
     val activeFont = fontMap[activeTitle.id] == true
     val activePatched = patchedMap[activeTitle.id] == true
@@ -443,8 +470,8 @@ private fun CoverArtStageScreen(
     val anyBusy = importingGame != null || translatingGame != null
 
     val dockListState = rememberLazyListState()
-    LaunchedEffect(pagerState.currentPage) {
-        dockListState.animateScrollToItem(pagerState.currentPage)
+    LaunchedEffect(currentPage) {
+        dockListState.animateScrollToItem(currentPage)
     }
 
     BoxWithConstraints(
@@ -454,7 +481,7 @@ private fun CoverArtStageScreen(
     ) {
         val isWide = maxWidth >= 600.dp
 
-        // Full-bleed swipeable poster backdrop across all 6 titles.
+        // Full-bleed swipeable poster backdrop across all titles.
         HorizontalPager(
             state = pagerState,
             modifier = Modifier.fillMaxSize(),
@@ -474,36 +501,21 @@ private fun CoverArtStageScreen(
                         .fillMaxWidth()
                         .height(140.dp)
                         .align(Alignment.TopCenter)
-                        .background(
-                            Brush.verticalGradient(
-                                colors = listOf(Color(0xC809080C), Color.Transparent),
-                            ),
-                        ),
+                        .background(TopScrimBrush),
                 )
                 // Editorial bottom / lateral vignette for dossier & dock contrast.
                 if (isWide) {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .background(
-                                Brush.horizontalGradient(
-                                    0.0f to Color(0x1809080C),
-                                    0.42f to Color(0x7009080C),
-                                    0.72f to Color(0xDC09080C),
-                                    1.0f to Color(0xF509080C),
-                                ),
-                            ),
+                            .background(WideHorizontalScrimBrush),
                     )
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(150.dp)
                             .align(Alignment.BottomCenter)
-                            .background(
-                                Brush.verticalGradient(
-                                    colors = listOf(Color.Transparent, Color(0xF009080C)),
-                                ),
-                            ),
+                            .background(WideBottomScrimBrush),
                     )
                 } else {
                     Box(
@@ -511,14 +523,7 @@ private fun CoverArtStageScreen(
                             .fillMaxWidth()
                             .fillMaxHeight(0.68f)
                             .align(Alignment.BottomCenter)
-                            .background(
-                                Brush.verticalGradient(
-                                    0.0f to Color.Transparent,
-                                    0.35f to Color(0x9909080C),
-                                    0.68f to Color(0xE609080C),
-                                    1.0f to Color(0xFA09080C),
-                                ),
-                            ),
+                            .background(PortraitBottomScrimBrush),
                     )
                 }
             }
@@ -570,10 +575,10 @@ private fun CoverArtStageScreen(
                 )
             }
 
-            // Bottom 6-Title Cover-Art Dock
+            // Bottom Cover-Art Dock
             CoverArtDock(
                 titles = titles,
-                activeIndex = pagerState.currentPage,
+                activeIndex = currentPage,
                 installedMap = installedMap,
                 listState = dockListState,
                 onSelect = onSelectPage,
@@ -778,7 +783,7 @@ private fun StageDossier(
                     )
                     Text(
                         text = notice.ifBlank {
-                            if (busyImporting) "Importing ${title.code} folder..." else "Installing English patch..."
+                            if (busyImporting) "Importing ${title.code} game files..." else "Installing English patch..."
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = Color(0xFFF3EFE8),
@@ -890,7 +895,7 @@ private fun StageDossier(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "Import ${title.code} folder",
+                        text = "Import game files",
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -958,14 +963,14 @@ private fun CoverArtDock(
             itemsIndexed(titles, key = { _, item -> item.id }) { index, title ->
                 val isSelected = index == activeIndex
                 val isInstalled = installedMap[title.id] == true
-                val tileWidth by animateDpAsState(
-                    targetValue = if (isSelected) 68.dp else 56.dp,
-                    animationSpec = tween(180),
-                    label = "dock_width_${title.id}",
+                val tileScale by animateFloatAsState(
+                    targetValue = if (isSelected) 1.0f else 0.86f,
+                    animationSpec = tween(160),
+                    label = "dock_scale_${title.id}",
                 )
                 val tileAlpha by animateFloatAsState(
                     targetValue = if (isSelected) 1f else 0.62f,
-                    animationSpec = tween(180),
+                    animationSpec = tween(160),
                     label = "dock_alpha_${title.id}",
                 )
 
@@ -984,8 +989,13 @@ private fun CoverArtDock(
                 ) {
                     Box(
                         modifier = Modifier
-                            .width(tileWidth)
+                            .width(64.dp)
                             .aspectRatio(3f / 4f)
+                            .graphicsLayer {
+                                scaleX = tileScale
+                                scaleY = tileScale
+                                alpha = tileAlpha
+                            }
                             .clip(RoundedCornerShape(10.dp))
                             .border(
                                 width = if (isSelected) 2.dp else 1.dp,
@@ -997,9 +1007,7 @@ private fun CoverArtDock(
                             painter = painterResource(id = title.posterRes),
                             contentDescription = null,
                             contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .alpha(tileAlpha),
+                            modifier = Modifier.fillMaxSize(),
                         )
                         if (isInstalled) {
                             Box(
@@ -1123,15 +1131,21 @@ private fun TitleSetupSheetContent(
 
         HorizontalDivider(color = palette.hairline)
 
-        // 1. Game Data Row
+        // 1. Game Files Row
         SetupActionRow(
             icon = Icons.Rounded.FolderOpen,
-            title = "PC game folder",
+            title = "Game files",
             detail = buildString {
-                append(if (installed) "Imported into private app storage. " else "Required: ${LauncherUiLogic.requiredArchiveSummary(title.id)}. ")
+                append(
+                    if (installed) {
+                        "Game files imported into private app storage. "
+                    } else {
+                        "Import ${LauncherUiLogic.requiredArchiveSummary(title.id)} to play. "
+                    },
+                )
                 append(LauncherUiLogic.optionalFilesSummary(title.id))
             },
-            actionLabel = if (installed) "Re-import" else "Import",
+            actionLabel = if (installed) "Re-import" else "Import game files",
             busy = busyImporting,
             enabled = !anyBusy,
             onAction = onImport,
@@ -1144,9 +1158,9 @@ private fun TitleSetupSheetContent(
             icon = Icons.Rounded.FontDownload,
             title = "Japanese font",
             detail = if (fontInstalled) {
-                "Japanese font is ready in private storage. You can replace it with MS Gothic (msgothic.ttc) anytime."
+                "Japanese font is ready in private storage. You can replace it with a custom Japanese font anytime."
             } else {
-                "Uses the bundled M+ 1p Japanese font automatically. Add Windows msgothic.ttc if you prefer the original face."
+                "Uses the bundled M+ 1p Japanese font automatically. Add a custom Japanese font if you prefer."
             },
             actionLabel = if (fontInstalled) "Change" else "Add font",
             busy = false,
@@ -1444,7 +1458,7 @@ private fun SettingsScreen(
                 }
             }
 
-            // 4. Library Overview (All 6 Titles TH06–TH11)
+            // 4. Library Overview (All Titles TH06–TH12)
             SettingsSection(title = "Library (${LauncherUiLogic.installedCount(titles, installedMap)} of ${titles.size} ready)") {
                 Surface(
                     shape = RoundedCornerShape(14.dp),
@@ -1523,7 +1537,7 @@ private fun SettingsScreen(
                         modifier = Modifier.size(20.dp),
                     )
                     Text(
-                        text = "Imported game archives, scores, replays, and configs stay inside private app storage. No copyrighted Touhou game assets are bundled with this launcher.",
+                        text = "Imported game files, saves, replays, and settings stay inside private app storage. No copyrighted Touhou game files are bundled with this launcher.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

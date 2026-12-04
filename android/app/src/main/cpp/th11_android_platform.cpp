@@ -5,11 +5,13 @@
 #include <SDL.h>
 #include <android/log.h>
 #include <cstdarg>
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <mutex>
 #include <string>
 #include <sys/stat.h>
+#include <vector>
 
 namespace th11::host {
 
@@ -151,3 +153,17 @@ double seconds() {
 }
 
 } // namespace th11::host
+
+extern "C" bool th11_android_try_read_thpatch(const char* name, std::vector<std::uint8_t>& out) {
+    if (name == nullptr || *name == '\0') return false;
+    const auto& data_dir = th11::host::paths().data;
+    if (data_dir.empty()) return false;
+    const char* base = name;
+    for (const char* p = name; *p; ++p) {
+        if (*p == '/' || *p == '\\') base = p + 1;
+    }
+    if (*base == '\0') return false;
+    const std::string overlay = data_dir + "/thpatch/" + base;
+    if (!th11::host::exists(overlay)) return false;
+    return th11::host::read_file(overlay, out, 64ULL * 1024ULL * 1024ULL);
+}

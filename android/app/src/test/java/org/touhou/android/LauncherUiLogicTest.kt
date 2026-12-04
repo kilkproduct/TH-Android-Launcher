@@ -16,49 +16,59 @@ class LauncherUiLogicTest {
             "th09" to false,
             "th10" to false,
             "th11" to false,
+            "th12" to false,
         )
+        assertEquals(7, TitleCatalog.all.size)
         assertEquals("th06", LauncherUiLogic.pickFeaturedTitle(TitleCatalog.all, noneInstalled).id)
         assertEquals(0, LauncherUiLogic.pickInitialPageIndex(TitleCatalog.all, noneInstalled))
         assertEquals(0, LauncherUiLogic.installedCount(TitleCatalog.all, noneInstalled))
 
-        val th11Installed = noneInstalled + ("th11" to true)
-        assertEquals("th11", LauncherUiLogic.pickFeaturedTitle(TitleCatalog.all, th11Installed).id)
-        assertEquals(5, LauncherUiLogic.pickInitialPageIndex(TitleCatalog.all, th11Installed))
-        assertEquals(1, LauncherUiLogic.installedCount(TitleCatalog.all, th11Installed))
+        val th12Installed = noneInstalled + ("th12" to true)
+        assertEquals("th12", LauncherUiLogic.pickFeaturedTitle(TitleCatalog.all, th12Installed).id)
+        assertEquals(6, LauncherUiLogic.pickInitialPageIndex(TitleCatalog.all, th12Installed))
+        assertEquals(1, LauncherUiLogic.installedCount(TitleCatalog.all, th12Installed))
 
-        val th08AndTh11 = th11Installed + ("th08" to true)
-        assertEquals("th08", LauncherUiLogic.pickFeaturedTitle(TitleCatalog.all, th08AndTh11).id)
-        assertEquals(2, LauncherUiLogic.pickInitialPageIndex(TitleCatalog.all, th08AndTh11))
-        assertEquals(2, LauncherUiLogic.installedCount(TitleCatalog.all, th08AndTh11))
+        val th08AndTh12 = th12Installed + ("th08" to true)
+        assertEquals("th08", LauncherUiLogic.pickFeaturedTitle(TitleCatalog.all, th08AndTh12).id)
+        assertEquals(2, LauncherUiLogic.pickInitialPageIndex(TitleCatalog.all, th08AndTh12))
+        assertEquals(2, LauncherUiLogic.installedCount(TitleCatalog.all, th08AndTh12))
     }
 
     @Test
-    fun `stage summary reflects import, font, and English patch state cleanly`() {
-        val th11 = TitleCatalog.of("th11")
-        assertTrue(
-            LauncherUiLogic.stageSummary(th11, installed = false, fontInstalled = false, patched = false)
-                .contains("th11.dat")
-        )
+    fun `stage summary uses consistent import game files copy across all titles`() {
+        for (title in TitleCatalog.all) {
+            assertEquals(
+                "Import game files to play",
+                LauncherUiLogic.stageSummary(title, installed = false, fontInstalled = false, patched = false)
+            )
+            assertFalse(
+                LauncherUiLogic.requiredArchiveSummary(title.id).contains("PC", ignoreCase = true)
+            )
+            assertFalse(
+                LauncherUiLogic.requiredArchiveSummary(title.id).contains(".dat", ignoreCase = true)
+            )
+        }
+        val th12 = TitleCatalog.of("th12")
         assertEquals(
             "Bundled M+ 1p font · Touch & gamepad",
-            LauncherUiLogic.stageSummary(th11, installed = true, fontInstalled = false, patched = false)
+            LauncherUiLogic.stageSummary(th12, installed = true, fontInstalled = false, patched = false)
         )
         assertEquals(
             "Japanese font ready · Touch & gamepad",
-            LauncherUiLogic.stageSummary(th11, installed = true, fontInstalled = true, patched = false)
+            LauncherUiLogic.stageSummary(th12, installed = true, fontInstalled = true, patched = false)
         )
         assertEquals(
             "English patch · Japanese font ready · Touch & gamepad",
-            LauncherUiLogic.stageSummary(TitleCatalog.of("th08"), installed = true, fontInstalled = true, patched = true)
+            LauncherUiLogic.stageSummary(th12, installed = true, fontInstalled = true, patched = true)
         )
     }
 
     @Test
     fun `error notice classifier separates failures from success confirmations`() {
-        assertTrue(LauncherUiLogic.looksLikeErrorNotice("th11.dat is not a valid Touhou 11 archive."))
-        assertTrue(LauncherUiLogic.looksLikeErrorNotice("Import failed: folder is missing th08.dat."))
+        assertTrue(LauncherUiLogic.looksLikeErrorNotice("th12.exe is not a valid Touhou 12 v1.00b executable."))
+        assertTrue(LauncherUiLogic.looksLikeErrorNotice("Import failed: folder is missing th12.dat."))
         assertTrue(LauncherUiLogic.looksLikeErrorNotice("Could not open selected folder."))
-        assertFalse(LauncherUiLogic.looksLikeErrorNotice("TH11 imported and ready to play."))
+        assertFalse(LauncherUiLogic.looksLikeErrorNotice("TH12 game files imported and ready to play."))
         assertFalse(LauncherUiLogic.looksLikeErrorNotice("English patch installed."))
     }
 }

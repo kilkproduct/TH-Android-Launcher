@@ -10,7 +10,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - name: Initialize pinned TH06, TH08, TH10, and TH11 engine sources used by native tests
+      - name: Initialize pinned TH06, TH08, TH10, TH11, and TH12 engine sources used by native tests
         run: |
           set -euo pipefail
           git submodule update --init --depth 1 android/app/src/main/cpp/sdl2
@@ -18,10 +18,12 @@ jobs:
           git submodule update --init --depth 1 android/app/src/main/rust/th08-upstream
           git submodule update --init --depth 1 android/app/src/main/cpp/th10-upstream
           git submodule update --init --depth 1 android/app/src/main/cpp/th11-upstream
+          git submodule update --init --depth 1 android/app/src/main/cpp/th12-upstream
           test -f android/app/src/main/cpp/th06-upstream/src/pbg3/Pbg3Archive.cpp
           test "$(git -C android/app/src/main/rust/th08-upstream rev-parse HEAD)" = 7eb235211e71de8d48906908195bfd66ca75068d
           test "$(git -C android/app/src/main/cpp/th10-upstream rev-parse HEAD)" = a75770404838c71a59c36e1d6d933107f345a72c
           test "$(git -C android/app/src/main/cpp/th11-upstream rev-parse HEAD)" = 085668b174145a96849532f87dc3b6d0f2eb4acf
+          test "$(git -C android/app/src/main/cpp/th12-upstream rev-parse HEAD)" = c13dd01b66f561485b171219031f57148766d7c0
       - name: Build native validators and run PBG3/PBG4/PBGZ/filesystem tests
         run: |
           cmake -S native -B build/native -DCMAKE_BUILD_TYPE=Release
@@ -83,6 +85,11 @@ jobs:
           th11=android/app/src/main/cpp/th11-upstream
           git submodule update --init --depth 1 "$th11"
           test "$(git -C "$th11" rev-parse HEAD)" = 085668b174145a96849532f87dc3b6d0f2eb4acf
+
+          # TH12: portable C++20 engine (saekaze/th12-switch CC0-1.0 + Tweet-META/Ritosa2333 MIT + miniaudio MIT-0).
+          th12=android/app/src/main/cpp/th12-upstream
+          git submodule update --init --depth 1 "$th12"
+          test "$(git -C "$th12" rev-parse HEAD)" = c13dd01b66f561485b171219031f57148766d7c0
       - name: Install pinned Rust toolchain for TH08 Android ARM64 build
         run: |
           set -euo pipefail

@@ -122,7 +122,7 @@ internal data class ThcrapPatch(
  */
 internal object PatchInstallPlan {
 
-    private val supportedGames = setOf("th06", "th07", "th08", "th09")
+    private val supportedGames = setOf("th06", "th07", "th08", "th09", "th10", "th11", "th12")
     private val th06Roles = listOf("CM", "ED", "IN", "MD", "ST", "TL")
     private val overlayExtensions = setOf(
         ".png",
@@ -133,7 +133,9 @@ internal object PatchInstallPlan {
         ".js",
         ".txt",
         ".anm",
-        ".msg"
+        ".msg",
+        ".end",
+        ".ecl"
     )
 
     fun roleOfArchive(name: String): String? {

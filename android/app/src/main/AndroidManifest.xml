@@ -85,5 +85,15 @@
             android:theme="@android:style/Theme.NoTitleBar.Fullscreen"
             android:configChanges="layoutDirection|locale|fontScale|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation|density|colorMode|mcc|mnc|touchscreen"
             android:preferMinimalPostProcessing="true" />
+        <activity
+            android:name=".Th12GameActivity"
+            android:exported="false"
+            android:process=":th12"
+            android:launchMode="singleTask"
+            android:alwaysRetainTaskState="true"
+            android:screenOrientation="sensorLandscape"
+            android:theme="@android:style/Theme.NoTitleBar.Fullscreen"
+            android:configChanges="layoutDirection|locale|fontScale|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation|density|colorMode|mcc|mnc|touchscreen"
+            android:preferMinimalPostProcessing="true" />
     </application>
 </manifest>

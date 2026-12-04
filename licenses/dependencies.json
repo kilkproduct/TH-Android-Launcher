@@ -210,6 +210,12 @@
       "version": "085668b174145a96849532f87dc3b6d0f2eb4acf",
       "license": "CC0-1.0 (port glue) AND MIT (Ritosa2333/th11 core) AND MIT-0 (miniaudio)",
       "status": "Pinned TH11 native C++17 engine submodule (android/app/src/main/cpp/th11-upstream); built as libth11.so for arm64-v8a with build-tree-only Android GLES3/font staging patches; notice files in THIRD_PARTY_LICENSES/"
+    },
+    {
+      "name": "saekaze/th12-switch (with Tweet-META/Ritosa2333 core and miniaudio)",
+      "version": "c13dd01b66f561485b171219031f57148766d7c0",
+      "license": "CC0-1.0 (port glue) AND MIT (Tweet-META/Ritosa2333 core) AND MIT-0 (miniaudio)",
+      "status": "Pinned TH12 native C++20 engine submodule (android/app/src/main/cpp/th12-upstream); built as libth12.so for arm64-v8a with build-tree-only Android GLES3/font/thpatch staging patches; notice files in THIRD_PARTY_LICENSES/"
     }
   ],
   "game_data": {

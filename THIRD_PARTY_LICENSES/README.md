@@ -6,7 +6,17 @@ native libraries and upstream engine components integrated into
 all permissive/weak-copyleft notices listed below).
 
 See also `licenses/THIRD_PARTY_NOTICES.md` and `licenses/dependencies.json` for
-the complete inventory covering TH06, TH07, TH08, TH09, TH10, and TH11.
+the complete inventory covering TH06, TH07, TH08, TH09, TH10, TH11, and TH12.
+
+## TH12 Native Integration Components
+
+| Component | Upstream / Source | License | GPL-3.0 Compatibility | Shipped in Android APK? | Notice File |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `th12-upstream` Switch/SDL2 port & build glue | `https://github.com/saekaze/th12-switch` (`c13dd01b66f561485b171219031f57148766d7c0`) | CC0-1.0 | Compatible | Yes (`libth12.so`) | `th12-switch-CC0-1.0.txt` |
+| `th12-upstream` core C++20 gameplay & engine reconstruction | `Tweet-META` / `Ritosa2333` (`upstream/NOTICE-upstream.md`) | MIT | Compatible | Yes (`libth12.so`) | `th12-upstream-MIT.txt` |
+| `miniaudio` (`portable/sdl/third_party/miniaudio.h`) | David Reid | MIT-0 / Public Domain (dual) | Compatible | Yes (compiled inside `libth12.so`) | `miniaudio-MIT-or-PD.txt` |
+| `SDL2` | Simple DirectMedia Layer (`libsdl-org/SDL`) | zlib | Compatible | Yes (`libSDL2.so`, shared with TH06/TH10/TH11) | `../licenses/THIRD_PARTY_NOTICES.md` |
+| `FreeType` | FreeType Project | FreeType License (FTL) / GPL-2.0+ | Compatible | Yes (statically linked in `libth12.so`) | `FreeType-FTL.txt` |
 
 ## TH11 Native Integration Components
 

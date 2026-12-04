@@ -88,6 +88,17 @@ bool Assets::read(const char* name, std::vector<u8>& out) {
         out = found->second;
         return true;
     }
+    // Check optional thpatch English translation overlay under `<dataDir>/thpatch/`.
+    {
+        const std::string overlay = th09::android::data_path((std::string("thpatch/") + short_name).c_str());
+        if (!overlay.empty() && read_file(overlay.c_str(), out)) {
+            if (out.size() <= 512 * 1024 && cached + out.size() <= 12 * 1024 * 1024) {
+                cached += u32(out.size());
+                cache.emplace(short_name, out);
+            }
+            return true;
+        }
+    }
     if (archive.read(short_name, out)) {
         if (out.size() <= 512 * 1024 && cached + out.size() <= 12 * 1024 * 1024) {
             cached += u32(out.size());

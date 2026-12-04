@@ -38,7 +38,7 @@ font_size=$(unzip -l "$apk" assets/font/MPLUS1p-Regular.ttf | awk '/MPLUS1p-Regu
   exit 1
 }
 
-required_libraries=(th06_validation main th06main th08 th09 th10 th11 SDL2 SDL2_image SDL2_ttf SDL3 SDL3_image SDL3_ttf)
+required_libraries=(th06_validation main th06main th08 th09 th10 th11 th12 SDL2 SDL2_image SDL2_ttf SDL3 SDL3_image SDL3_ttf)
 for abi in "${expected_abis[@]}"; do
   for library in "${required_libraries[@]}"; do
     grep -q "^lib/$abi/lib$library.so$" <<< "$libs" || {
@@ -47,11 +47,11 @@ for abi in "${expected_abis[@]}"; do
     }
   done
 done
-# Nothing the player must supply may be bundled: game data, archives, audio, or
-# any font other than the one open-licensed font this app ships on purpose. That
-# font is named explicitly rather than exempted by extension, so a second font
+# Nothing the player must supply may be bundled: game data, archives, executables,
+# audio, or any font other than the one open-licensed font this app ships on purpose.
+# That font is named explicitly rather than exempted by extension, so a second font
 # cannot slip in unnoticed.
-stray_data=$(zipinfo -1 "$apk" | grep -iE '\.(dat|pak|ecl|anm|std|end|rpy|ogg|wav|mid|midi|ttc|ttf|otf)$' |
+stray_data=$(zipinfo -1 "$apk" | grep -iE '\.(dat|exe|pak|ecl|anm|std|end|rpy|ogg|wav|mid|midi|ttc|ttf|otf)$' |
   grep -vxF 'assets/font/MPLUS1p-Regular.ttf' || true)
 if [[ -n "$stray_data" ]]; then
   echo 'APK contains a game-data/archive/audio/font file; user-owned data must not be bundled:' >&2
@@ -123,6 +123,14 @@ jni_expectations=(
   "org/touhou/android/Th11GameActivity.nativeSetTouchVector:th11"
   "org/touhou/android/Th11GameActivity.nativeIsInPauseMenu:th11"
   "org/touhou/android/Th11GameActivity.nativeIsInGameplay:th11"
+  "org/touhou/android/Th12Native.isValidContentArchive:th06_validation"
+  "org/touhou/android/Th12Native.isValidExecutable:th06_validation"
+  "org/touhou/android/Th12Native.isValidBgmArchive:th06_validation"
+  "org/touhou/android/Th12GameActivity.nativeSetPaths:th12"
+  "org/touhou/android/Th12GameActivity.nativeSetAudioFocus:th12"
+  "org/touhou/android/Th12GameActivity.nativeSetTouchVector:th12"
+  "org/touhou/android/Th12GameActivity.nativeIsInPauseMenu:th12"
+  "org/touhou/android/Th12GameActivity.nativeIsInGameplay:th12"
   "org/touhou/android/Th08BoardNative.setKey:th08"
   "org/touhou/android/Th08BoardNative.setStick:th08"
   "org/touhou/android/Th08BoardNative.clearInput:th08"
@@ -197,6 +205,16 @@ for abi in "${expected_abis[@]}"; do
       END { exit(found ? 0 : 1) }
     '; then
     echo "libth09.so for $abi does not export SDL_main" >&2
+    exit 1
+  fi
+  th12_lib="$work/lib/$abi/libth12.so"
+  if ! readelf --wide --dyn-syms "$th12_lib" 2>/dev/null |
+    awk '
+      { name = $8; sub(/@.*/, "", name) }
+      $4 == "FUNC" && $7 != "UND" && name == "SDL_main" { found = 1 }
+      END { exit(found ? 0 : 1) }
+    '; then
+    echo "libth12.so for $abi does not export SDL_main" >&2
     exit 1
   fi
 done

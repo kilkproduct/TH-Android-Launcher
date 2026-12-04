@@ -163,6 +163,19 @@ internal object TitleCatalog {
             ctaContainerLight = Color(0xFF9C1F4A),
             ctaContentLight = Color(0xFFFFFFFF),
         ),
+        TitleMeta(
+            id = "th12",
+            code = "TH12",
+            year = "2009",
+            subtitle = "Undefined Fantastic Object",
+            posterRes = R.drawable.th12_poster,
+            accentDark = Color(0xFF7FD6FF),
+            accentLight = Color(0xFF155E8A),
+            ctaContainerDark = Color(0xFF1D78AD),
+            ctaContentDark = Color(0xFFFFFFFF),
+            ctaContainerLight = Color(0xFF155E8A),
+            ctaContentLight = Color(0xFFFFFFFF),
+        ),
     )
 
     fun of(gameId: String): TitleMeta =

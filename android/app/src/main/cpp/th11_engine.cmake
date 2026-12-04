@@ -64,7 +64,7 @@ if(_th11_pos EQUAL -1)
 endif()
 string(REPLACE "${_th11_win_old}" "${_th11_win_new}" TH11_RENDERER_SRC "${TH11_RENDERER_SRC}")
 
-string(REPLACE "#ifdef __EMSCRIPTEN__" "#if defined(__EMSCRIPTEN__) || defined(__ANDROID__)" TH11_RENDERER_SRC "${TH11_RENDERER_SRC}")
+string(REPLACE "glBufferSubData(target,offset,count,bytes);" "{\n#ifdef __ANDROID__\n  void* mapped = glMapBufferRange(target, GLintptr(offset), GLsizeiptr(count), GL_MAP_WRITE_BIT | GL_MAP_UNSYNCHRONIZED_BIT);\n  if (mapped) { std::memcpy(mapped, bytes, count); glUnmapBuffer(target); }\n  else { glBufferSubData(target, offset, count, bytes); }\n#else\n  glBufferSubData(target,offset,count,bytes);\n#endif\n }" TH11_RENDERER_SRC "${TH11_RENDERER_SRC}")
 string(REPLACE "reinterpret_cast<void*>(base)" "reinterpret_cast<void*>(static_cast<std::uintptr_t>(base))" TH11_RENDERER_SRC "${TH11_RENDERER_SRC}")
 string(REPLACE "reinterpret_cast<void*>(base+offset)" "reinterpret_cast<void*>(static_cast<std::uintptr_t>(base+offset))" TH11_RENDERER_SRC "${TH11_RENDERER_SRC}")
 string(REPLACE "reinterpret_cast<void*>(base+d.layout.uv)" "reinterpret_cast<void*>(static_cast<std::uintptr_t>(base+d.layout.uv))" TH11_RENDERER_SRC "${TH11_RENDERER_SRC}")
@@ -102,14 +102,36 @@ endif()
 string(REPLACE "${_th11_font_old}" "${_th11_font_new}" TH11_FONTBAKER_SRC "${TH11_FONTBAKER_SRC}")
 file(WRITE "${TH11_PATCHED_DIR}/src/FontBaker.cpp" "${TH11_FONTBAKER_SRC}")
 
+# 2b. Patch game/Archive.cpp for optional `<dataDir>/thpatch/` loose-file overlay
+#     so thpatch English translations apply without mutating th11.dat.
+file(MAKE_DIRECTORY "${TH11_PATCHED_DIR}/game")
+file(READ "${TH11_UPSTREAM_DIR}/game/Archive.cpp" TH11_ARCHIVE_SRC)
+set(_th11_arch_inc_old "#include \"Archive.hpp\"")
+set(_th11_arch_inc_new "#include \"Archive.hpp\"\n#include <cstdint>\nextern \"C\" bool th11_android_try_read_thpatch(const char* name, std::vector<std::uint8_t>& out);")
+string(FIND "${TH11_ARCHIVE_SRC}" "${_th11_arch_inc_old}" _th11_pos)
+if(_th11_pos EQUAL -1)
+    message(FATAL_ERROR "th11_engine.cmake: include anchor not found in game/Archive.cpp")
+endif()
+string(REPLACE "${_th11_arch_inc_old}" "${_th11_arch_inc_new}" TH11_ARCHIVE_SRC "${TH11_ARCHIVE_SRC}")
+set(_th11_arch_read_old "const auto& e=entries[index];u8 sum=0;")
+set(_th11_arch_read_new "const auto& e=entries[index];\n    if(th11_android_try_read_thpatch(e.name.c_str(), output))return true;\n    u8 sum=0;")
+string(FIND "${TH11_ARCHIVE_SRC}" "${_th11_arch_read_old}" _th11_pos)
+if(_th11_pos EQUAL -1)
+    message(FATAL_ERROR "th11_engine.cmake: Archive::read anchor not found in game/Archive.cpp")
+endif()
+string(REPLACE "${_th11_arch_read_old}" "${_th11_arch_read_new}" TH11_ARCHIVE_SRC "${TH11_ARCHIVE_SRC}")
+file(WRITE "${TH11_PATCHED_DIR}/game/Archive.cpp" "${TH11_ARCHIVE_SRC}")
+
 # Collect upstream C++17 game engine sources.
 file(GLOB TH11_GAME_SOURCES CONFIGURE_DEPENDS "${TH11_UPSTREAM_DIR}/game/*.cpp")
 if(NOT TH11_GAME_SOURCES)
     message(FATAL_ERROR "th11_engine.cmake: no game/*.cpp sources found in ${TH11_UPSTREAM_DIR}")
 endif()
+list(REMOVE_ITEM TH11_GAME_SOURCES "${TH11_UPSTREAM_DIR}/game/Archive.cpp")
 
 add_library(th11 SHARED
     ${TH11_GAME_SOURCES}
+    "${TH11_PATCHED_DIR}/game/Archive.cpp"
     "${TH11_UPSTREAM_DIR}/src/GraphicsDevice.cpp"
     "${TH11_UPSTREAM_DIR}/src/AudioDevice.cpp"
     "${TH11_UPSTREAM_DIR}/src/BgmStream.cpp"

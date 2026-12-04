@@ -70,31 +70,18 @@ th10_patch_replace(TH10_RENDERER_CPP
 )
 
 th10_patch_replace(TH10_RENDERER_CPP
-    [=[#ifdef __EMSCRIPTEN__
- // Replace the backing store for each submitted batch.]=]
-    [=[#if defined(__EMSCRIPTEN__) || defined(__ANDROID__)
- // Replace the backing store for each submitted batch.]=]
-    "Renderer.cpp mobile upload buffer replacement"
-)
-
-th10_patch_replace(TH10_RENDERER_CPP
-    [=[ const u32 base=upload(vertices,GL_ARRAY_BUFFER,data,size,1048576);
-#ifdef __EMSCRIPTEN__
- if(setup){]=]
-    [=[ const u32 base=upload(vertices,GL_ARRAY_BUFFER,data,size,1048576);
-#if defined(__EMSCRIPTEN__) || defined(__ANDROID__)
- if(setup){]=]
-    "Renderer.cpp mobile VAO vertex setup guard"
-)
-
-th10_patch_replace(TH10_RENDERER_CPP
-    [=[ if(instance){u32 b=upload(instances,GL_ARRAY_BUFFER,instance,instanceSize,65536);
-#ifdef __EMSCRIPTEN__
- if(setup){]=]
-    [=[ if(instance){u32 b=upload(instances,GL_ARRAY_BUFFER,instance,instanceSize,65536);
-#if defined(__EMSCRIPTEN__) || defined(__ANDROID__)
- if(setup){]=]
-    "Renderer.cpp mobile VAO instance setup guard"
+    "glBufferSubData(target,offset,count,bytes);"
+    [=[{
+#ifdef __ANDROID__
+  void* mapped = glMapBufferRange(target, GLintptr(offset), GLsizeiptr(count),
+      GL_MAP_WRITE_BIT | GL_MAP_UNSYNCHRONIZED_BIT);
+  if (mapped) { std::memcpy(mapped, bytes, count); glUnmapBuffer(target); }
+  else { glBufferSubData(target, offset, count, bytes); }
+#else
+  glBufferSubData(target,offset,count,bytes);
+#endif
+ }]=]
+    "Renderer.cpp mobile unsynchronized glMapBufferRange upload"
 )
 
 th10_patch_replace(TH10_RENDERER_CPP
@@ -161,6 +148,42 @@ th10_patch_replace(TH10_RENDERER_CPP
 )
 
 file(WRITE "${TH10_STAGE_DIR}/portable/sdl/Renderer.cpp" "${TH10_RENDERER_CPP}")
+
+# ---------------------------------------------------------------------------
+# 1b. Patch game/ArchiveCatalog.cpp for optional `<dataDir>/thpatch/` loose-file
+#     overlay so thpatch English translations work cleanly without modifying th10.dat.
+# ---------------------------------------------------------------------------
+file(READ "${TH10_STAGE_DIR}/game/ArchiveCatalog.cpp" TH10_ARCHIVE_CAT_CPP)
+th10_patch_replace(TH10_ARCHIVE_CAT_CPP
+    "#include \"ArchiveCatalog.hpp\""
+    [=[#include "ArchiveCatalog.hpp"
+#include <cstdint>
+extern "C" std::uint32_t th10_android_thpatch_size(const char* name);
+extern "C" bool th10_android_thpatch_read(const char* name, std::uint8_t* out, std::uint32_t capacity);]=]
+    "ArchiveCatalog.cpp thpatch externs"
+)
+th10_patch_replace(TH10_ARCHIVE_CAT_CPP
+    "u8* ArchiveCatalog::read(const char* name,u8* output){\n    auto& env=environment;if(auto* archive=find(name))return env.read_archive(*archive,basename(name),output);"
+    [=[u8* ArchiveCatalog::read(const char* name,u8* output){
+    auto& env=environment;
+    if(name){
+        const char* base=basename(name);
+        const u32 patch_len=th10_android_thpatch_size(base);
+        if(patch_len>0){
+            u8* buf=output?output:env.allocate_bytes(patch_len);
+            if(buf&&th10_android_thpatch_read(base,buf,patch_len))return buf;
+            if(buf&&buf!=output)env.release_bytes(buf);
+        }
+    }
+    if(auto* archive=find(name))return env.read_archive(*archive,basename(name),output);]=]
+    "ArchiveCatalog.cpp thpatch read"
+)
+th10_patch_replace(TH10_ARCHIVE_CAT_CPP
+    "u32 ArchiveCatalog::size(const char* name){auto& env=environment;if(auto* archive=find(name))return env.archive_size(*archive,basename(name));"
+    [=[u32 ArchiveCatalog::size(const char* name){auto& env=environment;if(name){if(const u32 patch_len=th10_android_thpatch_size(basename(name));patch_len>0)return patch_len;}if(auto* archive=find(name))return env.archive_size(*archive,basename(name));]=]
+    "ArchiveCatalog.cpp thpatch size"
+)
+file(WRITE "${TH10_STAGE_DIR}/game/ArchiveCatalog.cpp" "${TH10_ARCHIVE_CAT_CPP}")
 
 # ---------------------------------------------------------------------------
 # 2. Patch src/FontHost.cpp for Android system font fallbacks and safe failure

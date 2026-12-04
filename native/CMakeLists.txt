@@ -105,6 +105,31 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../android/app/src/main/cpp/th11-upstream
     add_test(NAME th11_engine_host COMMAND th11_engine_host_test)
 endif()
 
+add_executable(th12_archive_validator_test
+    ../android/app/src/main/cpp/th12_archive_validator.cpp
+    ../android/app/src/main/cpp/th12_archive_validator_test.cpp)
+target_include_directories(th12_archive_validator_test PRIVATE ../android/app/src/main/cpp)
+target_compile_features(th12_archive_validator_test PRIVATE cxx_std_20)
+target_compile_options(th12_archive_validator_test PRIVATE -Wall -Wextra -Werror -Wconversion -Wsign-conversion -UNDEBUG)
+add_test(NAME th12_archive_validator COMMAND th12_archive_validator_test)
+
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../android/app/src/main/cpp/th12-upstream/src/Archive.cpp")
+    add_executable(th12_engine_host_test
+        ../android/app/src/main/cpp/th12_engine_host_test.cpp
+        ../android/app/src/main/cpp/th12_archive_validator.cpp
+        ../android/app/src/main/cpp/th12-upstream/src/Archive.cpp
+        ../android/app/src/main/cpp/th12-upstream/src/ExeTables.cpp
+        ../android/app/src/main/cpp/th12-upstream/src/Profile.cpp)
+    target_include_directories(th12_engine_host_test PRIVATE
+        ../android/app/src/main/cpp
+        ../android/app/src/main/cpp/th12-upstream
+        ../android/app/src/main/cpp/th12-upstream/src)
+    target_compile_features(th12_engine_host_test PRIVATE cxx_std_20)
+    target_compile_options(th12_engine_host_test PRIVATE
+        -O2 -ffp-contract=off -fno-strict-aliasing -fsigned-char -UNDEBUG)
+    add_test(NAME th12_engine_host COMMAND th12_engine_host_test)
+endif()
+
 add_executable(th07_filesystem_path_test
     ../android/app/src/main/cpp/th07_filesystem_path_test.cpp)
 target_include_directories(th07_filesystem_path_test PRIVATE ../android/app/src/main/cpp)
