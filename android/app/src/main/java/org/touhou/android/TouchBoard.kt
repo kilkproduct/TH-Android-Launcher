@@ -207,7 +207,7 @@ internal object TouchBoard {
      * would ask for. Clamping here rather than in the view means the hit test, the
      * dead zone and the drawing all agree on where the buttons are.
      */
-    private fun cluster(width: Float, height: Float, handedness: Handedness): FloatArray {
+    internal fun cluster(width: Float, height: Float, handedness: Handedness): FloatArray {
         val margin = height * CLUSTER_MARGIN_FRACTION
         val clusterWidth = minOf(height * CLUSTER_WIDTH_FRACTION, width - 2f * margin)
         val clusterHeight = height * CLUSTER_HEIGHT_FRACTION

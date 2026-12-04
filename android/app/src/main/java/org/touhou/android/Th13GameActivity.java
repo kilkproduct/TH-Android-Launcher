@@ -1,19 +1,17 @@
 package org.touhou.android;
 
 import android.content.Context;
-import android.content.SharedPreferences;
 import android.media.AudioAttributes;
 import android.media.AudioFocusRequest;
 import android.media.AudioManager;
 import android.os.Build;
 import android.os.Bundle;
-import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
-import android.widget.FrameLayout;
+import android.widget.RelativeLayout;
 import java.io.File;
 import org.libsdl.app.SDLActivity;
 
@@ -24,9 +22,6 @@ import org.libsdl.app.SDLActivity;
  * `:th09` or the SDL2 games (`:th06`–`:th12`).
  */
 public class Th13GameActivity extends SDLActivity {
-    private static final String PREFS_FILE = "launcher";
-    private static final String KEY_CONTROLS_SIDE = "controls_side";
-
     private Th13TouchBoard touchBoard;
     private AudioManager audioManager;
     private AudioFocusRequest audioFocusRequest;
@@ -143,27 +138,24 @@ public class Th13GameActivity extends SDLActivity {
     }
 
     private void attachTouchBoard() {
-        if (mLayout == null) return;
-        TouchBoard.Handedness handedness = readHandedness();
-        touchBoard = new Th13TouchBoard(this, handedness);
-        FrameLayout.LayoutParams params =
-                new FrameLayout.LayoutParams(
+        ViewGroup root = SDLActivity.mLayout;
+        if (root == null) return;
+        touchBoard = new Th13TouchBoard(this, readHandedness());
+        touchBoard.setId(View.generateViewId());
+        root.addView(
+                touchBoard,
+                new RelativeLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        Gravity.FILL);
-        mLayout.addView(touchBoard, params);
+                        ViewGroup.LayoutParams.MATCH_PARENT));
     }
 
     private TouchBoard.Handedness readHandedness() {
-        SharedPreferences prefs = getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE);
-        String stored = prefs.getString(KEY_CONTROLS_SIDE, null);
-        if ("right".equalsIgnoreCase(stored)) {
-            return TouchBoard.Handedness.RIGHT;
-        }
-        if ("left".equalsIgnoreCase(stored)) {
-            return TouchBoard.Handedness.LEFT;
-        }
-        return TouchBoard.INSTANCE.getDefaultHandedness();
+        String stored =
+                getSharedPreferences(TouchPreferences.FILE, MODE_PRIVATE)
+                        .getString(TouchPreferences.HANDEDNESS, null);
+        return TouchPreferences.INSTANCE.isLeftHanded(stored)
+                ? TouchBoard.Handedness.LEFT
+                : TouchBoard.Handedness.RIGHT;
     }
 
     private void requestAudioFocus() {
