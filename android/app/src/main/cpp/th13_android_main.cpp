@@ -292,6 +292,7 @@ std::string th13_android_ogg_path() {
     return find_file_case_insensitive(data_dir, "thbgm.ogg");
 }
 
+namespace th13::sdl {
 std::string th13_android_replay_path(int slot) {
     std::string save_dir;
     {
@@ -304,6 +305,7 @@ std::string th13_android_replay_path(int slot) {
     std::snprintf(buf, sizeof(buf), "th13_%02d.rpy", slot);
     return replay_dir + "/" + buf;
 }
+} // namespace th13::sdl
 
 extern "C" JNIEXPORT void JNICALL
 Java_org_touhou_android_Th13GameActivity_nativeSetPaths(
