@@ -155,7 +155,7 @@ class ThcrapPatchTest {
 
     @Test
     fun `all playable titles support thpatch English installation`() {
-        for (gameId in listOf("th06", "th07", "th08", "th09", "th10", "th11", "th12", "th13", "th14", "th16")) {
+        for (gameId in listOf("th06", "th07", "th08", "th09", "th10", "th11", "th12", "th13", "th14", "th16", "th19")) {
             assertTrue("Expected thpatch support for $gameId", PatchInstallPlan.supportedFor(gameId))
         }
         assertFalse(PatchInstallPlan.supportedFor("th99"))

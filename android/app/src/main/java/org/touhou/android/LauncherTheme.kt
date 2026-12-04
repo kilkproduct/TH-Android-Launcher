@@ -215,6 +215,19 @@ internal object TitleCatalog {
             ctaContainerLight = Color(0xFF9C4D00),
             ctaContentLight = Color(0xFFFFFFFF),
         ),
+        TitleMeta(
+            id = "th19",
+            code = "TH19",
+            year = "2023",
+            subtitle = "Unfinished Dream of All Living Ghost",
+            posterRes = R.drawable.th19_poster,
+            accentDark = Color(0xFFFFB566),
+            accentLight = Color(0xFF8C4600),
+            ctaContainerDark = Color(0xFFB55A10),
+            ctaContentDark = Color(0xFFFFFFFF),
+            ctaContainerLight = Color(0xFF8C4600),
+            ctaContentLight = Color(0xFFFFFFFF),
+        ),
     )
 
     fun of(gameId: String): TitleMeta =

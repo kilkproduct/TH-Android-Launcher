@@ -302,6 +302,78 @@ __attribute__((export_name("sdl_pump"))) void sdl_pump(){SDL_Event event;while(S
 )
 file(WRITE "${TH14_STAGE_PORTABLE_DIR}/Renderer.cpp" "${TH14_RENDERER_CPP}")
 
+# 1b. Guard 32-bit wasm32 struct layout assertions in the 5 headers that
+#     upstream did not yet wrap in `#if UINTPTR_MAX == UINT32_MAX` (AnmVm.hpp
+#     already uses this exact guard for 64-bit targets).
+file(READ "${TH14_STAGE_GAME_DIR}/EclContext.hpp" TH14_ECL_CTX_HPP)
+th14_patch_replace(TH14_ECL_CTX_HPP
+[=[static_assert(offsetof(EclContext,owner)==0x1014);
+#if PORT_TITLE == 16
+static_assert(sizeof(EclContext)==0x1024+8*52+4);
+#else
+static_assert(sizeof(EclContext)==0x1024);
+#endif]=]
+[=[#if UINTPTR_MAX == UINT32_MAX
+static_assert(offsetof(EclContext,owner)==0x1014);
+#if PORT_TITLE == 16
+static_assert(sizeof(EclContext)==0x1024+8*52+4);
+#else
+static_assert(sizeof(EclContext)==0x1024);
+#endif
+#endif]=]
+    "EclContext.hpp 64-bit guard"
+)
+file(WRITE "${TH14_STAGE_GAME_DIR}/EclContext.hpp" "${TH14_ECL_CTX_HPP}")
+
+file(READ "${TH14_STAGE_GAME_DIR}/EclOwner.hpp" TH14_ECL_OWNER_HPP)
+th14_patch_replace(TH14_ECL_OWNER_HPP
+[=[static_assert(offsetof(EclOwner,program)==8+sizeof(EclContext));
+static_assert(offsetof(EclOwner,threads)==12+sizeof(EclContext));]=]
+[=[#if UINTPTR_MAX == UINT32_MAX
+static_assert(offsetof(EclOwner,program)==8+sizeof(EclContext));
+static_assert(offsetof(EclOwner,threads)==12+sizeof(EclContext));
+#endif]=]
+    "EclOwner.hpp 64-bit guard"
+)
+file(WRITE "${TH14_STAGE_GAME_DIR}/EclOwner.hpp" "${TH14_ECL_OWNER_HPP}")
+
+file(READ "${TH14_STAGE_GAME_DIR}/EnemyState.hpp" TH14_ENEMY_STATE_HPP)
+th14_patch_replace(TH14_ENEMY_STATE_HPP
+    "static_assert(offsetof(Enemy,state)==sizeof(EclOwner));"
+    "#if UINTPTR_MAX == UINT32_MAX\nstatic_assert(offsetof(Enemy,state)==sizeof(EclOwner));"
+    "EnemyState.hpp 64-bit guard begin"
+)
+th14_patch_replace(TH14_ENEMY_STATE_HPP
+    "struct EnemyEnvironment {"
+    "#endif\nstruct EnemyEnvironment {"
+    "EnemyState.hpp 64-bit guard end"
+)
+file(WRITE "${TH14_STAGE_GAME_DIR}/EnemyState.hpp" "${TH14_ENEMY_STATE_HPP}")
+
+file(READ "${TH14_STAGE_GAME_DIR}/ItemManager.hpp" TH14_ITEM_MGR_HPP)
+th14_patch_replace(TH14_ITEM_MGR_HPP
+[=[#if PORT_TITLE != 14 && PORT_TITLE != 16
+static_assert(sizeof(ItemState)==0x478+kAnmVmExtensionBytes);
+#endif
+static_assert(offsetof(ItemState,state)==0x464+kAnmVmExtensionBytes);]=]
+[=[#if UINTPTR_MAX == UINT32_MAX
+#if PORT_TITLE != 14 && PORT_TITLE != 16
+static_assert(sizeof(ItemState)==0x478+kAnmVmExtensionBytes);
+#endif
+static_assert(offsetof(ItemState,state)==0x464+kAnmVmExtensionBytes);
+#endif]=]
+    "ItemManager.hpp 64-bit guard"
+)
+file(WRITE "${TH14_STAGE_GAME_DIR}/ItemManager.hpp" "${TH14_ITEM_MGR_HPP}")
+
+file(READ "${TH14_STAGE_GAME_DIR}/ScorePopups.hpp" TH14_SCORE_POPUPS_HPP)
+th14_patch_replace(TH14_SCORE_POPUPS_HPP
+    "static_assert(sizeof(ScorePopup)==(kPortTitle==14?0x48:0x40));"
+    "#if UINTPTR_MAX == UINT32_MAX\nstatic_assert(sizeof(ScorePopup)==(kPortTitle==14?0x48:0x40));\n#endif"
+    "ScorePopups.hpp 64-bit guard"
+)
+file(WRITE "${TH14_STAGE_GAME_DIR}/ScorePopups.hpp" "${TH14_SCORE_POPUPS_HPP}")
+
 # 2. Patch Localization.cpp: resolve thpatch overlay from TH14_THPATCH_DIR.
 file(READ "${TH14_STAGE_GAME_DIR}/Localization.cpp" TH14_LOC_CPP)
 th14_patch_replace(TH14_LOC_CPP
