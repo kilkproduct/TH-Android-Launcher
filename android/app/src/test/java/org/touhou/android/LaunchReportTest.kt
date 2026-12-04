@@ -226,6 +226,8 @@ class LaunchReportTest {
         assertEquals("th07", LaunchReport.gameOf(TH07_REPORT))
         assertEquals("th08", LaunchReport.gameOf(TH08_REPORT))
         assertEquals("th09", LaunchReport.gameOf(TH09_REPORT))
+        assertEquals("th10", LaunchReport.gameOf(TH10_REPORT))
+        assertEquals("th11", LaunchReport.gameOf(TH11_REPORT))
         assertEquals("th06", LaunchReport.gameOf("th06 could not start\n=====\n"))
     }
 
@@ -236,7 +238,7 @@ class LaunchReportTest {
         assertNull("an empty report", LaunchReport.gameOf(""))
         assertNull("a report about the app", LaunchReport.gameOf("Import failed\n============\n"))
         assertNull("a title that merely starts with the name", LaunchReport.gameOf("TH060 notes\n"))
-        assertNull("an engine this build does not know", LaunchReport.gameOf("TH11 could not start\n"))
+        assertNull("an engine this build does not know", LaunchReport.gameOf("TH12 could not start\n"))
     }
 
     private companion object {
@@ -244,5 +246,7 @@ class LaunchReportTest {
         const val TH07_REPORT = "TH07 could not start\n====================\n\nApp:      v1\n"
         const val TH08_REPORT = "TH08 could not start\n====================\n\nApp:      v1\n"
         const val TH09_REPORT = "TH09 could not start\n====================\n\nApp:      v1\n"
+        const val TH10_REPORT = "TH10 could not start\n====================\n\nApp:      v1\n"
+        const val TH11_REPORT = "TH11 could not start\n====================\n\nApp:      v1\n"
     }
 }
