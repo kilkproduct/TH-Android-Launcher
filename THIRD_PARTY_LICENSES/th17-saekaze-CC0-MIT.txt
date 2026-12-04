@@ -1,0 +1,25 @@
+Touhou 17 (Wily Beast and Weakest Creature) native C++17 SDL2 engine derived from:
+- saekaze/th17-switch (pinned commit 2b4ade94307ad5787915b1f2cfa50c707f811107):
+  CC0 1.0 Universal (Public Domain Dedication)
+- Ritosa2333/eagler-touhou ports/th17 (pinned commit 61b48d3882fab77fe660871da0d1d8ff04a8937b):
+  MIT License
+- miniaudio:
+  MIT-0 / Public Domain (Unlicense)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

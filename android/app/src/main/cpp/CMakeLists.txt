@@ -20,7 +20,9 @@ include(${CMAKE_CURRENT_SOURCE_DIR}/th11_engine.cmake)
 include(${CMAKE_CURRENT_SOURCE_DIR}/th12_engine.cmake)
 include(${CMAKE_CURRENT_SOURCE_DIR}/th13_engine.cmake)
 include(${CMAKE_CURRENT_SOURCE_DIR}/th14_engine.cmake)
+include(${CMAKE_CURRENT_SOURCE_DIR}/th15_engine.cmake)
 include(${CMAKE_CURRENT_SOURCE_DIR}/th16_engine.cmake)
+include(${CMAKE_CURRENT_SOURCE_DIR}/th17_engine.cmake)
 include(${CMAKE_CURRENT_SOURCE_DIR}/th19_engine.cmake)
 
 # Cross-library reference: jni_bridge.cpp (libth06_validation.so) calls

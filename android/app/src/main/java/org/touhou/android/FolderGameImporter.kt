@@ -57,7 +57,8 @@ internal class FolderGameImporter(private val resolver: ContentResolver) {
             gameId == "th06" || gameId == "th07" || gameId == "th08" ||
                 gameId == "th09" || gameId == "th10" || gameId == "th11" ||
                 gameId == "th12" || gameId == "th13" || gameId == "th14" ||
-                gameId == "th16" || gameId == "th19"
+                gameId == "th15" || gameId == "th16" || gameId == "th17" ||
+                gameId == "th19"
         ) {
             "Unsupported title $gameId"
         }
@@ -113,16 +114,25 @@ internal class FolderGameImporter(private val resolver: ContentResolver) {
                     already != null &&
                     Th14ImportRules.isContentName(step.targetName) &&
                     !Th14InstallValidation.isValidContentFile(already)
+                val needsTh15Repair = gameId == "th15" &&
+                    already != null &&
+                    Th15ImportRules.isContentName(step.targetName) &&
+                    !Th15InstallValidation.isValidContentFile(already)
                 val needsTh16Repair = gameId == "th16" &&
                     already != null &&
                     Th16ImportRules.isContentName(step.targetName) &&
                     !Th16InstallValidation.isValidContentFile(already)
+                val needsTh17Repair = gameId == "th17" &&
+                    already != null &&
+                    Th17ImportRules.isContentName(step.targetName) &&
+                    !Th17InstallValidation.isValidContentFile(already)
                 val needsTh19Repair = gameId == "th19" &&
                     already != null &&
                     Th19ImportRules.isContentName(step.targetName) &&
                     !Th19InstallValidation.isValidContentFile(already)
                 if (already != null && !needsTh10Repair && !needsTh11Repair && !needsTh12Repair &&
-                    !needsTh13Repair && !needsTh14Repair && !needsTh16Repair && !needsTh19Repair &&
+                    !needsTh13Repair && !needsTh14Repair && !needsTh15Repair && !needsTh16Repair &&
+                    !needsTh17Repair && !needsTh19Repair &&
                     already.length() > 0L && already.length() == offeredSize
                 ) {
                     // Same name and same size: the installed copy is already this
@@ -395,6 +405,39 @@ internal class FolderGameImporter(private val resolver: ContentResolver) {
             staged.removeAll(badBgm)
         }
 
+        if (gameId == "th15") {
+            val badBgm = mutableListOf<Pair<File, File>>()
+            for (pair in staged) {
+                val (temp, destination) = pair
+                when {
+                    Th15ImportRules.isContentName(destination.name) -> {
+                        if (!Th15InstallValidation.isValidContentFile(temp)) {
+                            discard(staged)
+                            return Outcome.Rejected(
+                                "${destination.name} is not a valid Touhou 15 (v1.00b) archive. " +
+                                    "Pick the folder containing your Touhou 15 game files."
+                            )
+                        }
+                    }
+                    Th15ImportRules.isBgmName(destination.name) -> {
+                        if (!Th15InstallValidation.isValidBgmFile(temp)) {
+                            runCatching { temp.delete() }
+                            badBgm += pair
+                        }
+                    }
+                    Th15ImportRules.isFontName(destination.name) -> {
+                        if (!Th15InstallValidation.isValidFontFile(temp)) {
+                            discard(staged)
+                            return Outcome.Rejected(
+                                "${destination.name} is not a valid TrueType/OpenType font file."
+                            )
+                        }
+                    }
+                }
+            }
+            staged.removeAll(badBgm)
+        }
+
         if (gameId == "th16") {
             val badBgm = mutableListOf<Pair<File, File>>()
             for (pair in staged) {
@@ -417,6 +460,39 @@ internal class FolderGameImporter(private val resolver: ContentResolver) {
                     }
                     Th16ImportRules.isFontName(destination.name) -> {
                         if (!Th16InstallValidation.isValidFontFile(temp)) {
+                            discard(staged)
+                            return Outcome.Rejected(
+                                "${destination.name} is not a valid TrueType/OpenType font file."
+                            )
+                        }
+                    }
+                }
+            }
+            staged.removeAll(badBgm)
+        }
+
+        if (gameId == "th17") {
+            val badBgm = mutableListOf<Pair<File, File>>()
+            for (pair in staged) {
+                val (temp, destination) = pair
+                when {
+                    Th17ImportRules.isContentName(destination.name) -> {
+                        if (!Th17InstallValidation.isValidContentFile(temp)) {
+                            discard(staged)
+                            return Outcome.Rejected(
+                                "${destination.name} is not a valid Touhou 17 (v1.00b) archive. " +
+                                    "Pick the folder containing your Touhou 17 game files."
+                            )
+                        }
+                    }
+                    Th17ImportRules.isBgmName(destination.name) -> {
+                        if (!Th17InstallValidation.isValidBgmFile(temp)) {
+                            runCatching { temp.delete() }
+                            badBgm += pair
+                        }
+                    }
+                    Th17ImportRules.isFontName(destination.name) -> {
+                        if (!Th17InstallValidation.isValidFontFile(temp)) {
                             discard(staged)
                             return Outcome.Rejected(
                                 "${destination.name} is not a valid TrueType/OpenType font file."
@@ -490,7 +566,9 @@ internal class FolderGameImporter(private val resolver: ContentResolver) {
                 "th12" -> installed.any { Th12ImportRules.isBgmName(it) }
                 "th13" -> installed.any { Th13ImportRules.isBgmName(it) }
                 "th14" -> installed.any { Th14ImportRules.isBgmName(it) }
+                "th15" -> installed.any { Th15ImportRules.isBgmName(it) }
                 "th16" -> installed.any { Th16ImportRules.isBgmName(it) }
+                "th17" -> installed.any { Th17ImportRules.isBgmName(it) }
                 "th19" -> installed.any { Th19ImportRules.isBgmName(it) }
                 else -> false
             },

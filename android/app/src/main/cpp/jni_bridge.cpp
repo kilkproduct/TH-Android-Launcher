@@ -498,12 +498,32 @@ Java_org_touhou_android_Th14Native_isValidBgmArchive(JNIEnv* env, jobject, jstri
 }
 
 extern "C" JNIEXPORT jboolean JNICALL
+Java_org_touhou_android_Th15Native_isValidContentArchive(JNIEnv* env, jobject, jstring path) {
+    return validate_tha1_content_jni(env, path, 15);
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_org_touhou_android_Th15Native_isValidBgmArchive(JNIEnv* env, jobject, jstring path) {
+    return validate_tha1_bgm_jni(env, path);
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
 Java_org_touhou_android_Th16Native_isValidContentArchive(JNIEnv* env, jobject, jstring path) {
     return validate_tha1_content_jni(env, path, 16);
 }
 
 extern "C" JNIEXPORT jboolean JNICALL
 Java_org_touhou_android_Th16Native_isValidBgmArchive(JNIEnv* env, jobject, jstring path) {
+    return validate_tha1_bgm_jni(env, path);
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_org_touhou_android_Th17Native_isValidContentArchive(JNIEnv* env, jobject, jstring path) {
+    return validate_tha1_content_jni(env, path, 17);
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_org_touhou_android_Th17Native_isValidBgmArchive(JNIEnv* env, jobject, jstring path) {
     return validate_tha1_bgm_jni(env, path);
 }
 

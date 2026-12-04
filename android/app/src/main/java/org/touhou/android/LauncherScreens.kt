@@ -180,14 +180,16 @@ internal object LauncherUiLogic {
         "th12" -> "TH12 game files (v1.00b)"
         "th13" -> "TH13 game files (v1.00c)"
         "th14" -> "TH14 game files (v1.00b)"
+        "th15" -> "TH15 game files (v1.00b)"
         "th16" -> "TH16 game files (v1.00a)"
+        "th17" -> "TH17 game files (v1.00b)"
         "th19" -> "TH19 game files"
         else -> "game files"
     }
 
     /** Optional files automatically picked up from the chosen game files folder. */
     fun optionalFilesSummary(gameId: String): String = when (gameId) {
-        "th06", "th07", "th08", "th09", "th10", "th11", "th12", "th13", "th14", "th16", "th19" ->
+        "th06", "th07", "th08", "th09", "th10", "th11", "th12", "th13", "th14", "th15", "th16", "th17", "th19" ->
             "Background music, custom Japanese fonts, and existing saves are imported automatically when present."
         else -> "Background music, fonts, and saves are imported automatically when present."
     }
@@ -239,7 +241,9 @@ internal fun TouhouApp(
     th12Installed: Boolean,
     th13Installed: Boolean = false,
     th14Installed: Boolean = false,
+    th15Installed: Boolean = false,
     th16Installed: Boolean = false,
+    th17Installed: Boolean = false,
     th19Installed: Boolean = false,
     th06FontInstalled: Boolean,
     th07FontInstalled: Boolean,
@@ -250,7 +254,9 @@ internal fun TouhouApp(
     th12FontInstalled: Boolean,
     th13FontInstalled: Boolean = false,
     th14FontInstalled: Boolean = false,
+    th15FontInstalled: Boolean = false,
     th16FontInstalled: Boolean = false,
+    th17FontInstalled: Boolean = false,
     th19FontInstalled: Boolean = false,
     th06Patched: Boolean,
     th07Patched: Boolean,
@@ -261,7 +267,9 @@ internal fun TouhouApp(
     th12Patched: Boolean,
     th13Patched: Boolean = false,
     th14Patched: Boolean = false,
+    th15Patched: Boolean = false,
     th16Patched: Boolean = false,
+    th17Patched: Boolean = false,
     th19Patched: Boolean = false,
     importingGame: String?,
     translatingGame: String?,
@@ -301,7 +309,7 @@ internal fun TouhouApp(
 
     val titles = TitleCatalog.all
     val installedMap = remember(
-        th06Installed, th07Installed, th08Installed, th09Installed, th10Installed, th11Installed, th12Installed, th13Installed, th14Installed, th16Installed, th19Installed,
+        th06Installed, th07Installed, th08Installed, th09Installed, th10Installed, th11Installed, th12Installed, th13Installed, th14Installed, th15Installed, th16Installed, th17Installed, th19Installed,
     ) {
         mapOf(
             "th06" to th06Installed,
@@ -313,13 +321,15 @@ internal fun TouhouApp(
             "th12" to th12Installed,
             "th13" to th13Installed,
             "th14" to th14Installed,
+            "th15" to th15Installed,
             "th16" to th16Installed,
+            "th17" to th17Installed,
             "th19" to th19Installed,
         )
     }
     val fontMap = remember(
         th06FontInstalled, th07FontInstalled, th08FontInstalled,
-        th09FontInstalled, th10FontInstalled, th11FontInstalled, th12FontInstalled, th13FontInstalled, th14FontInstalled, th16FontInstalled, th19FontInstalled,
+        th09FontInstalled, th10FontInstalled, th11FontInstalled, th12FontInstalled, th13FontInstalled, th14FontInstalled, th15FontInstalled, th16FontInstalled, th17FontInstalled, th19FontInstalled,
     ) {
         mapOf(
             "th06" to th06FontInstalled,
@@ -331,12 +341,14 @@ internal fun TouhouApp(
             "th12" to th12FontInstalled,
             "th13" to th13FontInstalled,
             "th14" to th14FontInstalled,
+            "th15" to th15FontInstalled,
             "th16" to th16FontInstalled,
+            "th17" to th17FontInstalled,
             "th19" to th19FontInstalled,
         )
     }
     val patchedMap = remember(
-        th06Patched, th07Patched, th08Patched, th09Patched, th10Patched, th11Patched, th12Patched, th13Patched, th14Patched, th16Patched, th19Patched,
+        th06Patched, th07Patched, th08Patched, th09Patched, th10Patched, th11Patched, th12Patched, th13Patched, th14Patched, th15Patched, th16Patched, th17Patched, th19Patched,
     ) {
         mapOf(
             "th06" to th06Patched,
@@ -348,7 +360,9 @@ internal fun TouhouApp(
             "th12" to th12Patched,
             "th13" to th13Patched,
             "th14" to th14Patched,
+            "th15" to th15Patched,
             "th16" to th16Patched,
+            "th17" to th17Patched,
             "th19" to th19Patched,
         )
     }

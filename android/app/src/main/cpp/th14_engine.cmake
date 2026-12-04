@@ -642,6 +642,11 @@ int th14_android_is_in_gameplay() {
 }]=]
     "Application.cpp Android state query hooks and drop wasm export_name"
 )
+th14_patch_replace(TH14_APP_CPP
+    "        const bool backpressured=limit&&can_coalesce&&app.graphics.backend.browser_draw_backpressured();"
+    "        const bool backpressured=false;"
+    "Application.cpp browser_draw_backpressured native stub"
+)
 file(WRITE "${TH14_STAGE_SDL_DIR}/Application.cpp" "${TH14_APP_CPP}")
 
 # 6. Patch GraphicsDevice.cpp: remove Emscripten keyboard hint and desktop resize.

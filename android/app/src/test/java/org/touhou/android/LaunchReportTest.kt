@@ -231,7 +231,9 @@ class LaunchReportTest {
         assertEquals("th12", LaunchReport.gameOf(TH12_REPORT))
         assertEquals("th13", LaunchReport.gameOf(TH13_REPORT))
         assertEquals("th14", LaunchReport.gameOf(TH14_REPORT))
+        assertEquals("th15", LaunchReport.gameOf(TH15_REPORT))
         assertEquals("th16", LaunchReport.gameOf(TH16_REPORT))
+        assertEquals("th17", LaunchReport.gameOf(TH17_REPORT))
         assertEquals("th19", LaunchReport.gameOf(TH19_REPORT))
         assertEquals("th06", LaunchReport.gameOf("th06 could not start\n=====\n"))
     }
@@ -256,7 +258,9 @@ class LaunchReportTest {
         const val TH12_REPORT = "TH12 could not start\n====================\n\nApp:      v1\n"
         const val TH13_REPORT = "TH13 could not start\n====================\n\nApp:      v1\n"
         const val TH14_REPORT = "TH14 could not start\n====================\n\nApp:      v1\n"
+        const val TH15_REPORT = "TH15 could not start\n====================\n\nApp:      v1\n"
         const val TH16_REPORT = "TH16 could not start\n====================\n\nApp:      v1\n"
+        const val TH17_REPORT = "TH17 could not start\n====================\n\nApp:      v1\n"
         const val TH19_REPORT = "TH19 could not start\n====================\n\nApp:      v1\n"
     }
 }
