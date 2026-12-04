@@ -15,11 +15,16 @@ android {
         minSdk 26
         targetSdk 35
         versionCode 1
-        versionName '0.1.0-prephase3-debug'
-        // The currently integrated TH07 native engine is verified only for ARM64 in CI.
+        versionName '0.2.0-phase3-debug'
+        // Integrated native engines (TH06, TH07, TH08) are built and verified for ARM64 in CI.
         ndk { abiFilters 'arm64-v8a' }
         externalNativeBuild {
             cmake { cppFlags '-std=c++17' }
+        }
+    }
+    sourceSets {
+        main {
+            jniLibs.srcDirs += [layout.buildDirectory.dir('th08-jniLibs')]
         }
     }
     def stableDebugKeystore = System.getenv('ANDROID_DEBUG_KEYSTORE_FILE')
@@ -82,4 +87,35 @@ dependencies {
     // of parsing, so array and object fields could not be tested at all. This
     // supplies the real implementation with the same API.
     testImplementation 'org.json:json:20240303'
+}
+
+def th08BuildScript = rootProject.file('../scripts/build-th08-android.py')
+def th08UpstreamDir = file('src/main/rust/th08-upstream')
+def th08StageDir = layout.buildDirectory.dir('th08-rust-src')
+def th08TargetDir = layout.buildDirectory.dir('th08-cargo-target')
+def th08JniLibsDir = layout.buildDirectory.dir('th08-jniLibs')
+
+def buildTh08Native = tasks.register('buildTh08Native', Exec) {
+    description = 'Stage, patch, and compile libth08.so (arm64-v8a) from the pinned th08-upstream submodule.'
+    inputs.file(th08BuildScript)
+    inputs.file(new File(th08UpstreamDir, 'Cargo.toml'))
+    inputs.file(new File(th08UpstreamDir, 'Cargo.lock'))
+    outputs.file(th08JniLibsDir.map { it.file('arm64-v8a/libth08.so') })
+    doFirst {
+        commandLine(
+            'python3',
+            th08BuildScript.absolutePath,
+            '--src', th08UpstreamDir.absolutePath,
+            '--stage-dir', th08StageDir.get().asFile.absolutePath,
+            '--target-dir', th08TargetDir.get().asFile.absolutePath,
+            '--out-dir', th08JniLibsDir.get().asFile.absolutePath,
+            '--ndk', android.ndkDirectory.absolutePath,
+            '--min-sdk', "${android.defaultConfig.minSdk}",
+            '--profile', 'release'
+        )
+    }
+}
+
+tasks.matching { it.name.startsWith('merge') && it.name.endsWith('JniLibFolders') }.configureEach {
+    dependsOn(buildTh08Native)
 }

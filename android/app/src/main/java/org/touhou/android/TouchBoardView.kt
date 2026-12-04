@@ -7,6 +7,7 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
+import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
 /**
@@ -58,23 +59,47 @@ internal abstract class TouchBoardView(
     protected open fun onTouchStarted() {}
 
     /**
-     * True from the pause key being pressed until it is pressed again.
+     * True while the underlying engine's pause or retry menu is active on screen.
      *
-     * That is the stretch in which a pause menu is open or opening, and the stretch in
-     * which the stick must not press arrow keys -- see [TouchBoard.stickPressesArrows].
-     * Tracked from the pause key rather than read from an engine, because the board cannot
-     * see into either engine, and this follows the key that opens and closes the menu.
+     * When true, non-button touches switch from continuous analog steering to discrete
+     * vertical scroll pulses via [TouchBoard.MenuScroller] + [TouchBoard.KeyPulseQueue],
+     * and latched auto-shoot is temporarily suspended so tapping Shoot always sends a
+     * crisp rising edge to confirm the highlighted option.
      */
-    private var inMenuSession = false
+    protected open fun isInPauseMenu(): Boolean = false
 
     /**
-     * Whether the last frame had the pause key down, so only a rising edge toggles the
-     * session -- the same edge the engine's own `WAS_PRESSED` looks for.
+     * Whether this game shows the latched AUTO shoot button. TH09 disables it because
+     * auto-firing bypasses TH09's hold-to-charge mechanic.
+     */
+    protected open fun hasAutoShootButton(): Boolean = true
+
+    /**
+     * True while the engine consumes the continuous 360-degree stick vector exclusively
+     * and synthetic 8-way `DPAD_*` keys should not be emitted alongside it (preventing
+     * race-induced 8-way lurches when starting or releasing the touch stick).
+     */
+    protected open fun suppressStickDirectionKeys(): Boolean = false
+
+    /**
+     * Whether the last frame had the pause key down, so only a rising edge suppresses
+     * any already-active steering thumb -- the same edge the engine's `WAS_PRESSED`
+     * reads to open the pause menu.
      */
     private var pauseHeldLastFrame = false
+    private var wasInPauseMenu = false
 
     private val presses = TouchBoard.Presses()
     private val autoShoot = TouchBoard.AutoShoot()
+    private val focusLatch = TouchBoard.FocusLatch()
+    private val menuScroller = TouchBoard.MenuScroller()
+    private val pulseQueue = TouchBoard.KeyPulseQueue()
+    private val minHold = TouchBoard.MinHoldTracker()
+
+    /** Re-runs [syncKeys] when a timed scroll pulse or minimum button hold expires. */
+    private val syncTickRunnable = Runnable {
+        syncKeys(SystemClock.uptimeMillis())
+    }
 
     /** Keys this view currently holds down, so a release is always matched. */
     private val downKeys = LinkedHashSet<SdlKey>()
@@ -134,7 +159,7 @@ internal abstract class TouchBoardView(
         val held = presses.held()
 
         val round = RectF()
-        for (control in TouchBoard.controls) {
+        for (control in TouchBoard.activeControls(hasAutoShootButton())) {
             val r = TouchBoard.rect(control, boardWidth, boardHeight, handedness)
             if (control.isCornerButton) {
                 // Square with rounded corners: it is a system key, not a game button,
@@ -158,14 +183,23 @@ internal abstract class TouchBoardView(
             val cx = (r[0] + r[2]) / 2f
             val cy = (r[1] + r[3]) / 2f
             val paint = when {
+                control.name == "FOCUS" -> if (focusLatch.engaged) latchedFill else fill
                 control in held -> heldFill
                 control.name == "AUTO" && autoShoot.engaged -> latchedFill
                 else -> fill
             }
             canvas.drawCircle(cx, cy, radius, paint)
             canvas.drawCircle(cx, cy, radius, stroke)
-            label.textSize = (radius * 0.9f).coerceIn(18f, 64f)
-            canvas.drawText(control.label, cx, cy + label.textSize * 0.36f, label)
+            val baseSize = (radius * 0.55f).coerceIn(14f, 44f)
+            label.textSize = baseSize
+            val maxTextWidth = radius * 1.65f
+            val measured = label.measureText(control.label)
+            if (measured > maxTextWidth && measured > 0f) {
+                label.textSize = (baseSize * (maxTextWidth / measured)).coerceAtLeast(10f)
+            }
+            val fm = label.fontMetrics
+            val baseline = cy - (fm.ascent + fm.descent) / 2f
+            canvas.drawText(control.label, cx, baseline, label)
         }
     }
 
@@ -177,7 +211,7 @@ internal abstract class TouchBoardView(
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
                 onTouchStarted()
-                latchAutoShoot(event)
+                latchToggleButtons(event)
                 update(event, boardWidth, boardHeight)
             }
             MotionEvent.ACTION_MOVE -> {
@@ -190,14 +224,18 @@ internal abstract class TouchBoardView(
                 // gesture takes over, and a key left down would be held forever.
                 if (event.actionMasked == MotionEvent.ACTION_CANCEL) {
                     presses.clear()
+                    menuScroller.clear()
                 } else {
-                    presses.release(event.getPointerId(event.actionIndex))
+                    val pointerId = event.getPointerId(event.actionIndex)
+                    presses.release(pointerId)
+                    menuScroller.onRelease(pointerId)
                 }
-                syncKeys()
+                val nowMs = SystemClock.uptimeMillis()
+                syncKeys(nowMs)
                 // The stick is a position, not a key, so releasing the finger has to be
                 // said out loud: without this the engine keeps walking in whatever
                 // direction the finger was last pointing, for the rest of the stage.
-                if (presses.steering() == null || inMenuSession) {
+                if (wasInPauseMenu || presses.steering() == null) {
                     onStick(0f, 0f)
                 } else {
                     syncStick(boardHeight, event)
@@ -211,24 +249,25 @@ internal abstract class TouchBoardView(
     }
 
     /**
-     * Turns auto shoot over when a press lands on A.
+     * Flips toggle buttons (Auto shoot and Focus) when a new press lands on them.
      *
      * Only on the way down, and only on the pointer this event is about: a latch that
      * also ran on ACTION_MOVE would flip on and off while a thumb rested there, and one
      * that ran for every pointer would flip once per finger on the screen.
      */
-    private fun latchAutoShoot(event: MotionEvent) {
+    private fun latchToggleButtons(event: MotionEvent) {
         val index = event.actionIndex.coerceIn(0, event.pointerCount - 1)
-        if (TouchBoard.hitTest(
-                TouchBoard.control("AUTO"),
-                event.getX(index),
-                event.getY(index),
-                width.toFloat(),
-                height.toFloat(),
-                handedness
-            )
+        val x = event.getX(index)
+        val y = event.getY(index)
+        val boardWidth = width.toFloat()
+        val boardHeight = height.toFloat()
+        if (hasAutoShootButton() &&
+            TouchBoard.hitTest(TouchBoard.control("AUTO"), x, y, boardWidth, boardHeight, handedness)
         ) {
             autoShoot.toggle()
+        }
+        if (TouchBoard.hitTest(TouchBoard.control("FOCUS"), x, y, boardWidth, boardHeight, handedness)) {
+            focusLatch.toggle()
         }
     }
 
@@ -241,15 +280,57 @@ internal abstract class TouchBoardView(
      */
     private fun update(event: MotionEvent, boardWidth: Float, boardHeight: Float) {
         if (event.pointerCount == 0) return
+        val nowMs = SystemClock.uptimeMillis()
+        val inPauseMenu = syncPauseMenuTransition()
+        val includeAutoShoot = hasAutoShootButton()
         for (i in 0 until event.pointerCount) {
             val id = event.getPointerId(i)
             val x = event.getX(i)
             val y = event.getY(i)
-            presses.move(id, x, y, boardWidth, boardHeight, handedness)
-            presses.direction(id, x, y, boardWidth)
+            if (inPauseMenu) {
+                presses.moveButtonsOnly(id, x, y, boardWidth, boardHeight, handedness, includeAutoShoot)
+                val steps = menuScroller.onMove(
+                    pointerId = id,
+                    x = x,
+                    y = y,
+                    width = boardWidth,
+                    height = boardHeight,
+                    handedness = handedness,
+                    suppressedPointerId = presses.suppressedPointer(),
+                    includeAutoShoot = includeAutoShoot,
+                )
+                for (step in steps) {
+                    pulseQueue.enqueue(step, nowMs)
+                }
+            } else {
+                presses.move(id, x, y, boardWidth, boardHeight, handedness, includeAutoShoot)
+                presses.direction(id, x, y, boardWidth)
+            }
         }
-        syncKeys()
-        syncStick(boardHeight, event)
+        syncKeys(nowMs)
+        if (inPauseMenu) {
+            onStick(0f, 0f)
+        } else {
+            syncStick(boardHeight, event)
+        }
+    }
+
+    /**
+     * Keeps menu-scrolling and analog-steering state synchronized with the engine's
+     * real pause-menu flag whenever the menu opens or closes.
+     */
+    private fun syncPauseMenuTransition(): Boolean {
+        val inPauseMenu = isInPauseMenu()
+        if (inPauseMenu && !wasInPauseMenu) {
+            presses.suppressSteering()
+            menuScroller.clear()
+            onStick(0f, 0f)
+        } else if (!inPauseMenu && wasInPauseMenu) {
+            menuScroller.clear()
+            pulseQueue.clear()
+        }
+        wasInPauseMenu = inPauseMenu
+        return inPauseMenu
     }
 
     /**
@@ -263,14 +344,6 @@ internal abstract class TouchBoardView(
     private fun syncStick(boardHeight: Float, event: MotionEvent) {
         val stick = presses.steering()
         if (stick == null) {
-            onStick(0f, 0f)
-            return
-        }
-
-        // Inside a pause menu the stick keeps its position but must not move the player:
-        // the engine is showing two menu items, and anything still walking would carry on
-        // behind the menu -- a stage does not stop for it.
-        if (inMenuSession) {
             onStick(0f, 0f)
             return
         }
@@ -299,17 +372,27 @@ internal abstract class TouchBoardView(
      * re-press its key 60 times a second; SDL would treat those repeats as key-down
      * repeats and the engine's menus would scroll.
      */
-    private fun syncKeys() {
+    private fun syncKeys(nowMs: Long = SystemClock.uptimeMillis()) {
+        val inPauseMenu = syncPauseMenuTransition()
         val held = presses.held()
 
-        // A pause toggles the menu session on its rising edge, which is the same edge the
-        // engine reads to open or close the menu.
+        // On the rising edge of PAUSE, drop whichever thumb was already steering mid-dodge
+        // so it cannot immediately move the pause cursor onto Quit; a fresh touch then
+        // scrolls through the pause menu options normally.
         val pauseHeld = TouchBoard.control("PAUSE") in held
-        if (pauseHeld && !pauseHeldLastFrame) inMenuSession = !inMenuSession
+        if (pauseHeld && !pauseHeldLastFrame) presses.suppressSteering()
         pauseHeldLastFrame = pauseHeld
 
-        val wanted = LinkedHashSet(TouchBoard.wantedKeys(held, autoShoot.engaged))
-        if (TouchBoard.stickPressesArrows(inMenuSession)) {
+        // Suspend latched auto-shoot while the pause menu is open so KEYCODE_Z is free to
+        // deliver a crisp rising edge when the player taps Shoot to confirm an option;
+        // auto-shoot resumes automatically as soon as gameplay continues.
+        val effectiveAutoShoot = hasAutoShootButton() && autoShoot.engaged && !inPauseMenu
+
+        val wanted = LinkedHashSet(TouchBoard.wantedKeys(held, effectiveAutoShoot, focusLatch.engaged))
+        wanted.addAll(minHold.activeKeys(nowMs))
+        if (inPauseMenu) {
+            pulseQueue.activeKey(nowMs)?.let { wanted.add(it) }
+        } else if (!suppressStickDirectionKeys()) {
             wanted.addAll(presses.heldDirection().keys)
         }
 
@@ -320,6 +403,9 @@ internal abstract class TouchBoardView(
         for (key in SdlKey.entries) {
             if (key in wanted && downKeys.add(key)) {
                 keyDown(key.androidKeyCode)
+                if (TouchBoard.isActionButtonKey(key) && !(effectiveAutoShoot && key in TouchBoard.control("AUTO").keys)) {
+                    minHold.notePressed(key, nowMs)
+                }
             }
         }
         // Copy first: sending a key-up can synchronously drop focus and re-enter.
@@ -329,12 +415,32 @@ internal abstract class TouchBoardView(
                 keyUp(key.androidKeyCode)
             }
         }
+
+        scheduleNextSync(nowMs)
+    }
+
+    private fun scheduleNextSync(nowMs: Long) {
+        removeCallbacks(syncTickRunnable)
+        val pulseDeadline = pulseQueue.nextDeadlineMs(nowMs)
+        val holdDeadline = minHold.nextDeadlineMs(nowMs)
+        val next = listOfNotNull(pulseDeadline, holdDeadline).minOrNull() ?: return
+        val delayMs = (next - nowMs).coerceAtLeast(1L)
+        postDelayed(syncTickRunnable, delayMs)
     }
 
     /** Releases everything, for when the activity pauses or the board goes away. */
     fun releaseAll() {
+        removeCallbacks(syncTickRunnable)
         presses.clear()
-        syncKeys()
+        menuScroller.clear()
+        pulseQueue.clear()
+        minHold.clear()
+        wasInPauseMenu = false
+        pauseHeldLastFrame = false
+        for (key in downKeys.toList()) {
+            downKeys.remove(key)
+            keyUp(key.androidKeyCode)
+        }
         // A finger down when the app went away would otherwise leave the player
         // walking in the direction it was last pointing.
         onStick(0f, 0f)

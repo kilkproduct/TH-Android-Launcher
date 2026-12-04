@@ -53,8 +53,13 @@ internal class FolderGameImporter(private val resolver: ContentResolver) {
      * picker costs no copy at all in the common case.
      */
     fun import(gameId: String, treeUri: Uri, gamesRoot: File): Outcome {
-        require(gameId == "th06" || gameId == "th07") { "Unsupported title $gameId" }
-        val documents = listFolder(treeUri)
+        require(
+            gameId == "th06" || gameId == "th07" || gameId == "th08" ||
+                gameId == "th09" || gameId == "th10"
+        ) {
+            "Unsupported title $gameId"
+        }
+        val documents = listFolder(treeUri, gameId)
         if (documents.isEmpty()) {
             return Outcome.Rejected("That folder is empty or cannot be read. Pick the folder with your game files.")
         }
@@ -83,7 +88,13 @@ internal class FolderGameImporter(private val resolver: ContentResolver) {
                 val destination = File(target, step.targetName)
                 val offeredSize = sizeOf(uri)
                 val already = existing[step.targetName]
-                if (already != null && already.length() > 0L && already.length() == offeredSize) {
+                val needsTh10Repair = gameId == "th10" &&
+                    already != null &&
+                    Th10ImportRules.isContentName(step.targetName) &&
+                    !Th10InstallValidation.isValidContentFile(already)
+                if (already != null && !needsTh10Repair &&
+                    already.length() > 0L && already.length() == offeredSize
+                ) {
                     // Same name and same size: the installed copy is already this
                     // file, so there is nothing to rewrite.
                     kept += already.name
@@ -108,6 +119,109 @@ internal class FolderGameImporter(private val resolver: ContentResolver) {
             return Outcome.Rejected(reason)
         }
 
+        if (gameId == "th08") {
+            val badBgm = mutableListOf<Pair<File, File>>()
+            for (pair in staged) {
+                val (temp, destination) = pair
+                when {
+                    Th08ImportRules.isContentName(destination.name) -> {
+                        if (!Th08InstallValidation.isValidContentFile(temp)) {
+                            discard(staged)
+                            return Outcome.Rejected(
+                                "${destination.name} is not a valid Touhou 8 (v1.00d) archive. " +
+                                    "Pick a folder containing th08.dat (PBGZ) or th08.pak."
+                            )
+                        }
+                    }
+                    Th08ImportRules.isBgmName(destination.name) -> {
+                        // Music is optional: if a wrong-game or corrupt thbgm.dat sits in
+                        // the folder, skip installing it rather than blocking the game.
+                        if (!Th08InstallValidation.isValidBgmFile(temp)) {
+                            runCatching { temp.delete() }
+                            badBgm += pair
+                        }
+                    }
+                    destination.name.equals(Th08ImportRules.FONT_FILE, ignoreCase = true) -> {
+                        if (!Th08InstallValidation.isValidFontFile(temp)) {
+                            discard(staged)
+                            return Outcome.Rejected(
+                                "${destination.name} is not a valid TrueType/OpenType font file."
+                            )
+                        }
+                    }
+                }
+            }
+            staged.removeAll(badBgm)
+        }
+
+        if (gameId == "th09") {
+            val badBgm = mutableListOf<Pair<File, File>>()
+            for (pair in staged) {
+                val (temp, destination) = pair
+                when {
+                    Th09ImportRules.isContentName(destination.name) -> {
+                        if (!Th09InstallValidation.isValidContentFile(temp)) {
+                            discard(staged)
+                            return Outcome.Rejected(
+                                "${destination.name} is not a valid Touhou 9 (v1.50a) archive. " +
+                                    "Pick a folder containing th09.dat (PBGZ)."
+                            )
+                        }
+                    }
+                    Th09ImportRules.isBgmName(destination.name) -> {
+                        // Music is optional: skip a wrong-game or corrupt thbgm.dat rather than blocking Play.
+                        if (!Th09InstallValidation.isValidBgmFile(temp)) {
+                            runCatching { temp.delete() }
+                            badBgm += pair
+                        }
+                    }
+                    destination.name.equals(Th09ImportRules.FONT_FILE, ignoreCase = true) -> {
+                        if (!Th09InstallValidation.isValidFontFile(temp)) {
+                            discard(staged)
+                            return Outcome.Rejected(
+                                "${destination.name} is not a valid TrueType/OpenType font file."
+                            )
+                        }
+                    }
+                }
+            }
+            staged.removeAll(badBgm)
+        }
+
+        if (gameId == "th10") {
+            val badBgm = mutableListOf<Pair<File, File>>()
+            for (pair in staged) {
+                val (temp, destination) = pair
+                when {
+                    Th10ImportRules.isContentName(destination.name) -> {
+                        if (!Th10InstallValidation.isValidContentFile(temp)) {
+                            discard(staged)
+                            return Outcome.Rejected(
+                                "${destination.name} is not a valid Touhou 10 (v1.00a) archive. " +
+                                    "Pick a folder containing th10.dat (THA1)."
+                            )
+                        }
+                    }
+                    Th10ImportRules.isBgmName(destination.name) -> {
+                        // Music is optional: skip a wrong-game or corrupt thbgm.dat rather than blocking Play.
+                        if (!Th10InstallValidation.isValidBgmFile(temp)) {
+                            runCatching { temp.delete() }
+                            badBgm += pair
+                        }
+                    }
+                    destination.name.equals(Th10ImportRules.FONT_FILE, ignoreCase = true) -> {
+                        if (!Th10InstallValidation.isValidFontFile(temp)) {
+                            discard(staged)
+                            return Outcome.Rejected(
+                                "${destination.name} is not a valid TrueType/OpenType font file."
+                            )
+                        }
+                    }
+                }
+            }
+            staged.removeAll(badBgm)
+        }
+
         // Move into place only now that every file was read and looked at.
         for ((temp, destination) in staged) {
             if (destination.exists() && !destination.delete()) {
@@ -130,6 +244,9 @@ internal class FolderGameImporter(private val resolver: ContentResolver) {
                 "th06" -> installed.any { Th06ImportRules.isMusicTrack(it) }
                 "th07" -> installed.any { Th07ImportRules.isMusicFile(it) } &&
                     installed.any { Th07ImportRules.isMusicTableFile(it) }
+                "th08" -> installed.any { Th08ImportRules.isBgmName(it) }
+                "th09" -> installed.any { Th09ImportRules.isBgmName(it) }
+                "th10" -> installed.any { Th10ImportRules.isBgmName(it) }
                 else -> false
             },
             missingFont = gameId == "th06" && plan.none { it.role == ImportSteps.STEP_FONT }
@@ -161,9 +278,29 @@ internal class FolderGameImporter(private val resolver: ContentResolver) {
      * Nothing else is descended into: recursing the whole tree would copy
      * unrelated subfolders wholesale, and no other folder holds game data.
      */
-    private fun listFolder(treeUri: Uri): List<Entry> {
+    private fun listFolder(treeUri: Uri, gameId: String): List<Entry> {
         val rootId = DocumentsContract.getTreeDocumentId(treeUri)
         val (rootFiles, rootDirectories) = listChildren(treeUri, rootId, ".")
+        if (gameId == "th10" && rootFiles.none { Th10ImportRules.isAnyContentCandidateName(it.name) }) {
+            // Moriya Shrine and other archive downloads often extract with one extra
+            // wrapper folder (e.g. `Touhou 10 - Mountain of Faith/th10.dat`). If the
+            // chosen folder has no th10*.dat at root, check immediate game subfolders
+            // one level deep (skipping thcrap/music/replay/snapshot folders).
+            for (directory in rootDirectories) {
+                if (isMusicDirectory(directory.name) || isIgnoredTh10Subdirectory(directory.name)) continue
+                val subId = DocumentsContract.getDocumentId(directory.uri)
+                val (subFiles, subDirs) = listChildren(treeUri, subId, ".")
+                if (subFiles.any { Th10ImportRules.isAnyContentCandidateName(it.name) }) {
+                    val nested = subFiles.toMutableList()
+                    for (musicDir in subDirs) {
+                        if (!isMusicDirectory(musicDir.name)) continue
+                        val musicId = DocumentsContract.getDocumentId(musicDir.uri)
+                        nested += listChildren(treeUri, musicId, musicDir.name).first
+                    }
+                    return nested
+                }
+            }
+        }
         val entries = rootFiles.toMutableList()
         // Only the music folder is entered; everything else is left alone.
         for (directory in rootDirectories) {
@@ -173,6 +310,12 @@ internal class FolderGameImporter(private val resolver: ContentResolver) {
         }
         return entries
     }
+
+    private fun isIgnoredTh10Subdirectory(name: String): Boolean =
+        name.equals("thcrap", ignoreCase = true) ||
+            name.equals("replay", ignoreCase = true) ||
+            name.equals("snapshot", ignoreCase = true) ||
+            name.equals("screenshots", ignoreCase = true)
 
     /**
      * True for the folder names installs give their music.

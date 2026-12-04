@@ -38,4 +38,7 @@ internal class Th06TouchBoard(
         // the player from eight 45-degree sectors.
         runCatching { Th06Native.setTouchVector(x, y) }
     }
+
+    override fun isInPauseMenu(): Boolean =
+        runCatching { Th06Native.isInPauseMenu() }.getOrDefault(false)
 }

@@ -224,6 +224,8 @@ class LaunchReportTest {
         // crash, and a sidecar file could be missing or stale.
         assertEquals("th06", LaunchReport.gameOf(TH06_REPORT))
         assertEquals("th07", LaunchReport.gameOf(TH07_REPORT))
+        assertEquals("th08", LaunchReport.gameOf(TH08_REPORT))
+        assertEquals("th09", LaunchReport.gameOf(TH09_REPORT))
         assertEquals("th06", LaunchReport.gameOf("th06 could not start\n=====\n"))
     }
 
@@ -234,11 +236,13 @@ class LaunchReportTest {
         assertNull("an empty report", LaunchReport.gameOf(""))
         assertNull("a report about the app", LaunchReport.gameOf("Import failed\n============\n"))
         assertNull("a title that merely starts with the name", LaunchReport.gameOf("TH060 notes\n"))
-        assertNull("an engine this build does not know", LaunchReport.gameOf("TH08 could not start\n"))
+        assertNull("an engine this build does not know", LaunchReport.gameOf("TH11 could not start\n"))
     }
 
     private companion object {
         const val TH06_REPORT = "TH06 could not start\n====================\n\nApp:      v1\n"
         const val TH07_REPORT = "TH07 could not start\n====================\n\nApp:      v1\n"
+        const val TH08_REPORT = "TH08 could not start\n====================\n\nApp:      v1\n"
+        const val TH09_REPORT = "TH09 could not start\n====================\n\nApp:      v1\n"
     }
 }

@@ -67,6 +67,42 @@ class TouchBoardTest {
     }
 
     @Test
+    fun `focus toggles on tap and stays held until tapped again`() {
+        val latch = TouchBoard.FocusLatch()
+        val focus = TouchBoard.control("FOCUS")
+
+        assertFalse("focus must start unfocused", latch.engaged)
+        assertTrue(TouchBoard.wantedKeys(held = emptySet(), autoShoot = false, focusLatched = latch.engaged).isEmpty())
+
+        // First tap engages focus, and lifting the finger keeps Shift held.
+        assertTrue("first tap engages focus", latch.toggle())
+        assertTrue(latch.engaged)
+        assertTrue(
+            SdlKey.KEYCODE_SHIFT_LEFT in TouchBoard.wantedKeys(
+                held = emptySet(),
+                autoShoot = false,
+                focusLatched = latch.engaged
+            )
+        )
+
+        // Second tap disengages focus immediately, even while the finger is still down on Focus.
+        assertFalse("second tap unfocuses", latch.toggle())
+        assertFalse(latch.engaged)
+        assertFalse(
+            SdlKey.KEYCODE_SHIFT_LEFT in TouchBoard.wantedKeys(
+                held = setOf(focus),
+                autoShoot = false,
+                focusLatched = latch.engaged
+            )
+        )
+
+        // Third tap re-engages focus; reset clears it.
+        assertTrue(latch.toggle())
+        latch.reset()
+        assertFalse(latch.engaged)
+    }
+
+    @Test
     fun `the d-pad is the four arrow keys the engine polls`() {
         assertEquals(listOf(SdlKey.KEYCODE_DPAD_UP), TouchBoard.Direction.UP.keys)
         assertEquals(listOf(SdlKey.KEYCODE_DPAD_DOWN), TouchBoard.Direction.DOWN.keys)
@@ -139,6 +175,10 @@ class TouchBoardTest {
             assertTrue("${control.name} has no label", control.label.isNotBlank())
             assertTrue("${control.name} presses no key", TouchBoard.keysFor(control).isNotEmpty())
         }
+        assertEquals("Shoot", TouchBoard.control("SHOOT").label)
+        assertEquals("Focus", TouchBoard.control("FOCUS").label)
+        assertEquals("Bomb", TouchBoard.control("BOMB").label)
+        assertEquals("Auto", TouchBoard.control("AUTO").label)
     }
 
     @Test
@@ -529,19 +569,68 @@ class TouchBoardTest {
     }
 
     @Test
-    fun `the stick stops pressing arrows once a pause menu could be open`() {
-        // The engine's pause menu is two items and reads UP or DOWN as "swap the
-        // selection". A stick that keeps sending arrows while the thumb is still on it
-        // picks Quit for the player, and the game closes -- which is what the pause
-        // button was accused of doing.
-        assertTrue(
-            "before any pause the stick must still steer menus on the title screen",
-            TouchBoard.stickPressesArrows(inMenuSession = false)
-        )
-        assertFalse(
-            "inside a pause the stick must not move the selection",
-            TouchBoard.stickPressesArrows(inMenuSession = true)
-        )
+    fun `pausing drops an active steering thumb until it lifts, then fresh touches scroll the pause menu`() {
+        // When the player taps Pause while their other thumb is still mid-dodge, that
+        // in-flight thumb must stop sending arrows immediately so it does not jump the
+        // pause cursor onto Quit. Lifting it (or touching down fresh) restores arrow
+        // navigation right away so the player can scroll through the pause menu options.
+        val presses = TouchBoard.Presses()
+        val w = 2400f
+        val h = 1080f
+        val handedness = TouchBoard.Handedness.LEFT
+
+        // Finger 0 is steering downward on the right half of the screen.
+        presses.move(0, w * 0.7f, h * 0.5f, w, h, handedness)
+        presses.move(0, w * 0.7f, h * 0.7f, w, h, handedness)
+        presses.direction(0, w * 0.7f, h * 0.7f, w)
+        assertEquals(TouchBoard.Direction.DOWN, presses.heldDirection())
+        assertNotNull(presses.steering())
+
+        // Player taps Pause: active steering thumb is suppressed immediately.
+        presses.suppressSteering()
+        assertEquals(TouchBoard.Direction.NONE, presses.heldDirection())
+        assertNull(presses.steering())
+
+        // Continuing to drag the same suppressed finger does not reclaim the stick or
+        // emit arrow keys while it stays down.
+        presses.move(0, w * 0.7f, h * 0.8f, w, h, handedness)
+        presses.direction(0, w * 0.7f, h * 0.8f, w)
+        assertEquals(TouchBoard.Direction.NONE, presses.heldDirection())
+        assertNull(presses.steering())
+
+        // Lifting the old finger clears suppression; a fresh drag scrolls the pause menu.
+        presses.release(0)
+        presses.move(0, w * 0.7f, h * 0.5f, w, h, handedness)
+        presses.move(0, w * 0.7f, h * 0.7f, w, h, handedness)
+        presses.direction(0, w * 0.7f, h * 0.7f, w)
+        assertEquals(TouchBoard.Direction.DOWN, presses.heldDirection())
+
+        // Scrolling back up also works in the pause menu.
+        presses.release(0)
+        presses.move(1, w * 0.7f, h * 0.5f, w, h, handedness)
+        presses.move(1, w * 0.7f, h * 0.3f, w, h, handedness)
+        presses.direction(1, w * 0.7f, h * 0.3f, w)
+        assertEquals(TouchBoard.Direction.UP, presses.heldDirection())
+    }
+
+    @Test
+    fun `clear releases held directions and stick suppression`() {
+        val presses = TouchBoard.Presses()
+        val w = 2400f
+        val h = 1080f
+        val handedness = TouchBoard.Handedness.LEFT
+
+        presses.move(0, w * 0.7f, h * 0.5f, w, h, handedness)
+        presses.move(0, w * 0.7f, h * 0.7f, w, h, handedness)
+        presses.direction(0, w * 0.7f, h * 0.7f, w)
+        presses.suppressSteering()
+        presses.clear()
+
+        // After clear(), pointer 0 is no longer suppressed and can steer immediately.
+        presses.move(0, w * 0.7f, h * 0.5f, w, h, handedness)
+        presses.move(0, w * 0.7f, h * 0.7f, w, h, handedness)
+        presses.direction(0, w * 0.7f, h * 0.7f, w)
+        assertEquals(TouchBoard.Direction.DOWN, presses.heldDirection())
     }
 
     @Test
@@ -706,6 +795,44 @@ class TouchBoardTest {
     }
 
     @Test
+    fun `analog stick supports unrestricted 360 degree continuous steering without angle snapping`() {
+        val w = 2400f
+        val h = 1080f
+        val full = TouchBoard.fullThrowOf(h)
+        val presses = TouchBoard.Presses()
+        val hand = TouchBoard.Handedness.LEFT
+
+        // Claim the stick in open space and sweep around arbitrary non-cardinal angles
+        // at 50% speed — the origin must stay anchored and never snap to full-throw or 8-way.
+        val cx = 1400f
+        val cy = 540f
+        presses.move(1, cx, cy, w, h, hand)
+
+        for (deg in listOf(15.0, 37.0, 73.0, 123.0, 168.0, 211.0, 262.0, 319.0)) {
+            val rad = Math.toRadians(deg)
+            val tx = cx + (kotlin.math.cos(rad) * full * 0.5).toFloat()
+            val ty = cy + (kotlin.math.sin(rad) * full * 0.5).toFloat()
+            presses.move(1, tx, ty, w, h, hand)
+            val stick = presses.steering()!!
+            val vec = TouchBoard.vectorOf(stick.originX, stick.originY, tx, ty, h)
+            assertEquals("angle $deg° preserves x", (kotlin.math.cos(rad) * 0.5).toFloat(), vec[0], 0.01f)
+            assertEquals("angle $deg° preserves y", (kotlin.math.sin(rad) * 0.5).toFloat(), vec[1], 0.01f)
+            assertEquals("angle $deg° preserves proportional magnitude", 0.5f, vec[2], 0.01f)
+        }
+
+        // Dragging past full throw re-anchors smoothly so reversing back across the tight
+        // circle smoothly reaches full speed in the opposite direction.
+        presses.move(1, cx + full * 2f, cy, w, h, hand)
+        val reanchored = presses.steering()!!
+        assertEquals("re-anchored one full throw behind thumb", cx + full, reanchored.originX, 0.5f)
+        presses.move(1, cx, cy, w, h, hand)
+        val reversed = presses.steering()!!
+        val revVec = TouchBoard.vectorOf(reversed.originX, reversed.originY, cx, cy, h)
+        assertEquals("smoothly reached full speed in reverse", -1.0f, revVec[0], 0.01f)
+        assertEquals("vertical stays zero", 0.0f, revVec[1], 0.01f)
+    }
+
+    @Test
     fun `the buttons land in the same place whatever the game draws behind them`() {
         // TH06 and TH07 put the same board on screens with different picture sizes, because
         // the two engines letterbox differently. The buttons must not care: they are placed
@@ -733,6 +860,147 @@ class TouchBoardTest {
                 0.0001
             )
         }
+    }
+
+    @Test
+    fun `pause menu scroller emits one step per scroll increment and reverses immediately`() {
+        val w = 2400f
+        val h = 1080f
+        val step = h * TouchBoard.PAUSE_SCROLL_STEP_FRACTION
+        val scroller = TouchBoard.MenuScroller()
+
+        // Touch down in open space sets anchor without emitting a step.
+        assertTrue(scroller.onMove(1, w / 2f, 300f, w, h, TouchBoard.Handedness.LEFT).isEmpty())
+
+        // Dragging down across two option increments emits two distinct DOWN steps.
+        assertEquals(
+            listOf(SdlKey.KEYCODE_DPAD_DOWN),
+            scroller.onMove(1, w / 2f, 300f + step + 2f, w, h, TouchBoard.Handedness.LEFT)
+        )
+        assertEquals(
+            listOf(SdlKey.KEYCODE_DPAD_DOWN),
+            scroller.onMove(1, w / 2f, 300f + step * 2f + 2f, w, h, TouchBoard.Handedness.LEFT)
+        )
+
+        // Reversing direction immediately steps UP after a single increment — no need
+        // to cross back over the original touchdown y = 300.
+        assertEquals(
+            listOf(SdlKey.KEYCODE_DPAD_UP),
+            scroller.onMove(1, w / 2f, 300f + step - 2f, w, h, TouchBoard.Handedness.LEFT)
+        )
+
+        // Lifting releases the scroll finger so a fresh touch can re-anchor anywhere.
+        scroller.onRelease(1)
+        assertTrue(scroller.onMove(2, w / 2f, 700f, w, h, TouchBoard.Handedness.LEFT).isEmpty())
+        assertEquals(
+            listOf(SdlKey.KEYCODE_DPAD_UP),
+            scroller.onMove(2, w / 2f, 700f - step - 2f, w, h, TouchBoard.Handedness.LEFT)
+        )
+    }
+
+    @Test
+    fun `pause menu scroller ignores action buttons and suppressed pre-pause thumb`() {
+        val w = 2400f
+        val h = 1080f
+        val step = h * TouchBoard.PAUSE_SCROLL_STEP_FRACTION
+        val scroller = TouchBoard.MenuScroller()
+
+        // A finger that was already dodging when Pause opened stays ignored until lifted.
+        assertTrue(scroller.onMove(1, w / 2f, 300f, w, h, TouchBoard.Handedness.LEFT, suppressedPointerId = 1).isEmpty())
+        assertTrue(scroller.onMove(1, w / 2f, 300f + step * 3f, w, h, TouchBoard.Handedness.LEFT, suppressedPointerId = 1).isEmpty())
+
+        // A tap landing on Shoot does not claim the scroller.
+        val (sx, sy) = centre(TouchBoard.control("SHOOT"), w, h, TouchBoard.Handedness.LEFT)
+        assertTrue(scroller.onMove(2, sx, sy, w, h, TouchBoard.Handedness.LEFT).isEmpty())
+        assertTrue(scroller.onMove(2, sx, sy + step * 2f, w, h, TouchBoard.Handedness.LEFT).isEmpty())
+
+        // Meanwhile a fresh non-button finger scrolls even right beside the pause button.
+        val pause = TouchBoard.rect(TouchBoard.control("PAUSE"), w, h, TouchBoard.Handedness.LEFT)
+        val belowPauseX = (pause[0] + pause[2]) / 2f
+        val belowPauseY = pause[3] + 20f
+        assertTrue(scroller.onMove(3, belowPauseX, belowPauseY, w, h, TouchBoard.Handedness.LEFT).isEmpty())
+        assertEquals(
+            listOf(SdlKey.KEYCODE_DPAD_DOWN),
+            scroller.onMove(3, belowPauseX, belowPauseY + step + 2f, w, h, TouchBoard.Handedness.LEFT)
+        )
+    }
+
+    @Test
+    fun `key pulse queue separates consecutive scroll pulses with a full release gap`() {
+        val queue = TouchBoard.KeyPulseQueue()
+        val hold = TouchBoard.PULSE_HOLD_MS
+        val gap = TouchBoard.PULSE_GAP_MS
+
+        // Two rapid scroll steps arrive 10 ms apart.
+        queue.enqueue(SdlKey.KEYCODE_DPAD_DOWN, nowMs = 100L)
+        queue.enqueue(SdlKey.KEYCODE_DPAD_DOWN, nowMs = 110L)
+
+        // First pulse stays active for PULSE_HOLD_MS (~3 frames at 60 Hz).
+        assertEquals(SdlKey.KEYCODE_DPAD_DOWN, queue.activeKey(100L))
+        assertEquals(SdlKey.KEYCODE_DPAD_DOWN, queue.activeKey(100L + hold - 1L))
+        assertEquals(100L + hold, queue.nextDeadlineMs(110L))
+
+        // At 100 + hold, first pulse releases and enters PULSE_GAP_MS cooldown so the
+        // engine sees a clean falling edge before the second rising edge.
+        assertNull(queue.activeKey(100L + hold))
+        assertNull(queue.activeKey(100L + hold + gap - 1L))
+        assertEquals(100L + hold + gap, queue.nextDeadlineMs(100L + hold))
+
+        // After the gap, the second queued step fires cleanly for its own PULSE_HOLD_MS.
+        assertEquals(SdlKey.KEYCODE_DPAD_DOWN, queue.activeKey(100L + hold + gap))
+        assertEquals(SdlKey.KEYCODE_DPAD_DOWN, queue.activeKey(100L + hold + gap + hold - 1L))
+        assertNull(queue.activeKey(100L + hold + gap + hold))
+        assertNull(queue.nextDeadlineMs(100L + hold + gap + hold))
+    }
+
+    @Test
+    fun `minimum hold tracker keeps quick button taps alive across engine frames`() {
+        val tracker = TouchBoard.MinHoldTracker()
+        val hold = TouchBoard.MIN_BUTTON_HOLD_MS
+
+        tracker.notePressed(SdlKey.KEYCODE_Z, nowMs = 200L)
+        assertEquals(setOf(SdlKey.KEYCODE_Z), tracker.activeKeys(210L))
+        assertEquals(200L + hold, tracker.nextDeadlineMs(210L))
+        assertTrue(tracker.activeKeys(200L + hold).isEmpty())
+        assertNull(tracker.nextDeadlineMs(200L + hold))
+    }
+
+    @Test
+    fun `moveButtonsOnly registers Shoot without claiming analog steering`() {
+        val w = 2400f
+        val h = 1080f
+        val presses = TouchBoard.Presses()
+        presses.moveButtonsOnly(1, w / 2f, h / 2f, w, h, TouchBoard.Handedness.LEFT)
+        assertNull(presses.steering())
+        assertTrue(presses.held().isEmpty())
+
+        val (sx, sy) = centre(TouchBoard.control("SHOOT"), w, h, TouchBoard.Handedness.LEFT)
+        presses.moveButtonsOnly(2, sx, sy, w, h, TouchBoard.Handedness.LEFT)
+        assertNull(presses.steering())
+        assertEquals(setOf(TouchBoard.control("SHOOT")), presses.held())
+    }
+
+    @Test
+    fun `disabling auto shoot removes AUTO from active controls and ignores its cell`() {
+        val w = 2400f
+        val h = 1080f
+        val active = TouchBoard.activeControls(includeAutoShoot = false)
+        assertEquals(setOf("FOCUS", "SHOOT", "BOMB", "PAUSE"), active.map { it.name }.toSet())
+
+        val (ax, ay) = centre(TouchBoard.control("AUTO"), w, h, TouchBoard.Handedness.LEFT)
+        assertNull(TouchBoard.buttonAt(ax, ay, w, h, TouchBoard.Handedness.LEFT, includeAutoShoot = false))
+
+        val presses = TouchBoard.Presses()
+        val hits = presses.move(1, ax, ay, w, h, TouchBoard.Handedness.LEFT, includeAutoShoot = false)
+        assertTrue(hits.isEmpty())
+        assertTrue(presses.held().isEmpty())
+
+        val pauseHits = presses.moveButtonsOnly(2, ax, ay, w, h, TouchBoard.Handedness.LEFT, includeAutoShoot = false)
+        assertTrue(pauseHits.isEmpty())
+
+        val (sx, sy) = centre(TouchBoard.control("SHOOT"), w, h, TouchBoard.Handedness.LEFT)
+        val shootHits = presses.move(3, sx, sy, w, h, TouchBoard.Handedness.LEFT, includeAutoShoot = false)
+        assertEquals(listOf(TouchBoard.control("SHOOT")), shootHits)
     }
 
 }

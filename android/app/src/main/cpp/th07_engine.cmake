@@ -41,8 +41,7 @@ set(TH07_SOURCES
     # th07-supervisor-android.cpp, which is appended in its place. Listing both would
     # define g_Supervisor twice and fail at link, which is exactly what it did.
     "${TH07_ROOT}/src/TextHelper.cpp"
-    # Touch.cpp is not here either: the board's stick is merged into
-    # Touch::GetPlayerDelta by the patch below, which appends the result.
+    "${TH07_ROOT}/src/Touch.cpp"
     "${TH07_ROOT}/src/graphics/Gles.cpp"
     "${TH07_ROOT}/src/pbg4/Pbg4Archive.cpp"
     "${TH07_ROOT}/src/pbg4/Pbg4File.cpp"
@@ -86,7 +85,9 @@ string(REPLACE "${TH07_PLAYER_ANCHOR}" [=[    // Android: a direction from the o
     float th07AndroidDirection[2] = {0.0f, 0.0f};
     if (android_move_vector_get(th07AndroidDirection))
     {
-        const f32 maxSpeed = this->isFocus ? this->shooterData->speedFocus : this->shooterData->speed;
+        constexpr f32 kAndroidSpeedBoost = 1.15f;
+        const f32 maxSpeed = (this->isFocus ? this->shooterData->speedFocus : this->shooterData->speed) *
+                             kAndroidSpeedBoost;
         horizontalSpeed = th07AndroidDirection[0] * maxSpeed;
         verticalSpeed = th07AndroidDirection[1] * maxSpeed;
     }
@@ -109,55 +110,9 @@ file(WRITE "${TH07_PLAYER_COPY}" "${TH07_PLAYER_TEXT}")
 # silently dropped from the build.
 list(APPEND TH07_SOURCES "${TH07_PLAYER_COPY}")
 
-set(TH07_TOUCH_SOURCE "${TH07_ROOT}/src/Touch.cpp")
-file(READ "${TH07_TOUCH_SOURCE}" TH07_TOUCH_TEXT)
-set(TH07_TOUCH_ANCHOR [=[bool Touch::GetPlayerDelta(f32 *dx, f32 *dy)
-{]=])
-string(FIND "${TH07_TOUCH_TEXT}" "${TH07_TOUCH_ANCHOR}" TH07_TOUCH_OFFSET)
-if(TH07_TOUCH_OFFSET EQUAL -1)
-    message(FATAL_ERROR "Pinned TH07 Touch::GetPlayerDelta changed; review the Android input patch")
-endif()
-
-# The engine's own touch reads a finger that this build never delivers, because the board
-# consumes it. Merging the board's direction in here rather than in Player.cpp keeps the
-# engine's own touch code in charge of what a finger means: focus, auto-shoot, bomb zones
-# and menus are all decided from this one place.
-string(REPLACE "${TH07_TOUCH_ANCHOR}" [=[bool Touch::GetPlayerDelta(f32 *dx, f32 *dy)
-{
-    // Android: the board's stick is a direction at a fraction of full speed, where the
-    // engine's own touch is a finger position. Reported as "moving" so the rest of the
-    // engine -- auto-shoot while moving, the bomb zone, the pause gesture -- still sees a
-    // player who is steering.
-    //
-    // Cleared on the way out, unlike the finger path below. This engine's delta is a
-    // *distance the finger travelled*: Player::HandlePlayerInputs turns it into a speed
-    // and then removes consumed distance from it (or zeroes it). The stick is a velocity,
-    // not travel, so the same value must not be handed over twice -- the engine would
-    // read the second copy as more finger movement and the player would accelerate for as
-    // long as the stick was held. Clearing it makes each frame's read a complete, fresh
-    // "this is the stick now" and leaves the engine's own bookkeeping in charge.
-    float androidStick[2] = {0.0f, 0.0f};
-    if (android_move_vector_get(androidStick))
-    {
-        *dx = androidStick[0] * ANDROID_STICK_PIXELS;
-        *dy = androidStick[1] * ANDROID_STICK_PIXELS;
-        android_move_vector_clear();
-        return true;
-    }
-]=]
-    TH07_TOUCH_TEXT "${TH07_TOUCH_TEXT}")
-
-set(TH07_TOUCH_INCLUDE "#include \"Touch.hpp\"")
-string(FIND "${TH07_TOUCH_TEXT}" "${TH07_TOUCH_INCLUDE}" TH07_TOUCH_INCLUDE_OFFSET)
-if(TH07_TOUCH_INCLUDE_OFFSET EQUAL -1)
-    message(FATAL_ERROR "Pinned TH07 Touch.cpp include block changed")
-endif()
-string(REPLACE "${TH07_TOUCH_INCLUDE}" "${TH07_TOUCH_INCLUDE}\n#include \"android_move_vector.hpp\"\n\n// How far a full-throw stick asks the player to move in one frame, in game pixels. Larger\n// than any speed the game allows, so the engine's own clamp is what decides the speed:\n// the stick chooses a direction and the game chooses how fast, which is the same division\n// of labour TH06's patch uses.\nstatic constexpr f32 ANDROID_STICK_PIXELS = 64.0f;"
-    TH07_TOUCH_TEXT "${TH07_TOUCH_TEXT}")
-
-set(TH07_TOUCH_COPY "${CMAKE_CURRENT_BINARY_DIR}/th07-touch-android.cpp")
-file(WRITE "${TH07_TOUCH_COPY}" "${TH07_TOUCH_TEXT}")
-list(APPEND TH07_SOURCES "${TH07_TOUCH_COPY}")
+# Touch.cpp is left untouched: Player::HandlePlayerInputs reads the continuous
+# 360-degree analog vector directly via android_move_vector_get() every frame without
+# clearing it prematurely, so holding any arbitrary angle never falls back to 8-way keys.
 
 
 # A failed startup must be reportable. The engine buffers fatal messages in

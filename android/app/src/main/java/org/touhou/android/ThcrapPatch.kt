@@ -2,35 +2,31 @@ package org.touhou.android
 
 import org.json.JSONException
 import org.json.JSONObject
+import java.util.Locale
 
 /**
- * One installed thcrap-style translation patch, as it appears on disk.
+ * One thcrap-style translation patch from Touhou Patch Center (`https://srv.thpatch.net`).
  *
- * Touhou Patch Center publishes translations as a *patch*: a `patch.js` manifest
- * plus files named after the paths the game itself opens (for TH06,
- * `紅魔郷TL.dat` or `KOUMAKYO_TL.dat`). Installing a translation therefore means
- * fetching those files and shadowing the game's own copies, which is why this
- * parses rather than copies: the manifest decides what to fetch.
+ * Touhou Patch Center publishes patches as a `patch.js` manifest alongside a
+ * server-generated `files.js` index listing each translated asset (e.g.
+ * `th06/title02.png`, `th06/musiccmt.js`, `th07/th07logo.jpg`, `th08/spells.js`).
+ * Custom repositories may also ship replacement TH06 `.dat` archives (`紅魔郷TL.dat`
+ * or `KOUMAKYO_TL.dat`).
  */
 internal data class ThcrapPatch(
     /** Patch id, e.g. `lang_en`. */
     val id: String,
-    /** Repository the patch came from, e.g. `thpatch`. */
+    /** Repository the patch came from, e.g. `""` (server root) or `thpatch`. */
     val repository: String,
     /** Human description from the manifest, shown before installing. */
     val title: String,
-    /** Game ids the patch declares support for, lower case (`th06`, `th07`). */
+    /** Game ids the patch declares support for, lower case (`th06`, `th07`, `th08`). */
     val games: Set<String>,
     /** Other patches this one needs first. */
     val dependencies: List<String>,
     /**
      * Paths the patch ships, from whichever of the manifest or the folder's
-     * generated listing named them, or `null` when neither did. An empty list is
-     * a manifest that explicitly declares it ships nothing.
-     *
-     * thcrap patches do not have to list files: the server generates a `files.js`
-     * listing for every published folder, which is what the client actually uses.
-     * Only when both are silent is the patch treated as uninterpretable here.
+     * generated `files.js` listing named them, or `null` when neither did.
      */
     val files: List<String>?
 ) {
@@ -45,11 +41,9 @@ internal data class ThcrapPatch(
         /**
          * Parses the server-generated `files.js` listing for a patch folder.
          *
-         * The listing is a JSON object mapping file names to `[size, crc32]`
-         * pairs, e.g. `{"紅魔郷TL.dat": [1234, 5678]}`. Only the names matter here;
-         * the sizes and checksums describe files this app is not going to verify
-         * byte-for-byte against an archive it deliberately replaces. A file with
-         * an empty value is a directory and is skipped.
+         * Entries map relative paths to a CRC32 integer or `[size, crc32]` pair.
+         * Directories (`""`) and deleted entries (`null` / `JSONObject.NULL`) are
+         * skipped cleanly.
          */
         fun parseFileList(text: String): List<String>? {
             val json = try {
@@ -62,8 +56,10 @@ internal data class ThcrapPatch(
             for (key in json.keys()) {
                 if (key.isBlank()) continue
                 val value = json.opt(key)
-                val isDirectory = value == null || (value is String && value.isEmpty())
-                if (!isDirectory) names += key
+                val isSkipped = value == null ||
+                    value === JSONObject.NULL ||
+                    (value is String && value.isEmpty())
+                if (!isSkipped) names += key
             }
             return names
         }
@@ -71,24 +67,15 @@ internal data class ThcrapPatch(
         /**
          * Parses a `patch.js` manifest.
          *
-         * thcrap manifests are JSON objects with varying shapes; only the fields
-         * this app can honour are read, and an unsupported but well-formed
-         * manifest is still accepted so a patch that merely lists files works.
-         * Anything that is not JSON is rejected, because guessing at a broken
-         * manifest would install files the patch author never meant to ship.
+         * Anything that is not a JSON object is rejected rather than guessed at.
          */
         fun parse(repositoryId: String, fallbackId: String, text: String): ThcrapPatch? {
-            // JSONException is what a real org.json throws for malformed input. The
-            // Android SDK's unit-test stub returns defaults instead, so a manifest
-            // that is not an object is also rejected by checking the result.
             val json = try {
                 JSONObject(text)
             } catch (malformed: JSONException) {
                 return null
             }
             if (json.length() == 0 && text.isNotBlank() && !text.trim().startsWith("{")) return null
-            // optString() returns "" on Android but null from the SDK's stub, so
-            // every read is treated as possibly absent rather than assumed empty.
             val id = json.opt("id")?.toString()?.takeIf { it.isNotBlank() } ?: fallbackId
             val title = json.opt("title")?.toString()?.takeIf { it.isNotBlank() } ?: id
             val games = mutableSetOf<String>()
@@ -103,8 +90,6 @@ internal data class ThcrapPatch(
                     array.opt(i)?.toString()?.takeIf { it.isNotBlank() }?.let { dependencies += it }
                 }
             }
-            // An explicit list, or null meaning "everything in the folder". The
-            // distinction matters: an empty list would install nothing silently.
             val files = json.optJSONArray("files")?.let { array ->
                 val listed = mutableListOf<String>()
                 for (i in 0 until array.length()) {
@@ -127,30 +112,30 @@ internal data class ThcrapPatch(
 /**
  * Which patch files belong to which game, and where they go.
  *
- * The patch directory is mirrored onto the game directory: a file the patch
- * calls `紅魔郷TL.dat` is the TL archive. That is also how the engine's own name
- * resolution already works, so an installed patch needs no engine change.
+ * Supports all three titles (`th06`, `th07`, `th08`):
+ * - TH06 supports both `.dat` archive replacements and `th06/...` loose overlay files
+ *   read from `<filesDir>/games/th06/thpatch/` by `th06_android_storage.cpp`.
+ * - TH07 supports `th07/...` loose overlay files read from `<filesDir>/games/th07/thpatch/`
+ *   by `th07_android_filesystem.cpp`.
+ * - TH08 installs full presentation packs from `srv.thpatch.net` via `libth08.so`'s
+ *   built-in `th08-thcrap` engine (`Th08PatchNative`).
  */
 internal object PatchInstallPlan {
 
-    /**
-     * Archive roles a translation replaces. TH06's dialogue lives in the TL
-     * archive and its endings in ED; TH07 keeps both in th07.dat, so nothing is
-     * shadowed there and the patch is reported as unsupported rather than
-     * silently doing nothing.
-     */
+    private val supportedGames = setOf("th06", "th07", "th08", "th09")
     private val th06Roles = listOf("CM", "ED", "IN", "MD", "ST", "TL")
+    private val overlayExtensions = setOf(
+        ".png",
+        ".jpg",
+        ".jpeg",
+        ".bmp",
+        ".jdiff",
+        ".js",
+        ".txt",
+        ".anm",
+        ".msg"
+    )
 
-    /**
-     * The role a name names, matched against `<role>.dat` rather than the
-     * engine's looser suffix table.
-     *
-     * `Th06ImportRules.roleOf` asks whether a name ends with a role suffix, which
-     * makes `紅魔郷ED.DAT` match `DAT` before it matches `ED.DAT`. For deciding
-     * what a *patch file* is, the role has to win: the part before `.dat` is the
-     * whole answer. Case is honoured first, then ignored, so both spellings
-     * Touhou installs use are recognised.
-     */
     fun roleOfArchive(name: String): String? {
         val base = name.substringAfterLast('/')
         th06Roles.firstOrNull { base.endsWith("${it}.dat") }?.let { return it }
@@ -158,38 +143,60 @@ internal object PatchInstallPlan {
         return null
     }
 
-    /** Whether a translation patch can actually change what this title displays. */
-    fun supportedFor(gameId: String): Boolean = gameId == "th06"
+    /** Whether an English translation patch from thpatch is supported for [gameId]. */
+    fun supportedFor(gameId: String): Boolean = gameId.lowercase(Locale.ROOT) in supportedGames
 
     /**
-     * Patch file paths that should be installed over the game's own files.
+     * Maps a loose thpatch path (e.g. `th06/title02.png`, `th07/musiccmt.js`, or
+     * `stringdefs.js`) to a safe relative destination inside `<games>/<gameId>/thpatch/`,
+     * or returns `null` when [patchFilePath] does not belong to [gameId]'s overlay.
+     */
+    fun overlayRelativePath(gameId: String, patchFilePath: String): String? {
+        val id = gameId.lowercase(Locale.ROOT)
+        if (!supportedFor(id)) return null
+        val normalized = normalizeSafeRelative(patchFilePath) ?: return null
+        if (normalized == "stringdefs.js") return normalized
+        val prefix = "$id/"
+        if (!normalized.startsWith(prefix)) return null
+        val inner = normalized.removePrefix(prefix)
+        if (inner.isEmpty()) return null
+        val lower = inner.lowercase(Locale.ROOT)
+        return inner.takeIf { overlayExtensions.any { ext -> lower.endsWith(ext) } }
+    }
+
+    /**
+     * Patch file paths that should be installed for [gameId].
      *
-     * Only files the engine will open are mapped: archive names.
-     * Patch metadata (`patch.js`, `repo.js`, images the patch keeps for its own
-     * bookkeeping) is not copied, because writing it into the game directory
-     * would leave files the engine never reads.
+     * Matches TH06 archive `.dat` roles as well as per-game loose overlay files under
+     * `<gameId>/...` and shared `stringdefs.js`.
      */
     fun installableFiles(gameId: String, patch: ThcrapPatch): List<String> {
+        val id = gameId.lowercase(Locale.ROOT)
+        if (!supportedFor(id)) return emptyList()
         val files = patch.files ?: return emptyList()
-        return when (gameId) {
-            "th06" -> files.filter { roleOfArchive(it) != null }
-            else -> emptyList()
+        return files.filter { path ->
+            (id == "th06" && roleOfArchive(path) != null) || overlayRelativePath(id, path) != null
         }
     }
 
     /**
-     * The name a patch file must take on disk so the engine picks it up.
-     *
-     * The patch and the retail install do not agree on spelling — a patch may
-     * ship `KOUMAKYO_TL.dat` for an install whose file is `紅魔郷TL.dat`. The
-     * installed copy therefore takes the *existing* file's name, so the engine
-     * opens the patched data instead of finding two candidates for one role.
+     * The on-disk archive name a TH06 `.dat` patch file must take so the engine
+     * picks it up instead of leaving two candidates for one role.
      */
     fun installedNameFor(gameId: String, patchFilePath: String, existingNames: List<String>): String? {
+        if (!gameId.equals("th06", ignoreCase = true)) return null
         val base = patchFilePath.substringAfterLast('/')
         val role = roleOfArchive(base) ?: return null
         existingNames.firstOrNull { roleOfArchive(it) == role }?.let { return it }
-        // Nothing of that role installed yet: keep the patch's own spelling.
         return base
+    }
+
+    private fun normalizeSafeRelative(raw: String): String? {
+        if (raw.isEmpty() || raw.contains('\\') || raw.startsWith('/')) return null
+        val segments = raw.split('/')
+        if (segments.any { it.isEmpty() || it == "." || it == ".." || it.any { ch -> ch.code < 0x20 } }) {
+            return null
+        }
+        return segments.joinToString("/")
     }
 }

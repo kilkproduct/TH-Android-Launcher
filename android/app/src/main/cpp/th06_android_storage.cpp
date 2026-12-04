@@ -14,6 +14,9 @@
 // FileSystem.cpp from the engine target and compiles this file instead.
 
 #include "FileSystem.hpp"
+#if defined(__ANDROID__)
+#include "GameManager.hpp"
+#endif
 
 #include <SDL2/SDL.h>
 
@@ -364,6 +367,15 @@ extern "C" TH06_EXPORT const char *th06_android_fatal_message(void)
     return g_fatalMessage;
 }
 
+extern "C" TH06_EXPORT int th06_android_in_pause_menu(void)
+{
+#if defined(__ANDROID__)
+    return (g_GameManager.isInGameMenu != 0 || g_GameManager.isInRetryMenu != 0) ? 1 : 0;
+#else
+    return 0;
+#endif
+}
+
 extern "C" TH06_EXPORT void th06_android_record_fatal(const char *message)
 {
     if (g_fatalMessage[0] != '\0' || message == nullptr)
@@ -490,6 +502,42 @@ u8 *FileSystem::OpenPath(const char *filepath, int isExternalResource)
         entryname = entryname == nullptr ? filepath : entryname + 1;
         entryname = std::strrchr(entryname, '/');
         entryname = entryname == nullptr ? filepath : entryname + 1;
+
+        // Check installed thpatch loose-file overlay (<dataRoot>/thpatch/) before
+        // falling back to the user's unmodified PBG3 archives.
+        if (!g_dataRoot.empty())
+        {
+            const std::filesystem::path patchRoot = g_dataRoot / "thpatch";
+            std::filesystem::path patchPath = Resolve(patchRoot, filepath);
+            std::error_code ec;
+            if (patchPath.empty() || !std::filesystem::is_regular_file(patchPath, ec))
+            {
+                patchPath = Resolve(patchRoot, entryname);
+            }
+            if (!patchPath.empty() && std::filesystem::is_regular_file(patchPath, ec))
+            {
+                FILE *patchFile = std::fopen(patchPath.string().c_str(), "rb");
+                if (patchFile != nullptr)
+                {
+                    std::fseek(patchFile, 0, SEEK_END);
+                    const long end = std::ftell(patchFile);
+                    std::fseek(patchFile, 0, SEEK_SET);
+                    if (end > 0)
+                    {
+                        const size_t patchSize = static_cast<size_t>(end);
+                        u8 *patchData = static_cast<u8 *>(std::malloc(patchSize));
+                        if (patchData != nullptr && std::fread(patchData, 1, patchSize, patchFile) == patchSize)
+                        {
+                            std::fclose(patchFile);
+                            g_LastFileSize = static_cast<u32>(patchSize);
+                            return patchData;
+                        }
+                        std::free(patchData);
+                    }
+                    std::fclose(patchFile);
+                }
+            }
+        }
 
         if (g_Pbg3Archives != nullptr)
         {

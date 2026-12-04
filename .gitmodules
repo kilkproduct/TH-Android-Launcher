@@ -14,3 +14,12 @@
 [submodule "android/app/src/main/cpp/sdl2_ttf"]
 	path = android/app/src/main/cpp/sdl2_ttf
 	url = https://github.com/libsdl-org/SDL_ttf.git
+[submodule "android/app/src/main/rust/th08-upstream"]
+	path = android/app/src/main/rust/th08-upstream
+	url = https://github.com/kauri-off/th08-rs.git
+[submodule "android/app/src/main/cpp/th09-upstream"]
+	path = android/app/src/main/cpp/th09-upstream
+	url = https://github.com/Ritosa2333/th09.git
+[submodule "android/app/src/main/cpp/th10-upstream"]
+	path = android/app/src/main/cpp/th10-upstream
+	url = https://github.com/saekaze/th10-switch.git

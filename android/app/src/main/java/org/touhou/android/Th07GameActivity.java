@@ -181,9 +181,22 @@ public final class Th07GameActivity extends SDLActivity {
         }
     }
 
+    /** True while TH07's in-game pause or retry menu is active on screen. */
+    static boolean isInPauseMenu() {
+        if (!nativeInputAvailable) return false;
+        try {
+            return nativeIsInPauseMenu();
+        } catch (UnsatisfiedLinkError | NoClassDefFoundError unavailable) {
+            nativeInputAvailable = false;
+            return false;
+        }
+    }
+
     private static boolean nativeInputAvailable = true;
 
     private static native void nativeSetTouchVector(float x, float y);
+
+    private static native boolean nativeIsInPauseMenu();
 
     /**
      * Audio focus is a courtesy, never a launch requirement: when the native

@@ -5,7 +5,8 @@ import java.io.File
 
 /** Registration is derived from atomically installed private game directories, never external paths. */
 internal class GameRegistry(context: Context) {
-    private val root = File(context.filesDir, "games")
+    private val filesDir = context.filesDir
+    private val root = File(filesDir, "games")
     fun isImported(gameId: String): Boolean = when (gameId) {
         "th06" -> {
             val dir = File(root, gameId)
@@ -21,6 +22,21 @@ internal class GameRegistry(context: Context) {
             val names = files.map { it.name }
             val actual = Th07ImportRules.matchingName(names, Th07ImportRules.gameFile)
             actual != null && (files.firstOrNull { it.name == actual }?.length() ?: 0L) > 0L
+        }
+        "th08" -> {
+            // th08.dat (PBGZ) or th08.pak (T8PK) decides whether TH08 is installed.
+            // Music (thbgm.dat / thbgm.pak) and custom fonts are optional.
+            Th08ImportRules.hasContent(File(root, gameId))
+        }
+        "th09" -> {
+            // th09.dat (PBGZ) decides whether TH09 is installed.
+            // Music (thbgm.dat) and custom fonts are optional.
+            Th09ImportRules.hasContent(File(root, gameId))
+        }
+        "th10" -> {
+            // th10.dat (THA1) decides whether TH10 is installed.
+            // Music (thbgm.dat) and custom fonts are optional.
+            Th10ImportRules.hasContent(File(root, gameId))
         }
         else -> false
     }
@@ -41,5 +57,15 @@ internal class GameRegistry(context: Context) {
             val font = File(directory, name)
             font.isFile && font.length() > 0L
         }
+    }
+
+    /** Whether an English patch from Touhou Patch Center has been installed for [gameId]. */
+    fun hasEnglishPatch(gameId: String): Boolean = when (gameId) {
+        "th08" -> Th08PatchNative.hasEnglishPack(File(filesDir, Th08LaunchConfig.SAVE_RELATIVE_DIR))
+        "th06", "th07", "th09" -> File(
+            File(File(root, gameId), TranslationInstaller.OVERLAY_DIR_NAME),
+            TranslationInstaller.INSTALLED_MARKER
+        ).isFile
+        else -> false
     }
 }

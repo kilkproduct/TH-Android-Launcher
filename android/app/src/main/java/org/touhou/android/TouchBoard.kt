@@ -103,21 +103,21 @@ internal object TouchBoard {
         // The right thumb's four. Focus and bomb sit on the outer edge, where a thumb
         // rests; shoot is the widest and closest to the middle, because it is held for
         // the whole game. AUTO repeats shoot and nothing else -- see wantedKeys.
-        Control("FOCUS", "F", listOf(SdlKey.KEYCODE_SHIFT_LEFT), column = 0, row = 0),
+        Control("FOCUS", "Focus", listOf(SdlKey.KEYCODE_SHIFT_LEFT), column = 0, row = 0),
         // Z is shoot and S is TH_BUTTON_S, which only the title screen and an
         // unreachable cheat code read, so both are safe to hold. X is NOT here: it is
         // TH_BUTTON_BOMB, and Player.cpp bombs on the rising edge of that, so a first
-        // tap of S would have spent a bomb. Confirming menus is a patch to the engine
+        // tap of Shoot would have spent a bomb. Confirming menus is a patch to the engine
         // instead, where SHOOT alone confirms.
-        Control("SHOOT", "S", listOf(SdlKey.KEYCODE_Z, SdlKey.KEYCODE_S),
+        Control("SHOOT", "Shoot", listOf(SdlKey.KEYCODE_Z, SdlKey.KEYCODE_S),
             column = 1, row = 0, columnSpan = 2),
         // X only. This also pressed the Android gamepad button B, which looks right
         // and does nothing: both SDL2's and SDL3's Android key tables map
         // AKEYCODE_BUTTON_B to SDL_SCANCODE_UNKNOWN, so the key never reached the
         // engine. X is TH_BUTTON_BOMB by itself.
-        Control("BOMB", "B", listOf(SdlKey.KEYCODE_X),
+        Control("BOMB", "Bomb", listOf(SdlKey.KEYCODE_X),
             column = 0, row = 1, columnSpan = 2),
-        Control("AUTO", "A", listOf(SdlKey.KEYCODE_Z, SdlKey.KEYCODE_S),
+        Control("AUTO", "Auto", listOf(SdlKey.KEYCODE_Z, SdlKey.KEYCODE_S),
             column = 2, row = 1),
         // Sits in the top corner, out of both thumbs' way.
         Control("PAUSE", "II", listOf(SdlKey.KEYCODE_ESCAPE),
@@ -125,6 +125,10 @@ internal object TouchBoard {
     )
 
     internal fun control(name: String): Control = controls.first { it.name == name }
+
+    /** Controls shown and hit-tested on a board (TH09 omits AUTO so charges cannot be bypassed). */
+    internal fun activeControls(includeAutoShoot: Boolean = true): List<Control> =
+        if (includeAutoShoot) controls else controls.filter { it.name != "AUTO" }
 
     /** The key presses one control makes. */
     internal fun keysFor(control: Control): List<SdlKey> = control.keys
@@ -149,17 +153,48 @@ internal object TouchBoard {
     }
 
     /**
-     * Every key that should be down, given the buttons held and whether auto shoot
-     * is on.
+     * A latched toggle for the Focus button.
      *
-     * A single place for this matters: `TouchBoardView` computes it after every
-     * event, and a latch that is not folded in here would be released the moment the
-     * A button's finger lifted.
+     * Tap Focus once to stay focused (slow movement + visible hitbox) until tapped
+     * again to unfocus. Keeping it latched means the player does not have to hold
+     * Focus while also steering or pressing Shoot/Bomb.
      */
-    internal fun wantedKeys(held: Set<Control>, autoShoot: Boolean): Set<SdlKey> {
+    internal class FocusLatch {
+        var engaged: Boolean = false
+            private set
+
+        /** Flips focus on or off and reports its new state. */
+        fun toggle(): Boolean {
+            engaged = !engaged
+            return engaged
+        }
+
+        /** Clears latched focus. */
+        fun reset() {
+            engaged = false
+        }
+    }
+
+    /**
+     * Every key that should be down, given the buttons held and the toggle latches
+     * ([autoShoot] and [focusLatched]).
+     *
+     * Focus is driven solely by [focusLatched] (never by a finger resting on the
+     * Focus circle) so the tap that turns Focus off releases Shift immediately rather
+     * than waiting for the finger to lift.
+     */
+    internal fun wantedKeys(
+        held: Set<Control>,
+        autoShoot: Boolean,
+        focusLatched: Boolean = false,
+    ): Set<SdlKey> {
         val keys = LinkedHashSet<SdlKey>()
-        for (control in held) keys.addAll(control.keys)
+        for (control in held) {
+            if (control.name == "FOCUS") continue
+            keys.addAll(control.keys)
+        }
         if (autoShoot) keys.addAll(control("AUTO").keys)
+        if (focusLatched) keys.addAll(control("FOCUS").keys)
         return keys
     }
 
@@ -243,14 +278,14 @@ internal object TouchBoard {
     /**
      * How far a thumb has to travel to reach full speed, as a fraction of the height.
      *
-     * About four fingers' worth. Short enough that full speed is a comfortable push,
-     * long enough that the first few millimetres of a thumb rolling on the glass are
-     * not already full tilt.
+     * Tight enough (~22 dp on a 1080p landscape phone) that normal dodging reaches full
+     * speed quickly and reversing via continuous [reanchor] feels immediate, while still
+     * preserving smooth proportional speed and unrestricted 360-degree micro-dodging.
      */
-    internal const val FULL_THROW_FRACTION = 0.18f
+    internal const val FULL_THROW_FRACTION = 0.06f
 
     /** Below this much travel the stick is treated as centred, in dp. */
-    internal const val CENTRE_DEAD_ZONE_DP = 8f
+    internal const val CENTRE_DEAD_ZONE_DP = 2.5f
 
     /**
      * How far past full throw the thumb must be before the stick follows, as a fraction.
@@ -291,27 +326,16 @@ internal object TouchBoard {
         return floatArrayOf(dx / distance * magnitude, dy / distance * magnitude, magnitude)
     }
 
-    /**
-     * Whether the stick's direction should also be pressed as arrow keys.
-     *
-     * Not while a pause menu could be open. The engine's pause menu has exactly two
-     * items and reads `WAS_PRESSED(UP) || WAS_PRESSED(DOWN)` as "swap the selection", so a
-     * stick that keeps sending arrows while the player's thumb is still on it turns the
-     * menu into a coin flip: it picks Quit for them and the game closes. Both engines read
-     * arrows the same way, so this is a rule about the menu, not about one game.
-     *
-     * The pause key is still pressed either way, because that is also how the menu closes:
-     * Escape opens it and Escape closes it.
-     *
-     * [inMenuSession] runs from the pause key being pressed until it is pressed again,
-     * which is exactly the stretch where a menu is open or opening. It is not a permanent
-     * latch: the menus on the title screen need arrows like anything else.
-     */
-    internal fun stickPressesArrows(inMenuSession: Boolean): Boolean = !inMenuSession
-
     /** The button under the point, if any. */
-    internal fun buttonAt(x: Float, y: Float, width: Float, height: Float, handedness: Handedness): Control? =
-        controls.firstOrNull { hitTest(it, x, y, width, height, handedness) }
+    internal fun buttonAt(
+        x: Float,
+        y: Float,
+        width: Float,
+        height: Float,
+        handedness: Handedness,
+        includeAutoShoot: Boolean = true,
+    ): Control? =
+        activeControls(includeAutoShoot).firstOrNull { hitTest(it, x, y, width, height, handedness) }
 
     /**
      * True when a touch at this point should steer the player.
@@ -328,9 +352,10 @@ internal object TouchBoard {
         handedness: Handedness,
         held: Set<Control>,
         alreadySteering: Boolean = false,
+        includeAutoShoot: Boolean = true,
     ): Boolean {
         if (alreadySteering) return true
-        if (buttonAt(x, y, width, height, handedness) != null) return false
+        if (buttonAt(x, y, width, height, handedness, includeAutoShoot) != null) return false
         return !inDeadZone(x, y, width, height, handedness)
     }
 
@@ -410,13 +435,12 @@ internal object TouchBoard {
     internal fun directionKeys(originX: Float, originY: Float, x: Float, y: Float, screenWidth: Float): List<SdlKey> =
         directionOf(originX, originY, x, y, screenWidth).keys
 
-    /** A finger currently steering, and where it touched down. */
-    /**
-     * The finger steering, and the point its vector is measured from.
-     *
-     * Not a fixed point. See [reanchor].
-     */
-    internal class Stick(val pointerId: Int, val originX: Float, val originY: Float)
+    /** The finger steering and the floating centre its 360-degree vector is measured from. */
+    internal class Stick(
+        val pointerId: Int,
+        val originX: Float,
+        val originY: Float,
+    )
 
     /**
      * Where the stick should be measured from, given where the thumb is now.
@@ -479,6 +503,202 @@ internal object TouchBoard {
     }
 
     /**
+     * Vertical finger travel that steps the pause-menu cursor by one option, as a
+     * fraction of the board's height (~27 dp on a 1080p landscape phone).
+     */
+    internal const val PAUSE_SCROLL_STEP_FRACTION = 0.075f
+
+    /**
+     * How long a synthetic menu pulse stays pressed (ms). Three 60 Hz frames guarantees
+     * that every engine's polled `WAS_PRESSED` / `WAS_PRESSED_RAW` / `inp.pressed`
+     * rising-edge check sees the key down.
+     */
+    internal const val PULSE_HOLD_MS = 50L
+
+    /**
+     * Minimum release window between consecutive queued menu pulses (ms), guaranteeing
+     * a falling edge before the next rising edge so multi-option scrolling never merges.
+     */
+    internal const val PULSE_GAP_MS = 50L
+
+    /** Minimum press duration for action buttons so fast taps are never missed at 60 Hz. */
+    internal const val MIN_BUTTON_HOLD_MS = 50L
+
+    /** Caps queued scroll pulses so a single wild touch jump never spins a menu. */
+    internal const val MAX_QUEUED_PULSES = 6
+
+    /** True for momentary action buttons whose brief taps benefit from a minimum multi-frame hold. */
+    internal fun isActionButtonKey(key: SdlKey): Boolean = when (key) {
+        SdlKey.KEYCODE_Z,
+        SdlKey.KEYCODE_S,
+        SdlKey.KEYCODE_X,
+        SdlKey.KEYCODE_ESCAPE -> true
+        else -> false
+    }
+
+    /**
+     * Incremental vertical scroll-to-step tracker used while an engine's pause or retry
+     * menu is open.
+     *
+     * All three engines' pause menus advance their cursor on strict rising edges of UP
+     * and DOWN with no auto-repeat, so a continuously held stick direction can only move
+     * once and reversing requires crossing back past the original touchdown point. This
+     * tracker advances its anchor on every step, emits discrete UP/DOWN steps as the
+     * finger drags or flicks anywhere off the buttons, and reverses immediately when the
+     * finger changes direction.
+     */
+    internal class MenuScroller {
+        private var activePointerId: Int? = null
+        private var anchorY: Float = 0f
+
+        fun onMove(
+            pointerId: Int,
+            x: Float,
+            y: Float,
+            width: Float,
+            height: Float,
+            handedness: Handedness,
+            suppressedPointerId: Int? = null,
+            includeAutoShoot: Boolean = true,
+        ): List<SdlKey> {
+            if (pointerId == suppressedPointerId) return emptyList()
+            if (activePointerId == null) {
+                if (buttonAt(x, y, width, height, handedness, includeAutoShoot) != null) return emptyList()
+                activePointerId = pointerId
+                anchorY = y
+                return emptyList()
+            }
+            if (activePointerId != pointerId) return emptyList()
+
+            val step = maxOf(height * PAUSE_SCROLL_STEP_FRACTION, 1f)
+            val emitted = ArrayList<SdlKey>(2)
+            var dy = y - anchorY
+            while (dy >= step && emitted.size < MAX_QUEUED_PULSES) {
+                emitted.add(SdlKey.KEYCODE_DPAD_DOWN)
+                anchorY += step
+                dy = y - anchorY
+            }
+            while (dy <= -step && emitted.size < MAX_QUEUED_PULSES) {
+                emitted.add(SdlKey.KEYCODE_DPAD_UP)
+                anchorY -= step
+                dy = y - anchorY
+            }
+            if (emitted.size >= MAX_QUEUED_PULSES) anchorY = y
+            return emitted
+        }
+
+        fun onRelease(pointerId: Int) {
+            if (activePointerId == pointerId) activePointerId = null
+        }
+
+        fun clear() {
+            activePointerId = null
+        }
+    }
+
+    /**
+     * Timed FIFO pulse queue for discrete pause-menu navigation steps.
+     *
+     * Holds each directional key for [PULSE_HOLD_MS] and enforces a [PULSE_GAP_MS]
+     * release window between consecutive pulses so 60 Hz polled engines observe a crisp
+     * rising edge for every single scroll step, even on quick flicks lifted in <16 ms.
+     */
+    internal class KeyPulseQueue {
+        private val pending = ArrayDeque<SdlKey>()
+        private var active: SdlKey? = null
+        private var activeUntilMs: Long = 0L
+        private var cooldownUntilMs: Long = 0L
+
+        fun enqueue(key: SdlKey, nowMs: Long) {
+            advance(nowMs)
+            if (active == null && nowMs >= cooldownUntilMs && pending.isEmpty()) {
+                active = key
+                activeUntilMs = nowMs + PULSE_HOLD_MS
+                return
+            }
+            if (pending.size < MAX_QUEUED_PULSES) {
+                pending.addLast(key)
+            }
+        }
+
+        fun activeKey(nowMs: Long): SdlKey? {
+            advance(nowMs)
+            return active
+        }
+
+        fun nextDeadlineMs(nowMs: Long): Long? {
+            advance(nowMs)
+            return when {
+                active != null -> activeUntilMs
+                pending.isNotEmpty() -> cooldownUntilMs
+                else -> null
+            }
+        }
+
+        fun clear() {
+            pending.clear()
+            active = null
+            activeUntilMs = 0L
+            cooldownUntilMs = 0L
+        }
+
+        private fun advance(nowMs: Long) {
+            if (active != null && nowMs >= activeUntilMs) {
+                active = null
+                cooldownUntilMs = nowMs + PULSE_GAP_MS
+            }
+            if (active == null && pending.isNotEmpty() && nowMs >= cooldownUntilMs) {
+                active = pending.removeFirst()
+                activeUntilMs = nowMs + PULSE_HOLD_MS
+            }
+        }
+    }
+
+    /**
+     * Ensures brief button taps stay held across at least [MIN_BUTTON_HOLD_MS] so a
+     * quick tap of Pause or Shoot is never lost between two 60 Hz engine polls.
+     */
+    internal class MinHoldTracker {
+        private val holdUntil = LinkedHashMap<SdlKey, Long>()
+
+        fun notePressed(key: SdlKey, nowMs: Long) {
+            holdUntil[key] = nowMs + MIN_BUTTON_HOLD_MS
+        }
+
+        fun activeKeys(nowMs: Long): Set<SdlKey> {
+            val out = LinkedHashSet<SdlKey>()
+            val it = holdUntil.entries.iterator()
+            while (it.hasNext()) {
+                val entry = it.next()
+                if (nowMs < entry.value) {
+                    out.add(entry.key)
+                } else {
+                    it.remove()
+                }
+            }
+            return out
+        }
+
+        fun nextDeadlineMs(nowMs: Long): Long? {
+            var earliest: Long? = null
+            val it = holdUntil.entries.iterator()
+            while (it.hasNext()) {
+                val entry = it.next()
+                if (nowMs >= entry.value) {
+                    it.remove()
+                } else if (earliest == null || entry.value < earliest) {
+                    earliest = entry.value
+                }
+            }
+            return earliest
+        }
+
+        fun clear() {
+            holdUntil.clear()
+        }
+    }
+
+    /**
      * Which finger is where, for one board.
      *
      * Multi-touch is assumed throughout: holding shoot while steering is the
@@ -491,6 +711,7 @@ internal object TouchBoard {
         private val byPointer = LinkedHashMap<Int, List<Control>>()
         private var stick: Stick? = null
         private val stickDirections = LinkedHashMap<Int, Direction>()
+        private var suppressedPointerId: Int? = null
 
         /** Records where [pointerId] is now; returns the buttons it is on. */
         fun move(
@@ -500,14 +721,22 @@ internal object TouchBoard {
             width: Float,
             height: Float,
             handedness: Handedness,
+            includeAutoShoot: Boolean = true,
         ): List<Control> {
-            // Only a finger that finds the joystick empty can claim it.
-            if (stick == null && steersAt(x, y, width, height, handedness, byPointer[pointerId].orEmpty().toSet())) {
+            // Only a finger that finds the joystick empty (and wasn't suppressed when
+            // pause opened) can claim it.
+            if (stick == null &&
+                pointerId != suppressedPointerId &&
+                steersAt(
+                    x, y, width, height, handedness,
+                    byPointer[pointerId].orEmpty().toSet(),
+                    includeAutoShoot = includeAutoShoot,
+                )
+            ) {
                 stick = Stick(pointerId, x, y)
             } else if (stick?.pointerId == pointerId) {
-                // A thumb dragged past full throw takes the stick with it, so the player
-                // can reverse without crossing back over where they first pressed.
-                val moved = reanchor(stick!!.originX, stick!!.originY, x, y, height)
+                val current = stick!!
+                val moved = reanchor(current.originX, current.originY, x, y, height)
                 if (moved != null) {
                     stick = Stick(pointerId, moved[0], moved[1])
                 }
@@ -518,7 +747,7 @@ internal object TouchBoard {
             val hits = if (stick?.pointerId == pointerId) {
                 emptyList()
             } else {
-                controls.filter { hitTest(it, x, y, width, height, handedness) }
+                activeControls(includeAutoShoot).filter { hitTest(it, x, y, width, height, handedness) }
             }
             if (hits.isEmpty()) {
                 byPointer.remove(pointerId)
@@ -527,6 +756,46 @@ internal object TouchBoard {
             }
             return hits
         }
+
+        /**
+         * Resolves only direct button hits for [pointerId], without claiming the
+         * analog stick. Used while the game's pause menu is open so non-button touches
+         * drive [MenuScroller] instead of continuous steering.
+         */
+        fun moveButtonsOnly(
+            pointerId: Int,
+            x: Float,
+            y: Float,
+            width: Float,
+            height: Float,
+            handedness: Handedness,
+            includeAutoShoot: Boolean = true,
+        ): List<Control> {
+            val hits = activeControls(includeAutoShoot).filter { hitTest(it, x, y, width, height, handedness) }
+            if (hits.isEmpty()) {
+                byPointer.remove(pointerId)
+            } else {
+                byPointer[pointerId] = hits
+            }
+            return hits
+        }
+
+        /**
+         * Drops whichever finger is currently steering until it lifts.
+         *
+         * Called when Pause is pressed: a thumb that was still mid-dodge must not
+         * immediately carry into the pause menu and flip the cursor onto Quit, while
+         * any fresh touch after Pause scrolls through the pause menu options normally.
+         */
+        fun suppressSteering() {
+            val active = stick ?: return
+            suppressedPointerId = active.pointerId
+            stickDirections.remove(active.pointerId)
+            stick = null
+        }
+
+        /** The pointer suppressed when Pause opened, until it lifts. */
+        fun suppressedPointer(): Int? = suppressedPointerId
 
         /** The direction the steering finger is holding, or [Direction.NONE]. */
         fun direction(pointerId: Int, x: Float, y: Float, screenWidth: Float): Direction {
@@ -560,12 +829,14 @@ internal object TouchBoard {
             byPointer.remove(pointerId)
             stickDirections.remove(pointerId)
             if (stick?.pointerId == pointerId) stick = null
+            if (suppressedPointerId == pointerId) suppressedPointerId = null
         }
 
         fun clear() {
             byPointer.clear()
             stickDirections.clear()
             stick = null
+            suppressedPointerId = null
         }
 
         /** Every button currently held by any finger. */

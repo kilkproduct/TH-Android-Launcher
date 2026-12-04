@@ -38,6 +38,52 @@ std::string assetPath(const char* filename) {
     const std::filesystem::path root = privatePath / "games" / "th07";
     return (root / relative).lexically_normal().string();
 }
+u8* readPatchOverride(std::string_view entry) {
+    const std::filesystem::path privatePath = privateRoot();
+    if (privatePath.empty() || entry.empty()) return nullptr;
+    const std::filesystem::path patchRoot = privatePath / "games" / "th07" / "thpatch";
+    const std::filesystem::path rel(entry);
+    std::filesystem::path candidates[2];
+    int count = 0;
+    if (safeRelative(rel)) {
+        candidates[count++] = (patchRoot / rel).lexically_normal();
+    }
+    const std::filesystem::path base = rel.filename();
+    if (!base.empty() && safeRelative(base)) {
+        const std::filesystem::path byBase = (patchRoot / base).lexically_normal();
+        if (count == 0 || byBase != candidates[0]) {
+            candidates[count++] = byBase;
+        }
+    }
+    for (int i = 0; i < count; ++i) {
+        SDL_IOStream* stream = SDL_IOFromFile(candidates[i].string().c_str(), "rb");
+        if (stream == nullptr) continue;
+        if (SDL_SeekIO(stream, 0, SDL_IO_SEEK_END) < 0) {
+            SDL_CloseIO(stream);
+            continue;
+        }
+        const Sint64 length = SDL_TellIO(stream);
+        if (length <= 0 || static_cast<Uint64>(length) > UINT32_MAX) {
+            SDL_CloseIO(stream);
+            continue;
+        }
+        auto* buffer = static_cast<u8*>(std::malloc(static_cast<std::size_t>(length)));
+        if (buffer == nullptr) {
+            SDL_CloseIO(stream);
+            return nullptr;
+        }
+        if (SDL_SeekIO(stream, 0, SDL_IO_SEEK_SET) < 0 ||
+            SDL_ReadIO(stream, buffer, static_cast<std::size_t>(length)) != static_cast<std::size_t>(length)) {
+            std::free(buffer);
+            SDL_CloseIO(stream);
+            continue;
+        }
+        SDL_CloseIO(stream);
+        g_LastFileSize = static_cast<u32>(length);
+        return buffer;
+    }
+    return nullptr;
+}
 std::string savePath(const char* filename) {
     const std::filesystem::path relative(filename == nullptr ? "" : filename);
     if (!safeRelative(relative)) return {};
@@ -65,6 +111,9 @@ u8* OpenFile(const char* filepath, ZunBool isExternalResource) {
     if (filepath == nullptr) return nullptr;
     if (!isExternalResource) {
         const std::string_view entry = th07::android_filesystem::archive_entry_name(filepath);
+        if (u8* patched = readPatchOverride(entry); patched != nullptr) {
+            return patched;
+        }
         const std::string filename(entry);
         const u32 size = g_Pbg4Archive.GetEntrySize(filename.c_str());
         g_LastFileSize = size;

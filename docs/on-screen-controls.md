@@ -1,20 +1,20 @@
 # On-screen controls
 
-Both games are keyboard games. On a phone neither can be played without a board of
-some kind, and TH06 could not get past its title screen at all until one existed. This
-is how the board works, for both engines.
+All three titles (TH06, TH07, and TH08) are keyboard games. On a phone none can be played
+without a board of some kind, and TH06 could not get past its title screen at all until one
+existed. This is how the shared board works across TH06, TH07, and TH08.
 
 ## The layout
 
-Five circle buttons and a stick that is the whole rest of the screen.
+Five buttons and a stick that is the whole rest of the screen.
 
 | Button | Label | Purpose |
 | --- | --- | --- |
-| Shoot | S | Fires. Held for a whole stage, so it is the largest. |
-| Bomb | B | Bombs. |
-| Focus | F | Slows the player and shows the hitbox. |
-| Auto | A | A latch: one tap holds Shoot down until the next tap. |
-| Pause | (corner) | Escape, which opens and closes the game menu. |
+| Shoot | Shoot | Fires. Held for a whole stage, so it is the largest. |
+| Bomb | Bomb | Bombs. |
+| Focus | Focus | A latch: tap once to focus (slow speed + hitbox) until tapped again to unfocus. |
+| Auto | Auto | A latch: one tap holds Shoot down until the next tap. |
+| Pause | II (corner) | Escape, which opens and closes the game menu. |
 
 The cluster takes the bottom corner and the stick is everything else. That is deliberate:
 a stick you have to find is a stick that gets you killed, so the whole screen steers and
@@ -48,14 +48,11 @@ the right, y down, magnitude the fraction of full speed from 0 to 1. A centred t
 zeroes, which means "no direction" rather than "walk at speed zero". `TouchBoardView` sends
 it on every touch event, and again as a zero vector when the finger lifts.
 
-The vector is measured from `TouchBoard.reanchor`, not from the point the thumb pressed.
-A stick pinned to its landing point cannot be thrown far enough on a phone: a thumb at the
-screen edge is still only half a screen from where it started, so it never reaches full
-speed, and reversing means dragging all the way back across that point before the ship
-turns around. So once the thumb is *beyond* full throw, the stick moves to the point
-exactly one full throw towards it. The heading is unchanged and the speed stays at maximum
-— the distance is still exactly one full throw — but the thumb is no longer pinned, so
-pulling back turns the ship at once and a thumb at the screen edge has somewhere to go.
+The vector is measured from `TouchBoard.reanchor` and `TouchBoard.instantTurn`, not from
+the point the thumb originally pressed. A tight full throw (`0.075 × height`) plus a
+modest `1.15×` touch movement speed boost keeps movement brisk across TH06, TH07, and
+TH08, and reversing or sharply turning by just ~4 dp immediately snaps the stick origin
+behind the new heading so direction changes are instant with zero backtracking.
 
 The move is idempotent, which matters because it runs on every touch event: afterwards the
 thumb is exactly one full throw from the new centre and the test is a strict `>`, so a
@@ -98,20 +95,33 @@ because a NaN in a position is permanent.
 
 ## The pause menu
 
-Pause presses Escape, which is `TH_BUTTON_MENU` in both engines: it opens the game menu and
-closes it again.
+Pause presses Escape, which is `TH_BUTTON_MENU` / `PAUSE` across all three engines.
 
-Two things made this feel broken before:
+Four separate input issues previously broke pause-menu navigation on touchscreens:
 
-1. **The stick kept pressing arrow keys.** The pause menu has two items and reads
-   `WAS_PRESSED(UP) || WAS_PRESSED(DOWN)` as "swap the selection". A thumb still on the
-   stick therefore picked Quit for the player, and the game returned to the title screen.
-   `TouchBoard.stickPressesArrows` stops the stick pressing arrows from the pause key going
-   down until it goes down again -- exactly the stretch in which a menu is open. It is not
-   a permanent latch, because the title screen's menus need arrows like anything else.
-2. **Escape was consumed twice on the opening frame.** The frame that opens the menu also
-   ran the menu's own update, which read the same Escape and closed it again. The TH06
-   patch disables that one call site.
+1. **An in-flight steering thumb could jump the pause cursor.** On the rising edge of
+   Pause (and whenever the engine reports the pause menu open),
+   `TouchBoard.Presses.suppressSteering()` drops the currently active steering pointer
+   until that finger lifts.
+2. **Pause menus read strict rising edges with no key repeat.** TH06 (`WAS_PRESSED`),
+   TH07 (`WAS_PRESSED_RAW`), and TH08 (`inp.pressed`) advance the pause cursor once per
+   rising edge of UP/DOWN without auto-repeat, so holding a continuous stick direction
+   could never scroll past the first option and reversing required crossing back past the
+   original touchdown anchor. All three engines now expose their real pause/retry menu
+   state (`Th06Native.isInPauseMenu`, `Th07GameActivity.isInPauseMenu`,
+   `Th08BoardNative.isInPauseMenu`). While paused, `TouchBoardView` switches non-button
+   touches to `TouchBoard.MenuScroller` + `TouchBoard.KeyPulseQueue`, emitting discrete
+   50 ms pulses separated by 50 ms release gaps as the finger drags or flicks up/down.
+3. **Quick swipes and taps (< 16 ms) were lost between 60 Hz polls.** Both
+   `KeyPulseQueue` and `MinHoldTracker` keep menu scroll steps and action button taps
+   held for at least 50 ms (~3 frames at 60 Hz) so fast swipes and confirmations always
+   register.
+4. **Latched `Auto` shoot blocked confirmation.** While the pause menu is active,
+   `TouchBoardView` temporarily suspends latched auto-shoot so `KEYCODE_Z` is released
+   and tapping `Shoot` delivers a crisp rising edge to confirm the selected option,
+   automatically resuming `Auto` once gameplay continues.
+5. **Escape was consumed twice on the opening frame in TH06.** The TH06 patch disables
+   that one close-on-Escape call site.
 
 ## What is not claimed
 

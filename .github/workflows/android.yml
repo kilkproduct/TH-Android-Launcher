@@ -1,4 +1,4 @@
-name: TH06-TH07 Android collection
+name: TH06-TH08 Android collection
 on:
   push:
   pull_request:
@@ -10,22 +10,37 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - name: Initialize pinned TH06 engine sources used by the adapter test
+      - name: Initialize pinned TH06, TH08, and TH10 engine sources used by native tests
         run: |
           set -euo pipefail
           git submodule update --init --depth 1 android/app/src/main/cpp/sdl2
           git submodule update --init --depth 1 android/app/src/main/cpp/th06-upstream
+          git submodule update --init --depth 1 android/app/src/main/rust/th08-upstream
+          git submodule update --init --depth 1 android/app/src/main/cpp/th10-upstream
           test -f android/app/src/main/cpp/th06-upstream/src/pbg3/Pbg3Archive.cpp
-      - name: Build native validators and run PBG3/PBG4/filesystem tests
+          test "$(git -C android/app/src/main/rust/th08-upstream rev-parse HEAD)" = 7eb235211e71de8d48906908195bfd66ca75068d
+          test "$(git -C android/app/src/main/cpp/th10-upstream rev-parse HEAD)" = a75770404838c71a59c36e1d6d933107f345a72c
+      - name: Build native validators and run PBG3/PBG4/PBGZ/filesystem tests
         run: |
           cmake -S native -B build/native -DCMAKE_BUILD_TYPE=Release
           cmake --build build/native --parallel 2
           ctest --test-dir build/native --output-on-failure
+      - name: Verify TH08 Android staging patch and run TH08 Rust format tests
+        run: |
+          set -euo pipefail
+          python3 scripts/build-th08-android.py \
+            --src android/app/src/main/rust/th08-upstream \
+            --stage-dir build/th08-rust-stage \
+            --stage-only
+          rustup toolchain install 1.98.0 --profile minimal --no-self-update
+          rustup default 1.98.0
+          cargo test --manifest-path build/th08-rust-stage/Cargo.toml --locked -p th08-formats
+          cargo test --manifest-path build/th08-rust-stage/Cargo.toml --locked -p th08-core board_tests
   android:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - name: Initialize pinned TH07 engine and required native dependencies
+      - name: Initialize pinned TH06, TH07, and TH08 engines and native dependencies
         run: |
           set -euo pipefail
           engine=android/app/src/main/cpp/th07-upstream
@@ -46,6 +61,28 @@ jobs:
           test "$(git -C android/app/src/main/cpp/sdl2_ttf rev-parse HEAD)" = 4a318f8dfaa1bb6f10e0c5e54052e25d3c7f3440
           git -C android/app/src/main/cpp/sdl2_ttf submodule update --init --depth 1 external/freetype
           test "$(git -C android/app/src/main/cpp/sdl2_ttf/external/freetype rev-parse HEAD)" = 12c5e620858bd503731091e9371d06c0a3e7c967
+
+          # TH08: clean-room Rust engine (kauri-off/th08-rs, GPL-3.0-or-later).
+          th08=android/app/src/main/rust/th08-upstream
+          git submodule update --init --depth 1 "$th08"
+          test "$(git -C "$th08" rev-parse HEAD)" = 7eb235211e71de8d48906908195bfd66ca75068d
+
+          # TH09: portable C++17 engine (Ritosa2333/th09, MIT).
+          th09=android/app/src/main/cpp/th09-upstream
+          git submodule update --init --depth 1 "$th09"
+          test "$(git -C "$th09" rev-parse HEAD)" = e1d44cf4a7eb13eecfacfed5120f112b058d8e7c
+
+          # TH10: portable C++17 engine (saekaze/th10-switch CC0-1.0 + Ritosa2333/th10 MIT + SoftFloat BSD-3-Clause).
+          th10=android/app/src/main/cpp/th10-upstream
+          git submodule update --init --depth 1 "$th10"
+          test "$(git -C "$th10" rev-parse HEAD)" = a75770404838c71a59c36e1d6d933107f345a72c
+      - name: Install pinned Rust toolchain for TH08 Android ARM64 build
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.98.0 --profile minimal --target aarch64-linux-android --no-self-update
+          rustup default 1.98.0
+          rustc --version
+          cargo --version
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with:
           distribution: temurin
@@ -185,7 +222,7 @@ jobs:
         run: bash scripts/check-apk.sh android/app/build/outputs/apk/debug/app-debug.apk arm64-v8a
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: th06-th07-android-arm64-debug
+          name: Touhou Launcher
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 7
@@ -193,7 +230,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: th06-th07-android-build-log
+          name: th06-th07-th08-android-build-log
           path: ${{ runner.temp }}/android-gradle.log
           if-no-files-found: warn
           retention-days: 7
