@@ -1684,11 +1684,11 @@ private fun FontSetupScreen(
             )
             Text(
                 text = when (setup.message) {
-                    FontSetupState.ScanMessage.SEARCHING ->
+                    FontSetupState.ScanMessage.NOT_LOOKED ->
                         "Looking for msgothic.ttc on this device..."
-                    FontSetupState.ScanMessage.FOUND ->
+                    FontSetupState.ScanMessage.FOUND_ON_DEVICE ->
                         "Found msgothic.ttc on this device. Install it so every game renders Japanese text cleanly."
-                    FontSetupState.ScanMessage.NOT_FOUND_NEEDS_PERMISSION ->
+                    FontSetupState.ScanMessage.NOT_FOUND_LOOKED_PARTIALLY ->
                         "Could not find msgothic.ttc yet. Allow storage access or pick the file directly."
                     FontSetupState.ScanMessage.NOT_FOUND ->
                         "Select msgothic.ttc or a folder containing it so menus and dialogue render properly."
