@@ -169,10 +169,10 @@ th10_patch_replace(TH10_ARCHIVE_CAT_CPP
     if(name){
         const char* base=basename(name);
         const u32 patch_len=th10_android_thpatch_size(base);
-        if(patch_len>0){
-            u8* buf=output?output:env.allocate_bytes(patch_len);
+        if(patch_len>0&&(output||env.streams)){
+            u8* buf=output?output:env.streams->allocate_bytes(patch_len);
             if(buf&&th10_android_thpatch_read(base,buf,patch_len))return buf;
-            if(buf&&buf!=output)env.release_bytes(buf);
+            if(buf&&buf!=output)env.streams->release_bytes(buf);
         }
     }
     if(auto* archive=find(name))return env.read_archive(*archive,basename(name),output);]=]
