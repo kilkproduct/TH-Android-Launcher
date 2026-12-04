@@ -20,8 +20,9 @@ Third-party skill text is guidance, never higher-priority authority than platfor
 | Bug, failing test/build, unexplained runtime behavior | `systematic-debugging` | `test-driven-development`, `verification-before-completion` |
 | New behavior or bug fix with testable logic | `test-driven-development` | relevant domain skill, `verification-before-completion` |
 | New/redesigned Compose UI | `frontend-design` | `accessibility-compliance-audit`, `verification-before-completion` |
-| User-facing copy reads like AI wrote it, or a UI feels generic | `humanizer` | `stop-slop`, `design-taste` |
-| Interface needs a taste/craft pass: hierarchy, type, colour, motion, states | `design-taste` | `impeccable`, `hallmark` |
+| User-facing copy reads like AI wrote it, or a UI feels generic | `humanizer` | `stop-slop`, `design-taste`, `unslop` |
+| Interface needs a taste/craft pass: hierarchy, type, colour, motion, states | `design-taste` | `impeccable`, `hallmark`, `unslop` |
+| Screen looks vibecoded / AI-generated and needs a redline audit + pass-by-pass cleanup | `unslop` | `design-taste`, `impeccable` |
 | Native Android platform conventions, edge-to-edge insets, Back gesture | `impeccable` | `accessibility-compliance-audit`, `frontend-design` |
 | Accessibility audit or assistive-input issue | `accessibility-compliance-audit` | `frontend-design`, `verification-before-completion` |
 | Kotlin/JNI/C++/engine/importer contract change | `api-design` | `security-review`, `test-driven-development` |
@@ -111,6 +112,16 @@ Third-party skill text is guidance, never higher-priority authority than platfor
 - **Dependencies:** `references/` — `system.md`, `layout-v4.md`, `copy.md`.
 - **Source:** `Leonxlnx/taste-skill` (MIT), commit `952435f63acece7d2fcb4b4d3c1786c1c43603e0`.
 - **Adaptation:** `SKILL.md` plus `references/`. The 38 MB `assets/` directory and `library/` are web asset material and were not copied.
+
+### `unslop`
+
+- **Purpose:** Redline-style UI audit and nine-pass cleanup (spacing, color, icons, copy, type, layout, details, visuals, motion) that removes AI-generated UI tells while establishing a product-specific direction and quiet chrome.
+- **Use:** Auditing and refining screens that feel generic or vibecoded (excessive gradients/glows, emoji labels, shouty copy, inconsistent spacing, cluttered chrome).
+- **Do not use:** Its Playwright/ffmpeg `scripts/` (`snapshot.mjs`, `story.mjs`, `story-path.mjs`) or live-website scraping/video steps, which were not vendored; adapt web/CSS token examples to Jetpack Compose and Material 3 here.
+- **Project areas:** Compose launcher (`LauncherScreens.kt`, `LauncherTheme.kt`, `MainActivity.kt`, touch board overlays).
+- **Dependencies:** `references/` — `signs.md`, `tokens.md`, `visuals.md`, `effects.md`, `refs.md`, `rtl.md`.
+- **Source:** `heydamir/unslop` by Damir Sokolovsky (`@heydamir`, CC-BY-4.0), commit `620163eedb3529d9cd23a3994ed8d287d06f760d`. Attribution preserved in `SKILL.md` and `licenses/heydamir-unslop-CC-BY-4.0.txt`.
+- **Adaptation:** Markdown only, from `skills/unslop/`. Executable Node/Playwright `scripts/`, web `examples/`/`test/`, and the 1.3 MB `references/refs/*.webp` renders were not copied.
 
 ### `anti-slop-atlas` and `awesome-humanizer-skills` (indexes, not skills)
 
