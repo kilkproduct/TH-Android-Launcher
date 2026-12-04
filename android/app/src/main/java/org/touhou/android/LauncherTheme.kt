@@ -19,10 +19,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /**
- * Semantic accent & status tokens layered alongside Material 3's colorScheme.
+ * Semantic status & surface tokens layered alongside Material 3's colorScheme.
  *
- * Every container/content pair is selected for WCAG AA/AAA legibility in both
- * Lacquered Obsidian (dark) and Washi Paper (light) palettes.
+ * Tuned around two archival palettes:
+ * - Sumi Obsidian (dark): warm ink-tinted neutrals so the five title posters carry color.
+ * - Washi Paper (light): uncoated warm paper surfaces with deep sumi ink typography.
+ *
+ * Every container/content pair meets WCAG AA/AAA contrast in both themes.
  */
 @Immutable
 internal data class TouhouPalette(
@@ -38,29 +41,29 @@ internal data class TouhouPalette(
 
 private val DarkTouhouPalette = TouhouPalette(
     isDark = true,
-    readyContainer = Color(0xFF123324),
-    readyContent = Color(0xFFA7F3C8),
-    pendingContainer = Color(0xFF3A2712),
-    pendingContent = Color(0xFFFFDDA8),
-    brandAccent = Color(0xFFE84858),
-    cardElevated = Color(0xFF1A1D2A),
-    hairline = Color(0xFF2B2F42),
+    readyContainer = Color(0xFF142E22),
+    readyContent = Color(0xFF9CE8BE),
+    pendingContainer = Color(0xFF332515),
+    pendingContent = Color(0xFFF4CE96),
+    brandAccent = Color(0xFFDF4654),
+    cardElevated = Color(0xFF19181E),
+    hairline = Color(0xFF2B2831),
 )
 
 private val LightTouhouPalette = TouhouPalette(
     isDark = false,
-    readyContainer = Color(0xFFD8F3E5),
-    readyContent = Color(0xFF0E4F30),
-    pendingContainer = Color(0xFFFCE7C8),
-    pendingContent = Color(0xFF6B3A00),
-    brandAccent = Color(0xFFB81D2B),
-    cardElevated = Color(0xFFFFFFFF),
-    hairline = Color(0xFFDFD9CC),
+    readyContainer = Color(0xFFD8EFE2),
+    readyContent = Color(0xFF104C2E),
+    pendingContainer = Color(0xFFF8E5C8),
+    pendingContent = Color(0xFF663906),
+    brandAccent = Color(0xFFB51F2C),
+    cardElevated = Color(0xFFFCF9F4),
+    hairline = Color(0xFFDDD5C7),
 )
 
 internal val LocalTouhouPalette = staticCompositionLocalOf { DarkTouhouPalette }
 
-/** Static metadata & per-title visual identity for the three shipped engines. */
+/** Static metadata & per-title visual identity for the shipped engines. */
 @Immutable
 internal data class TitleMeta(
     val id: String,
@@ -88,11 +91,11 @@ internal object TitleCatalog {
             year = "2002",
             subtitle = "Embodiment of Scarlet Devil",
             posterRes = R.drawable.th06_poster,
-            accentDark = Color(0xFFEF5364),
-            accentLight = Color(0xFFB81D2B),
-            ctaContainerDark = Color(0xFFC82634),
+            accentDark = Color(0xFFEC5B6A),
+            accentLight = Color(0xFFB51F2C),
+            ctaContainerDark = Color(0xFFC92A38),
             ctaContentDark = Color(0xFFFFFFFF),
-            ctaContainerLight = Color(0xFFB81D2B),
+            ctaContainerLight = Color(0xFFB51F2C),
             ctaContentLight = Color(0xFFFFFFFF),
         ),
         TitleMeta(
@@ -101,11 +104,11 @@ internal object TitleCatalog {
             year = "2003",
             subtitle = "Perfect Cherry Blossom",
             posterRes = R.drawable.th07_poster,
-            accentDark = Color(0xFF8CA0FF),
-            accentLight = Color(0xFF3548B5),
-            ctaContainerDark = Color(0xFF3E52C7),
+            accentDark = Color(0xFF96A7FF),
+            accentLight = Color(0xFF3346B0),
+            ctaContainerDark = Color(0xFF4356C8),
             ctaContentDark = Color(0xFFFFFFFF),
-            ctaContainerLight = Color(0xFF3548B5),
+            ctaContainerLight = Color(0xFF3346B0),
             ctaContentLight = Color(0xFFFFFFFF),
         ),
         TitleMeta(
@@ -114,11 +117,11 @@ internal object TitleCatalog {
             year = "2004",
             subtitle = "Imperishable Night",
             posterRes = R.drawable.th08_poster,
-            accentDark = Color(0xFFF2BC52),
-            accentLight = Color(0xFF8C5B00),
-            ctaContainerDark = Color(0xFFE0A62F),
-            ctaContentDark = Color(0xFF14151F),
-            ctaContainerLight = Color(0xFF8C5B00),
+            accentDark = Color(0xFFEDBC5A),
+            accentLight = Color(0xFF875800),
+            ctaContainerDark = Color(0xFFDBA132),
+            ctaContentDark = Color(0xFF171512),
+            ctaContainerLight = Color(0xFF875800),
             ctaContentLight = Color(0xFFFFFFFF),
         ),
         TitleMeta(
@@ -127,11 +130,11 @@ internal object TitleCatalog {
             year = "2005",
             subtitle = "Phantasmagoria of Flower View",
             posterRes = R.drawable.th09_poster,
-            accentDark = Color(0xFF5CD69C),
-            accentLight = Color(0xFF1B6B46),
-            ctaContainerDark = Color(0xFF2FA36D),
+            accentDark = Color(0xFF66D49F),
+            accentLight = Color(0xFF1A6844),
+            ctaContainerDark = Color(0xFF2D9C69),
             ctaContentDark = Color(0xFFFFFFFF),
-            ctaContainerLight = Color(0xFF1B6B46),
+            ctaContainerLight = Color(0xFF1A6844),
             ctaContentLight = Color(0xFFFFFFFF),
         ),
         TitleMeta(
@@ -140,11 +143,11 @@ internal object TitleCatalog {
             year = "2007",
             subtitle = "Mountain of Faith",
             posterRes = R.drawable.th10_poster,
-            accentDark = Color(0xFFFF934F),
-            accentLight = Color(0xFFA84308),
-            ctaContainerDark = Color(0xFFD95B16),
+            accentDark = Color(0xFFF89658),
+            accentLight = Color(0xFFA64308),
+            ctaContainerDark = Color(0xFFD65A17),
             ctaContentDark = Color(0xFFFFFFFF),
-            ctaContainerLight = Color(0xFFA84308),
+            ctaContainerLight = Color(0xFFA64308),
             ctaContentLight = Color(0xFFFFFFFF),
         ),
     )
@@ -157,24 +160,24 @@ internal object TitleCatalog {
 }
 
 private val TouhouShapes = Shapes(
-    extraSmall = RoundedCornerShape(8.dp),
-    small = RoundedCornerShape(12.dp),
-    medium = RoundedCornerShape(16.dp),
-    large = RoundedCornerShape(22.dp),
-    extraLarge = RoundedCornerShape(28.dp),
+    extraSmall = RoundedCornerShape(6.dp),
+    small = RoundedCornerShape(10.dp),
+    medium = RoundedCornerShape(14.dp),
+    large = RoundedCornerShape(18.dp),
+    extraLarge = RoundedCornerShape(22.dp),
 )
 
 private val TouhouTypography = Typography(
     displaySmall = TextStyle(
         fontFamily = FontFamily.Serif,
-        fontWeight = FontWeight.Bold,
+        fontWeight = FontWeight.SemiBold,
         fontSize = 30.sp,
         lineHeight = 36.sp,
         letterSpacing = (-0.3).sp,
     ),
     headlineMedium = TextStyle(
         fontFamily = FontFamily.Serif,
-        fontWeight = FontWeight.Bold,
+        fontWeight = FontWeight.SemiBold,
         fontSize = 24.sp,
         lineHeight = 30.sp,
         letterSpacing = (-0.2).sp,
@@ -190,7 +193,7 @@ private val TouhouTypography = Typography(
         fontFamily = FontFamily.Serif,
         fontWeight = FontWeight.SemiBold,
         fontSize = 19.sp,
-        lineHeight = 25.sp,
+        lineHeight = 24.sp,
     ),
     titleMedium = TextStyle(
         fontFamily = FontFamily.SansSerif,
@@ -230,70 +233,72 @@ private val TouhouTypography = Typography(
     ),
     labelMedium = TextStyle(
         fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.SemiBold,
+        fontWeight = FontWeight.Medium,
         fontSize = 12.sp,
         lineHeight = 16.sp,
-        letterSpacing = 0.4.sp,
+        letterSpacing = 0.2.sp,
+        fontFeatureSettings = "tnum",
     ),
     labelSmall = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Medium,
         fontSize = 11.sp,
-        lineHeight = 14.sp,
-        letterSpacing = 0.4.sp,
+        lineHeight = 15.sp,
+        letterSpacing = 0.2.sp,
+        fontFeatureSettings = "tnum",
     ),
 )
 
 private val DarkLauncherColorScheme = darkColorScheme(
-    primary = Color(0xFFE84858),
+    primary = Color(0xFFDF4654),
     onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFF47151D),
+    primaryContainer = Color(0xFF42181E),
     onPrimaryContainer = Color(0xFFFFD9DC),
-    secondary = Color(0xFFF2BC52),
-    onSecondary = Color(0xFF14151F),
-    secondaryContainer = Color(0xFF2A2417),
+    secondary = Color(0xFFEDBC5A),
+    onSecondary = Color(0xFF171512),
+    secondaryContainer = Color(0xFF2B2418),
     onSecondaryContainer = Color(0xFFFFE5B0),
-    background = Color(0xFF0D0E14),
-    onBackground = Color(0xFFF6F2EA),
-    surface = Color(0xFF141620),
-    onSurface = Color(0xFFF6F2EA),
-    surfaceVariant = Color(0xFF1E2231),
-    onSurfaceVariant = Color(0xFFB4B8C8),
-    surfaceContainerLowest = Color(0xFF0A0B10),
-    surfaceContainerLow = Color(0xFF13151F),
-    surfaceContainer = Color(0xFF1A1D2A),
-    surfaceContainerHigh = Color(0xFF222636),
-    surfaceContainerHighest = Color(0xFF2B3044),
-    outline = Color(0xFF464B63),
-    outlineVariant = Color(0xFF282C3E),
+    background = Color(0xFF100F13),
+    onBackground = Color(0xFFF4EFE6),
+    surface = Color(0xFF17161B),
+    onSurface = Color(0xFFF4EFE6),
+    surfaceVariant = Color(0xFF211F27),
+    onSurfaceVariant = Color(0xFFB5AEA4),
+    surfaceContainerLowest = Color(0xFF0C0B0E),
+    surfaceContainerLow = Color(0xFF151419),
+    surfaceContainer = Color(0xFF1D1B22),
+    surfaceContainerHigh = Color(0xFF25232B),
+    surfaceContainerHighest = Color(0xFF2E2B35),
+    outline = Color(0xFF4A4652),
+    outlineVariant = Color(0xFF2B2831),
     error = Color(0xFFFF8A80),
     onError = Color(0xFF3E0A0A),
-    errorContainer = Color(0xFF45161B),
+    errorContainer = Color(0xFF44171B),
     onErrorContainer = Color(0xFFFFDAD6),
 )
 
 private val LightLauncherColorScheme = lightColorScheme(
-    primary = Color(0xFFB81D2B),
+    primary = Color(0xFFB51F2C),
     onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFFCE3E5),
-    onPrimaryContainer = Color(0xFF5C0A13),
-    secondary = Color(0xFF8C5B00),
+    primaryContainer = Color(0xFFF9E1E3),
+    onPrimaryContainer = Color(0xFF5A0B13),
+    secondary = Color(0xFF875800),
     onSecondary = Color(0xFFFFFFFF),
-    secondaryContainer = Color(0xFFF8E8C8),
-    onSecondaryContainer = Color(0xFF3D2500),
-    background = Color(0xFFF7F4EE),
-    onBackground = Color(0xFF161822),
-    surface = Color(0xFFFFFFFF),
-    onSurface = Color(0xFF161822),
-    surfaceVariant = Color(0xFFEDE8DC),
-    onSurfaceVariant = Color(0xFF545869),
-    surfaceContainerLowest = Color(0xFFFFFFFF),
-    surfaceContainerLow = Color(0xFFF3EFE6),
-    surfaceContainer = Color(0xFFECE7DC),
-    surfaceContainerHigh = Color(0xFFE5DFD2),
-    surfaceContainerHighest = Color(0xFFDDD6C7),
-    outline = Color(0xFFC5BEB0),
-    outlineVariant = Color(0xFFDFD9CC),
+    secondaryContainer = Color(0xFFF6E6C6),
+    onSecondaryContainer = Color(0xFF3A2400),
+    background = Color(0xFFF5F1E9),
+    onBackground = Color(0xFF1A1815),
+    surface = Color(0xFFFCF9F4),
+    onSurface = Color(0xFF1A1815),
+    surfaceVariant = Color(0xFFECE5D8),
+    onSurfaceVariant = Color(0xFF5B554D),
+    surfaceContainerLowest = Color(0xFFFFFDFA),
+    surfaceContainerLow = Color(0xFFF2EDE3),
+    surfaceContainer = Color(0xFFEBE4D7),
+    surfaceContainerHigh = Color(0xFFE2DACB),
+    surfaceContainerHighest = Color(0xFFD8CFC0),
+    outline = Color(0xFFC2B9AA),
+    outlineVariant = Color(0xFFDDD5C7),
     error = Color(0xFFB3261E),
     onError = Color(0xFFFFFFFF),
     errorContainer = Color(0xFFFCE4E2),

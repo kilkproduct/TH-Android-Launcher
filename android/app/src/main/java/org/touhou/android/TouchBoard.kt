@@ -537,18 +537,20 @@ internal object TouchBoard {
     }
 
     /**
-     * Incremental vertical scroll-to-step tracker used while an engine's pause or retry
-     * menu is open.
+     * Incremental 2D scroll-to-step tracker used while an engine's pause, retry, or
+     * leaderboard name-entry menu is open.
      *
-     * All three engines' pause menus advance their cursor on strict rising edges of UP
-     * and DOWN with no auto-repeat, so a continuously held stick direction can only move
-     * once and reversing requires crossing back past the original touchdown point. This
-     * tracker advances its anchor on every step, emits discrete UP/DOWN steps as the
-     * finger drags or flicks anywhere off the buttons, and reverses immediately when the
-     * finger changes direction.
+     * The engines' pause and name-entry overlays advance their cursor on strict rising
+     * edges of UP/DOWN/LEFT/RIGHT, so a continuously held stick direction cannot easily
+     * reverse or step across a 2D on-screen keyboard grid (`A..Z`, `BS`, `END`). This
+     * tracker advances its X/Y anchors on every step, emits discrete 4-way pulses as
+     * the finger drags or flicks anywhere off the buttons, suppresses minor perpendicular
+     * thumb wobble so swiping across a keyboard row does not accidentally jump rows, and
+     * reverses immediately when the finger changes direction.
      */
     internal class MenuScroller {
         private var activePointerId: Int? = null
+        private var anchorX: Float = 0f
         private var anchorY: Float = 0f
 
         fun onMove(
@@ -565,6 +567,7 @@ internal object TouchBoard {
             if (activePointerId == null) {
                 if (buttonAt(x, y, width, height, handedness, includeAutoShoot) != null) return emptyList()
                 activePointerId = pointerId
+                anchorX = x
                 anchorY = y
                 return emptyList()
             }
@@ -572,18 +575,40 @@ internal object TouchBoard {
 
             val step = maxOf(height * PAUSE_SCROLL_STEP_FRACTION, 1f)
             val emitted = ArrayList<SdlKey>(2)
-            var dy = y - anchorY
-            while (dy >= step && emitted.size < MAX_QUEUED_PULSES) {
-                emitted.add(SdlKey.KEYCODE_DPAD_DOWN)
-                anchorY += step
-                dy = y - anchorY
+            while (emitted.size < MAX_QUEUED_PULSES) {
+                val dx = x - anchorX
+                val dy = y - anchorY
+                val absDx = kotlin.math.abs(dx)
+                val absDy = kotlin.math.abs(dy)
+                if (absDx < step && absDy < step) break
+
+                if (absDx >= absDy) {
+                    if (dx > 0f) {
+                        emitted.add(SdlKey.KEYCODE_DPAD_RIGHT)
+                        anchorX += step
+                    } else {
+                        emitted.add(SdlKey.KEYCODE_DPAD_LEFT)
+                        anchorX -= step
+                    }
+                    // Absorb slight vertical thumb arc while swiping horizontally across
+                    // a keyboard row, while preserving deliberate diagonal motion.
+                    if (absDy < step) anchorY = y
+                } else {
+                    if (dy > 0f) {
+                        emitted.add(SdlKey.KEYCODE_DPAD_DOWN)
+                        anchorY += step
+                    } else {
+                        emitted.add(SdlKey.KEYCODE_DPAD_UP)
+                        anchorY -= step
+                    }
+                    // Absorb slight horizontal thumb wobble during vertical menu scrolling.
+                    if (absDx < step) anchorX = x
+                }
             }
-            while (dy <= -step && emitted.size < MAX_QUEUED_PULSES) {
-                emitted.add(SdlKey.KEYCODE_DPAD_UP)
-                anchorY -= step
-                dy = y - anchorY
+            if (emitted.size >= MAX_QUEUED_PULSES) {
+                anchorX = x
+                anchorY = y
             }
-            if (emitted.size >= MAX_QUEUED_PULSES) anchorY = y
             return emitted
         }
 
@@ -597,7 +622,7 @@ internal object TouchBoard {
     }
 
     /**
-     * Timed FIFO pulse queue for discrete pause-menu navigation steps.
+     * Timed FIFO pulse queue for discrete pause-menu and keyboard navigation steps.
      *
      * Holds each directional key for [PULSE_HOLD_MS] and enforces a [PULSE_GAP_MS]
      * release window between consecutive pulses so 60 Hz polled engines observe a crisp
@@ -611,6 +636,12 @@ internal object TouchBoard {
 
         fun enqueue(key: SdlKey, nowMs: Long) {
             advance(nowMs)
+            // When the player reverses direction (e.g. overshot a letter on the keyboard),
+            // drop stale queued steps going the opposite way so the reversal takes effect next.
+            val opposite = oppositeOf(key)
+            if (opposite != null && pending.isNotEmpty()) {
+                pending.removeAll { it == opposite }
+            }
             if (active == null && nowMs >= cooldownUntilMs && pending.isEmpty()) {
                 active = key
                 activeUntilMs = nowMs + PULSE_HOLD_MS
@@ -619,6 +650,14 @@ internal object TouchBoard {
             if (pending.size < MAX_QUEUED_PULSES) {
                 pending.addLast(key)
             }
+        }
+
+        private fun oppositeOf(key: SdlKey): SdlKey? = when (key) {
+            SdlKey.KEYCODE_DPAD_LEFT -> SdlKey.KEYCODE_DPAD_RIGHT
+            SdlKey.KEYCODE_DPAD_RIGHT -> SdlKey.KEYCODE_DPAD_LEFT
+            SdlKey.KEYCODE_DPAD_UP -> SdlKey.KEYCODE_DPAD_DOWN
+            SdlKey.KEYCODE_DPAD_DOWN -> SdlKey.KEYCODE_DPAD_UP
+            else -> null
         }
 
         fun activeKey(nowMs: Long): SdlKey? {
