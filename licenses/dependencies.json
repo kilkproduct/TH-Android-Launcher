@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "status_note": "The current Android app targets arm64-v8a and integrates the Kotlin launcher plus three isolated native engines: TH06 (GensokyoClub/th06, SDL2/GLES2), TH07 (some100/th07, SDL3/GLES3), and TH08 (kauri-off/th08-rs, Rust/wgpu/winit/AAudio in :th08). Original game data is user-imported only.",
+  "status_note": "The Android app targets arm64-v8a and integrates the Kotlin launcher plus 14 native engines (TH06-TH17, TH19, TH20). TH18 is excluded due to missing open-source licensing and 32-bit pointer assumptions. Original game data is user-imported only.",
   "application": {
     "language": "Kotlin",
     "license": "not declared in this repository",
@@ -216,6 +216,30 @@
       "version": "c13dd01b66f561485b171219031f57148766d7c0",
       "license": "CC0-1.0 (port glue) AND MIT (Tweet-META/Ritosa2333 core) AND MIT-0 (miniaudio)",
       "status": "Pinned TH12 native C++20 engine submodule (android/app/src/main/cpp/th12-upstream); built as libth12.so for arm64-v8a with build-tree-only Android GLES3/font/thpatch staging patches; notice files in THIRD_PARTY_LICENSES/"
+    },
+    {
+      "name": "Ritosa2333/eagler-touhou (ports/th13, ports/th14, ports/th16, ports/th19)",
+      "version": "5f6f3381d3a003490c80ef0d7e0f62db8d57cc7a",
+      "license": "MIT",
+      "status": "Pinned sparse checkout via scripts/fetch-eagler-upstream.sh; built as libth13.so, libth14.so, libth16.so, and libth19.so for arm64-v8a (SDL3/GLES3/miniaudio); notice files in THIRD_PARTY_LICENSES/"
+    },
+    {
+      "name": "saekaze/th15-switch",
+      "version": "8865550470233157283e255abe674bb25ef4c380",
+      "license": "CC0-1.0 (port glue) AND MIT (core engine)",
+      "status": "Pinned checkout via scripts/fetch-eagler-upstream.sh; built as libth15.so for arm64-v8a (SDL2/FreeType/GLES3/miniaudio); notice file in THIRD_PARTY_LICENSES/th15-saekaze-CC0-MIT.txt"
+    },
+    {
+      "name": "saekaze/th17-switch (with pinned eagler-touhou ports/th17)",
+      "version": "2b4ade94307ad5787915b1f2cfa50c707f811107 (upstream 61b48d3882fab77fe660871da0d1d8ff04a8937b)",
+      "license": "CC0-1.0 (port glue) AND MIT (eagler-touhou core)",
+      "status": "Pinned checkout via scripts/fetch-eagler-upstream.sh; built as libth17.so for arm64-v8a (SDL2/SDL2_ttf/GLES3/miniaudio); notice file in THIRD_PARTY_LICENSES/th17-saekaze-CC0-MIT.txt"
+    },
+    {
+      "name": "saekaze/th20-switch (with pinned eagler-touhou ports/th20, libdeflate v1.22, wasm2c C runtime)",
+      "version": "6b4c9f545a890215e931d5cf750df80952be5c5c (upstream 85941f0d564cf10378d2af6b14d41a000bd27612, libdeflate 2335c047e91cac6fd04cb0fd2769380395149f15)",
+      "license": "CC0-1.0 (native host) AND MIT (eagler-touhou core, libdeflate) AND Apache-2.0-with-LLVM-exception (wabt wasm-rt runtime)",
+      "status": "Pinned checkout via scripts/fetch-eagler-upstream.sh; compiled to C via clang-18/wasi-libc/wasm2c in CI and built as libth20.so for arm64-v8a (SDL2/FreeType/GLES3); notice file in THIRD_PARTY_LICENSES/th20-saekaze-CC0-MIT.txt"
     }
   ],
   "game_data": {

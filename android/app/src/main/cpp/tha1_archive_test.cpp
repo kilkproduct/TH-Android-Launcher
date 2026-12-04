@@ -85,7 +85,7 @@ std::vector<std::uint8_t> lzss_encode_repeated(std::uint8_t byte, std::size_t co
     std::uint8_t cur = 0;
     int bits = 0;
     auto push_bit = [&](std::uint32_t b) {
-        cur = static_cast<std::uint8_t>((cur << 1u) | (b & 1u));
+        cur = static_cast<std::uint8_t>((static_cast<std::uint32_t>(cur) << 1u) | (b & 1u));
         if (++bits == 8) {
             out.push_back(cur);
             cur = 0;
@@ -126,7 +126,7 @@ std::vector<std::uint8_t> lzss_encode_literals(const std::vector<std::uint8_t>& 
     std::uint8_t cur = 0;
     int bits = 0;
     auto push_bit = [&](std::uint32_t b) {
-        cur = static_cast<std::uint8_t>((cur << 1u) | (b & 1u));
+        cur = static_cast<std::uint8_t>((static_cast<std::uint32_t>(cur) << 1u) | (b & 1u));
         if (++bits == 8) {
             out.push_back(cur);
             cur = 0;
@@ -245,5 +245,45 @@ int main() {
     assert(!touhou::tha1::is_valid_bgm_header(good_bgm, sizeof(good_bgm), 16u));
     assert(!touhou::tha1::is_valid_bgm_header(bad_bgm, sizeof(bad_bgm), 1024u));
     assert(!touhou::tha1::is_valid_content_archive(bad_bgm, sizeof(bad_bgm), 13));
+
+    // Adversarial boundary & cross-game checks (TH15..TH20 + malformed inputs).
+    assert(!touhou::tha1::is_valid_content_archive(nullptr, 0u, 13));
+    assert(!touhou::tha1::is_valid_content_archive(th13.data(), 15u, 13));
+    assert(!touhou::tha1::is_valid_content_archive(th13.data(), th13.size() - 1u, 13));
+    assert(!touhou::tha1::is_valid_bgm_header(nullptr, 16u, 1024u));
+    assert(!touhou::tha1::is_valid_bgm_header(good_bgm, 15u, 1024u));
+
+    // Corrupt packed directory bytes so LZSS decompression fails cleanly.
+    auto bad_dir = th14;
+    for (std::size_t i = bad_dir.size() - 8u; i < bad_dir.size(); ++i) {
+        bad_dir[i] ^= 0xffu;
+    }
+    assert(!touhou::tha1::is_valid_content_archive(bad_dir.data(), bad_dir.size(), 14));
+
+    // Verify TH15, TH16, TH17, TH19, TH20 version-stamped archives accept only their own title.
+    for (int game : {15, 16, 17, 19, 20}) {
+        const std::string ver = "th" + std::to_string(game) + "_100a.ver";
+        const auto arc = build_tha1(game, {
+            {ver, {'v', '1'}, false},
+            {"thbgm.fmt", fmt_payload, false},
+            {"title.anm", anm_payload, false},
+        });
+        assert(touhou::tha1::is_valid_content_archive(arc.data(), arc.size(), game));
+        const int other = (game == 20) ? 19 : 20;
+        assert(!touhou::tha1::is_valid_content_archive(arc.data(), arc.size(), other));
+    }
+
+    // Reject impossible entry count in header (> kMaxEntryCount).
+    {
+        std::vector<std::uint8_t> hdr_raw;
+        write_le32(hdr_raw, 0x31414854u);
+        write_le32(hdr_raw, 64u + 123456789u);
+        write_le32(hdr_raw, 16u + 987654321u);
+        write_le32(hdr_raw, 500000u + 135792468u);
+        auto enc_hdr = block_encrypt(hdr_raw, kHeaderCipher);
+        enc_hdr.resize(64u, 0u);
+        assert(!touhou::tha1::is_valid_content_archive(enc_hdr.data(), enc_hdr.size(), 15));
+    }
+
     return 0;
 }

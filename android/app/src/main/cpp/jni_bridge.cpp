@@ -436,7 +436,7 @@ jboolean validate_tha1_content_jni(JNIEnv* env, jstring path, int game_number) {
     if (fd < 0) return JNI_FALSE;
     struct stat info{};
     constexpr std::uint64_t maxArchive = 2048ULL * 1024ULL * 1024ULL;
-    if (fstat(fd, &info) != 0 || info.st_size <= 0 ||
+    if (fstat(fd, &info) != 0 || !S_ISREG(info.st_mode) || info.st_size <= 0 ||
         static_cast<std::uint64_t>(info.st_size) > maxArchive ||
         static_cast<std::uint64_t>(info.st_size) > std::numeric_limits<std::size_t>::max()) {
         close(fd);
@@ -460,7 +460,7 @@ jboolean validate_tha1_bgm_jni(JNIEnv* env, jstring path) {
     env->ReleaseStringUTFChars(path, utf);
     if (fd < 0) return JNI_FALSE;
     struct stat info{};
-    if (fstat(fd, &info) != 0 || info.st_size <= 16) {
+    if (fstat(fd, &info) != 0 || !S_ISREG(info.st_mode) || info.st_size <= 16) {
         close(fd);
         return JNI_FALSE;
     }

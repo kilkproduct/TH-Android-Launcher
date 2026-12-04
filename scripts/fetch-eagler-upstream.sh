@@ -97,21 +97,38 @@ fetch_repo() {
   echo "Fetched ${name} cleanly at ${actual}"
 }
 
+verify_pin() {
+  local dir="$1" expected="$2" label="$3"
+  local actual
+  actual="$(git -C "${dir}" rev-parse HEAD 2>/dev/null || true)"
+  if [[ "${actual}" != "${expected}" ]]; then
+    echo "ERROR: ${label} SHA mismatch: got '${actual}', expected '${expected}'" >&2
+    exit 1
+  fi
+}
+
 fetch_eagler
 fetch_repo "th15-upstream" "${TH15_URL}" "${PINNED_TH15_SHA}" "src/Application.cpp"
 fetch_repo "th17-upstream" "${TH17_URL}" "${PINNED_TH17_SHA}" "scripts/fetch_upstream.sh"
 
-# Fetch and patch TH17's pinned eagler-touhou/ports/th17 runtime if needed.
+# Fetch and patch TH17's pinned eagler-touhou/ports/th17 runtime if needed,
+# then verify its exact commit SHA.
 if [[ ! -f "${CPP_DIR}/th17-upstream/upstream/ports/th17/web/cpp/sdl/Application.cpp" ]]; then
   bash "${CPP_DIR}/th17-upstream/scripts/fetch_upstream.sh"
 fi
+verify_pin "${CPP_DIR}/th17-upstream/upstream" "61b48d3882fab77fe660871da0d1d8ff04a8937b" "th17-upstream/upstream"
 
-# Fetch TH20 (saekaze/th20-switch + upstream sources) and generate wasm2c C
-# files whenever `wasm2c` + `clang-18` are installed (e.g. Ubuntu 24.04 CI).
+# Fetch TH20 (saekaze/th20-switch + pinned upstream sources) and generate
+# wasm2c C files whenever `wasm2c` + `clang-18` are installed (e.g. Ubuntu 24.04 CI).
 fetch_repo "th20-upstream" "${TH20_URL}" "${PINNED_TH20_SHA}" "scripts/fetch_upstream.sh"
 if [[ ! -f "${CPP_DIR}/th20-upstream/third_party/libdeflate/libdeflate.h" ]]; then
   bash "${CPP_DIR}/th20-upstream/scripts/fetch_upstream.sh"
 fi
+verify_pin "${CPP_DIR}/th20-upstream/upstream" "85941f0d564cf10378d2af6b14d41a000bd27612" "th20-upstream/upstream"
+verify_pin "${CPP_DIR}/th20-upstream/third_party/libdeflate" "2335c047e91cac6fd04cb0fd2769380395149f15" "th20-upstream/third_party/libdeflate"
+verify_pin "${CPP_DIR}/th20-upstream/third_party/zlib" "51b7f2abdade71cd9bb0e7a373ef2610ec6f9daf" "th20-upstream/third_party/zlib"
+verify_pin "${CPP_DIR}/th20-upstream/third_party/llvm" "c13b7485b87909fcf739f62cfa382b55407433c0" "th20-upstream/third_party/llvm"
+verify_pin "${CPP_DIR}/th20-upstream/third_party/sdl3" "f87239e71e42da91ca317a12eefb82cfbf3393eb" "th20-upstream/third_party/sdl3"
 if [[ ! -f "${CPP_DIR}/th20-upstream/generated/th20.h" ]]; then
   if command -v wasm2c >/dev/null 2>&1 && command -v clang-18 >/dev/null 2>&1; then
     bash "${CPP_DIR}/th20-upstream/scripts/build_wasm.sh"

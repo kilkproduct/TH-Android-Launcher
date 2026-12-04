@@ -6,7 +6,16 @@ native libraries and upstream engine components integrated into
 all permissive/weak-copyleft notices listed below).
 
 See also `licenses/THIRD_PARTY_NOTICES.md` and `licenses/dependencies.json` for
-the complete inventory covering TH06, TH07, TH08, TH09, TH10, TH11, and TH12.
+the complete inventory covering TH06–TH17, TH19, and TH20.
+
+## TH13–TH17, TH19, and TH20 Native Integration Components
+
+| Component | Upstream / Source | License | GPL-3.0 Compatibility | Shipped in Android APK? | Notice File |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `eagler-upstream` TH13, TH14, TH16, TH19 runtimes | `https://github.com/Ritosa2333/eagler-touhou` (`5f6f3381d3a003490c80ef0d7e0f62db8d57cc7a`) | MIT | Compatible | Yes (`libth13.so`, `libth14.so`, `libth16.so`, `libth19.so`) | `th13-eagler-touhou-MIT.txt`, `th14-eagler-touhou-MIT.txt`, `th16-eagler-touhou-MIT.txt`, `th19-eagler-touhou-MIT.txt` |
+| `th15-upstream` Switch/SDL2 port & core engine | `https://github.com/saekaze/th15-switch` (`8865550470233157283e255abe674bb25ef4c380`) | CC0-1.0 / MIT | Compatible | Yes (`libth15.so`) | `th15-saekaze-CC0-MIT.txt` |
+| `th17-upstream` Switch/SDL2 port & `eagler-touhou` TH17 runtime | `https://github.com/saekaze/th17-switch` (`2b4ade94307ad5787915b1f2cfa50c707f811107`, upstream `61b48d3882fab77fe660871da0d1d8ff04a8937b`) | CC0-1.0 / MIT | Compatible | Yes (`libth17.so`) | `th17-saekaze-CC0-MIT.txt` |
+| `th20-upstream` wasm2c host, `eagler-touhou` TH20 runtime & `libdeflate` v1.22 | `https://github.com/saekaze/th20-switch` (`6b4c9f545a890215e931d5cf750df80952be5c5c`, upstream `85941f0d564cf10378d2af6b14d41a000bd27612`) | CC0-1.0 / MIT / Apache-2.0 (`wasm-rt`) | Compatible | Yes (`libth20.so`) | `th20-saekaze-CC0-MIT.txt` |
 
 ## TH12 Native Integration Components
 

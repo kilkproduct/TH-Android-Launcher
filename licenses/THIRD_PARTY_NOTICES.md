@@ -42,8 +42,16 @@ The current app integrates a native Kotlin launcher, TH06 data-import/PBG3 valid
 ## Discovery candidates, not integrated dependencies
 
 - `CNTianQi233/th06-sdl2` remains a discovery candidate; it is **not** linked. It was not chosen because it builds 32-bit only (`-m32`, `abiFilters armeabi-v7a`) whereas the packaged ABI is `arm64-v8a`.
-- TH13–TH20 remain discovery/research candidates only; none are integrated.
-- **TH09 (`Ritosa2333/th09`, MIT)**, **TH10 (`saekaze/th10-switch` CC0-1.0 / `Ritosa2333/th10` MIT + Berkeley SoftFloat 3e BSD-3-Clause)**, **TH11 (`saekaze/th11-switch` CC0-1.0 / `Ritosa2333/th11` MIT + miniaudio MIT-0)**, and **TH12 (`saekaze/th12-switch` CC0-1.0 / Tweet-META & Ritosa2333 MIT + miniaudio MIT-0)** are integrated as native ARM64 libraries (`libth09.so`, `libth10.so`, `libth11.so`, `libth12.so`); see `THIRD_PARTY_LICENSES/README.md` for full upstream notice files.
+- **TH18 (`owo-aya/th18`):** not integrated; blocked by missing open-source license and 32-bit pointer layout assumptions (`sizeof(void*) == 4`).
+
+## Additional integrated native engines (TH09–TH17, TH19, TH20)
+
+- **TH09 (`Ritosa2333/th09`, MIT)**, **TH10 (`saekaze/th10-switch` CC0-1.0 / `Ritosa2333/th10` MIT + Berkeley SoftFloat 3e BSD-3-Clause)**, **TH11 (`saekaze/th11-switch` CC0-1.0 / `Ritosa2333/th11` MIT + miniaudio MIT-0)**, and **TH12 (`saekaze/th12-switch` CC0-1.0 / Tweet-META & Ritosa2333 MIT + miniaudio MIT-0)** are integrated as native `arm64-v8a` libraries (`libth09.so`–`libth12.so`).
+- **TH13, TH14, TH16, TH19 (`Ritosa2333/eagler-touhou` at `5f6f3381d3a003490c80ef0d7e0f62db8d57cc7a`, MIT)** are integrated via pinned sparse checkout (`scripts/fetch-eagler-upstream.sh`) as `libth13.so`, `libth14.so`, `libth16.so`, and `libth19.so` (SDL3 / GLES3 / miniaudio).
+- **TH15 (`saekaze/th15-switch` at `8865550470233157283e255abe674bb25ef4c380`, CC0-1.0 + MIT)** is integrated as `libth15.so` (SDL2 / FreeType / GLES3 / miniaudio).
+- **TH17 (`saekaze/th17-switch` at `2b4ade94307ad5787915b1f2cfa50c707f811107`, CC0-1.0 + MIT, with pinned `eagler-touhou` at `61b48d3882fab77fe660871da0d1d8ff04a8937b`)** is integrated as `libth17.so` (SDL2 / SDL2_ttf / GLES3 / miniaudio).
+- **TH20 (`saekaze/th20-switch` at `6b4c9f545a890215e931d5cf750df80952be5c5c`, CC0-1.0 + MIT, with pinned `eagler-touhou` at `85941f0d564cf10378d2af6b14d41a000bd27612`, `libdeflate` v1.22 MIT, `stb_image` MIT/PD, and `wasm2c`-compiled C runtime)** is integrated as `libth20.so` (SDL2 / FreeType / GLES3).
+- Full upstream notice files are preserved in `THIRD_PARTY_LICENSES/` (indexed in `THIRD_PARTY_LICENSES/README.md`). Physical-device runtime verification with retail data remains pending for TH08–TH20.
 
 ## Distribution warning
 
