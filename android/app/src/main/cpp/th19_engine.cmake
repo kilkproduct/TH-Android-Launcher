@@ -69,7 +69,9 @@ static inline void emscripten_cancel_main_loop(void) {}
 file(WRITE "${TH19_STAGE_INCLUDE_DIR}/eagler/input/BrowserGamepad.hpp" [=[
 #pragma once
 namespace eagler::input {
-inline int BrowserGamepadState() { return 0; }
+inline int BrowserGamepadState() { return -1; }
+template <class T>
+inline void ApplyGamepadVirtualKeys(T&, int) {}
 }
 ]=])
 

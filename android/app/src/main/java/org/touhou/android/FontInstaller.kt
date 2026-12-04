@@ -93,7 +93,7 @@ internal object FontStore {
 
     /** Gives the app's copy to every title that has game data. */
     fun installIntoAll(filesDir: File): List<String> =
-        listOf("th06", "th07", "th08", "th09", "th10", "th11", "th12", "th13", "th14", "th15", "th16", "th17", "th19").filter { installInto(it, filesDir) }
+        listOf("th06", "th07", "th08", "th09", "th10", "th11", "th12", "th13", "th14", "th15", "th16", "th17", "th19", "th20").filter { installInto(it, filesDir) }
 }
 
 /**

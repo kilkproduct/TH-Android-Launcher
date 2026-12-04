@@ -254,6 +254,19 @@ internal object TitleCatalog {
             ctaContainerLight = Color(0xFF8C4600),
             ctaContentLight = Color(0xFFFFFFFF),
         ),
+        TitleMeta(
+            id = "th20",
+            code = "TH20",
+            year = "2025",
+            subtitle = "Fossilized Wonders",
+            posterRes = R.drawable.th20_poster,
+            accentDark = Color(0xFFE8C97E),
+            accentLight = Color(0xFF7D560A),
+            ctaContainerDark = Color(0xFFA67312),
+            ctaContentDark = Color(0xFFFFFFFF),
+            ctaContainerLight = Color(0xFF7D560A),
+            ctaContentLight = Color(0xFFFFFFFF),
+        ),
     )
 
     fun of(gameId: String): TitleMeta =

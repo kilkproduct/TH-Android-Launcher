@@ -38,7 +38,7 @@ font_size=$(unzip -l "$apk" assets/font/MPLUS1p-Regular.ttf | awk '/MPLUS1p-Regu
   exit 1
 }
 
-required_libraries=(th06_validation main th06main th08 th09 th10 th11 th12 th13 th14 th15 th16 th17 th19 SDL2 SDL2_image SDL2_ttf SDL3 SDL3_image SDL3_ttf)
+required_libraries=(th06_validation main th06main th08 th09 th10 th11 th12 th13 th14 th15 th16 th17 th19 th20 SDL2 SDL2_image SDL2_ttf SDL3 SDL3_image SDL3_ttf)
 for abi in "${expected_abis[@]}"; do
   for library in "${required_libraries[@]}"; do
     grep -q "^lib/$abi/lib$library.so$" <<< "$libs" || {
@@ -173,6 +173,11 @@ jni_expectations=(
   "org/touhou/android/Th19GameActivity.nativeSetTouchVector:th19"
   "org/touhou/android/Th19GameActivity.nativeIsInPauseMenu:th19"
   "org/touhou/android/Th19GameActivity.nativeIsInGameplay:th19"
+  "org/touhou/android/Th20Native.isValidContentArchive:th06_validation"
+  "org/touhou/android/Th20Native.isValidBgmArchive:th06_validation"
+  "org/touhou/android/Th20GameActivity.nativeSetPaths:th20"
+  "org/touhou/android/Th20GameActivity.nativeSetAudioFocus:th20"
+  "org/touhou/android/Th20GameActivity.nativeSetTouchVector:th20"
   "org/touhou/android/Th08BoardNative.setKey:th08"
   "org/touhou/android/Th08BoardNative.setStick:th08"
   "org/touhou/android/Th08BoardNative.clearInput:th08"

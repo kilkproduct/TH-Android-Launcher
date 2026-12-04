@@ -138,7 +138,7 @@ Java_org_touhou_android_Th19GameActivity_nativeIsInGameplay(JNIEnv*, jclass) {
     return th19_android_is_in_gameplay() != 0 ? JNI_TRUE : JNI_FALSE;
 }
 
-int SDL_main(int argc, char* argv[]) {
+int main(int argc, char* argv[]) {
     (void)argc;
     (void)argv;
     g_quit_requested.store(false, std::memory_order_release);

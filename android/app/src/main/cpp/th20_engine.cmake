@@ -1,0 +1,288 @@
+# Native Android ARM64 build of Touhou 20: Fossilized Wonders (v1.00a)
+# -> libth20.so
+#
+# Reuses saekaze/th20-switch (CC0-1.0 native wasm2c host) + pinned patched
+# Ritosa2333/eagler-touhou ports/th20 (MIT, compiled to C via wasm2c into
+# `th20-upstream/generated/`) + libdeflate 1.22 (MIT) + stb_image (MIT/PD)
+# from `android/app/src/main/cpp/th20-upstream/`.
+#
+# Isolated into its own Android process (`:th20`) via `Th20GameActivity` using
+# the shared SDL2 (`org.libsdl.app.sdl2`) and FreeType targets.
+
+set(TH20_UPSTREAM_DIR "${CMAKE_CURRENT_SOURCE_DIR}/th20-upstream")
+set(TH20_GEN_DIR "${TH20_UPSTREAM_DIR}/generated")
+set(TH20_LIBDEFLATE_DIR "${TH20_UPSTREAM_DIR}/third_party/libdeflate")
+
+if(NOT EXISTS "${TH20_GEN_DIR}/th20.h" OR NOT EXISTS "${TH20_LIBDEFLATE_DIR}/libdeflate.h")
+    message(FATAL_ERROR
+        "TH20 generated wasm2c sources or libdeflate missing at ${TH20_UPSTREAM_DIR}. "
+        "Run FETCH_TH20=1 bash scripts/fetch-eagler-upstream.sh before configuring CMake.")
+endif()
+
+if(NOT TARGET SDL2::SDL2)
+    message(FATAL_ERROR "SDL2::SDL2 target must be defined before including th20_engine.cmake")
+endif()
+if(NOT TARGET Freetype::Freetype)
+    message(FATAL_ERROR "Freetype::Freetype target must be defined before including th20_engine.cmake")
+endif()
+
+set(TH20_PATCHED_DIR "${CMAKE_CURRENT_BINARY_DIR}/th20_patched")
+file(REMOVE_RECURSE "${TH20_PATCHED_DIR}")
+file(MAKE_DIRECTORY
+    "${TH20_PATCHED_DIR}/include/SDL2"
+    "${TH20_PATCHED_DIR}/native"
+    "${TH20_PATCHED_DIR}/generated"
+)
+
+# Bridge `#include <SDL2/SDL.h>` and `#include <SDL2/SDL_timer.h>` onto our SDL2::SDL2 target.
+file(WRITE "${TH20_PATCHED_DIR}/include/SDL2/SDL.h" "#pragma once\n#include <SDL.h>\n")
+file(WRITE "${TH20_PATCHED_DIR}/include/SDL2/SDL_timer.h" "#pragma once\n#include <SDL_timer.h>\n")
+
+# Stage generated headers so we can ensure strict C++17 Clang compatibility
+# for wasm-rt.h's const null funcref definition without touching upstream.
+file(COPY "${TH20_GEN_DIR}/wasm-rt.h" DESTINATION "${TH20_PATCHED_DIR}/generated")
+file(READ "${TH20_PATCHED_DIR}/generated/wasm-rt.h" TH20_WASM_RT_H)
+string(REPLACE
+    "const wasm_rt_funcref_t wasm_rt_funcref_null_value;"
+    "static const wasm_rt_funcref_t wasm_rt_funcref_null_value = {0};"
+    TH20_WASM_RT_H "${TH20_WASM_RT_H}"
+)
+file(WRITE "${TH20_PATCHED_DIR}/generated/wasm-rt.h" "${TH20_WASM_RT_H}")
+
+# Stage all native host sources so every translation unit sees the patched
+# Host.hpp and GlImports.hpp in the same directory.
+file(COPY "${TH20_UPSTREAM_DIR}/native/" DESTINATION "${TH20_PATCHED_DIR}/native")
+
+function(th20_patch_replace VAR MATCH REPLACEMENT LABEL)
+    set(_before "${${VAR}}")
+    string(REPLACE "${MATCH}" "${REPLACEMENT}" _after "${_before}")
+    if(_after STREQUAL _before)
+        message(FATAL_ERROR "th20_engine.cmake: patch anchor not found (${LABEL})")
+    endif()
+    set(${VAR} "${_after}" PARENT_SCOPE)
+endfunction()
+
+# 1. Patch Host.hpp: disable Linux PC sampler on Android, expose audio suspend hook.
+file(READ "${TH20_PATCHED_DIR}/native/Host.hpp" TH20_HOST_HPP)
+th20_patch_replace(TH20_HOST_HPP
+    "#ifndef __SWITCH__\nnamespace sampler { void start(); void frame(std::uint32_t number); }   // Sampler.cpp (desktop profiling)\n#endif"
+    "#if !defined(__SWITCH__) && !defined(__ANDROID__)\nnamespace sampler { void start(); void frame(std::uint32_t number); }   // Sampler.cpp (desktop profiling)\n#endif"
+    "Host.hpp disable desktop sampler on Android"
+)
+th20_patch_replace(TH20_HOST_HPP
+    "void push_finger(int type, std::uint64_t finger, float x, float y, float dx, float dy);"
+    "void push_finger(int type, std::uint64_t finger, float x, float y, float dx, float dy);\nvoid set_audio_suspended(bool paused);"
+    "Host.hpp audio suspend hook"
+)
+file(WRITE "${TH20_PATCHED_DIR}/native/Host.hpp" "${TH20_HOST_HPP}")
+
+# 2. Patch GlImports.hpp & GlProfile.cpp: use inline no-op glprof stubs on Android (no desktop <GL/gl.h>).
+file(READ "${TH20_PATCHED_DIR}/native/GlImports.hpp" TH20_GL_HPP)
+th20_patch_replace(TH20_GL_HPP
+    "#ifdef __SWITCH__\ninline void start() {}"
+    "#if defined(__SWITCH__) || defined(__ANDROID__)\ninline void start() {}"
+    "GlImports.hpp Android inline glprof stubs"
+)
+file(WRITE "${TH20_PATCHED_DIR}/native/GlImports.hpp" "${TH20_GL_HPP}")
+
+file(READ "${TH20_PATCHED_DIR}/native/GlProfile.cpp" TH20_GLPROF_CPP)
+th20_patch_replace(TH20_GLPROF_CPP
+    "#ifndef __SWITCH__"
+    "#if !defined(__SWITCH__) && !defined(__ANDROID__)"
+    "GlProfile.cpp disable desktop GL profiler on Android"
+)
+file(WRITE "${TH20_PATCHED_DIR}/native/GlProfile.cpp" "${TH20_GLPROF_CPP}")
+
+# 3. Patch Sampler.cpp: disable Linux ucontext/SIGPROF sampler on Android.
+file(READ "${TH20_PATCHED_DIR}/native/Sampler.cpp" TH20_SAMPLER_CPP)
+th20_patch_replace(TH20_SAMPLER_CPP
+    "#ifndef __SWITCH__"
+    "#if !defined(__SWITCH__) && !defined(__ANDROID__)"
+    "Sampler.cpp disable Linux sampler on Android"
+)
+file(WRITE "${TH20_PATCHED_DIR}/native/Sampler.cpp" "${TH20_SAMPLER_CPP}")
+
+# 4. Patch FontHost.cpp: resolve Cp932.hpp via include path (staged out-of-tree).
+file(READ "${TH20_PATCHED_DIR}/native/FontHost.cpp" TH20_FONTHOST_CPP)
+th20_patch_replace(TH20_FONTHOST_CPP
+    "#include \"../upstream/ports/th20/web/cpp/platform/Cp932.hpp\""
+    "#include \"Cp932.hpp\""
+    "FontHost.cpp Cp932.hpp include path"
+)
+file(WRITE "${TH20_PATCHED_DIR}/native/FontHost.cpp" "${TH20_FONTHOST_CPP}")
+
+# 5. Patch Images.cpp: use PngFast (libdeflate) + stb_image fallback without libpng.
+file(READ "${TH20_PATCHED_DIR}/native/Images.cpp" TH20_IMAGES_CPP)
+th20_patch_replace(TH20_IMAGES_CPP
+    "#include <png.h>\n"
+    "// Android uses PngFast (libdeflate) + stb_image fallback without libpng.\n"
+    "Images.cpp remove png.h"
+)
+th20_patch_replace(TH20_IMAGES_CPP
+[=[struct Reader { const std::uint8_t* data; std::size_t size, at; };
+void read_bytes(png_structp png, png_bytep out, png_size_t n) {
+    auto* r = static_cast<Reader*>(png_get_io_ptr(png));
+    if (r->at + n > r->size) png_error(png, "truncated");
+    std::memcpy(out, r->data + r->at, n); r->at += n;
+}
+
+bool decode_png(const std::uint8_t* bytes, std::size_t size, std::vector<std::uint8_t>& out, std::uint32_t& w, std::uint32_t& h) {
+    png_structp png = png_create_read_struct(PNG_LIBPNG_VER_STRING, nullptr, nullptr, nullptr);
+    if (!png) return false;
+    png_infop info = png_create_info_struct(png);
+    if (!info) { png_destroy_read_struct(&png, nullptr, nullptr); return false; }
+    // Not an automatic variable: it changes after setjmp (libpng errors longjmp back).
+    static std::vector<png_bytep> rows;
+    if (setjmp(png_jmpbuf(png))) { png_destroy_read_struct(&png, &info, nullptr); return false; }
+    Reader reader{bytes, size, 0};
+    png_set_read_fn(png, &reader, read_bytes);
+    png_read_info(png, info);
+    const int type = png_get_color_type(png, info), depth = png_get_bit_depth(png, info);
+    if (type == PNG_COLOR_TYPE_PALETTE) png_set_palette_to_rgb(png);
+    if (type == PNG_COLOR_TYPE_GRAY && depth < 8) png_set_expand_gray_1_2_4_to_8(png);
+    if (png_get_valid(png, info, PNG_INFO_tRNS)) png_set_tRNS_to_alpha(png);
+    if (depth == 16) png_set_strip_16(png);
+    if (type == PNG_COLOR_TYPE_GRAY || type == PNG_COLOR_TYPE_GRAY_ALPHA) png_set_gray_to_rgb(png);
+    png_set_filler(png, 0xff, PNG_FILLER_AFTER);   // no effect when there is alpha
+    png_set_bgr(png);
+    png_set_interlace_handling(png);
+    png_read_update_info(png, info);
+    w = png_get_image_width(png, info); h = png_get_image_height(png, info);
+    if (!w || !h || png_get_rowbytes(png, info) != std::size_t(w) * 4) { png_destroy_read_struct(&png, &info, nullptr); return false; }
+    out.resize(std::size_t(w) * h * 4);
+    rows.resize(h);
+    for (std::uint32_t y = 0; y < h; ++y) rows[y] = out.data() + std::size_t(y) * w * 4;
+    png_read_image(png, rows.data());
+    png_read_end(png, nullptr);
+    png_destroy_read_struct(&png, &info, nullptr);
+    return true;
+}]=]
+[=[bool decode_stb(const std::uint8_t* bytes, std::size_t size, std::vector<std::uint8_t>& out, std::uint32_t& w, std::uint32_t& h);
+bool decode_png(const std::uint8_t* bytes, std::size_t size, std::vector<std::uint8_t>& out, std::uint32_t& w, std::uint32_t& h) {
+    return decode_stb(bytes, size, out, w, h);
+}]=]
+    "Images.cpp replace libpng fallback with stb_image"
+)
+file(WRITE "${TH20_PATCHED_DIR}/native/Images.cpp" "${TH20_IMAGES_CPP}")
+
+# 6. Patch SdlImports.cpp: fullscreen window on Android, skip desktop GL 4.5 profiler,
+#    and expose th20n::set_audio_suspended for Android audio focus/backgrounding.
+file(READ "${TH20_PATCHED_DIR}/native/SdlImports.cpp" TH20_SDL_CPP)
+th20_patch_replace(TH20_SDL_CPP
+[=[#ifdef __SWITCH__
+    window = SDL_CreateWindow(name, SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED, 1280, 720, SDL_WINDOW_OPENGL | SDL_WINDOW_FULLSCREEN);
+#else
+    window = SDL_CreateWindow(name, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 960, 720, SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE);
+#endif]=]
+[=[#if defined(__SWITCH__) || defined(__ANDROID__)
+    window = SDL_CreateWindow(name, SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED, 1280, 720, SDL_WINDOW_OPENGL | SDL_WINDOW_FULLSCREEN);
+#else
+    window = SDL_CreateWindow(name, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 960, 720, SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE);
+#endif]=]
+    "SdlImports.cpp Android fullscreen window"
+)
+th20_patch_replace(TH20_SDL_CPP
+    "#ifndef __SWITCH__\n    if (!context && std::getenv(\"TH20_GLPROF\")) {"
+    "#if !defined(__SWITCH__) && !defined(__ANDROID__)\n    if (!context && std::getenv(\"TH20_GLPROF\")) {"
+    "SdlImports.cpp disable desktop GL 4.5 profiler on Android"
+)
+th20_patch_replace(TH20_SDL_CPP
+    "void push_event(const std::uint8_t (&event)[128])"
+    "void set_audio_suspended(bool paused) { for (auto& [id, s] : streams) if (s.device) SDL_PauseAudioDevice(s.device, paused ? 1 : 0); }\nvoid push_event(const std::uint8_t (&event)[128])"
+    "SdlImports.cpp audio suspend helper"
+)
+file(WRITE "${TH20_PATCHED_DIR}/native/SdlImports.cpp" "${TH20_SDL_CPP}")
+
+# 7. Build wasm2c C module + runtime as an OBJECT library.
+file(GLOB TH20_WASM2C_SOURCES CONFIGURE_DEPENDS "${TH20_GEN_DIR}/th20_*.c")
+add_library(th20_module OBJECT
+    ${TH20_WASM2C_SOURCES}
+    "${TH20_GEN_DIR}/wasm-rt-impl.c"
+    "${TH20_GEN_DIR}/wasm-rt-exceptions-impl.c"
+)
+target_include_directories(th20_module PUBLIC
+    "${TH20_PATCHED_DIR}/generated"
+    "${TH20_GEN_DIR}"
+)
+target_compile_definitions(th20_module PUBLIC
+    WASM_RT_USE_MMAP=0
+    WASM_RT_MEMCHECK_BOUNDS_CHECK=1
+    WASM_RT_MAX_CALL_STACK_DEPTH=8000
+)
+target_compile_options(th20_module PRIVATE
+    -std=gnu99
+    -O2
+    -ffp-contract=off
+    -fno-strict-aliasing
+    -w
+)
+
+# 8. Build libdeflate (MIT) for the fast PNG decoder.
+set(TH20_LIBDEFLATE_SOURCES
+    "${TH20_LIBDEFLATE_DIR}/lib/deflate_decompress.c"
+    "${TH20_LIBDEFLATE_DIR}/lib/zlib_decompress.c"
+    "${TH20_LIBDEFLATE_DIR}/lib/adler32.c"
+    "${TH20_LIBDEFLATE_DIR}/lib/utils.c"
+)
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64|ARM64|arm")
+    list(APPEND TH20_LIBDEFLATE_SOURCES "${TH20_LIBDEFLATE_DIR}/lib/arm/cpu_features.c")
+elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64|i[3-6]86")
+    list(APPEND TH20_LIBDEFLATE_SOURCES "${TH20_LIBDEFLATE_DIR}/lib/x86/cpu_features.c")
+endif()
+add_library(th20_deflate STATIC ${TH20_LIBDEFLATE_SOURCES})
+target_include_directories(th20_deflate PUBLIC "${TH20_LIBDEFLATE_DIR}")
+target_compile_options(th20_deflate PRIVATE -O2 -w)
+
+# 9. Build libth20.so (native host + Android entry point + wasm2c module).
+file(GLOB TH20_NATIVE_SOURCES CONFIGURE_DEPENDS "${TH20_PATCHED_DIR}/native/*.cpp")
+list(REMOVE_ITEM TH20_NATIVE_SOURCES "${TH20_PATCHED_DIR}/native/main.cpp")
+
+add_library(th20 SHARED
+    "${CMAKE_CURRENT_SOURCE_DIR}/th20_android_main.cpp"
+    ${TH20_NATIVE_SOURCES}
+    $<TARGET_OBJECTS:th20_module>
+)
+
+target_compile_features(th20 PRIVATE cxx_std_17)
+
+target_include_directories(th20 PRIVATE
+    "${TH20_PATCHED_DIR}/include"
+    "${TH20_PATCHED_DIR}/native"
+    "${TH20_PATCHED_DIR}/generated"
+    "${TH20_GEN_DIR}"
+    "${TH20_UPSTREAM_DIR}/upstream/ports/th20/web/cpp/platform"
+    "${TH20_UPSTREAM_DIR}/upstream/ports/th20/portable/sdl/third_party"
+)
+
+target_compile_definitions(th20 PRIVATE
+    __ANDROID__=1
+    WASM_RT_USE_MMAP=0
+    WASM_RT_MEMCHECK_BOUNDS_CHECK=1
+    WASM_RT_MAX_CALL_STACK_DEPTH=8000
+)
+
+target_compile_options(th20 PRIVATE
+    -O2
+    -ffp-contract=off
+    -Wno-attributes
+    -Wno-unused-parameter
+    -Wno-unused-variable
+    -Wno-unused-function
+    -Wno-sign-compare
+)
+
+target_link_libraries(th20 PRIVATE
+    th20_deflate
+    SDL2::SDL2
+    Freetype::Freetype
+    GLESv3
+    EGL
+    android
+    log
+    m
+)
+
+target_link_options(th20 PRIVATE
+    -Wl,-z,max-page-size=16384
+    -Wl,-z,common-page-size=16384
+)

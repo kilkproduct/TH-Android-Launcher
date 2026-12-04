@@ -53,7 +53,11 @@ jobs:
           git submodule update --init --depth 1 "$th12"
           test "$(git -C "$th12" rev-parse HEAD)" = c13dd01b66f561485b171219031f57148766d7c0
 
-          bash scripts/fetch-eagler-upstream.sh
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends \
+            clang-18 lld-18 llvm-18 wasi-libc libc++-18-dev-wasm32 \
+            libclang-rt-18-dev-wasm32 wabt ninja-build
+          REQUIRE_TH20_WASM=1 bash scripts/fetch-eagler-upstream.sh
       - name: Install pinned Rust toolchain for TH08 Android ARM64 build
         run: |
           set -euo pipefail
@@ -131,7 +135,15 @@ jobs:
           - TH09: native C++17 engine (`Ritosa2333/th09`, SDL3/GLES3/miniaudio) in isolated `:th09` process + PBGZ/ZWAV validation, SAF folder import, direct `thbgm.dat` streaming, shared 360° touch controls, and preserved `/netplay` lockstep WebSocket relay client; physical-device runtime verification with user-owned retail `th09.dat` pending.
           - TH10: native C++17 engine (`saekaze/th10-switch` / `Ritosa2333/th10`, SDL2/GLES3/miniaudio) in isolated `:th10` process + THA1/ZWAV validation, SAF folder import, and ARM64 package build.
           - TH11: native C++17 engine (`saekaze/th11-switch` / `Ritosa2333/th11`, SDL2/GLES3/miniaudio/FreeType) in isolated `:th11` process + THA1/ZWAV validation, SAF folder import, direct `thbgm.dat` streaming, and ARM64 package build; physical-device runtime verification with retail game data pending.
-          - TH12–TH20: discovery/research only; not yet integrated.
+          - TH12: native C++20 engine (`saekaze/th12-switch` / `Tweet-META`, SDL2/GLES3/miniaudio/FreeType) in isolated `:th12` process with per-batch mobile VBO uploads and 360° touch controls.
+          - TH13: native C++17 engine (`Ritosa2333/eagler-touhou` / `AgentMystia`, SDL3/SDL3_ttf/GLES3/miniaudio) in isolated `:th13` process + THA1/ZWAV validation.
+          - TH14: native C++17 engine (`Ritosa2333/eagler-touhou`, SDL3/SDL3_ttf/GLES3/miniaudio) in isolated `:th14` process + direct `thbgm.dat` streaming and THA1/ZWAV validation.
+          - TH15: native C++17 engine (`saekaze/th15-switch`, SDL2/GLES3/FreeType/miniaudio) in isolated `:th15` process + THA1/ZWAV validation.
+          - TH16: native C++17 engine (`Ritosa2333/eagler-touhou`, SDL3/SDL3_ttf/GLES3/miniaudio) in isolated `:th16` process + THA1/ZWAV validation.
+          - TH17: native C++17 engine (`saekaze/th17-switch` / `eagler-touhou`, SDL2/SDL2_ttf/GLES3/miniaudio) in isolated `:th17` process + THA1/ZWAV validation.
+          - TH18: not integrated — no open-source license on upstream `owo-aya/th18` and 32-bit pointer-layout dependency (`sizeof(void*) == 4`).
+          - TH19: native C++17 engine (`Ritosa2333/eagler-touhou`, SDL3/GLES3/stb_truetype/miniaudio) in isolated `:th19` process + direct `thbgm.dat` streaming and THA1/ZWAV validation.
+          - TH20: native ARM64 engine (`saekaze/th20-switch` wasm2c + `eagler-touhou` + `libdeflate`, SDL2/GLES3/FreeType) in isolated `:th20` process + THA1/ZWAV validation.
 
           CI build and static APK checks verify compilation, ABI/16 KiB alignment, JNI exports, and zero bundled game assets; physical-device runtime playtesting with retail data must be verified separately.
           EOF

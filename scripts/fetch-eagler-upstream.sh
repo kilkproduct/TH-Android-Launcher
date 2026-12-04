@@ -106,6 +106,19 @@ if [[ ! -f "${CPP_DIR}/th17-upstream/upstream/ports/th17/web/cpp/sdl/Application
   bash "${CPP_DIR}/th17-upstream/scripts/fetch_upstream.sh"
 fi
 
-if [[ "${FETCH_TH20:-0}" == "1" ]]; then
-  fetch_repo "th20-upstream" "${TH20_URL}" "${PINNED_TH20_SHA}" "scripts/fetch_upstream.sh"
+# Fetch TH20 (saekaze/th20-switch + upstream sources) and generate wasm2c C
+# files whenever `wasm2c` + `clang-18` are installed (e.g. Ubuntu 24.04 CI).
+fetch_repo "th20-upstream" "${TH20_URL}" "${PINNED_TH20_SHA}" "scripts/fetch_upstream.sh"
+if [[ ! -f "${CPP_DIR}/th20-upstream/third_party/libdeflate/libdeflate.h" ]]; then
+  bash "${CPP_DIR}/th20-upstream/scripts/fetch_upstream.sh"
+fi
+if [[ ! -f "${CPP_DIR}/th20-upstream/generated/th20.h" ]]; then
+  if command -v wasm2c >/dev/null 2>&1 && command -v clang-18 >/dev/null 2>&1; then
+    bash "${CPP_DIR}/th20-upstream/scripts/build_wasm.sh"
+  elif [[ "${REQUIRE_TH20_WASM:-0}" == "1" ]]; then
+    echo "ERROR: wasm2c / clang-18 required to generate TH20 C sources" >&2
+    exit 1
+  else
+    echo "Skipping TH20 wasm2c generation (clang-18/wasm2c not installed on host)"
+  fi
 fi
