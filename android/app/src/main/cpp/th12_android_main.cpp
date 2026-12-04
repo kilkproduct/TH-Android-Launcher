@@ -51,6 +51,8 @@ std::atomic<bool> g_needs_pause_and_save{false};
 std::atomic<bool> g_audio_dirty{true};
 std::atomic<int> g_in_pause_menu{0};
 std::atomic<int> g_in_gameplay{0};
+std::atomic<float> g_stick_x{0.0f};
+std::atomic<float> g_stick_y{0.0f};
 
 SDL_GameController* g_controller = nullptr;
 SDL_JoystickID g_controller_id = -1;
@@ -138,6 +140,13 @@ InputSnapshot read_input() {
             out.snapshot = true;
         }
     }
+
+    const float tx = g_stick_x.load(std::memory_order_relaxed);
+    const float ty = g_stick_y.load(std::memory_order_relaxed);
+    if (tx < -0.25f) out.sample.directions |= InLeft;
+    if (tx > 0.25f) out.sample.directions |= InRight;
+    if (ty < -0.25f) out.sample.directions |= InUp;
+    if (ty > 0.25f) out.sample.directions |= InDown;
 
     return out;
 }
@@ -228,6 +237,13 @@ Java_org_touhou_android_Th12GameActivity_nativeSetAudioFocus(
     g_audio_dirty.store(true, std::memory_order_release);
 }
 
+extern "C" JNIEXPORT void JNICALL
+Java_org_touhou_android_Th12GameActivity_nativeSetTouchVector(
+    JNIEnv*, jclass, jfloat x, jfloat y) {
+    g_stick_x.store(std::clamp(static_cast<float>(x), -1.0f, 1.0f), std::memory_order_relaxed);
+    g_stick_y.store(std::clamp(static_cast<float>(y), -1.0f, 1.0f), std::memory_order_relaxed);
+}
+
 extern "C" JNIEXPORT jboolean JNICALL
 Java_org_touhou_android_Th12GameActivity_nativeIsInPauseMenu(JNIEnv*, jclass) {
     return g_in_pause_menu.load(std::memory_order_relaxed) != 0 ? JNI_TRUE : JNI_FALSE;
@@ -248,6 +264,8 @@ extern "C" int SDL_main(int argc, char** argv) {
         ~SessionGuard() {
             g_in_pause_menu.store(0, std::memory_order_relaxed);
             g_in_gameplay.store(0, std::memory_order_relaxed);
+            g_stick_x.store(0.0f, std::memory_order_relaxed);
+            g_stick_y.store(0.0f, std::memory_order_relaxed);
             close_controller();
             g_session_active.store(false, std::memory_order_release);
         }
@@ -257,6 +275,8 @@ extern "C" int SDL_main(int argc, char** argv) {
     g_terminating.store(false, std::memory_order_release);
     g_needs_pause_and_save.store(false, std::memory_order_release);
     g_audio_dirty.store(true, std::memory_order_release);
+    g_stick_x.store(0.0f, std::memory_order_relaxed);
+    g_stick_y.store(0.0f, std::memory_order_relaxed);
 
     {
         std::lock_guard<std::mutex> lock(g_paths_mutex);
