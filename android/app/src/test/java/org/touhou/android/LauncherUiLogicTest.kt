@@ -18,9 +18,10 @@ class LauncherUiLogicTest {
             "th11" to false,
             "th12" to false,
             "th13" to false,
+            "th14" to false,
             "th16" to false,
         )
-        assertEquals(9, TitleCatalog.all.size)
+        assertEquals(10, TitleCatalog.all.size)
         assertEquals("th06", LauncherUiLogic.pickFeaturedTitle(TitleCatalog.all, noneInstalled).id)
         assertEquals(0, LauncherUiLogic.pickInitialPageIndex(TitleCatalog.all, noneInstalled))
         assertEquals(0, LauncherUiLogic.installedCount(TitleCatalog.all, noneInstalled))

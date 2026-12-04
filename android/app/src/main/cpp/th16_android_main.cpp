@@ -268,7 +268,7 @@ int main(int argc, char** argv) {
                 case SDL_EVENT_WILL_ENTER_FOREGROUND:
                 case SDL_EVENT_DID_ENTER_FOREGROUND:
                     backgrounded = false;
-                    app->clock.reset();
+                    app->clock.started = false;
                     break;
                 default:
                     break;

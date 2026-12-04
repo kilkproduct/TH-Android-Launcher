@@ -38,7 +38,7 @@ font_size=$(unzip -l "$apk" assets/font/MPLUS1p-Regular.ttf | awk '/MPLUS1p-Regu
   exit 1
 }
 
-required_libraries=(th06_validation main th06main th08 th09 th10 th11 th12 th13 th16 SDL2 SDL2_image SDL2_ttf SDL3 SDL3_image SDL3_ttf)
+required_libraries=(th06_validation main th06main th08 th09 th10 th11 th12 th13 th14 th16 SDL2 SDL2_image SDL2_ttf SDL3 SDL3_image SDL3_ttf)
 for abi in "${expected_abis[@]}"; do
   for library in "${required_libraries[@]}"; do
     grep -q "^lib/$abi/lib$library.so$" <<< "$libs" || {
@@ -138,6 +138,13 @@ jni_expectations=(
   "org/touhou/android/Th13GameActivity.nativeSetTouchVector:th13"
   "org/touhou/android/Th13GameActivity.nativeIsInPauseMenu:th13"
   "org/touhou/android/Th13GameActivity.nativeIsInGameplay:th13"
+  "org/touhou/android/Th14Native.isValidContentArchive:th06_validation"
+  "org/touhou/android/Th14Native.isValidBgmArchive:th06_validation"
+  "org/touhou/android/Th14GameActivity.nativeSetPaths:th14"
+  "org/touhou/android/Th14GameActivity.nativeSetAudioFocus:th14"
+  "org/touhou/android/Th14GameActivity.nativeSetTouchVector:th14"
+  "org/touhou/android/Th14GameActivity.nativeIsInPauseMenu:th14"
+  "org/touhou/android/Th14GameActivity.nativeIsInGameplay:th14"
   "org/touhou/android/Th16Native.isValidContentArchive:th06_validation"
   "org/touhou/android/Th16Native.isValidBgmArchive:th06_validation"
   "org/touhou/android/Th16GameActivity.nativeSetPaths:th16"

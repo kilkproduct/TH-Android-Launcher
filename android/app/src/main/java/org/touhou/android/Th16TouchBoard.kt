@@ -4,51 +4,32 @@ import android.content.Context
 import org.libsdl.app.SDLActivity
 
 /**
- * Full-screen touch overlay for Touhou 16: Hidden Star in Four Seasons (SDL3).
+ * Shared on-screen touch controls wired to the native SDL3 TH16 engine (`libth16.so`).
  *
- * Exposes the 360-degree analog thumbstick (routed directly into TH16's native
- * `PlayerTouch` movement during gameplay and 8-way arrow keys in menus), plus
- * Shot (`Z`), Bomb (`X`), Season Release (`C`), Focus (`Shift`), Pause (`Esc`),
- * and dialogue skip (`Ctrl`).
+ * Buttons forward synthetic key events through SDL3's `SDLActivity.onNativeKeyDown/Up`
+ * (including a dedicated **Season** release button bound to `C`), while the floating stick
+ * delivers continuous 360-degree analog vectors directly to `th16_android_main.cpp`
+ * (`PlayerTouch`) during live gameplay and switches to 2D menu scrolling whenever TH16's
+ * pause/retry overlay is active.
  */
 internal class Th16TouchBoard(
     context: Context,
-    handedness: TouchBoard.Handedness = TouchBoard.defaultHandedness
-) : TouchBoardView(
-    context = context,
-    handedness = handedness,
-    sink = object : TouchBoardView.KeySink {
-        override fun down(keyCode: Int) {
-            SDLActivity.onNativeKeyDown(keyCode)
-        }
+    handedness: TouchBoard.Handedness = TouchBoard.defaultHandedness,
+) : TouchBoardView(context, handedness) {
 
-        override fun up(keyCode: Int) {
-            SDLActivity.onNativeKeyUp(keyCode)
-        }
+    override fun keyDown(androidKeyCode: Int) = SDLActivity.onNativeKeyDown(androidKeyCode)
+
+    override fun keyUp(androidKeyCode: Int) = SDLActivity.onNativeKeyUp(androidKeyCode)
+
+    override fun onStick(x: Float, y: Float) {
+        runCatching { Th16GameActivity.setNativeTouchVector(x, y) }
     }
-) {
-    override fun specialActionLabel(): String = "Season"
-
-    override fun hasAnalogTouchSupport(): Boolean = true
-
-    override fun isInGameplay(): Boolean =
-        try {
-            Th16GameActivity.isInGameplay()
-        } catch (_: UnsatisfiedLinkError) {
-            false
-        }
 
     override fun isInPauseMenu(): Boolean =
-        try {
-            Th16GameActivity.isInPauseMenu()
-        } catch (_: UnsatisfiedLinkError) {
-            false
-        }
+        runCatching { Th16GameActivity.isInPauseMenu() }.getOrDefault(false)
 
-    override fun onAnalogVectorChanged(x: Float, y: Float) {
-        try {
-            Th16GameActivity.setNativeTouchVector(x, y)
-        } catch (_: UnsatisfiedLinkError) {
-        }
-    }
+    override fun suppressStickDirectionKeys(): Boolean =
+        runCatching { Th16GameActivity.isInGameplay() }.getOrDefault(false)
+
+    override fun specialActionLabel(): String = "Season"
 }

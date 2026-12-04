@@ -56,7 +56,8 @@ internal class FolderGameImporter(private val resolver: ContentResolver) {
         require(
             gameId == "th06" || gameId == "th07" || gameId == "th08" ||
                 gameId == "th09" || gameId == "th10" || gameId == "th11" ||
-                gameId == "th12" || gameId == "th13"
+                gameId == "th12" || gameId == "th13" || gameId == "th14" ||
+                gameId == "th16"
         ) {
             "Unsupported title $gameId"
         }
@@ -108,12 +109,16 @@ internal class FolderGameImporter(private val resolver: ContentResolver) {
                     already != null &&
                     Th13ImportRules.isContentName(step.targetName) &&
                     !Th13InstallValidation.isValidContentFile(already)
+                val needsTh14Repair = gameId == "th14" &&
+                    already != null &&
+                    Th14ImportRules.isContentName(step.targetName) &&
+                    !Th14InstallValidation.isValidContentFile(already)
                 val needsTh16Repair = gameId == "th16" &&
                     already != null &&
                     Th16ImportRules.isContentName(step.targetName) &&
                     !Th16InstallValidation.isValidContentFile(already)
                 if (already != null && !needsTh10Repair && !needsTh11Repair && !needsTh12Repair &&
-                    !needsTh13Repair && !needsTh16Repair &&
+                    !needsTh13Repair && !needsTh14Repair && !needsTh16Repair &&
                     already.length() > 0L && already.length() == offeredSize
                 ) {
                     // Same name and same size: the installed copy is already this
@@ -353,6 +358,39 @@ internal class FolderGameImporter(private val resolver: ContentResolver) {
             staged.removeAll(badBgm)
         }
 
+        if (gameId == "th14") {
+            val badBgm = mutableListOf<Pair<File, File>>()
+            for (pair in staged) {
+                val (temp, destination) = pair
+                when {
+                    Th14ImportRules.isContentName(destination.name) -> {
+                        if (!Th14InstallValidation.isValidContentFile(temp)) {
+                            discard(staged)
+                            return Outcome.Rejected(
+                                "${destination.name} is not a valid Touhou 14 (v1.00b) archive. " +
+                                    "Pick the folder containing your Touhou 14 game files."
+                            )
+                        }
+                    }
+                    Th14ImportRules.isBgmName(destination.name) -> {
+                        if (!Th14InstallValidation.isValidBgmFile(temp)) {
+                            runCatching { temp.delete() }
+                            badBgm += pair
+                        }
+                    }
+                    Th14ImportRules.isFontName(destination.name) -> {
+                        if (!Th14InstallValidation.isValidFontFile(temp)) {
+                            discard(staged)
+                            return Outcome.Rejected(
+                                "${destination.name} is not a valid TrueType/OpenType font file."
+                            )
+                        }
+                    }
+                }
+            }
+            staged.removeAll(badBgm)
+        }
+
         if (gameId == "th16") {
             val badBgm = mutableListOf<Pair<File, File>>()
             for (pair in staged) {
@@ -414,6 +452,7 @@ internal class FolderGameImporter(private val resolver: ContentResolver) {
                 "th11" -> installed.any { Th11ImportRules.isBgmName(it) }
                 "th12" -> installed.any { Th12ImportRules.isBgmName(it) }
                 "th13" -> installed.any { Th13ImportRules.isBgmName(it) }
+                "th14" -> installed.any { Th14ImportRules.isBgmName(it) }
                 "th16" -> installed.any { Th16ImportRules.isBgmName(it) }
                 else -> false
             },
