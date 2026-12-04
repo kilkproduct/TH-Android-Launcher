@@ -324,61 +324,57 @@ bool is_valid_content_archive(
     if (bytes == nullptr || length < 32u) {
         return false;
     }
-    try {
-        ParsedHeader hdr;
-        if (!parse_header(bytes, static_cast<std::uint64_t>(length), hdr)) {
-            return false;
-        }
-        std::vector<Entry> entries;
-        if (!parse_directory(bytes + hdr.directory_offset, hdr, entries)) {
-            return false;
-        }
-
-        bool has_bgm_fmt = false;
-        bool has_any_anm = false;
-        bool has_matching_ver = false;
-        bool has_stage_or_title = false;
-        bool has_th13_astral = false;
-
-        for (const auto& entry : entries) {
-            const std::string lower = to_lower_basename(entry.name);
-            if (lower == "thbgm.fmt") {
-                has_bgm_fmt = true;
-            }
-            if (ends_with(lower, ".anm")) {
-                has_any_anm = true;
-            }
-            if (lower == "title.anm" || lower == "st01.ecl" || lower == "pl00.anm" ||
-                lower == "title00.anm" || lower == "front.anm" || lower == "ascii.anm") {
-                has_stage_or_title = true;
-            }
-            if (lower == "astral.anm") {
-                has_th13_astral = true;
-            }
-            const int ver_game = parse_ver_marker_game(lower);
-            if (ver_game > 0) {
-                if (ver_game == game_number) {
-                    has_matching_ver = true;
-                } else {
-                    // Reject archives explicitly stamped for another Touhou title.
-                    return false;
-                }
-            }
-        }
-
-        if (!has_bgm_fmt || !has_any_anm) {
-            return false;
-        }
-        if (has_matching_ver) {
-            return true;
-        }
-        if (game_number == 13 && has_th13_astral) {
-            return true;
-        }
-        return has_stage_or_title;
-    } catch (...) {
+    ParsedHeader hdr;
+    if (!parse_header(bytes, static_cast<std::uint64_t>(length), hdr)) {
         return false;
     }
+    std::vector<Entry> entries;
+    if (!parse_directory(bytes + hdr.directory_offset, hdr, entries)) {
+        return false;
+    }
+
+    bool has_bgm_fmt = false;
+    bool has_any_anm = false;
+    bool has_matching_ver = false;
+    bool has_stage_or_title = false;
+    bool has_th13_astral = false;
+
+    for (const auto& entry : entries) {
+        const std::string lower = to_lower_basename(entry.name);
+        if (lower == "thbgm.fmt") {
+            has_bgm_fmt = true;
+        }
+        if (ends_with(lower, ".anm")) {
+            has_any_anm = true;
+        }
+        if (lower == "title.anm" || lower == "st01.ecl" || lower == "pl00.anm" ||
+            lower == "title00.anm" || lower == "front.anm" || lower == "ascii.anm") {
+            has_stage_or_title = true;
+        }
+        if (lower == "astral.anm") {
+            has_th13_astral = true;
+        }
+        const int ver_game = parse_ver_marker_game(lower);
+        if (ver_game > 0) {
+            if (ver_game == game_number) {
+                has_matching_ver = true;
+            } else {
+                // Reject archives explicitly stamped for another Touhou title.
+                return false;
+            }
+        }
+    }
+
+    if (!has_bgm_fmt || !has_any_anm) {
+        return false;
+    }
+    if (has_matching_ver) {
+        return true;
+    }
+    if (game_number == 13 && has_th13_astral) {
+        return true;
+    }
+    return has_stage_or_title;
 }
 
 bool is_valid_bgm_header(
