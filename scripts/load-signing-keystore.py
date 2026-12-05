@@ -26,8 +26,19 @@ KEYSTORE_MAGIC_PREFIXES = (
 )
 
 
+class KeystoreError(Exception):
+    def __init__(self, title: str, message: str) -> None:
+        super().__init__(message)
+        self.title = title
+        self.message = message
+
+
 def emit_error(title: str, message: str) -> None:
     print(f"::error title={title}::{message}", file=sys.stderr)
+
+
+def emit_warning(title: str, message: str) -> None:
+    print(f"::warning title={title}::{message}", file=sys.stderr)
 
 
 def emit_mask(secret: str) -> None:
@@ -52,47 +63,42 @@ def decode_keystore_b64(raw: str, secret_name: str) -> bytes:
     cleaned = re.sub(r"[\s\u00a0\u200b\ufeff]+", "", cleaned)
     cleaned = cleaned.replace("-", "+").replace("_", "/")
     if not cleaned:
-        emit_error("Signing keystore empty", f"{secret_name} is empty after trimming whitespace.")
-        sys.exit(1)
+        raise KeystoreError("Signing keystore empty", f"{secret_name} is empty after trimming whitespace.")
 
     invalid_chars = re.findall(r"[^A-Za-z0-9+/=]", cleaned)
     if invalid_chars:
-        emit_error(
+        raise KeystoreError(
             "Invalid signing keystore base64",
             f"{secret_name} contains {len(invalid_chars)} non-base64 character(s) "
             f"(cleaned length {len(cleaned)}). Re-encode the .jks file with "
             f"'base64 -w 0 <keystore.jks>' and paste the entire text.",
         )
-        sys.exit(1)
 
     # Fix missing '=' padding if the user missed trailing '=' characters.
     rem = len(cleaned) % 4
     if rem == 1:
-        emit_error(
+        raise KeystoreError(
             "Truncated signing keystore base64",
             f"{secret_name} has invalid base64 length ({len(cleaned)}, mod 4 == 1). "
             f"The copied text appears truncated; copy the entire base64 string again.",
         )
-        sys.exit(1)
     if rem in (2, 3):
         cleaned += "=" * (4 - rem)
 
     try:
         data = base64.b64decode(cleaned, validate=True)
     except Exception as exc:
-        emit_error(
+        raise KeystoreError(
             "Invalid signing keystore base64",
             f"{secret_name} could not be decoded as base64 (cleaned length {len(cleaned)}): {exc}",
-        )
-        sys.exit(1)
+        ) from exc
 
     if len(data) < 64 or not data.startswith(KEYSTORE_MAGIC_PREFIXES):
-        emit_error(
+        raise KeystoreError(
             "Invalid signing keystore file",
             f"Decoded {secret_name} ({len(data)} bytes) is not a valid JKS or PKCS12 keystore. "
             f"Make sure you base64-encoded the .jks/.keystore file itself (not a text/certificate file).",
         )
-        sys.exit(1)
 
     return data
 
@@ -138,13 +144,14 @@ def verify_keystore(
         raw_storepass,
         raw_storepass.rstrip("\r\n"),
         raw_storepass.strip(),
+        raw_keypass,
+        raw_keypass.strip(),
     ])
     if not storepass_candidates:
-        emit_error(
+        raise KeystoreError(
             "Missing keystore password",
             f"Keystore password for {label} is empty.",
         )
-        sys.exit(1)
 
     working_storepass: str | None = None
     list_output = ""
@@ -161,20 +168,20 @@ def verify_keystore(
         last_err = (proc.stderr or proc.stdout).strip().splitlines()[-1] if (proc.stderr or proc.stdout).strip() else ""
 
     if working_storepass is None:
-        emit_error(
+        raise KeystoreError(
             "Keystore password rejected",
-            f"Could not open {label} keystore with the configured password. "
-            f"Check ANDROID_KEYSTORE_PASSWORD (ensure no typo). Last keytool detail: {last_err[:160]}",
+            f"Could not open {label} keystore with ANDROID_KEYSTORE_PASSWORD. "
+            f"Make sure ANDROID_KEYSTORE_PASSWORD matches the exact password used when creating the .jks file "
+            f"(if your password had special characters like $ or ! in Termux, recreate the keystore with single quotes around the password). "
+            f"Last keytool detail: {last_err[:160]}",
         )
-        sys.exit(1)
 
     aliases = parse_private_key_aliases(list_output)
     if not aliases:
-        emit_error(
+        raise KeystoreError(
             "No signing key in keystore",
             f"{label} keystore opened successfully but contains no PrivateKeyEntry.",
         )
-        sys.exit(1)
 
     trimmed_alias = raw_alias.strip()
     matched_alias = next((a for a in aliases if a.lower() == trimmed_alias.lower()), None) if trimmed_alias else None
@@ -183,11 +190,10 @@ def verify_keystore(
             matched_alias = aliases[0]
             print("Notice: keystore contains a single PrivateKeyEntry; using it automatically.")
         else:
-            emit_error(
+            raise KeystoreError(
                 "Signing key alias not found",
                 f"ANDROID_KEY_ALIAS did not match any of the {len(aliases)} PrivateKeyEntry aliases in {label} keystore.",
             )
-            sys.exit(1)
 
     keypass_candidates = unique_candidates([
         raw_keypass,
@@ -224,11 +230,10 @@ def verify_keystore(
             break
 
     if working_keypass is None:
-        emit_error(
+        raise KeystoreError(
             "Signing key password rejected",
             f"Opened {label} keystore and found the key entry, but ANDROID_KEY_PASSWORD could not unlock the private key.",
         )
-        sys.exit(1)
 
     return working_storepass, matched_alias, working_keypass
 
@@ -257,50 +262,61 @@ def main() -> int:
     dbg_alias = os.environ.get("ANDROID_DEBUG_KEY_ALIAS", "") or "touhou-debug"
     dbg_keypass = os.environ.get("ANDROID_DEBUG_KEY_PASSWORD", "") or dbg_storepass
 
-    if rel_b64.strip():
-        if not rel_storepass.strip():
-            emit_error(
-                "Missing ANDROID_KEYSTORE_PASSWORD",
-                "ANDROID_KEYSTORE_BASE64 is set, so ANDROID_KEYSTORE_PASSWORD must also be set in repository Secrets.",
-            )
-            return 1
-        data = decode_keystore_b64(rel_b64, "ANDROID_KEYSTORE_BASE64")
-        ks_path = out_dir / "touhou-release.jks"
-        ks_path.write_bytes(data)
-        os.chmod(ks_path, 0o600)
-        storepass, alias, keypass = verify_keystore(ks_path, rel_storepass, rel_alias, rel_keypass, "release")
-        emit_mask(storepass)
-        emit_mask(keypass)
-        write_kv(gh_env, {
-            "VERIFIED_KEYSTORE_PASSWORD": storepass,
-            "VERIFIED_KEY_PASSWORD": keypass,
-        })
-        write_kv(gh_output, {
-            "mode": "release",
-            "keystore_path": str(ks_path),
-            "key_alias": alias,
-        })
-        print(f"Loaded and verified release signing keystore ({len(data)} bytes).")
-        return 0
+    try:
+        if rel_b64.strip():
+            if not rel_storepass.strip() and not rel_keypass.strip():
+                raise KeystoreError(
+                    "Missing ANDROID_KEYSTORE_PASSWORD",
+                    "ANDROID_KEYSTORE_BASE64 is set, so ANDROID_KEYSTORE_PASSWORD must also be set in repository Secrets.",
+                )
+            data = decode_keystore_b64(rel_b64, "ANDROID_KEYSTORE_BASE64")
+            ks_path = out_dir / "touhou-release.jks"
+            ks_path.write_bytes(data)
+            os.chmod(ks_path, 0o600)
+            storepass, alias, keypass = verify_keystore(ks_path, rel_storepass, rel_alias, rel_keypass, "release")
+            emit_mask(storepass)
+            emit_mask(keypass)
+            write_kv(gh_env, {
+                "VERIFIED_KEYSTORE_PASSWORD": storepass,
+                "VERIFIED_KEY_PASSWORD": keypass,
+            })
+            write_kv(gh_output, {
+                "mode": "release",
+                "keystore_path": str(ks_path),
+                "key_alias": alias,
+            })
+            print(f"Loaded and verified release signing keystore ({len(data)} bytes).")
+            return 0
 
-    if dbg_b64.strip():
-        data = decode_keystore_b64(dbg_b64, "ANDROID_DEBUG_KEYSTORE_BASE64")
-        ks_path = out_dir / "touhou-debug.jks"
-        ks_path.write_bytes(data)
-        os.chmod(ks_path, 0o600)
-        storepass, alias, keypass = verify_keystore(ks_path, dbg_storepass, dbg_alias, dbg_keypass, "debug")
-        emit_mask(storepass)
-        emit_mask(keypass)
-        write_kv(gh_env, {
-            "VERIFIED_KEYSTORE_PASSWORD": storepass,
-            "VERIFIED_KEY_PASSWORD": keypass,
-        })
+        if dbg_b64.strip():
+            data = decode_keystore_b64(dbg_b64, "ANDROID_DEBUG_KEYSTORE_BASE64")
+            ks_path = out_dir / "touhou-debug.jks"
+            ks_path.write_bytes(data)
+            os.chmod(ks_path, 0o600)
+            storepass, alias, keypass = verify_keystore(ks_path, dbg_storepass, dbg_alias, dbg_keypass, "debug")
+            emit_mask(storepass)
+            emit_mask(keypass)
+            write_kv(gh_env, {
+                "VERIFIED_KEYSTORE_PASSWORD": storepass,
+                "VERIFIED_KEY_PASSWORD": keypass,
+            })
+            write_kv(gh_output, {
+                "mode": "debug",
+                "keystore_path": str(ks_path),
+                "key_alias": alias,
+            })
+            print(f"Loaded and verified persistent debug signing keystore ({len(data)} bytes).")
+            return 0
+    except KeystoreError as err:
+        if args.required:
+            emit_error(err.title, err.message)
+            return 1
+        emit_warning(err.title, f"{err.message} Falling back to ephemeral debug keystore for CI build.")
         write_kv(gh_output, {
-            "mode": "debug",
-            "keystore_path": str(ks_path),
-            "key_alias": alias,
+            "mode": "ephemeral",
+            "keystore_path": "",
+            "key_alias": "",
         })
-        print(f"Loaded and verified persistent debug signing keystore ({len(data)} bytes).")
         return 0
 
     if args.required:
