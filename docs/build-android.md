@@ -17,11 +17,11 @@ cd android
 gradle --no-daemon testDebugUnitTest lintDebug assembleDebug
 ```
 
-The CI debug output is `android/app/build/outputs/apk/debug/app-debug.apk`. From the repository root, check it with:
+The CI debug output is `android/app/build/outputs/apk/debug/TH Android Launcher.apk`. From the repository root, check it with:
 
 ```sh
 cd ..
-bash scripts/check-apk.sh android/app/build/outputs/apk/debug/app-debug.apk arm64-v8a
+bash scripts/check-apk.sh "android/app/build/outputs/apk/debug/TH Android Launcher.apk" arm64-v8a
 ```
 
 The APK checker requires the configured ABI/native libraries, AArch64 ELF type, 16 KiB PT_LOAD alignment, no game-data-like files, and Android `zipalign` page alignment. It does not test installation, game data, gameplay, audio, device lifecycle, signing, or publication. No game data is included.

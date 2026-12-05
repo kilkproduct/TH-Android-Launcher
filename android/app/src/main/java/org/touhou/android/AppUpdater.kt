@@ -877,7 +877,7 @@ class AppUpdateCoordinator(
     private val textFetcher: TextHttpFetcher = SecureGithubHttp.textFetcher,
     private val streamOpener: StreamOpener = SecureGithubHttp.streamOpener,
     private val executor: ExecutorService = Executors.newSingleThreadExecutor { r ->
-        Thread(r, "touhou-app-updater").apply { isDaemon = true }
+        Thread(r, "th-android-launcher-updater").apply { isDaemon = true }
     },
 ) {
     private val cancelled = AtomicBoolean(false)
@@ -965,7 +965,7 @@ class AppUpdateCoordinator(
 
         try {
             executor.execute {
-                val targetApk = File(updatesDir(), "touhou-update-${release.version}.apk")
+                val targetApk = File(updatesDir(), "th-android-launcher-${release.version}.apk")
                 try {
                     // Clean any stale previous update APKs to keep cache lean.
                     updatesDir().listFiles()?.forEach { existing ->

@@ -40,4 +40,4 @@ SAF grants are used only for the user-selected import. Files are copied to priva
 3. **Playable Alpha:** actual TH06 engine loads imported owned data, can start and play with touch/input, lifecycle and audio verified.
 4. **Playable:** meaningful full-game route including ending, save/replay behavior and repeatable relaunch verified.
 
-The infrastructure-only package passed gate 1 in GitHub Actions run [46167459202](https://github.com/kilkproduct/TouhouAndroidNative/actions/runs/46167459202), including its APK/ABI/16 KiB checks. This does **not** establish that the TH06 engine builds, that the APK launches on a device, or that the game is playable. No device result is asserted here.
+The infrastructure-only package passed gate 1 in GitHub Actions run [46167459202](https://github.com/kilkproduct/TH-Android-Launcher/actions/runs/46167459202), including its APK/ABI/16 KiB checks. This does **not** establish that the TH06 engine builds, that the APK launches on a device, or that the game is playable. No device result is asserted here.

@@ -270,7 +270,7 @@ def main() -> int:
                     "ANDROID_KEYSTORE_BASE64 is set, so ANDROID_KEYSTORE_PASSWORD must also be set in repository Secrets.",
                 )
             data = decode_keystore_b64(rel_b64, "ANDROID_KEYSTORE_BASE64")
-            ks_path = out_dir / "touhou-release.jks"
+            ks_path = out_dir / "th-android-launcher-release.jks"
             ks_path.write_bytes(data)
             os.chmod(ks_path, 0o600)
             storepass, alias, keypass = verify_keystore(ks_path, rel_storepass, rel_alias, rel_keypass, "release")
@@ -290,7 +290,7 @@ def main() -> int:
 
         if dbg_b64.strip():
             data = decode_keystore_b64(dbg_b64, "ANDROID_DEBUG_KEYSTORE_BASE64")
-            ks_path = out_dir / "touhou-debug.jks"
+            ks_path = out_dir / "th-android-launcher-debug.jks"
             ks_path.write_bytes(data)
             os.chmod(ks_path, 0o600)
             storepass, alias, keypass = verify_keystore(ks_path, dbg_storepass, dbg_alias, dbg_keypass, "debug")

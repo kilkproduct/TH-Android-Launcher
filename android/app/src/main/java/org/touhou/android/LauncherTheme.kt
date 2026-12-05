@@ -22,7 +22,7 @@ import androidx.compose.ui.unit.sp
  * Semantic status & surface tokens layered alongside Material 3's colorScheme.
  *
  * Tuned around two archival palettes:
- * - Sumi Obsidian (dark): warm ink-tinted neutrals so the five title posters carry color.
+ * - Sumi Obsidian (dark): warm ink-tinted neutrals so the fifteen title posters carry color.
  * - Washi Paper (light): uncoated warm paper surfaces with deep sumi ink typography.
  *
  * Every container/content pair meets WCAG AA/AAA contrast in both themes.

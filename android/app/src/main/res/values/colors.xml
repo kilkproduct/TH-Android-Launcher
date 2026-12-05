@@ -1,4 +1,4 @@
 <resources>
-    <color name="collection_accent">#B51F2C</color>
-    <color name="collection_window">#F5F1E9</color>
+    <color name="launcher_accent">#B51F2C</color>
+    <color name="launcher_window">#F5F1E9</color>
 </resources>

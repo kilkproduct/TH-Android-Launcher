@@ -734,17 +734,22 @@ private fun StageTopBar(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(
+            modifier = Modifier.weight(1f),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Text(
-                text = "Touhou",
+                text = CreditsCatalog.PROJECT_NAME,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.titleMedium.copy(
                     fontWeight = FontWeight.Bold,
                     shadow = TopBarShadow,
                 ),
                 color = DeckInkPrimary,
-                modifier = Modifier.semantics { heading() },
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .semantics { heading() },
             )
             Text(
                 text = "$readyCount/$totalCount",
