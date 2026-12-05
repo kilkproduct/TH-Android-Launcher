@@ -5,7 +5,6 @@ import android.os.Handler
 import android.os.Looper
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -22,7 +21,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -98,12 +96,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -210,23 +211,19 @@ internal object LauncherUiLogic {
     }
 }
 
-private val TopScrimBrush = Brush.verticalGradient(
-    colors = listOf(Color(0xC809080C), Color.Transparent),
-)
-private val WideHorizontalScrimBrush = Brush.horizontalGradient(
-    0.0f to Color(0x1809080C),
-    0.42f to Color(0x7009080C),
-    0.72f to Color(0xDC09080C),
-    1.0f to Color(0xF509080C),
-)
-private val WideBottomScrimBrush = Brush.verticalGradient(
-    colors = listOf(Color.Transparent, Color(0xF009080C)),
-)
-private val PortraitBottomScrimBrush = Brush.verticalGradient(
-    0.0f to Color.Transparent,
-    0.35f to Color(0x9909080C),
-    0.68f to Color(0xE609080C),
-    1.0f to Color(0xFA09080C),
+private val StageBgColor = Color(0xFF0D0D10)
+private val DeckInkPrimary = Color(0xFFF5F3EE)
+private val DeckInkSecondary = Color(0xFFBBB6AE)
+private val DeckInkMuted = Color(0xFF8E8A84)
+private val DeckReadyGreen = Color(0xFF7AD9A3)
+private val DeckActionBg = Color(0xFFF5F3EE)
+private val DeckActionInk = Color(0xFF111114)
+private val DeckSecondaryBg = Color(0xFF1C1C22)
+private val DeckSecondaryBorder = Color(0xFF383844)
+private val TopBarShadow = Shadow(
+    color = Color(0xCC000000),
+    offset = Offset(0f, 1.5f),
+    blurRadius = 6f,
 )
 
 private enum class LauncherRoute { Stage, Settings }
@@ -511,10 +508,12 @@ internal fun TouhouApp(
 }
 
 /**
- * Full-viewport console Cover-Art Stage.
+ * Full-screen cover-art launcher stage.
  *
- * Replaces vertical card lists with a live horizontal artwork stage, a floating
- * top bar, an editorial dossier + instant action row, and a 6-title cover dock.
+ * Each official TH06-TH20 CD cover is decoded off the UI thread as RGB_565 and
+ * stretched edge-to-edge across the viewport (ContentScale.FillBounds). Chrome
+ * stays quiet and grounded on a single lightweight overlay scrim so the cover
+ * artwork carries all the color and swipes stay smooth at 60/120 Hz.
  */
 @Composable
 private fun CoverArtStageScreen(
@@ -534,6 +533,7 @@ private fun CoverArtStageScreen(
     onOpenSettings: () -> Unit,
     onSelectPage: (Int) -> Unit,
 ) {
+    val context = LocalContext.current
     val currentPage by remember(pagerState, titles.size) {
         derivedStateOf { pagerState.currentPage.coerceIn(0, titles.lastIndex) }
     }
@@ -549,73 +549,123 @@ private fun CoverArtStageScreen(
     val anyBusy = importingGame != null || translatingGame != null
 
     val dockListState = rememberLazyListState()
-    LaunchedEffect(currentPage) {
-        dockListState.animateScrollToItem(currentPage)
+
+    // Prewarm small RGB_565 thumbnails once off the UI thread so the selector strip never stutters.
+    LaunchedEffect(titles) {
+        PosterBitmapCache.prewarm(
+            context = context,
+            resIds = titles.map { it.posterRes },
+            thumbnail = true,
+        )
+    }
+
+    // Prewarm the active and adjacent full-screen covers so swiping stays frame-paced.
+    LaunchedEffect(currentPage, titles) {
+        val neighbors = buildList {
+            add(titles[currentPage].posterRes)
+            if (currentPage + 1 < titles.size) add(titles[currentPage + 1].posterRes)
+            if (currentPage - 1 >= 0) add(titles[currentPage - 1].posterRes)
+        }
+        PosterBitmapCache.prewarm(
+            context = context,
+            resIds = neighbors,
+            thumbnail = false,
+        )
+    }
+
+    // Keep the active title visible in the bottom strip once a pager fling settles.
+    LaunchedEffect(currentPage, pagerState.isScrollInProgress) {
+        if (!pagerState.isScrollInProgress) {
+            val visible = dockListState.layoutInfo.visibleItemsInfo
+            val fullyVisible = visible.any { info ->
+                info.index == currentPage &&
+                    info.offset >= 0 &&
+                    info.offset + info.size <= dockListState.layoutInfo.viewportEndOffset
+            }
+            if (!fullyVisible) {
+                dockListState.animateScrollToItem((currentPage - 1).coerceAtLeast(0))
+            }
+        }
     }
 
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF0A090D)),
+            .background(StageBgColor),
     ) {
         val isWide = maxWidth >= 600.dp
 
-        // Full-bleed swipeable poster backdrop across all titles.
+        // Full-bleed swipeable covers stretched edge-to-edge across the screen.
         HorizontalPager(
             state = pagerState,
+            key = { index -> titles[index].id },
             modifier = Modifier.fillMaxSize(),
             beyondViewportPageCount = 1,
         ) { page ->
             val title = titles[page]
-            Box(modifier = Modifier.fillMaxSize()) {
+            val bitmap = rememberPosterBitmap(resId = title.posterRes, thumbnail = false)
+            if (bitmap != null) {
                 Image(
-                    painter = painterResource(id = title.posterRes),
-                    contentDescription = "${title.code} ${title.subtitle} artwork",
-                    contentScale = ContentScale.Crop,
+                    bitmap = bitmap,
+                    contentDescription = "${title.code} ${title.subtitle} cover art",
+                    contentScale = ContentScale.FillBounds,
+                    filterQuality = FilterQuality.Medium,
                     modifier = Modifier.fillMaxSize(),
                 )
-                // Top scrim for chrome legibility.
+            } else {
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .height(140.dp)
-                        .align(Alignment.TopCenter)
-                        .background(TopScrimBrush),
+                        .fillMaxSize()
+                        .background(StageBgColor),
                 )
-                // Editorial bottom / lateral vignette for dossier & dock contrast.
-                if (isWide) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(WideHorizontalScrimBrush),
-                    )
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(150.dp)
-                            .align(Alignment.BottomCenter)
-                            .background(WideBottomScrimBrush),
-                    )
-                } else {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .fillMaxHeight(0.68f)
-                            .align(Alignment.BottomCenter)
-                            .background(PortraitBottomScrimBrush),
-                    )
-                }
             }
         }
 
-        // Foreground chrome, active title dossier, and 6-title Cover-Art Dock.
+        // Single non-scrolling readability scrim drawn once over the viewport (not per page).
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .drawWithCache {
+                    val topFade = Brush.verticalGradient(
+                        0.0f to Color(0x9E0B0B0E),
+                        0.16f to Color.Transparent,
+                        startY = 0f,
+                        endY = size.height,
+                    )
+                    val bottomFade = if (isWide) {
+                        Brush.verticalGradient(
+                            0.0f to Color.Transparent,
+                            0.38f to Color(0x450B0B0E),
+                            0.72f to Color(0xD80B0B0E),
+                            1.0f to Color(0xF50B0B0E),
+                            startY = 0f,
+                            endY = size.height,
+                        )
+                    } else {
+                        Brush.verticalGradient(
+                            0.0f to Color.Transparent,
+                            0.48f to Color(0x280B0B0E),
+                            0.68f to Color(0xC80B0B0E),
+                            0.84f to Color(0xEB0B0B0E),
+                            1.0f to Color(0xF70B0B0E),
+                            startY = 0f,
+                            endY = size.height,
+                        )
+                    }
+                    onDrawBehind {
+                        drawRect(topFade)
+                        drawRect(bottomFade)
+                    }
+                },
+        )
+
+        // Quiet foreground header, grounded action deck, and flat CD cover strip.
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
                 .navigationBarsPadding(),
         ) {
-            // Floating Top Bar
             StageTopBar(
                 readyCount = readyCount,
                 totalCount = titles.size,
@@ -623,17 +673,16 @@ private fun CoverArtStageScreen(
                 onOpenSettings = onOpenSettings,
             )
 
-            // Active Title Dossier & Action Row
             Box(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .padding(horizontal = if (isWide) 32.dp else 20.dp),
+                    .padding(horizontal = if (isWide) 28.dp else 20.dp),
             ) {
                 val showNotice = announcement.isNotBlank() &&
                     (messageGame == null || messageGame == activeTitle.id)
 
-                StageDossier(
+                StageActionDeck(
                     title = activeTitle,
                     installed = activeInstalled,
                     fontInstalled = activeFont,
@@ -648,14 +697,13 @@ private fun CoverArtStageScreen(
                     onOpenSetup = { onOpenSetup(activeTitle.id) },
                     onOpenSettings = onOpenSettings,
                     modifier = Modifier
-                        .align(if (isWide) Alignment.CenterEnd else Alignment.BottomStart)
+                        .align(if (isWide) Alignment.BottomEnd else Alignment.BottomStart)
                         .widthIn(max = if (isWide) 420.dp else 520.dp)
-                        .padding(bottom = if (isWide) 12.dp else 18.dp),
+                        .padding(bottom = 14.dp),
                 )
             }
 
-            // Bottom Cover-Art Dock
-            CoverArtDock(
+            CoverSelectorStrip(
                 titles = titles,
                 activeIndex = currentPage,
                 installedMap = installedMap,
@@ -676,81 +724,64 @@ private fun StageTopBar(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 12.dp),
+            .padding(start = 20.dp, end = 8.dp, top = 6.dp, bottom = 4.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Surface(
-            shape = RoundedCornerShape(999.dp),
-            color = Color(0x99111016),
-            border = BorderStroke(1.dp, Color(0x28FFFFFF)),
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Text(
-                    text = "Touhou",
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontFamily = FontFamily.Serif,
-                        fontWeight = FontWeight.SemiBold,
-                    ),
-                    color = Color(0xFFF6F2EB),
-                    modifier = Modifier.semantics { heading() },
-                )
-                Box(
-                    modifier = Modifier
-                        .size(width = 1.dp, height = 14.dp)
-                        .background(Color(0x38FFFFFF)),
-                )
-                Text(
-                    text = "$readyCount / $totalCount ready",
-                    style = MaterialTheme.typography.labelMedium.copy(
-                        fontFeatureSettings = "tnum",
-                    ),
-                    color = Color(0xFFCFC8BF),
-                )
-            }
+            Text(
+                text = "Touhou",
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontWeight = FontWeight.Bold,
+                    shadow = TopBarShadow,
+                ),
+                color = DeckInkPrimary,
+                modifier = Modifier.semantics { heading() },
+            )
+            Text(
+                text = "$readyCount/$totalCount",
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontFeatureSettings = "tnum",
+                    shadow = TopBarShadow,
+                ),
+                color = DeckInkSecondary,
+            )
         }
 
-        Surface(
-            shape = CircleShape,
-            color = Color(0x99111016),
-            border = BorderStroke(1.dp, Color(0x28FFFFFF)),
+        IconButton(
+            onClick = onOpenSettings,
+            modifier = Modifier
+                .size(48.dp)
+                .semantics {
+                    contentDescription = if (hasErrorReport) {
+                        "Settings, error log available"
+                    } else {
+                        "Settings"
+                    }
+                },
         ) {
-            IconButton(
-                onClick = onOpenSettings,
-                modifier = Modifier
-                    .size(48.dp)
-                    .semantics {
-                        contentDescription = if (hasErrorReport) {
-                            "Settings, error log available"
-                        } else {
-                            "Settings"
-                        }
-                    },
+            BadgedBox(
+                badge = {
+                    if (hasErrorReport) {
+                        Badge(containerColor = Color(0xFFE0525E))
+                    }
+                },
             ) {
-                BadgedBox(
-                    badge = {
-                        if (hasErrorReport) {
-                            Badge(containerColor = Color(0xFFFF6B76))
-                        }
-                    },
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Settings,
-                        contentDescription = null,
-                        tint = Color(0xFFF6F2EB),
-                    )
-                }
+                Icon(
+                    imageVector = Icons.Rounded.Settings,
+                    contentDescription = null,
+                    tint = DeckInkPrimary,
+                )
             }
         }
     }
 }
 
 @Composable
-private fun StageDossier(
+private fun StageActionDeck(
     title: TitleMeta,
     installed: Boolean,
     fontInstalled: Boolean,
@@ -768,65 +799,37 @@ private fun StageDossier(
 ) {
     Column(
         modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        // Eyebrow: Chapter code + Year + Crisp Status Pill
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(
-                text = "${title.code} · ${title.year}",
-                style = MaterialTheme.typography.labelLarge.copy(
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.0.sp,
+                text = "${title.code}  ${title.year}",
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontWeight = FontWeight.SemiBold,
                     fontFeatureSettings = "tnum",
                 ),
-                color = title.accentDark,
+                color = DeckInkSecondary,
             )
-            Surface(
-                shape = RoundedCornerShape(999.dp),
-                color = if (installed) Color(0xCC123524) else Color(0xB82D2418),
-                border = BorderStroke(
-                    1.dp,
-                    if (installed) Color(0x6649C585) else Color(0x55EAB86E),
+            Text(
+                text = if (installed) "Ready" else "Not imported",
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontWeight = FontWeight.SemiBold,
                 ),
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(6.dp)
-                            .clip(CircleShape)
-                            .background(if (installed) Color(0xFF7BE8AD) else Color(0xFFF5C97B)),
-                    )
-                    Text(
-                        text = if (installed) "Ready" else "Not imported",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = if (installed) Color(0xFFD9FDE9) else Color(0xFFFFE7BE),
-                    )
-                }
-            }
+                color = if (installed) DeckReadyGreen else DeckInkMuted,
+            )
         }
 
-        // Editorial Serif Title
         Text(
             text = title.subtitle,
-            style = MaterialTheme.typography.displaySmall.copy(
-                fontFamily = FontFamily.Serif,
-                fontWeight = FontWeight.SemiBold,
-                lineHeight = 36.sp,
-                letterSpacing = (-0.3).sp,
-            ),
-            color = Color(0xFFFAF7F2),
+            style = MaterialTheme.typography.displaySmall,
+            color = DeckInkPrimary,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
 
-        // Single concise metadata line
         Text(
             text = LauncherUiLogic.stageSummary(
                 title = title,
@@ -834,38 +837,38 @@ private fun StageDossier(
                 fontInstalled = fontInstalled,
                 patched = patched,
             ),
-            style = MaterialTheme.typography.bodyMedium,
-            color = Color(0xFFD4CEC5),
-            maxLines = 2,
+            style = MaterialTheme.typography.bodySmall,
+            color = DeckInkSecondary,
+            maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
 
-        // Inline live progress or truthful status banner
         if (busyImporting || busyTranslating) {
             Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = Color(0xCC16141C),
-                border = BorderStroke(1.dp, Color(0x33FFFFFF)),
+                shape = RoundedCornerShape(6.dp),
+                color = Color(0xE618181E),
+                border = BorderStroke(1.dp, DeckSecondaryBorder),
+                modifier = Modifier.padding(top = 4.dp),
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                        .padding(horizontal = 12.dp, vertical = 10.dp)
                         .semantics { liveRegion = LiveRegionMode.Polite },
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     CircularProgressIndicator(
-                        modifier = Modifier.size(18.dp),
+                        modifier = Modifier.size(16.dp),
                         strokeWidth = 2.dp,
-                        color = title.accentDark,
+                        color = DeckInkPrimary,
                     )
                     Text(
                         text = notice.ifBlank {
                             if (busyImporting) "Importing ${title.code} game files..." else "Installing English patch..."
                         },
                         style = MaterialTheme.typography.bodySmall,
-                        color = Color(0xFFF3EFE8),
+                        color = DeckInkPrimary,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -874,31 +877,32 @@ private fun StageDossier(
         } else if (notice.isNotBlank()) {
             val isError = LauncherUiLogic.looksLikeErrorNotice(notice)
             Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = if (isError) Color(0xDB3B141A) else Color(0xCC16151C),
+                shape = RoundedCornerShape(6.dp),
+                color = if (isError) Color(0xEB35151A) else Color(0xE618181E),
                 border = BorderStroke(
                     1.dp,
-                    if (isError) Color(0x88FF7B86) else Color(0x2EFFFFFF),
+                    if (isError) Color(0x99E5737C) else DeckSecondaryBorder,
                 ),
+                modifier = Modifier.padding(top = 4.dp),
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
                         .semantics { liveRegion = LiveRegionMode.Polite },
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Icon(
                         imageVector = if (isError) Icons.Rounded.ErrorOutline else Icons.Rounded.Info,
                         contentDescription = null,
-                        tint = if (isError) Color(0xFFFFB2B8) else Color(0xFFD5CFC6),
-                        modifier = Modifier.size(18.dp),
+                        tint = if (isError) Color(0xFFFFB2B8) else DeckInkSecondary,
+                        modifier = Modifier.size(16.dp),
                     )
                     Text(
                         text = notice,
                         style = MaterialTheme.typography.bodySmall,
-                        color = Color(0xFFF7F3EC),
+                        color = DeckInkPrimary,
                         modifier = Modifier.weight(1f),
                         maxLines = 3,
                         overflow = TextOverflow.Ellipsis,
@@ -919,91 +923,65 @@ private fun StageDossier(
             }
         }
 
-        Spacer(modifier = Modifier.height(4.dp))
+        Spacer(modifier = Modifier.height(6.dp))
 
-        // Primary Action Row (Play/Import + Setup)
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (installed) {
-                Button(
-                    onClick = onPlay,
-                    enabled = !anyBusy,
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = title.ctaContainerDark,
-                        contentColor = title.ctaContentDark,
-                    ),
-                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 52.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.PlayArrow,
-                        contentDescription = null,
-                        modifier = Modifier.size(22.dp),
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "Play ${title.code}",
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                        maxLines = 1,
-                    )
-                }
-            } else {
-                Button(
-                    onClick = onImport,
-                    enabled = !anyBusy,
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = title.ctaContainerDark,
-                        contentColor = title.ctaContentDark,
-                    ),
-                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 52.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.FolderOpen,
-                        contentDescription = null,
-                        modifier = Modifier.size(20.dp),
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "Import game files",
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+            Button(
+                onClick = if (installed) onPlay else onImport,
+                enabled = !anyBusy,
+                shape = RoundedCornerShape(6.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = DeckActionBg,
+                    contentColor = DeckActionInk,
+                    disabledContainerColor = Color(0xFF34343D),
+                    disabledContentColor = Color(0xFF8C8C96),
+                ),
+                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 48.dp),
+            ) {
+                Icon(
+                    imageVector = if (installed) Icons.Rounded.PlayArrow else Icons.Rounded.FolderOpen,
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp),
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = if (installed) "Play ${title.code}" else "Import files",
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
 
             Surface(
                 onClick = onOpenSetup,
-                shape = RoundedCornerShape(14.dp),
-                color = Color(0xB818171F),
-                border = BorderStroke(1.dp, Color(0x38FFFFFF)),
-                modifier = Modifier.heightIn(min = 52.dp),
+                shape = RoundedCornerShape(6.dp),
+                color = DeckSecondaryBg,
+                border = BorderStroke(1.dp, DeckSecondaryBorder),
+                modifier = Modifier.heightIn(min = 48.dp),
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Tune,
                         contentDescription = null,
-                        tint = Color(0xFFF6F2EB),
-                        modifier = Modifier.size(20.dp),
+                        tint = DeckInkPrimary,
+                        modifier = Modifier.size(18.dp),
                     )
                     Text(
-                        text = "Setup",
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                        color = Color(0xFFF6F2EB),
+                        text = "Manage",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = DeckInkPrimary,
+                        maxLines = 1,
                     )
                 }
             }
@@ -1012,10 +990,10 @@ private fun StageDossier(
 }
 
 /**
- * Horizontal 6-title Cover-Art Dock pinned cleanly across the bottom of the Stage.
+ * Flat, zero-animation bottom selector strip showing square CD covers for TH06-TH20.
  */
 @Composable
-private fun CoverArtDock(
+private fun CoverSelectorStrip(
     titles: List<TitleMeta>,
     activeIndex: Int,
     installedMap: Map<String, Boolean>,
@@ -1025,39 +1003,30 @@ private fun CoverArtDock(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(bottom = 12.dp),
+            .padding(bottom = 10.dp),
     ) {
         HorizontalDivider(
-            color = Color(0x1EFFFFFF),
+            color = Color(0x20FFFFFF),
             thickness = 1.dp,
-            modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+            modifier = Modifier.padding(bottom = 10.dp),
         )
         LazyRow(
             state = listState,
             contentPadding = PaddingValues(horizontal = 20.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.Bottom,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.Top,
             modifier = Modifier.fillMaxWidth(),
         ) {
             itemsIndexed(titles, key = { _, item -> item.id }) { index, title ->
                 val isSelected = index == activeIndex
                 val isInstalled = installedMap[title.id] == true
-                val tileScale by animateFloatAsState(
-                    targetValue = if (isSelected) 1.0f else 0.86f,
-                    animationSpec = tween(160),
-                    label = "dock_scale_${title.id}",
-                )
-                val tileAlpha by animateFloatAsState(
-                    targetValue = if (isSelected) 1f else 0.62f,
-                    animationSpec = tween(160),
-                    label = "dock_alpha_${title.id}",
-                )
+                val thumbBitmap = rememberPosterBitmap(resId = title.posterRes, thumbnail = true)
 
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                     modifier = Modifier
-                        .clip(RoundedCornerShape(12.dp))
+                        .clip(RoundedCornerShape(6.dp))
                         .clickable { onSelect(index) }
                         .padding(horizontal = 2.dp, vertical = 2.dp)
                         .semantics {
@@ -1068,37 +1037,29 @@ private fun CoverArtDock(
                 ) {
                     Box(
                         modifier = Modifier
-                            .width(64.dp)
-                            .aspectRatio(3f / 4f)
-                            .graphicsLayer {
-                                scaleX = tileScale
-                                scaleY = tileScale
-                                alpha = tileAlpha
-                            }
-                            .clip(RoundedCornerShape(10.dp))
+                            .size(50.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(Color(0xFF1A1A20))
                             .border(
                                 width = if (isSelected) 2.dp else 1.dp,
-                                color = if (isSelected) title.accentDark else Color(0x33FFFFFF),
-                                shape = RoundedCornerShape(10.dp),
+                                color = if (isSelected) DeckInkPrimary else Color(0x33FFFFFF),
+                                shape = RoundedCornerShape(4.dp),
                             ),
                     ) {
-                        Image(
-                            painter = painterResource(id = title.posterRes),
-                            contentDescription = null,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                        if (isInstalled) {
+                        if (thumbBitmap != null) {
+                            Image(
+                                bitmap = thumbBitmap,
+                                contentDescription = null,
+                                contentScale = ContentScale.FillBounds,
+                                filterQuality = FilterQuality.Low,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
+                        if (!isSelected) {
                             Box(
                                 modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .padding(5.dp)
-                                    .size(8.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(0xFF0A090D))
-                                    .padding(1.5.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(0xFF6FE8A8)),
+                                    .fillMaxSize()
+                                    .background(Color(0x52000000)),
                             )
                         }
                     }
@@ -1108,7 +1069,16 @@ private fun CoverArtDock(
                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                             fontFeatureSettings = "tnum",
                         ),
-                        color = if (isSelected) title.accentDark else Color(0xFFB5AEA4),
+                        color = if (isSelected) DeckInkPrimary else DeckInkMuted,
+                        maxLines = 1,
+                    )
+                    Box(
+                        modifier = Modifier
+                            .width(18.dp)
+                            .height(2.dp)
+                            .background(
+                                if (isInstalled) DeckReadyGreen else Color.Transparent,
+                            ),
                     )
                 }
             }
@@ -1138,6 +1108,7 @@ private fun TitleSetupSheetContent(
 ) {
     val palette = LocalTouhouPalette.current
     val supportsPatch = PatchInstallPlan.supportedFor(title.id)
+    val thumbBitmap = rememberPosterBitmap(resId = title.posterRes, thumbnail = true)
 
     Column(
         modifier = Modifier
@@ -1153,31 +1124,35 @@ private fun TitleSetupSheetContent(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Image(
-                painter = painterResource(id = title.posterRes),
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
+            Box(
                 modifier = Modifier
-                    .width(52.dp)
-                    .aspectRatio(3f / 4f)
-                    .clip(RoundedCornerShape(10.dp))
-                    .border(1.dp, palette.hairline, RoundedCornerShape(10.dp)),
-            )
+                    .size(52.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                    .border(1.dp, palette.hairline, RoundedCornerShape(6.dp)),
+            ) {
+                if (thumbBitmap != null) {
+                    Image(
+                        bitmap = thumbBitmap,
+                        contentDescription = null,
+                        contentScale = ContentScale.FillBounds,
+                        filterQuality = FilterQuality.Medium,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "${title.code} · ${title.year}",
+                    text = "${title.code}  ${title.year}",
                     style = MaterialTheme.typography.labelMedium.copy(
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.SemiBold,
                         fontFeatureSettings = "tnum",
                     ),
-                    color = title.accent(palette.isDark),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text(
                     text = title.subtitle,
-                    style = MaterialTheme.typography.titleLarge.copy(
-                        fontFamily = FontFamily.Serif,
-                        fontWeight = FontWeight.SemiBold,
-                    ),
+                    style = MaterialTheme.typography.titleLarge,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
             }
@@ -1379,10 +1354,7 @@ private fun SettingsScreen(
                 title = {
                     Text(
                         text = "Settings",
-                        style = MaterialTheme.typography.titleLarge.copy(
-                            fontFamily = FontFamily.Serif,
-                            fontWeight = FontWeight.SemiBold,
-                        ),
+                        style = MaterialTheme.typography.titleLarge,
                     )
                 },
                 navigationIcon = {
@@ -1540,7 +1512,7 @@ private fun SettingsScreen(
                 }
             }
 
-            // 4. Library Overview (All Titles TH06–TH12)
+            // 4. Library Overview (All Titles TH06-TH20)
             SettingsSection(title = "Library (${LauncherUiLogic.installedCount(titles, installedMap)} of ${titles.size} ready)") {
                 Surface(
                     shape = RoundedCornerShape(14.dp),
@@ -1821,10 +1793,7 @@ private fun FontSetupScreen(
         ) {
             Text(
                 text = "Japanese font setup",
-                style = MaterialTheme.typography.headlineMedium.copy(
-                    fontFamily = FontFamily.Serif,
-                    fontWeight = FontWeight.SemiBold,
-                ),
+                style = MaterialTheme.typography.headlineMedium,
                 color = MaterialTheme.colorScheme.onBackground,
             )
             Text(

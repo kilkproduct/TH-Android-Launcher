@@ -79,4 +79,14 @@ class LauncherUiLogicTest {
         assertFalse(LauncherUiLogic.looksLikeErrorNotice("TH12 game files imported and ready to play."))
         assertFalse(LauncherUiLogic.looksLikeErrorNotice("English patch installed."))
     }
+
+    @Test
+    fun `poster sample size selects largest power of two covering requested bounds`() {
+        assertEquals(1, PosterDecodeMath.computeSampleSize(0, 0, 128, 128))
+        assertEquals(1, PosterDecodeMath.computeSampleSize(200, 197, 128, 128))
+        assertEquals(2, PosterDecodeMath.computeSampleSize(286, 281, 128, 128))
+        assertEquals(2, PosterDecodeMath.computeSampleSize(500, 494, 128, 128))
+        assertEquals(4, PosterDecodeMath.computeSampleSize(640, 637, 128, 128))
+        assertEquals(1, PosterDecodeMath.computeSampleSize(640, 637, 640, 640))
+    }
 }
