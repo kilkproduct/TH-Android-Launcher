@@ -123,6 +123,10 @@ void run_game() {
         if (fatal_message.empty()) fatal_message = "module start-up failed";
         return;
     }
+    // Mark the virtual gamepad connected BEFORE sdl_game_open so TH20's startup
+    // Controller::initialize_direct_input() enumerates and binds slot 0.
+    pad() = {};
+    pad().connected = true;
     const double begin = now_ms();
     std::uint32_t opened = 0;
     if (!guarded("sdl_game_open", [&] { opened = w2c_th20_sdl_game_open(&module, 0, 0); }) || !opened) {
@@ -172,8 +176,14 @@ void run_game() {
         std::memset(host_keys, 0, sizeof host_keys);
         int key_count = 0;
         const Uint8* physical = SDL_GetKeyboardState(&key_count);
-        if (physical && SDL_SCANCODE_AC_BACK < key_count && physical[SDL_SCANCODE_AC_BACK]) {
-            host_keys[SDL_SCANCODE_ESCAPE] = true;
+        if (physical) {
+            const int limit = std::min(key_count, static_cast<int>(sizeof(host_keys)));
+            for (int sc = 0; sc < limit; ++sc) {
+                if (physical[sc]) host_keys[sc] = true;
+            }
+            if (SDL_SCANCODE_AC_BACK < key_count && physical[SDL_SCANCODE_AC_BACK]) {
+                host_keys[SDL_SCANCODE_ESCAPE] = true;
+            }
         }
 
         std::uint32_t status = 0;

@@ -111,7 +111,7 @@ void update_state_flags() {
     const bool paused = app && app->pause && app->pause->state.screen != PauseScreen::Inactive;
     g_in_pause_menu.store(paused, std::memory_order_relaxed);
     const auto ts = touch_state();
-    g_in_gameplay.store(ts.context == 1 && ts.ready, std::memory_order_relaxed);
+    g_in_gameplay.store((ts.context == 1 || ts.context == 2) && ts.ready, std::memory_order_relaxed);
 }
 
 void sync_audio_suspend() {
@@ -144,7 +144,7 @@ bool sample_and_tick() {
     const float sx = g_stick_x.load(std::memory_order_relaxed);
     const float sy = g_stick_y.load(std::memory_order_relaxed);
     const float smag = std::hypot(sx, sy);
-    if (ts.context == 1 && ts.ready && smag > 0.08f) {
+    if ((ts.context == 1 || ts.context == 2) && ts.ready && smag > 0.08f) {
         const float speed = keys[16] ? ts.slow : ts.fast;
         const float clamped = smag > 1.0f ? 1.0f : smag;
         const float dx = (sx / smag) * speed * clamped;

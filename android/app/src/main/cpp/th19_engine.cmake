@@ -426,6 +426,31 @@ th19_patch_replace(TH19_APP_CPP
     "Application.cpp Android analog stick and AC_BACK pause"
 )
 
+th19_patch_replace(TH19_APP_CPP
+[=[            if (!cpuLeft && g_touch_unlimited && g_player_damage[0].controllable()) {
+                g_p1_x += g_touch_motion_x; g_p1_y += g_touch_motion_y;
+            }
+            g_touch_motion_x = g_touch_motion_y = 0.0f;
+            if (moveLeft)  g_p1_x -= spd;
+            if (moveRight) g_p1_x += spd;
+            if (moveUp)    g_p1_y -= spd;
+            if (moveDown)    g_p1_y += spd;
+            // 左右移动方向动画：左→脚本-35、右→脚本-33、否则前向-36（pl00.anm 反编译）
+            const i32 ndir = moveLeft ? -1 : (moveRight ? 1 : 0);]=]
+[=[            const float appliedTouchX = (!cpuLeft && g_touch_unlimited && g_player_damage[0].controllable()) ? g_touch_motion_x : 0.0f;
+            if (!cpuLeft && g_touch_unlimited && g_player_damage[0].controllable()) {
+                g_p1_x += g_touch_motion_x; g_p1_y += g_touch_motion_y;
+            }
+            g_touch_motion_x = g_touch_motion_y = 0.0f;
+            if (moveLeft)  g_p1_x -= spd;
+            if (moveRight) g_p1_x += spd;
+            if (moveUp)    g_p1_y -= spd;
+            if (moveDown)    g_p1_y += spd;
+            // 左右移动方向动画：左→脚本-35、右→脚本-33、否则前向-36（pl00.anm 反编译）
+            const i32 ndir = moveLeft ? -1 : (moveRight ? 1 : (appliedTouchX < -0.15f ? -1 : (appliedTouchX > 0.15f ? 1 : 0)));]=]
+    "Application.cpp analog stick player tilt animation"
+)
+
 # Guard Wasm-only 32-bit pointer probe exports and expose clean Android entry hooks.
 th19_patch_replace(TH19_APP_CPP
     "__attribute__((export_name(\"th19_record_begin\"))) void th19_record_begin(){"
@@ -506,7 +531,7 @@ int th19_android_is_in_pause_menu() {
     return g_paused ? 1 : 0;
 }
 int th19_android_is_in_gameplay() {
-    return (g_screen == SCR_GAME && !g_paused && g_game_load_frames == 0) ? 1 : 0;
+    return touch_state(0).ready ? 1 : 0;
 }
 void th19_android_set_audio_suspended(int suspended) {
     bool s = suspended != 0;

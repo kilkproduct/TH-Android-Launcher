@@ -682,7 +682,7 @@ void update_android_ui_state(const touhou::input::TouchState& ts) {
         (session.title != nullptr &&
          (session.title->screen == TitleScreen::Results ||
           session.title->screen == TitleScreen::ReplaySave));
-    const bool gameplay = (ts.context == 1 || ts.context == 2) && !pause_or_name_menu;
+    const bool gameplay = (ts.context == 1 || ts.context == 2) && ts.ready && !pause_or_name_menu;
     g_in_pause_menu.store(pause_or_name_menu ? 1 : 0, std::memory_order_relaxed);
     g_in_gameplay.store(gameplay ? 1 : 0, std::memory_order_relaxed);
 }
@@ -812,7 +812,7 @@ bool sample_and_tick() {
         const float sy = g_stick_y.load(std::memory_order_relaxed);
         const float mag = std::hypot(sx, sy);
         const bool key_arrows = keys[37] || keys[38] || keys[39] || keys[40];
-        if (ts.context == 1 && ts.ready && mag > 0.01f && !key_arrows &&
+        if ((ts.context == 1 || ts.context == 2) && ts.ready && mag > 0.01f && !key_arrows &&
             std::abs(pad.x) < 250 && std::abs(pad.y) < 250) {
             const bool focused = keys[16] || (pad.buttons[2] != 0);
             const float step = focused ? ts.slow : ts.fast;

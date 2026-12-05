@@ -636,9 +636,8 @@ __attribute__((export_name("sdl_music_resource_changed"))) void sdl_music_resour
 }
 int th14_android_is_in_gameplay() {
     using namespace th11::sdl;
-    return (app.session.state.phase == th11::GameSessionPhase::stage &&
-            app.session.battle && app.session.pause_menu == nullptr &&
-            !app.session.state.replay) ? 1 : 0;
+    const auto s = touch_state();
+    return ((s.context == 1 || s.context == 2) && s.ready) ? 1 : 0;
 }]=]
     "Application.cpp Android state query hooks and drop wasm export_name"
 )

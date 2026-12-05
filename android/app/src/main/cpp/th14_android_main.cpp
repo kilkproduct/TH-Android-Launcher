@@ -274,7 +274,10 @@ int main(int argc, char** argv) {
     }
 
     th11_music_enabled(bgm_path.empty() ? 0u : 1u);
-    th11_touch_options(1u, 0u, 1.0f, 0u, 0u);
+    // Mode 3 enables TouchController's virtual analog stick (stick_x/stick_y -> PlayerTouch).
+    // Mode 0 leaves TouchController ignoring th11_touch_stick() while Th14TouchBoard suppresses
+    // directional keys during gameplay, which prevented all character movement.
+    th11_touch_options(1u, 3u, 1.0f, 0u, 0u);
     th11_loop_start();
 
     bool running = true;
@@ -312,10 +315,14 @@ int main(int argc, char** argv) {
             continue;
         }
 
-        th11_touch_stick(
-            g_stick_x.load(std::memory_order_relaxed) * 32767.0f,
-            g_stick_y.load(std::memory_order_relaxed) * 32767.0f
-        );
+        if (g_in_gameplay.load(std::memory_order_relaxed) != 0) {
+            th11_touch_stick(
+                g_stick_x.load(std::memory_order_relaxed) * 32767.0f,
+                g_stick_y.load(std::memory_order_relaxed) * 32767.0f
+            );
+        } else {
+            th11_touch_stick(0.0f, 0.0f);
+        }
 
         drain_scheduled_work();
 

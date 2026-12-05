@@ -22,6 +22,4 @@ internal class Th20TouchBoard(
     override fun onStick(x: Float, y: Float) {
         runCatching { Th20GameActivity.setNativeTouchVector(x, y) }
     }
-
-    override fun suppressStickDirectionKeys(): Boolean = true
 }

@@ -299,7 +299,10 @@ int main(int argc, char** argv) {
         const bool in_pause = in_game_scene &&
                               (app->session.game.flags & th16::GameManager::kMenuOpen) != 0;
         const bool in_gameplay = in_game_scene && !in_pause && app->session.game_live &&
-                                 app->session.game.player_live && app->session.game.mode != 1;
+                                 app->session.game.player_live &&
+                                 (app->session.game.flags & th16::GameManager::kLoading) == 0 &&
+                                 app->session.game.player.state == th16::Player::kNormal &&
+                                 app->session.game.mode != 1;
         g_in_pause_menu.store(in_pause ? 1 : 0, std::memory_order_relaxed);
         g_in_gameplay.store(in_gameplay ? 1 : 0, std::memory_order_relaxed);
 

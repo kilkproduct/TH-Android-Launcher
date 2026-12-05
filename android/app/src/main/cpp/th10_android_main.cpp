@@ -301,7 +301,7 @@ void update_android_ui_state(Application* app, const touhou::input::TouchState& 
     const bool pause_menu =
         app && app->world && app->world->actors.session &&
         ((app->world->actors.session->session_flags & 0x70u) != 0u);
-    const bool gameplay = (ts.context == 1 || ts.context == 2) && !pause_menu;
+    const bool gameplay = (ts.context == 1 || ts.context == 2) && ts.ready && !pause_menu;
     g_in_pause_menu.store(pause_menu ? 1 : 0, std::memory_order_relaxed);
     g_in_gameplay.store(gameplay ? 1 : 0, std::memory_order_relaxed);
 }
@@ -370,7 +370,8 @@ void native_input(Application* app) {
         snapshot.virtual_keys[37] || snapshot.virtual_keys[38] ||
         snapshot.virtual_keys[39] || snapshot.virtual_keys[40];
     if (app->world) {
-        if (ts.context == 1 && ts.ready && !arrows && (sx != 0.0f || sy != 0.0f)) {
+        if ((ts.context == 1 || ts.context == 2) && ts.ready && !arrows &&
+            (sx != 0.0f || sy != 0.0f)) {
             const bool slow = snapshot.virtual_keys[16] != 0;
             const float speed = slow ? ts.slow : ts.fast;
             const float tx = std::clamp(ts.x + sx * speed, ts.min_x, ts.max_x);
