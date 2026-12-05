@@ -250,11 +250,6 @@ class UpdateCheckPolicy(
         store.putString(KEY_POSTPONED_VERSION, release.version.toString())
     }
 
-    fun clearPostpone() {
-        store.putLong(KEY_POSTPONED_UNTIL_MS, 0L)
-        store.putString(KEY_POSTPONED_VERSION, null)
-    }
-
     fun recordCheckResult(release: UpdateRelease?) {
         store.putLong(KEY_LAST_CHECK_MS, clock.nowMs())
         store.putString(KEY_CACHED_RELEASE_JSON, release?.toJson()?.toString())

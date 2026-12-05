@@ -1,4 +1,4 @@
-name: TH06-TH08 Android collection
+name: TH Android Launcher CI
 on:
   push:
   pull_request:
@@ -10,7 +10,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - name: Initialize pinned TH06, TH08, TH10, TH11, and TH12 engine sources used by native tests
+      - name: Initialize pinned native engine sources
         run: |
           set -euo pipefail
           git submodule update --init --depth 1 android/app/src/main/cpp/sdl2
@@ -24,12 +24,12 @@ jobs:
           test "$(git -C android/app/src/main/cpp/th10-upstream rev-parse HEAD)" = a75770404838c71a59c36e1d6d933107f345a72c
           test "$(git -C android/app/src/main/cpp/th11-upstream rev-parse HEAD)" = 085668b174145a96849532f87dc3b6d0f2eb4acf
           test "$(git -C android/app/src/main/cpp/th12-upstream rev-parse HEAD)" = c13dd01b66f561485b171219031f57148766d7c0
-      - name: Build native validators and run PBG3/PBG4/PBGZ/filesystem tests
+      - name: Build native validators and run archive tests
         run: |
           cmake -S native -B build/native -DCMAKE_BUILD_TYPE=Release
           cmake --build build/native --parallel 2
           ctest --test-dir build/native --output-on-failure
-      - name: Verify TH08 Android staging patch and run TH08 Rust format tests
+      - name: Verify TH08 Android staging patch and run TH08 Rust tests
         run: |
           set -euo pipefail
           python3 scripts/build-th08-android.py \
@@ -44,7 +44,20 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - name: Initialize pinned TH06, TH07, and TH08 engines and native dependencies
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '17.0.16+8'
+      - name: Load optional persistent signing keystore from GitHub Secrets
+        id: signing
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_DEBUG_KEYSTORE_BASE64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_BASE64 }}
+        run: python3 scripts/load-signing-keystore.py --optional
+      - name: Initialize pinned engines (TH06-TH20) and native dependencies
         run: |
           set -euo pipefail
           engine=android/app/src/main/cpp/th07-upstream
@@ -53,7 +66,6 @@ jobs:
           git -C "$engine/vendored/SDL_ttf" submodule update --init --depth 1 external/freetype
           test "$(git -C "$engine" rev-parse HEAD)" = 7f16bd47c81abb3d10865022dcb722cd3e2cfb08
 
-          # TH06: the real portable engine (GPL-3.0) plus its SDL2 stack.
           th06=android/app/src/main/cpp/th06-upstream
           git submodule update --init --depth 1 "$th06"
           test "$(git -C "$th06" rev-parse HEAD)" = 1c8ad17d8169ad955c56ee4fb52f86b6f0152e08
@@ -66,33 +78,26 @@ jobs:
           git -C android/app/src/main/cpp/sdl2_ttf submodule update --init --depth 1 external/freetype
           test "$(git -C android/app/src/main/cpp/sdl2_ttf/external/freetype rev-parse HEAD)" = 12c5e620858bd503731091e9371d06c0a3e7c967
 
-          # TH08: clean-room Rust engine (kauri-off/th08-rs, GPL-3.0-or-later).
           th08=android/app/src/main/rust/th08-upstream
           git submodule update --init --depth 1 "$th08"
           test "$(git -C "$th08" rev-parse HEAD)" = 7eb235211e71de8d48906908195bfd66ca75068d
 
-          # TH09: portable C++17 engine (Ritosa2333/th09, MIT).
           th09=android/app/src/main/cpp/th09-upstream
           git submodule update --init --depth 1 "$th09"
           test "$(git -C "$th09" rev-parse HEAD)" = e1d44cf4a7eb13eecfacfed5120f112b058d8e7c
 
-          # TH10: portable C++17 engine (saekaze/th10-switch CC0-1.0 + Ritosa2333/th10 MIT + SoftFloat BSD-3-Clause).
           th10=android/app/src/main/cpp/th10-upstream
           git submodule update --init --depth 1 "$th10"
           test "$(git -C "$th10" rev-parse HEAD)" = a75770404838c71a59c36e1d6d933107f345a72c
 
-          # TH11: portable C++17 engine (saekaze/th11-switch CC0-1.0 + Ritosa2333/th11 MIT + miniaudio MIT-0).
           th11=android/app/src/main/cpp/th11-upstream
           git submodule update --init --depth 1 "$th11"
           test "$(git -C "$th11" rev-parse HEAD)" = 085668b174145a96849532f87dc3b6d0f2eb4acf
 
-          # TH12: portable C++20 engine (saekaze/th12-switch CC0-1.0 + Tweet-META/Ritosa2333 MIT + miniaudio MIT-0).
           th12=android/app/src/main/cpp/th12-upstream
           git submodule update --init --depth 1 "$th12"
           test "$(git -C "$th12" rev-parse HEAD)" = c13dd01b66f561485b171219031f57148766d7c0
 
-          # TH13+ eagler-touhou sparse checkout (pinned SHA verified by script).
-          # TH13-TH20 upstream sources (and wasm2c codegen for TH20 on Ubuntu 24.04).
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends \
             clang-18 lld-18 llvm-18 wasi-libc libc++-18-dev-wasm32 \
@@ -105,10 +110,6 @@ jobs:
           rustup default 1.98.0
           rustc --version
           cargo --version
-      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
-        with:
-          distribution: temurin
-          java-version: '17.0.16+8'
       - uses: gradle/actions/setup-gradle@0b6dd653ba04f4f93bf581ec31e66cbd7dcb644d # v4
         with:
           gradle-version: '8.13'
@@ -116,180 +117,23 @@ jobs:
       - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v3
       - name: Install pinned Android toolchain
         run: sdkmanager 'platform-tools' 'platforms;android-36' 'build-tools;36.0.0' 'cmake;3.22.1' 'ndk;28.2.13676358'
-      - name: Load optional persistent signing keystore from GitHub Secrets
-        id: signing
-        env:
-          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-          ANDROID_DEBUG_KEYSTORE_BASE64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_BASE64 }}
-        run: |
-          set -euo pipefail
-          install -d -m 700 "$RUNNER_TEMP/signing"
-          if [[ -n "$ANDROID_KEYSTORE_BASE64" && -n "$ANDROID_KEYSTORE_PASSWORD" && -n "$ANDROID_KEY_ALIAS" && -n "$ANDROID_KEY_PASSWORD" ]]; then
-            keystore_path="$RUNNER_TEMP/signing/touhou-release.jks"
-            printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '\r\n' | base64 --decode > "$keystore_path"
-            chmod 600 "$keystore_path"
-            keytool -list -keystore "$keystore_path" -storepass "$ANDROID_KEYSTORE_PASSWORD" -alias "$ANDROID_KEY_ALIAS" >/dev/null
-            {
-              echo "mode=release"
-              echo "keystore_path=${keystore_path}"
-              echo "key_alias=${ANDROID_KEY_ALIAS}"
-            } >> "$GITHUB_OUTPUT"
-          elif [[ -n "$ANDROID_DEBUG_KEYSTORE_BASE64" ]]; then
-            keystore_path="$RUNNER_TEMP/signing/touhou-debug.jks"
-            printf '%s' "$ANDROID_DEBUG_KEYSTORE_BASE64" | tr -d '\r\n' | base64 --decode > "$keystore_path"
-            chmod 600 "$keystore_path"
-            keytool -list -keystore "$keystore_path" -storepass android -alias touhou-debug >/dev/null
-            {
-              echo "mode=debug"
-              echo "keystore_path=${keystore_path}"
-              echo "key_alias=touhou-debug"
-            } >> "$GITHUB_OUTPUT"
-          else
-            {
-              echo "mode=ephemeral"
-              echo "keystore_path="
-              echo "key_alias="
-            } >> "$GITHUB_OUTPUT"
-          fi
-      - name: Run JVM tests, Android lint and ARM64 debug build
-        id: android_build
+      - name: Run JVM tests, Android lint and ARM64 APK build
         env:
           ANDROID_KEYSTORE_FILE: ${{ steps.signing.outputs.mode == 'release' && steps.signing.outputs.keystore_path || '' }}
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ env.VERIFIED_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ steps.signing.outputs.key_alias }}
+          ANDROID_KEY_PASSWORD: ${{ env.VERIFIED_KEY_PASSWORD }}
           ANDROID_DEBUG_KEYSTORE_FILE: ${{ steps.signing.outputs.mode == 'debug' && steps.signing.outputs.keystore_path || '' }}
+          ANDROID_DEBUG_KEYSTORE_PASSWORD: ${{ env.VERIFIED_KEYSTORE_PASSWORD }}
+          ANDROID_DEBUG_KEY_ALIAS: ${{ steps.signing.outputs.key_alias }}
+          ANDROID_DEBUG_KEY_PASSWORD: ${{ env.VERIFIED_KEY_PASSWORD }}
         working-directory: android
-        run: |
-          set -o pipefail
-          attempt=1
-          while true; do
-            if gradle --no-daemon --stacktrace testDebugUnitTest lintDebug assembleDebug 2>&1 | tee "$RUNNER_TEMP/android-gradle.log"; then
-              break
-            else
-              status=$?
-            fi
-            if [[ "$attempt" -ge 3 ]] || ! grep -Eqi 'status code (429|5[0-9][0-9])|Too Many Requests|HTTP 5[0-9][0-9]|Could not (GET|HEAD|resolve|download|find)|Could not resolve all (files|artifacts)|Read timed out' "$RUNNER_TEMP/android-gradle.log"; then
-              exit "$status"
-            fi
-            echo "Transient dependency repository error; retrying Gradle build ($attempt/3) after backoff."
-            sleep $((attempt * 20))
-            attempt=$((attempt + 1))
-          done
-      - name: Summarize Android build failure
-        if: failure() && steps.android_build.outcome == 'failure'
-        run: |
-          if [[ -f "$RUNNER_TEMP/android-gradle.log" ]]; then
-            {
-              echo '### Android Gradle failure excerpt'
-              echo '```text'
-              tail -n 80 "$RUNNER_TEMP/android-gradle.log"
-              echo '```'
-            } >> "$GITHUB_STEP_SUMMARY"
-            # Unit-test failures are the likeliest cause and are printed by
-            # Gradle as a "<test> FAILED" line followed by the assertion text.
-            # Surface those first: they are short, so they survive the
-            # annotation size limit that truncates a raw stack trace.
-            # Configure-time CMake failures never reach Gradle's own error text,
-            # so capture those and any native compiler diagnostic explicitly.
-            # The third alternative is a compiler diagnostic the way GCC and Clang
-            # actually print one: "path/file.cpp:12:5: error: ..." -- an absolute
-            # path, so the old '^[^ ]*error: ' never matched it, and a native build
-            # failure then reached the annotations with no reason at all. "fatal
-            # error" and "note:" are covered by the same expression.
-            cmake_problems=$(grep -En -A 8 'CMake Error|ninja: build stopped|(fatal )?error: ' "$RUNNER_TEMP/android-gradle.log" | cut -c1-300 | head -n 40 || true)
-            if [[ -n "$cmake_problems" ]]; then
-              {
-                echo '### CMake / native diagnostics'
-                echo '```text'
-                printf '%s\n' "$cmake_problems"
-                echo '```'
-              } >> "$GITHUB_STEP_SUMMARY"
-              native_excerpt=$(printf '%s' "$cmake_problems" | tr '\n' ' ' | sed 's/%/%25/g; s/\r/%0D/g' | cut -c1-900)
-              printf '::error title=CMake/native diagnostics::%s\n' "$native_excerpt"
-            fi
-            # Gradle's own "What went wrong" block names the first failing task and
-            # prints the compiler's message. printDiagnostics() output is a bare
-            # task name, so this is the only place the real error text appears in a
-            # build-script failure rather than a source one.
-            went_wrong=$(grep -A 6 -m 3 'What went wrong' "$RUNNER_TEMP/android-gradle.log" 2>/dev/null | grep -vE '^\s*$' | cut -c1-300 | head -n 20 || true)
-            if [[ -n "$went_wrong" ]]; then
-              went_excerpt=$(printf '%s' "$went_wrong" | tr '\n' ' ' | sed 's/%/%25/g; s/\r/%0D/g' | cut -c1-1400)
-              printf '::error title=Gradle failure reason::%s\n' "$went_excerpt"
-            fi
-            # The XML report carries the assertion text. Gradle's console output
-            # only names the test, which made a real failure undiagnosable from
-            # the annotations alone.
-            xml_failures=$(find android/app/build/test-results -name '*.xml' 2>/dev/null | while read -r report; do
-              grep -E '<failure|<error' -A 3 "$report" 2>/dev/null | sed -e 's/<[^>]*>//g' -e 's/^[[:space:]]*//' | grep -v '^$' | head -n 6
-            done | cut -c1-400 | head -n 30 || true)
-            if [[ -n "$xml_failures" ]]; then
-              {
-                echo '### JVM test failure detail'
-                echo '```text'
-                printf '%s\n' "$xml_failures"
-                echo '```'
-              } >> "$GITHUB_STEP_SUMMARY"
-              xml_excerpt=$(printf '%s' "$xml_failures" | tr '\n' ' ' | sed 's/%/%25/g; s/\r/%0D/g' | cut -c1-1400)
-              printf '::error title=JVM test failure detail::%s\n' "$xml_excerpt"
-            fi
-            tests=$(grep -En 'FAILED$|^[a-zA-Z0-9_.]+ > .* FAILED|AssertionError|expected:<|junit.framework|There were failing tests' "$RUNNER_TEMP/android-gradle.log" | head -n 25 || true)
-            if [[ -n "$tests" ]]; then
-              {
-                echo '### Failing unit tests'
-                echo '```text'
-                printf '%s\n' "$tests"
-                echo '```'
-              } >> "$GITHUB_STEP_SUMMARY"
-              test_excerpt=$(printf '%s' "$tests" | tr '\n' ' ' | sed 's/%/%25/g; s/\r/%0D/g' | cut -c1-900)
-              printf '::error title=Failing unit tests::%s\n' "$test_excerpt"
-            fi
-            # Keep only the compiler's own message lines, drop the Gradle
-            # stack-trace noise that used to consume the whole annotation.
-            # Lint reports list the offending file:line; surface a slice of them.
-            lint_report=$(find android/app/build/reports -name 'lint-results*.txt' 2>/dev/null | head -n 1)
-            if [[ -n "$lint_report" && -f "$lint_report" ]]; then
-              {
-                echo '### Android lint'
-                echo '```text'
-                grep -E ':[0-9]+: Error:' "$lint_report" | cut -c1-200 | head -n 40
-                echo '```'
-              } >> "$GITHUB_STEP_SUMMARY"
-            fi
-
-            diagnostics=$(grep -Ein 'fatal error:|^e: file:|Unresolved reference|Type mismatch|Expecting|Cannot infer|Overload resolution ambiguity|None of the following|No value passed|Too many arguments|^FAILED:|ninja: |CMake Error|undefined reference to|No such file or directory|lint error|Lint found' "$RUNNER_TEMP/android-gradle.log" | cut -c1-220 | head -n 12 || true)
-            if [[ -n "$diagnostics" ]]; then
-              {
-                echo '### Compiler/native diagnostics'
-                echo '```text'
-                printf '%s\n' "$diagnostics"
-                echo '```'
-              } >> "$GITHUB_STEP_SUMMARY"
-              excerpt=$(printf '%s' "$diagnostics" | tr '\n' ' ' | sed 's/%/%25/g; s/\r/%0D/g')
-              printf '::error title=Native diagnostics::%s\n' "$excerpt"
-            fi
-            excerpt=$(tail -n 45 "$RUNNER_TEMP/android-gradle.log" | tr '\n' ' ' | sed 's/%/%25/g; s/\r/%0D/g' | cut -c1-900)
-            printf '::error title=Gradle failure excerpt::%s\n' "$excerpt"
-            # What did Gradle stop on? Names the failing task without noise.
-            task=$(grep -E '^> Task .*(FAILED|failed)$|Execution failed for task' "$RUNNER_TEMP/android-gradle.log" | tail -n 5 | cut -c1-220 || true)
-            if [[ -n "$task" ]]; then
-              {
-                echo '### Failing Gradle task'
-                echo '```text'
-                printf '%s\n' "$task"
-                echo '```'
-              } >> "$GITHUB_STEP_SUMMARY"
-            fi
-          fi
-      - name: Verify ARM64 debug APK ABI, data exclusion, signature and 16 KiB ELF page alignment
+        run: gradle --no-daemon --stacktrace testDebugUnitTest lintDebug assembleDebug
+      - name: Verify ARM64 APK ABI, data exclusion, signature and 16 KiB alignment
         env:
           SIGNING_MODE: ${{ steps.signing.outputs.mode }}
           KEYSTORE_PATH: ${{ steps.signing.outputs.keystore_path }}
           KEY_ALIAS: ${{ steps.signing.outputs.key_alias }}
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: |
           set -euo pipefail
           apk="android/app/build/outputs/apk/debug/TH Android Launcher.apk"
@@ -300,12 +144,8 @@ jobs:
           test -x "$apksigner"
           "$apksigner" verify "$apk"
           if [[ "$SIGNING_MODE" == "release" || "$SIGNING_MODE" == "debug" ]]; then
-            store_pass="android"
-            if [[ "$SIGNING_MODE" == "release" ]]; then
-              store_pass="$ANDROID_KEYSTORE_PASSWORD"
-            fi
             cert_info=$("$apksigner" verify --verbose --print-certs "$apk")
-            expected_cert=$(keytool -exportcert -keystore "$KEYSTORE_PATH" -storepass "$store_pass" -alias "$KEY_ALIAS" | sha256sum | awk '{print toupper($1)}')
+            expected_cert=$(keytool -exportcert -keystore "$KEYSTORE_PATH" -storepass:env VERIFIED_KEYSTORE_PASSWORD -alias "$KEY_ALIAS" | sha256sum | awk '{print toupper($1)}')
             actual_cert=$(printf '%s\n' "$cert_info" | awk '/Signer #1 certificate SHA-256 digest:/ {print $NF; exit}' | tr -d ':' | tr '[:lower:]' '[:upper:]')
             [[ -n "$actual_cert" && "$actual_cert" == "$expected_cert" ]] || { echo 'APK signer certificate mismatch' >&2; exit 1; }
           fi
@@ -314,12 +154,4 @@ jobs:
           name: TH Android Launcher
           path: android/app/build/outputs/apk/debug/TH Android Launcher.apk
           if-no-files-found: error
-          retention-days: 7
-      - name: Preserve Android Gradle build log
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: th06-th07-th08-android-build-log
-          path: ${{ runner.temp }}/android-gradle.log
-          if-no-files-found: warn
           retention-days: 7
