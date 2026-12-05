@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -76,7 +75,7 @@ internal fun AppUpdateDialog(
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                         Text(
-                            text = "Download size: ${formatBytesHuman(state.release.sizeBytes)} · Your games, saves, and settings will be preserved.",
+                            text = "Download size: ${formatBytesHuman(state.release.sizeBytes)}. Your games, saves, and settings will be preserved.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )

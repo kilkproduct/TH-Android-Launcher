@@ -22,7 +22,7 @@ import androidx.compose.ui.unit.sp
  * Semantic status & surface tokens layered alongside Material 3's colorScheme.
  *
  * Tuned around two archival palettes:
- * - Sumi Obsidian (dark): warm ink-tinted neutrals so the five title posters carry color.
+ * - Sumi Obsidian (dark): warm ink-tinted neutrals so the fifteen title posters carry color.
  * - Washi Paper (light): uncoated warm paper surfaces with deep sumi ink typography.
  *
  * Every container/content pair meets WCAG AA/AAA contrast in both themes.
@@ -30,33 +30,21 @@ import androidx.compose.ui.unit.sp
 @Immutable
 internal data class TouhouPalette(
     val isDark: Boolean,
-    val readyContainer: Color,
     val readyContent: Color,
-    val pendingContainer: Color,
-    val pendingContent: Color,
-    val brandAccent: Color,
     val cardElevated: Color,
     val hairline: Color,
 )
 
 private val DarkTouhouPalette = TouhouPalette(
     isDark = true,
-    readyContainer = Color(0xFF142E22),
     readyContent = Color(0xFF9CE8BE),
-    pendingContainer = Color(0xFF332515),
-    pendingContent = Color(0xFFF4CE96),
-    brandAccent = Color(0xFFDF4654),
     cardElevated = Color(0xFF19181E),
     hairline = Color(0xFF2B2831),
 )
 
 private val LightTouhouPalette = TouhouPalette(
     isDark = false,
-    readyContainer = Color(0xFFD8EFE2),
     readyContent = Color(0xFF104C2E),
-    pendingContainer = Color(0xFFF8E5C8),
-    pendingContent = Color(0xFF663906),
-    brandAccent = Color(0xFFB51F2C),
     cardElevated = Color(0xFFFCF9F4),
     hairline = Color(0xFFDDD5C7),
 )
@@ -73,14 +61,8 @@ internal data class TitleMeta(
     @DrawableRes val posterRes: Int,
     val accentDark: Color,
     val accentLight: Color,
-    val ctaContainerDark: Color,
-    val ctaContentDark: Color,
-    val ctaContainerLight: Color,
-    val ctaContentLight: Color,
 ) {
     fun accent(darkTheme: Boolean): Color = if (darkTheme) accentDark else accentLight
-    fun ctaContainer(darkTheme: Boolean): Color = if (darkTheme) ctaContainerDark else ctaContainerLight
-    fun ctaContent(darkTheme: Boolean): Color = if (darkTheme) ctaContentDark else ctaContentLight
 }
 
 internal object TitleCatalog {
@@ -93,10 +75,6 @@ internal object TitleCatalog {
             posterRes = R.drawable.th06_poster,
             accentDark = Color(0xFFEC5B6A),
             accentLight = Color(0xFFB51F2C),
-            ctaContainerDark = Color(0xFFC92A38),
-            ctaContentDark = Color(0xFFFFFFFF),
-            ctaContainerLight = Color(0xFFB51F2C),
-            ctaContentLight = Color(0xFFFFFFFF),
         ),
         TitleMeta(
             id = "th07",
@@ -106,10 +84,6 @@ internal object TitleCatalog {
             posterRes = R.drawable.th07_poster,
             accentDark = Color(0xFF96A7FF),
             accentLight = Color(0xFF3346B0),
-            ctaContainerDark = Color(0xFF4356C8),
-            ctaContentDark = Color(0xFFFFFFFF),
-            ctaContainerLight = Color(0xFF3346B0),
-            ctaContentLight = Color(0xFFFFFFFF),
         ),
         TitleMeta(
             id = "th08",
@@ -119,10 +93,6 @@ internal object TitleCatalog {
             posterRes = R.drawable.th08_poster,
             accentDark = Color(0xFFEDBC5A),
             accentLight = Color(0xFF875800),
-            ctaContainerDark = Color(0xFFDBA132),
-            ctaContentDark = Color(0xFF171512),
-            ctaContainerLight = Color(0xFF875800),
-            ctaContentLight = Color(0xFFFFFFFF),
         ),
         TitleMeta(
             id = "th09",
@@ -132,10 +102,6 @@ internal object TitleCatalog {
             posterRes = R.drawable.th09_poster,
             accentDark = Color(0xFF66D49F),
             accentLight = Color(0xFF1A6844),
-            ctaContainerDark = Color(0xFF2D9C69),
-            ctaContentDark = Color(0xFFFFFFFF),
-            ctaContainerLight = Color(0xFF1A6844),
-            ctaContentLight = Color(0xFFFFFFFF),
         ),
         TitleMeta(
             id = "th10",
@@ -145,10 +111,6 @@ internal object TitleCatalog {
             posterRes = R.drawable.th10_poster,
             accentDark = Color(0xFFF89658),
             accentLight = Color(0xFFA64308),
-            ctaContainerDark = Color(0xFFD65A17),
-            ctaContentDark = Color(0xFFFFFFFF),
-            ctaContainerLight = Color(0xFFA64308),
-            ctaContentLight = Color(0xFFFFFFFF),
         ),
         TitleMeta(
             id = "th11",
@@ -158,10 +120,6 @@ internal object TitleCatalog {
             posterRes = R.drawable.th11_poster,
             accentDark = Color(0xFFF37DA3),
             accentLight = Color(0xFF9C1F4A),
-            ctaContainerDark = Color(0xFFC23262),
-            ctaContentDark = Color(0xFFFFFFFF),
-            ctaContainerLight = Color(0xFF9C1F4A),
-            ctaContentLight = Color(0xFFFFFFFF),
         ),
         TitleMeta(
             id = "th12",
@@ -171,10 +129,6 @@ internal object TitleCatalog {
             posterRes = R.drawable.th12_poster,
             accentDark = Color(0xFF7FD6FF),
             accentLight = Color(0xFF155E8A),
-            ctaContainerDark = Color(0xFF1D78AD),
-            ctaContentDark = Color(0xFFFFFFFF),
-            ctaContainerLight = Color(0xFF155E8A),
-            ctaContentLight = Color(0xFFFFFFFF),
         ),
         TitleMeta(
             id = "th13",
@@ -184,10 +138,6 @@ internal object TitleCatalog {
             posterRes = R.drawable.th13_poster,
             accentDark = Color(0xFF6CF0D8),
             accentLight = Color(0xFF0E6E64),
-            ctaContainerDark = Color(0xFF148578),
-            ctaContentDark = Color(0xFFFFFFFF),
-            ctaContainerLight = Color(0xFF0E6E64),
-            ctaContentLight = Color(0xFFFFFFFF),
         ),
         TitleMeta(
             id = "th14",
@@ -197,10 +147,6 @@ internal object TitleCatalog {
             posterRes = R.drawable.th14_poster,
             accentDark = Color(0xFFFF7A90),
             accentLight = Color(0xFF96182F),
-            ctaContainerDark = Color(0xFFB5223C),
-            ctaContentDark = Color(0xFFFFFFFF),
-            ctaContainerLight = Color(0xFF96182F),
-            ctaContentLight = Color(0xFFFFFFFF),
         ),
         TitleMeta(
             id = "th15",
@@ -210,10 +156,6 @@ internal object TitleCatalog {
             posterRes = R.drawable.th15_poster,
             accentDark = Color(0xFF9AC6FF),
             accentLight = Color(0xFF1D4D9B),
-            ctaContainerDark = Color(0xFF2860B8),
-            ctaContentDark = Color(0xFFFFFFFF),
-            ctaContainerLight = Color(0xFF1D4D9B),
-            ctaContentLight = Color(0xFFFFFFFF),
         ),
         TitleMeta(
             id = "th16",
@@ -223,10 +165,6 @@ internal object TitleCatalog {
             posterRes = R.drawable.th16_poster,
             accentDark = Color(0xFFFFC86B),
             accentLight = Color(0xFF9C4D00),
-            ctaContainerDark = Color(0xFFC46812),
-            ctaContentDark = Color(0xFFFFFFFF),
-            ctaContainerLight = Color(0xFF9C4D00),
-            ctaContentLight = Color(0xFFFFFFFF),
         ),
         TitleMeta(
             id = "th17",
@@ -236,10 +174,6 @@ internal object TitleCatalog {
             posterRes = R.drawable.th17_poster,
             accentDark = Color(0xFFFF9671),
             accentLight = Color(0xFF9E2B14),
-            ctaContainerDark = Color(0xFFBF3B1F),
-            ctaContentDark = Color(0xFFFFFFFF),
-            ctaContainerLight = Color(0xFF9E2B14),
-            ctaContentLight = Color(0xFFFFFFFF),
         ),
         TitleMeta(
             id = "th18",
@@ -249,10 +183,6 @@ internal object TitleCatalog {
             posterRes = R.drawable.th18_poster,
             accentDark = Color(0xFF66F0D8),
             accentLight = Color(0xFF0E6B5E),
-            ctaContainerDark = Color(0xFF148573),
-            ctaContentDark = Color(0xFFFFFFFF),
-            ctaContainerLight = Color(0xFF0E6B5E),
-            ctaContentLight = Color(0xFFFFFFFF),
         ),
         TitleMeta(
             id = "th19",
@@ -262,10 +192,6 @@ internal object TitleCatalog {
             posterRes = R.drawable.th19_poster,
             accentDark = Color(0xFFFFB566),
             accentLight = Color(0xFF8C4600),
-            ctaContainerDark = Color(0xFFB55A10),
-            ctaContentDark = Color(0xFFFFFFFF),
-            ctaContainerLight = Color(0xFF8C4600),
-            ctaContentLight = Color(0xFFFFFFFF),
         ),
         TitleMeta(
             id = "th20",
@@ -275,10 +201,6 @@ internal object TitleCatalog {
             posterRes = R.drawable.th20_poster,
             accentDark = Color(0xFFE8C97E),
             accentLight = Color(0xFF7D560A),
-            ctaContainerDark = Color(0xFFA67312),
-            ctaContentDark = Color(0xFFFFFFFF),
-            ctaContainerLight = Color(0xFF7D560A),
-            ctaContentLight = Color(0xFFFFFFFF),
         ),
     )
 

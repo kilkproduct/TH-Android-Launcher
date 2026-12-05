@@ -45,9 +45,6 @@ internal object Th12ImportRules {
         name.equals("th12e.exe", ignoreCase = true) ||
             name.equals("th12c.exe", ignoreCase = true)
 
-    fun isAnyExecutableCandidateName(name: String): Boolean =
-        isExecutableName(name) || isAlternateExecutableName(name)
-
     fun isBgmName(name: String): Boolean = name.equals(BGM_FILE, ignoreCase = true)
 
     fun isFontName(name: String): Boolean =

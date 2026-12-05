@@ -10,7 +10,6 @@ package org.touhou.android
  */
 internal object ImportSteps {
 
-    const val STEP_ARCHIVES = "archives"
     const val STEP_MUSIC = "music"
     const val STEP_FONT = "font"
 

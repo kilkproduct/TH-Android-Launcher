@@ -154,7 +154,7 @@ class AppUpdateTest {
     fun parserIgnoresDraftsPrereleasesNonSemVerAndSelectsHighestStableViaManifest() {
         val sha = "b".repeat(64)
         val manifestUrl = "https://github.com/kilkproduct/TH-Android-Launcher/releases/download/v1.3.0/update-manifest.json"
-        val apkUrl = "https://github.com/kilkproduct/TH-Android-Launcher/releases/download/v1.3.0/Touhou-Native-Android-Universal.apk"
+        val apkUrl = "https://github.com/kilkproduct/TH-Android-Launcher/releases/download/v1.3.0/TH.Android.Launcher.apk"
         val releasesJson = """
             [
               {
@@ -162,7 +162,7 @@ class AppUpdateTest {
                 "draft": false,
                 "prerelease": true,
                 "assets": [
-                  { "name": "Touhou-Native-Android-Universal.apk", "browser_download_url": "https://github.com/kilkproduct/TH-Android-Launcher/releases/download/v2.0.0-rc.1/Touhou-Native-Android-Universal.apk", "size": 25000000 }
+                  { "name": "TH.Android.Launcher.apk", "browser_download_url": "https://github.com/kilkproduct/TH-Android-Launcher/releases/download/v2.0.0-rc.1/TH.Android.Launcher.apk", "size": 25000000 }
                 ]
               },
               {
@@ -170,7 +170,7 @@ class AppUpdateTest {
                 "draft": true,
                 "prerelease": false,
                 "assets": [
-                  { "name": "Touhou-Native-Android-Universal.apk", "browser_download_url": "https://github.com/kilkproduct/TH-Android-Launcher/releases/download/v1.9.0/Touhou-Native-Android-Universal.apk", "size": 25000000 }
+                  { "name": "TH.Android.Launcher.apk", "browser_download_url": "https://github.com/kilkproduct/TH-Android-Launcher/releases/download/v1.9.0/TH.Android.Launcher.apk", "size": 25000000 }
                 ]
               },
               {
@@ -180,7 +180,7 @@ class AppUpdateTest {
                 "body": "Release 1.3.0 notes",
                 "html_url": "https://github.com/kilkproduct/TH-Android-Launcher/releases/tag/v1.3.0",
                 "assets": [
-                  { "name": "Touhou-Native-Android-Universal.apk", "browser_download_url": "$apkUrl", "size": 31457280 },
+                  { "name": "TH.Android.Launcher.apk", "browser_download_url": "$apkUrl", "size": 31457280 },
                   { "name": "update-manifest.json", "browser_download_url": "$manifestUrl", "size": 512 }
                 ]
               },
@@ -189,7 +189,7 @@ class AppUpdateTest {
                 "draft": false,
                 "prerelease": false,
                 "assets": [
-                  { "name": "Touhou-Native-Android-Universal.apk", "browser_download_url": "https://github.com/kilkproduct/TH-Android-Launcher/releases/download/v1.2.0/Touhou-Native-Android-Universal.apk", "size": 30000000 }
+                  { "name": "TH.Android.Launcher.apk", "browser_download_url": "https://github.com/kilkproduct/TH-Android-Launcher/releases/download/v1.2.0/TH.Android.Launcher.apk", "size": 30000000 }
                 ]
               }
             ]
@@ -200,7 +200,7 @@ class AppUpdateTest {
               "schemaVersion": 1,
               "versionName": "1.3.0",
               "versionCode": 10300,
-              "apkName": "Touhou-Native-Android-Universal.apk",
+              "apkName": "TH.Android.Launcher.apk",
               "apkUrl": "$apkUrl",
               "sha256": "$sha",
               "sizeBytes": 31457280,
@@ -229,7 +229,7 @@ class AppUpdateTest {
     fun parserFallsBackToSha256SumsAndRejectsReleasesWithoutChecksums() {
         val sha = "c".repeat(64)
         val sumsUrl = "https://github.com/kilkproduct/TH-Android-Launcher/releases/download/v1.1.0/SHA256SUMS.txt"
-        val apkUrl = "https://github.com/kilkproduct/TH-Android-Launcher/releases/download/v1.1.0/Touhou-Native-Android-Universal.apk"
+        val apkUrl = "https://github.com/kilkproduct/TH-Android-Launcher/releases/download/v1.1.0/TH.Android.Launcher.apk"
         val releasesJson = """
             [
               {
@@ -237,7 +237,7 @@ class AppUpdateTest {
                 "draft": false,
                 "prerelease": false,
                 "assets": [
-                  { "name": "Touhou-Native-Android-Universal.apk", "browser_download_url": "https://github.com/kilkproduct/TH-Android-Launcher/releases/download/v1.2.0/Touhou-Native-Android-Universal.apk", "size": 10000000 }
+                  { "name": "TH.Android.Launcher.apk", "browser_download_url": "https://github.com/kilkproduct/TH-Android-Launcher/releases/download/v1.2.0/TH.Android.Launcher.apk", "size": 10000000 }
                 ]
               },
               {
@@ -245,6 +245,37 @@ class AppUpdateTest {
                 "draft": false,
                 "prerelease": false,
                 "body": "Fallback checksum release",
+                "assets": [
+                  { "name": "TH.Android.Launcher.apk", "browser_download_url": "$apkUrl", "size": 12000000 },
+                  { "name": "SHA256SUMS.txt", "browser_download_url": "$sumsUrl", "size": 120 }
+                ]
+              }
+            ]
+        """.trimIndent()
+
+        val result = GitHubReleaseParser.findLatestStableUpdate(
+            releasesArrayJson = releasesJson,
+            installedVersion = SemVer(1, 0, 0),
+            installedVersionCode = 10000L,
+            fetcher = { "$sha  TH.Android.Launcher.apk\n" },
+        )
+        assertNotNull(result)
+        // v1.2.0 had no manifest and no SHA256SUMS.txt -> safely skipped in favor of verified v1.1.0
+        assertEquals(SemVer(1, 1, 0), result!!.version)
+        assertEquals(sha, result.sha256)
+    }
+
+    @Test
+    fun parserStillAcceptsLegacyUniversalApkAssetNameForBackwardCompatibility() {
+        val sha = "e".repeat(64)
+        val sumsUrl = "https://github.com/kilkproduct/TH-Android-Launcher/releases/download/v1.0.5/SHA256SUMS.txt"
+        val apkUrl = "https://github.com/kilkproduct/TH-Android-Launcher/releases/download/v1.0.5/Touhou-Native-Android-Universal.apk"
+        val releasesJson = """
+            [
+              {
+                "tag_name": "v1.0.5",
+                "draft": false,
+                "prerelease": false,
                 "assets": [
                   { "name": "Touhou-Native-Android-Universal.apk", "browser_download_url": "$apkUrl", "size": 12000000 },
                   { "name": "SHA256SUMS.txt", "browser_download_url": "$sumsUrl", "size": 120 }
@@ -260,8 +291,8 @@ class AppUpdateTest {
             fetcher = { "$sha  Touhou-Native-Android-Universal.apk\n" },
         )
         assertNotNull(result)
-        // v1.2.0 had no manifest and no SHA256SUMS.txt -> safely skipped in favor of verified v1.1.0
-        assertEquals(SemVer(1, 1, 0), result!!.version)
+        assertEquals(SemVer(1, 0, 5), result!!.version)
+        assertEquals("Touhou-Native-Android-Universal.apk", result.apkName)
         assertEquals(sha, result.sha256)
     }
 
@@ -309,6 +340,47 @@ class AppUpdateTest {
         assertTrue(progressSteps.isNotEmpty())
         assertEquals(payload.size.toLong(), progressSteps.last().first)
         assertFalse(File(dest.parentFile, "${dest.name}.part").exists())
+    }
+
+    @Test
+    fun downloaderContinuesAcrossZeroByteReadsWithoutTruncating() {
+        val payload = ByteArray(16_384) { (it % 199).toByte() }
+        val dest = File(tempFolder.root, "updates/zero-read.apk")
+        val chunkedZeroStream = object : InputStream() {
+            private var offset = 0
+            private var emittedZero = false
+
+            override fun read(): Int =
+                if (offset < payload.size) payload[offset++].toInt() and 0xFF else -1
+
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                if (offset >= payload.size) return -1
+                if (offset > 0 && !emittedZero) {
+                    emittedZero = true
+                    return 0
+                }
+                val chunk = minOf(len, 4096, payload.size - offset)
+                System.arraycopy(payload, offset, b, off, chunk)
+                offset += chunk
+                return chunk
+            }
+        }
+
+        val out = ApkDownloader.download(
+            url = "https://github.com/kilkproduct/TH-Android-Launcher/releases/download/v1.1.0/TH.Android.Launcher.apk",
+            destinationFile = dest,
+            expectedSizeBytes = payload.size.toLong(),
+            cancelled = AtomicBoolean(false),
+            opener = { DownloadStream(chunkedZeroStream, payload.size.toLong()) },
+        ) { _, _ -> }
+
+        assertEquals(payload.size.toLong(), out.length())
+        assertEquals(
+            ApkIntegrityVerifier.computeFileSha256(out),
+            ApkIntegrityVerifier.computeFileSha256(
+                File(tempFolder.root, "expected.bin").apply { writeBytes(payload) },
+            ),
+        )
     }
 
     @Test

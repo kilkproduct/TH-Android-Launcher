@@ -24,6 +24,7 @@ import java.security.MessageDigest
 import java.util.Locale
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -248,11 +249,6 @@ class UpdateCheckPolicy(
     fun postpone(release: UpdateRelease) {
         store.putLong(KEY_POSTPONED_UNTIL_MS, clock.nowMs() + postponeWindowMs)
         store.putString(KEY_POSTPONED_VERSION, release.version.toString())
-    }
-
-    fun clearPostpone() {
-        store.putLong(KEY_POSTPONED_UNTIL_MS, 0L)
-        store.putString(KEY_POSTPONED_VERSION, null)
     }
 
     fun recordCheckResult(release: UpdateRelease?) {
@@ -523,8 +519,10 @@ class AndroidApkPackageInspector(private val context: Context) : ApkPackageInspe
             val signingInfo = info.signingInfo
             val sigs = when {
                 signingInfo == null -> emptyArray()
-                signingInfo.hasMultipleSigners() -> signingInfo.apkContentsSigners
+                signingInfo.hasMultipleSigners() -> signingInfo.apkContentsSigners ?: emptyArray()
                 else -> signingInfo.signingCertificateHistory
+                    ?: signingInfo.apkContentsSigners
+                    ?: emptyArray()
             }
             for (sig in sigs) {
                 certs += sha256Hex(sig.toByteArray())
@@ -555,7 +553,8 @@ object ApkIntegrityVerifier {
             val buf = ByteArray(16 * 1024)
             while (true) {
                 val read = input.read(buf)
-                if (read <= 0) break
+                if (read < 0) break
+                if (read == 0) continue
                 digest.update(buf, 0, read)
             }
         }
@@ -687,7 +686,8 @@ object ApkDownloader {
                     while (true) {
                         if (cancelled.get()) throw CancelledException()
                         val n = input.read(buffer)
-                        if (n <= 0) break
+                        if (n < 0) break
+                        if (n == 0) continue
                         downloaded += n
                         if (downloaded > AppUpdateConfig.MAX_APK_BYTES) {
                             throw IOException("Download exceeded safety size cap.")
@@ -738,14 +738,23 @@ object SecureGithubHttp {
                 setRequestProperty("Accept", accept)
                 setRequestProperty("User-Agent", "TH-Android-Launcher-Updater")
             }
-            val code = conn.responseCode
+            val code = try {
+                conn.responseCode
+            } catch (e: IOException) {
+                conn.disconnect()
+                throw e
+            }
             if (code in 301..308 && code != 304) {
                 val location = conn.getHeaderField("Location")
                 conn.disconnect()
                 if (location.isNullOrBlank() || redirects >= AppUpdateConfig.MAX_REDIRECTS) {
                     throw IOException("Too many or invalid redirects ($code)")
                 }
-                currentUrl = URI(currentUrl).resolve(location).toString()
+                currentUrl = try {
+                    URI(currentUrl).resolve(location).toString()
+                } catch (e: IllegalArgumentException) {
+                    throw IOException("Malformed redirect URL from update server", e)
+                }
                 redirects++
                 continue
             }
@@ -766,7 +775,8 @@ object SecureGithubHttp {
                 var total = 0
                 while (true) {
                     val n = input.read(buf)
-                    if (n <= 0) break
+                    if (n < 0) break
+                    if (n == 0) continue
                     total += n
                     if (total > AppUpdateConfig.MAX_METADATA_BYTES) {
                         throw IOException("Update metadata response too large")
@@ -783,8 +793,13 @@ object SecureGithubHttp {
     val streamOpener = StreamOpener { url ->
         val conn = openTrustedConnection(url, "application/octet-stream")
         val contentLength = conn.contentLengthLong
+        val delegate = try {
+            conn.inputStream
+        } catch (e: IOException) {
+            conn.disconnect()
+            throw e
+        }
         val wrapped = object : InputStream() {
-            private val delegate = conn.inputStream
             override fun read(): Int = delegate.read()
             override fun read(b: ByteArray, off: Int, len: Int): Int = delegate.read(b, off, len)
             override fun close() {
@@ -862,7 +877,7 @@ class AppUpdateCoordinator(
     private val textFetcher: TextHttpFetcher = SecureGithubHttp.textFetcher,
     private val streamOpener: StreamOpener = SecureGithubHttp.streamOpener,
     private val executor: ExecutorService = Executors.newSingleThreadExecutor { r ->
-        Thread(r, "touhou-app-updater").apply { isDaemon = true }
+        Thread(r, "th-android-launcher-updater").apply { isDaemon = true }
     },
 ) {
     private val cancelled = AtomicBoolean(false)
@@ -892,43 +907,47 @@ class AppUpdateCoordinator(
             onStateChanged(UpdateUiState.Checking)
         }
 
-        executor.execute {
-            try {
-                if (!manual && policy.shouldSkipNetworkCheck(force = false)) {
-                    val cached = policy.cachedRelease()
-                    if (cached != null &&
-                        cached.isNewerThan(installed, installedVersionCode) &&
-                        !policy.isPostponed(cached)
-                    ) {
-                        onStateChanged(UpdateUiState.Available(cached))
+        try {
+            executor.execute {
+                try {
+                    if (!manual && policy.shouldSkipNetworkCheck(force = false)) {
+                        val cached = policy.cachedRelease()
+                        if (cached != null &&
+                            cached.isNewerThan(installed, installedVersionCode) &&
+                            !policy.isPostponed(cached)
+                        ) {
+                            onStateChanged(UpdateUiState.Available(cached))
+                        }
+                        return@execute
                     }
-                    return@execute
-                }
 
-                val json = textFetcher.fetchText(AppUpdateConfig.RELEASES_API_URL)
-                val latest = GitHubReleaseParser.findLatestStableUpdate(
-                    releasesArrayJson = json,
-                    installedVersion = installed,
-                    installedVersionCode = installedVersionCode,
-                    fetcher = textFetcher,
-                )
-                policy.recordCheckResult(latest)
-
-                if (latest != null && (manual || !policy.isPostponed(latest))) {
-                    onStateChanged(UpdateUiState.Available(latest))
-                } else if (manual) {
-                    onStateChanged(UpdateUiState.UpToDate(checkedManually = true))
-                }
-            } catch (e: Exception) {
-                // Silent failure on automatic background check; informative on manual check.
-                if (manual) {
-                    onStateChanged(
-                        UpdateUiState.Failed("Could not check for updates. Check your internet connection and try again."),
+                    val json = textFetcher.fetchText(AppUpdateConfig.RELEASES_API_URL)
+                    val latest = GitHubReleaseParser.findLatestStableUpdate(
+                        releasesArrayJson = json,
+                        installedVersion = installed,
+                        installedVersionCode = installedVersionCode,
+                        fetcher = textFetcher,
                     )
+                    policy.recordCheckResult(latest)
+
+                    if (latest != null && (manual || !policy.isPostponed(latest))) {
+                        onStateChanged(UpdateUiState.Available(latest))
+                    } else if (manual) {
+                        onStateChanged(UpdateUiState.UpToDate(checkedManually = true))
+                    }
+                } catch (e: Exception) {
+                    // Silent failure on automatic background check; informative on manual check.
+                    if (manual) {
+                        onStateChanged(
+                            UpdateUiState.Failed("Could not check for updates. Check your internet connection and try again."),
+                        )
+                    }
+                } finally {
+                    busy.set(false)
                 }
-            } finally {
-                busy.set(false)
             }
+        } catch (_: RejectedExecutionException) {
+            busy.set(false)
         }
     }
 
@@ -944,57 +963,61 @@ class AppUpdateCoordinator(
         cancelled.set(false)
         onStateChanged(UpdateUiState.Downloading(release, 0L, release.sizeBytes))
 
-        executor.execute {
-            val targetApk = File(updatesDir(), "touhou-update-${release.version}.apk")
-            try {
-                // Clean any stale previous update APKs to keep cache lean.
-                updatesDir().listFiles()?.forEach { existing ->
-                    if (existing != targetApk) existing.delete()
-                }
+        try {
+            executor.execute {
+                val targetApk = File(updatesDir(), "th-android-launcher-${release.version}.apk")
+                try {
+                    // Clean any stale previous update APKs to keep cache lean.
+                    updatesDir().listFiles()?.forEach { existing ->
+                        if (existing != targetApk) existing.delete()
+                    }
 
-                ApkDownloader.download(
-                    url = release.apkUrl,
-                    destinationFile = targetApk,
-                    expectedSizeBytes = release.sizeBytes,
-                    cancelled = cancelled,
-                    opener = streamOpener,
-                ) { downloaded, total ->
-                    onStateChanged(UpdateUiState.Downloading(release, downloaded, total))
-                }
+                    ApkDownloader.download(
+                        url = release.apkUrl,
+                        destinationFile = targetApk,
+                        expectedSizeBytes = release.sizeBytes,
+                        cancelled = cancelled,
+                        opener = streamOpener,
+                    ) { downloaded, total ->
+                        onStateChanged(UpdateUiState.Downloading(release, downloaded, total))
+                    }
 
-                onStateChanged(UpdateUiState.Verifying(release))
-                when (val verification = ApkIntegrityVerifier.verifyDownloadedApk(targetApk, release.sha256, inspector)) {
-                    VerificationResult.Valid -> {
-                        if (UpdateInstallHandoff.canRequestPackageInstalls(context)) {
-                            onStateChanged(UpdateUiState.ReadyToInstall(release, targetApk.absolutePath))
-                        } else {
-                            onStateChanged(UpdateUiState.PermissionRequired(release, targetApk.absolutePath))
+                    onStateChanged(UpdateUiState.Verifying(release))
+                    when (val verification = ApkIntegrityVerifier.verifyDownloadedApk(targetApk, release.sha256, inspector)) {
+                        VerificationResult.Valid -> {
+                            if (UpdateInstallHandoff.canRequestPackageInstalls(context)) {
+                                onStateChanged(UpdateUiState.ReadyToInstall(release, targetApk.absolutePath))
+                            } else {
+                                onStateChanged(UpdateUiState.PermissionRequired(release, targetApk.absolutePath))
+                            }
+                        }
+                        is VerificationResult.Rejected -> {
+                            targetApk.delete()
+                            onStateChanged(
+                                UpdateUiState.Failed(
+                                    "Security check failed: ${verification.reason}",
+                                    release = release,
+                                ),
+                            )
                         }
                     }
-                    is VerificationResult.Rejected -> {
-                        targetApk.delete()
-                        onStateChanged(
-                            UpdateUiState.Failed(
-                                "Security check failed: ${verification.reason}",
-                                release = release,
-                            ),
-                        )
-                    }
+                } catch (_: ApkDownloader.CancelledException) {
+                    targetApk.delete()
+                    onStateChanged(UpdateUiState.Idle)
+                } catch (e: Exception) {
+                    targetApk.delete()
+                    onStateChanged(
+                        UpdateUiState.Failed(
+                            "Update download failed: ${e.message ?: "network error"}.",
+                            release = release,
+                        ),
+                    )
+                } finally {
+                    busy.set(false)
                 }
-            } catch (_: ApkDownloader.CancelledException) {
-                targetApk.delete()
-                onStateChanged(UpdateUiState.Idle)
-            } catch (e: Exception) {
-                targetApk.delete()
-                onStateChanged(
-                    UpdateUiState.Failed(
-                        "Update download failed: ${e.message ?: "network error"}.",
-                        release = release,
-                    ),
-                )
-            } finally {
-                busy.set(false)
             }
+        } catch (_: RejectedExecutionException) {
+            busy.set(false)
         }
     }
 

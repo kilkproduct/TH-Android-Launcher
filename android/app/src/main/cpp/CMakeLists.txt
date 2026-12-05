@@ -3,7 +3,7 @@ project(touhou_native LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
-add_library(th06_validation SHARED pbg3_validator.cpp pbg4_validator.cpp pbgz_validator.cpp
+add_library(th06_validation SHARED pbg3_validator.cpp pbgz_validator.cpp
     th09_archive_validator.cpp th10_archive_validator.cpp th11_archive_validator.cpp
     th12_archive_validator.cpp tha1_archive.cpp
     jni_bridge.cpp th06_android_crash.cpp)

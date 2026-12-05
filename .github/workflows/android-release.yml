@@ -1,4 +1,4 @@
-name: Android Release
+name: TH Android Launcher Release
 on:
   push:
     tags:
@@ -67,7 +67,22 @@ jobs:
           } >> "$GITHUB_OUTPUT"
           echo "Resolved release tag=${tag} versionName=${version_name} versionCode=${version_code} prerelease=${is_prerelease}"
 
-      - name: Initialize pinned engines and native dependencies
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '17.0.16+8'
+
+      - name: Load signing keystore from GitHub Secrets
+        id: signing
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_DEBUG_KEYSTORE_BASE64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_BASE64 }}
+        run: python3 scripts/load-signing-keystore.py --required
+
+      - name: Initialize pinned engines (TH06-TH20) and native dependencies
         run: |
           set -euo pipefail
           engine=android/app/src/main/cpp/th07-upstream
@@ -119,11 +134,8 @@ jobs:
           set -euo pipefail
           rustup toolchain install 1.98.0 --profile minimal --target aarch64-linux-android --no-self-update
           rustup default 1.98.0
-
-      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
-        with:
-          distribution: temurin
-          java-version: '17.0.16+8'
+          rustc --version
+          cargo --version
 
       - uses: gradle/actions/setup-gradle@0b6dd653ba04f4f93bf581ec31e66cbd7dcb644d # v4
         with:
@@ -141,55 +153,18 @@ jobs:
       - name: Install pinned Android toolchain
         run: sdkmanager 'platform-tools' 'platforms;android-36' 'build-tools;36.0.0' 'cmake;3.22.1' 'ndk;28.2.13676358'
 
-      - name: Load signing keystore from GitHub Secrets
-        id: signing
-        env:
-          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-          ANDROID_DEBUG_KEYSTORE_BASE64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_BASE64 }}
-        run: |
-          set -euo pipefail
-          install -d -m 700 "$RUNNER_TEMP/signing"
-          if [[ -n "$ANDROID_KEYSTORE_BASE64" ]]; then
-            if [[ -z "$ANDROID_KEYSTORE_PASSWORD" || -z "$ANDROID_KEY_ALIAS" || -z "$ANDROID_KEY_PASSWORD" ]]; then
-              echo 'ANDROID_KEYSTORE_BASE64 requires ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, and ANDROID_KEY_PASSWORD.' >&2
-              exit 1
-            fi
-            keystore_path="$RUNNER_TEMP/signing/touhou-release.jks"
-            printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '\r\n' | base64 --decode > "$keystore_path"
-            chmod 600 "$keystore_path"
-            keytool -list -keystore "$keystore_path" -storepass "$ANDROID_KEYSTORE_PASSWORD" -alias "$ANDROID_KEY_ALIAS" >/dev/null
-            {
-              echo "mode=release"
-              echo "keystore_path=${keystore_path}"
-              echo "key_alias=${ANDROID_KEY_ALIAS}"
-            } >> "$GITHUB_OUTPUT"
-          elif [[ -n "$ANDROID_DEBUG_KEYSTORE_BASE64" ]]; then
-            keystore_path="$RUNNER_TEMP/signing/touhou-debug.jks"
-            printf '%s' "$ANDROID_DEBUG_KEYSTORE_BASE64" | tr -d '\r\n' | base64 --decode > "$keystore_path"
-            chmod 600 "$keystore_path"
-            keytool -list -keystore "$keystore_path" -storepass android -alias touhou-debug >/dev/null
-            {
-              echo "mode=debug"
-              echo "keystore_path=${keystore_path}"
-              echo "key_alias=touhou-debug"
-            } >> "$GITHUB_OUTPUT"
-          else
-            echo 'Configure ANDROID_KEYSTORE_BASE64 (or ANDROID_DEBUG_KEYSTORE_BASE64) in GitHub Secrets before publishing.' >&2
-            exit 1
-          fi
-
       - name: Run unit tests, lint, and build signed ARM64 APK
         env:
           APP_VERSION_NAME: ${{ steps.version.outputs.version_name }}
           APP_VERSION_CODE: ${{ steps.version.outputs.version_code }}
           ANDROID_KEYSTORE_FILE: ${{ steps.signing.outputs.mode == 'release' && steps.signing.outputs.keystore_path || '' }}
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ env.VERIFIED_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ steps.signing.outputs.key_alias }}
+          ANDROID_KEY_PASSWORD: ${{ env.VERIFIED_KEY_PASSWORD }}
           ANDROID_DEBUG_KEYSTORE_FILE: ${{ steps.signing.outputs.mode == 'debug' && steps.signing.outputs.keystore_path || '' }}
+          ANDROID_DEBUG_KEYSTORE_PASSWORD: ${{ env.VERIFIED_KEYSTORE_PASSWORD }}
+          ANDROID_DEBUG_KEY_ALIAS: ${{ steps.signing.outputs.key_alias }}
+          ANDROID_DEBUG_KEY_PASSWORD: ${{ env.VERIFIED_KEY_PASSWORD }}
         working-directory: android
         run: |
           set -euo pipefail
@@ -204,15 +179,12 @@ jobs:
           SIGNING_MODE: ${{ steps.signing.outputs.mode }}
           KEYSTORE_PATH: ${{ steps.signing.outputs.keystore_path }}
           KEY_ALIAS: ${{ steps.signing.outputs.key_alias }}
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: |
           set -euo pipefail
           if [[ "$SIGNING_MODE" == "release" ]]; then
             built="android/app/build/outputs/apk/release/TH Android Launcher.apk"
-            store_pass="$ANDROID_KEYSTORE_PASSWORD"
           else
             built="android/app/build/outputs/apk/debug/TH Android Launcher.apk"
-            store_pass="android"
           fi
           test -f "$built"
           mkdir -p dist
@@ -226,7 +198,7 @@ jobs:
           cert_info=$("$apksigner" verify --verbose --print-certs "$apk")
           printf '%s\n' "$cert_info"
           "$apksigner" verify "$apk"
-          expected_cert=$(keytool -exportcert -keystore "$KEYSTORE_PATH" -storepass "$store_pass" -alias "$KEY_ALIAS" | sha256sum | awk '{print toupper($1)}')
+          expected_cert=$(keytool -exportcert -keystore "$KEYSTORE_PATH" -storepass:env VERIFIED_KEYSTORE_PASSWORD -alias "$KEY_ALIAS" | sha256sum | awk '{print toupper($1)}')
           actual_cert=$(printf '%s\n' "$cert_info" | awk '/Signer #1 certificate SHA-256 digest:/ {print $NF; exit}' | tr -d ':' | tr '[:lower:]' '[:upper:]')
           [[ -n "$actual_cert" && "$actual_cert" == "$expected_cert" ]] || { echo 'APK signer certificate mismatch' >&2; exit 1; }
           (cd dist && sha256sum "TH Android Launcher.apk" > SHA256SUMS.txt)

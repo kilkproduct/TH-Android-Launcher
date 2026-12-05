@@ -348,7 +348,7 @@ class MainActivity : ComponentActivity() {
                 packageManager.getPackageInfo(packageName, 0)
             }
         }.getOrNull()
-        val versionName = pkgInfo?.versionName?.takeIf { it.isNotBlank() } ?: "1.0.0"
+        val versionName = pkgInfo?.versionName?.takeIf { it.isNotBlank() } ?: "1.1.0"
         val versionCode = if (pkgInfo != null) {
             if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
                 pkgInfo.longVersionCode
@@ -356,7 +356,7 @@ class MainActivity : ComponentActivity() {
                 pkgInfo.versionCode.toLong()
             }
         } else {
-            1L
+            10100L
         }
         installedVersionName = versionName
         val policy = UpdateCheckPolicy(SharedPrefsUpdateStore(preferences))

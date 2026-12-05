@@ -218,18 +218,42 @@ internal class TranslationInstaller(
          * instead of storing an error page as if it were an archive.
          */
         private fun openUrl(url: String): InputStream {
+            if (!url.startsWith("https://", ignoreCase = true)) {
+                throw IOException("Refusing non-HTTPS translation URL: $url")
+            }
             val connection = (URL(url).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 15_000
                 readTimeout = 30_000
                 instanceFollowRedirects = true
-                setRequestProperty("User-Agent", "TouhouLauncherAndroid")
+                setRequestProperty("User-Agent", "TH-Android-Launcher")
             }
-            val code = connection.responseCode
+            val code = try {
+                connection.responseCode
+            } catch (e: IOException) {
+                connection.disconnect()
+                throw e
+            }
             if (code !in 200..299) {
                 connection.disconnect()
                 throw IOException("HTTP $code for $url")
             }
-            return connection.inputStream
+            val delegate = try {
+                connection.inputStream
+            } catch (e: IOException) {
+                connection.disconnect()
+                throw e
+            }
+            return object : InputStream() {
+                override fun read(): Int = delegate.read()
+                override fun read(b: ByteArray, off: Int, len: Int): Int = delegate.read(b, off, len)
+                override fun close() {
+                    try {
+                        delegate.close()
+                    } finally {
+                        connection.disconnect()
+                    }
+                }
+            }
         }
     }
 }
