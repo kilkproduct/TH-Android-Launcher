@@ -45,6 +45,8 @@ machine-readable inventory covering TH06 through TH20.
 | TH08 Rust crates (`wgpu`, `winit`, `cpal`, `lewton`, `hound`, `rustysynth`) | [`gfx-rs/wgpu`](https://github.com/gfx-rs/wgpu), [`rust-windowing/winit`](https://github.com/rust-windowing/winit), [`RustAudio/cpal`](https://github.com/RustAudio/cpal) | MIT / Apache-2.0 | Yes (compiled inside `libth08.so` via `Cargo.lock`) | `../licenses/THIRD_PARTY_NOTICES.md` |
 | M PLUS 1p (`MPLUS1p-Regular.ttf`) | [`coz-m/MPLUS_FONTS`](https://github.com/coz-m/MPLUS_FONTS) (The M+ Project Authors) | SIL OFL 1.1 | Yes (`assets/font/MPLUS1p-Regular.ttf`) | `../android/app/src/main/assets/licenses/MPLUS1p-OFL-1.1.txt` |
 | Touhou Patch Center (`thpatch`) | [`https://www.thpatch.net`](https://www.thpatch.net) | CC BY-SA 4.0 | No (downloaded on user request into private storage) | `../docs/translations.md` |
+| Obtainium badge (`docs/badges/get-it-on-obtainium.png`) | [`ImranR98/Obtainium`](https://github.com/ImranR98/Obtainium) (`assets/graphics/badge_obtainium.png`, commit `c570dccb097e7d5593234c369a359b730a128d5a`) | GPL-3.0 | No (repository README artwork only) | Upstream `LICENSE` |
+| GitHub badge (`docs/badges/get-it-on-github.png`) | [`Kunzisoft/Github-badge`](https://github.com/Kunzisoft/Github-badge) (`get-it-on-github.png`, commit `ac55e316561afb28013dc4e4711011a523828514`, based on `@flocke` F-Droid badge) | CC-BY-SA 3.0 | No (repository README artwork only) | Upstream `README.md` |
 
 ## Upstream Subdirectories Explicitly Excluded From Android Builds
 
