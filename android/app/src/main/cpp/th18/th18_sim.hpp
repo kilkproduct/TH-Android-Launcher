@@ -275,7 +275,6 @@ private:
     std::string status_banner_;
 
     InputState prev_input_{};
-    int nav_repeat_timer_ = 0;
     std::uint32_t rng_state_ = 0x18C4A931u;
 
     std::uint64_t score_ = 0;
