@@ -3,6 +3,13 @@ on:
   push:
     tags:
       - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release version tag (e.g. v1.1.0)'
+        required: true
+        default: 'v1.1.0'
+        type: string
 permissions:
   contents: write
 jobs:
@@ -15,9 +22,17 @@ jobs:
 
       - name: Resolve SemVer versionName and monotonic versionCode from tag
         id: version
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          DISPATCH_TAG: ${{ inputs.tag }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          tag="${GITHUB_REF_NAME}"
+          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            tag="$(printf '%s' "$DISPATCH_TAG" | tr -d '[:space:]')"
+          else
+            tag="${GITHUB_REF_NAME}"
+          fi
           if [[ "$tag" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
             major="${BASH_REMATCH[1]}"
             minor="${BASH_REMATCH[2]}"
@@ -38,6 +53,10 @@ jobs:
             is_prerelease="true"
           else
             echo "Release tag '$tag' must follow SemVer vMAJOR.MINOR.PATCH (or vMAJOR.MINOR.PATCH-prerelease)." >&2
+            exit 1
+          fi
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "GitHub Release '$tag' already exists. Pick a newer SemVer tag." >&2
             exit 1
           fi
           {
@@ -228,19 +247,24 @@ jobs:
       - name: Publish signed APK and SHA256SUMS.txt first
         env:
           GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          RELEASE_TAG: ${{ steps.version.outputs.tag }}
           IS_PRERELEASE: ${{ steps.version.outputs.is_prerelease }}
         run: |
           set -euo pipefail
-          prerelease_flag=()
+          extra_flags=()
           if [[ "$IS_PRERELEASE" == "true" ]]; then
-            prerelease_flag=(--prerelease)
+            extra_flags+=(--prerelease)
           fi
-          gh release create "$GITHUB_REF_NAME" \
+          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            extra_flags+=(--target "$GITHUB_SHA")
+          fi
+          gh release create "$RELEASE_TAG" \
             "dist/TH Android Launcher.apk#TH Android Launcher.apk" \
             dist/SHA256SUMS.txt \
-            --title "$GITHUB_REF_NAME" \
+            --title "$RELEASE_TAG" \
             --notes-file release-notes.md \
-            "${prerelease_flag[@]}"
+            "${extra_flags[@]}"
 
       - name: Verify live APK asset and publish update-manifest.json
         if: ${{ steps.version.outputs.is_prerelease == 'false' }}
@@ -251,7 +275,7 @@ jobs:
           RELEASE_TAG: ${{ steps.version.outputs.tag }}
         run: |
           set -euo pipefail
-          gh release view "$GITHUB_REF_NAME" --json assets > "$RUNNER_TEMP/release-assets.json"
+          gh release view "$RELEASE_TAG" --json assets > "$RUNNER_TEMP/release-assets.json"
           python3 - <<'PY'
           import datetime, hashlib, json, os
           from pathlib import Path
@@ -290,4 +314,4 @@ jobs:
           }
           Path("dist/update-manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
           PY
-          gh release upload "$GITHUB_REF_NAME" dist/SHA256SUMS.txt dist/update-manifest.json --clobber
+          gh release upload "$RELEASE_TAG" dist/SHA256SUMS.txt dist/update-manifest.json --clobber

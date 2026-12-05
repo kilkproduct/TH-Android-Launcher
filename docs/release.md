@@ -1,6 +1,6 @@
 # Android release signing and publication
 
-`.github/workflows/android-release.yml` runs for pushed SemVer version tags matching `v*` (for example `v1.1.0`). `.github/workflows/android.yml` also uses the same persistent keystore whenever it is configured in GitHub Secrets so CI artifacts and GitHub Releases share one signing certificate and update cleanly in place on Android.
+`.github/workflows/android-release.yml` runs either when a SemVer tag matching `v*` (for example `v1.1.0`) is pushed or manually from the GitHub **Actions → Android Release → Run workflow** button. `.github/workflows/android.yml` also uses the same persistent keystore whenever it is configured in GitHub Secrets so CI artifacts and GitHub Releases share one signing certificate and update cleanly in place on Android.
 
 ## Signing secrets
 
