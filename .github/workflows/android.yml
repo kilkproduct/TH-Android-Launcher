@@ -128,7 +128,14 @@ jobs:
           ANDROID_DEBUG_KEY_ALIAS: ${{ steps.signing.outputs.key_alias }}
           ANDROID_DEBUG_KEY_PASSWORD: ${{ env.VERIFIED_KEY_PASSWORD }}
         working-directory: android
-        run: gradle --no-daemon --stacktrace testDebugUnitTest lintDebug assembleDebug
+        run: |
+          set -o pipefail
+          log=$(mktemp)
+          if ! gradle --no-daemon --stacktrace testDebugUnitTest lintDebug assembleDebug 2>&1 | tee "$log"; then
+            summary=$(grep -E '^(e:|FAILURE:|> Task .* FAILED|.*AssertionError|.*Exception|Error:|.*:[0-9]+: Error:)' "$log" | tail -n 15 | tr '\n' ' ' | sed 's/  */ /g' | cut -c1-900)
+            echo "::error title=Gradle build failed::${summary:-See Gradle log for details.}"
+            exit 1
+          fi
       - name: Verify ARM64 APK ABI, data exclusion, signature and 16 KiB alignment
         env:
           SIGNING_MODE: ${{ steps.signing.outputs.mode }}
