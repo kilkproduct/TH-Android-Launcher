@@ -199,8 +199,8 @@ jobs:
           printf '%s\n' "$cert_info"
           "$apksigner" verify "$apk"
           expected_cert=$(keytool -exportcert -keystore "$KEYSTORE_PATH" -storepass:env VERIFIED_KEYSTORE_PASSWORD -alias "$KEY_ALIAS" | sha256sum | awk '{print toupper($1)}')
-          actual_cert=$(printf '%s\n' "$cert_info" | awk '/Signer #1 certificate SHA-256 digest:/ {print $NF; exit}' | tr -d ':' | tr '[:lower:]' '[:upper:]')
-          [[ -n "$actual_cert" && "$actual_cert" == "$expected_cert" ]] || { echo 'APK signer certificate mismatch' >&2; exit 1; }
+          actual_cert=$(printf '%s\n' "$cert_info" | awk '/certificate SHA-256 digest:/ {print $NF; exit}' | tr -d ':' | tr '[:lower:]' '[:upper:]')
+          [[ -n "$actual_cert" && "$actual_cert" == "$expected_cert" ]] || { echo "APK signer certificate mismatch (expected=${expected_cert:-empty}, actual=${actual_cert:-empty})" >&2; exit 1; }
           (cd dist && sha256sum "TH Android Launcher.apk" > SHA256SUMS.txt)
 
           cat > release-notes.md <<'EOF'
