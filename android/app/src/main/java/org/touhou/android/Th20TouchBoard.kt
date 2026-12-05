@@ -1,0 +1,25 @@
+package org.touhou.android
+
+import android.content.Context
+import org.libsdl.app.sdl2.SDLActivity
+
+/**
+ * Shared on-screen touch controls wired to the native SDL2 TH20 engine (`libth20.so`).
+ *
+ * Buttons forward synthetic key events through SDL2 while the floating stick feeds
+ * TH20's virtual gamepad analog axes directly for smooth 360-degree steering and
+ * menu navigation without directional-key chatter.
+ */
+internal class Th20TouchBoard(
+    context: Context,
+    handedness: TouchBoard.Handedness = TouchBoard.defaultHandedness,
+) : TouchBoardView(context, handedness) {
+
+    override fun keyDown(androidKeyCode: Int) = SDLActivity.onNativeKeyDown(androidKeyCode)
+
+    override fun keyUp(androidKeyCode: Int) = SDLActivity.onNativeKeyUp(androidKeyCode)
+
+    override fun onStick(x: Float, y: Float) {
+        runCatching { Th20GameActivity.setNativeTouchVector(x, y) }
+    }
+}

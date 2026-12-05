@@ -899,6 +899,93 @@ class TouchBoardTest {
     }
 
     @Test
+    fun `menu scroller supports horizontal left and right swiping for 2D keyboards`() {
+        val w = 2400f
+        val h = 1080f
+        val step = h * TouchBoard.PAUSE_SCROLL_STEP_FRACTION
+        val scroller = TouchBoard.MenuScroller()
+
+        // Touchdown sets both X and Y anchors with no pulse emitted.
+        assertTrue(scroller.onMove(1, 1000f, 500f, w, h, TouchBoard.Handedness.LEFT).isEmpty())
+
+        // Dragging right steps RIGHT across keyboard columns.
+        assertEquals(
+            listOf(SdlKey.KEYCODE_DPAD_RIGHT),
+            scroller.onMove(1, 1000f + step + 2f, 500f, w, h, TouchBoard.Handedness.LEFT)
+        )
+        assertEquals(
+            listOf(SdlKey.KEYCODE_DPAD_RIGHT, SdlKey.KEYCODE_DPAD_RIGHT),
+            scroller.onMove(1, 1000f + step * 3f + 4f, 500f, w, h, TouchBoard.Handedness.LEFT)
+        )
+
+        // Immediately reversing left steps LEFT without crossing back over the original touchdown x.
+        assertEquals(
+            listOf(SdlKey.KEYCODE_DPAD_LEFT),
+            scroller.onMove(1, 1000f + step * 2f - 2f, 500f, w, h, TouchBoard.Handedness.LEFT)
+        )
+    }
+
+    @Test
+    fun `menu scroller absorbs minor perpendicular wobble and supports L-shaped keyboard drags`() {
+        val w = 2400f
+        val h = 1080f
+        val step = h * TouchBoard.PAUSE_SCROLL_STEP_FRACTION
+        val scroller = TouchBoard.MenuScroller()
+
+        // Swipe right across 5 keyboard columns with a slight downward thumb arc (25% of a step each move):
+        // cumulative downward drift exceeds 1 step overall, yet must never jump rows accidentally.
+        var x = 800f
+        var y = 400f
+        assertTrue(scroller.onMove(1, x, y, w, h, TouchBoard.Handedness.LEFT).isEmpty())
+        repeat(5) {
+            x += step + 2f
+            y += step * 0.25f
+            assertEquals(
+                listOf(SdlKey.KEYCODE_DPAD_RIGHT),
+                scroller.onMove(1, x, y, w, h, TouchBoard.Handedness.LEFT)
+            )
+        }
+
+        // Now turn straight down without lifting the finger (L-shaped drag to another keyboard row).
+        y += step + 2f
+        assertEquals(
+            listOf(SdlKey.KEYCODE_DPAD_DOWN),
+            scroller.onMove(1, x, y, w, h, TouchBoard.Handedness.LEFT)
+        )
+
+        // And a curved vertical swipe must not emit stray horizontal steps.
+        repeat(4) {
+            x += step * 0.25f
+            y += step + 2f
+            assertEquals(
+                listOf(SdlKey.KEYCODE_DPAD_DOWN),
+                scroller.onMove(1, x, y, w, h, TouchBoard.Handedness.LEFT)
+            )
+        }
+    }
+
+    @Test
+    fun `key pulse queue cancels stale opposite-direction pulses on immediate reversal`() {
+        val queue = TouchBoard.KeyPulseQueue()
+        val hold = TouchBoard.PULSE_HOLD_MS
+        val gap = TouchBoard.PULSE_GAP_MS
+
+        // Player swipes right 3 steps, then immediately reverses left.
+        queue.enqueue(SdlKey.KEYCODE_DPAD_RIGHT, nowMs = 100L)
+        queue.enqueue(SdlKey.KEYCODE_DPAD_RIGHT, nowMs = 105L)
+        queue.enqueue(SdlKey.KEYCODE_DPAD_RIGHT, nowMs = 110L)
+        queue.enqueue(SdlKey.KEYCODE_DPAD_LEFT, nowMs = 115L)
+
+        // First active pulse completes cleanly so the engine sees a valid rising+falling edge.
+        assertEquals(SdlKey.KEYCODE_DPAD_RIGHT, queue.activeKey(115L))
+        assertNull(queue.activeKey(100L + hold))
+
+        // After the release gap, the reversal LEFT fires immediately (the two stale pending RIGHTs were dropped).
+        assertEquals(SdlKey.KEYCODE_DPAD_LEFT, queue.activeKey(100L + hold + gap))
+        assertNull(queue.activeKey(100L + hold + gap + hold))
+    }
+
+    @Test
     fun `pause menu scroller ignores action buttons and suppressed pre-pause thumb`() {
         val w = 2400f
         val h = 1080f

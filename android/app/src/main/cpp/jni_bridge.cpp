@@ -6,6 +6,9 @@
 #include "pbgz_validator.hpp"
 #include "th09_archive_validator.hpp"
 #include "th10_archive_validator.hpp"
+#include "th11_archive_validator.hpp"
+#include "th12_archive_validator.hpp"
+#include "tha1_archive.hpp"
 #include <string>
 #include <jni.h>
 #include <fcntl.h>
@@ -260,6 +263,56 @@ Java_org_touhou_android_Th10Native_isValidBgmArchive(JNIEnv* env, jobject, jstri
     return valid ? JNI_TRUE : JNI_FALSE;
 }
 
+extern "C" JNIEXPORT jboolean JNICALL
+Java_org_touhou_android_Th11Native_isValidContentArchive(JNIEnv* env, jobject, jstring path) {
+    if (path == nullptr) return JNI_FALSE;
+    const char* utf = env->GetStringUTFChars(path, nullptr);
+    if (utf == nullptr) return JNI_FALSE;
+    const int fd = open(utf, O_RDONLY | O_CLOEXEC);
+    env->ReleaseStringUTFChars(path, utf);
+    if (fd < 0) return JNI_FALSE;
+    struct stat info{};
+    constexpr std::uint64_t maxArchive = 1024ULL * 1024ULL * 1024ULL;
+    if (fstat(fd, &info) != 0 || info.st_size <= 0 ||
+        static_cast<std::uint64_t>(info.st_size) > maxArchive ||
+        static_cast<std::uint64_t>(info.st_size) > std::numeric_limits<std::size_t>::max()) {
+        close(fd);
+        return JNI_FALSE;
+    }
+    const auto length = static_cast<std::size_t>(info.st_size);
+    void* mapping = mmap(nullptr, length, PROT_READ, MAP_PRIVATE, fd, 0);
+    close(fd);
+    if (mapping == MAP_FAILED) return JNI_FALSE;
+    const bool valid = th11::importcheck::is_valid_tha1_content(
+        static_cast<const std::uint8_t*>(mapping), length);
+    munmap(mapping, length);
+    return valid ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_org_touhou_android_Th11Native_isValidBgmArchive(JNIEnv* env, jobject, jstring path) {
+    if (path == nullptr) return JNI_FALSE;
+    const char* utf = env->GetStringUTFChars(path, nullptr);
+    if (utf == nullptr) return JNI_FALSE;
+    const int fd = open(utf, O_RDONLY | O_CLOEXEC);
+    env->ReleaseStringUTFChars(path, utf);
+    if (fd < 0) return JNI_FALSE;
+    struct stat info{};
+    if (fstat(fd, &info) != 0 || info.st_size <= 16) {
+        close(fd);
+        return JNI_FALSE;
+    }
+    std::uint8_t header[16]{};
+    const ssize_t n = read(fd, header, sizeof(header));
+    close(fd);
+    if (n < 16) return JNI_FALSE;
+    const bool valid = th11::importcheck::is_valid_bgm_header(
+        header,
+        static_cast<std::size_t>(n),
+        static_cast<std::uint64_t>(info.st_size));
+    return valid ? JNI_TRUE : JNI_FALSE;
+}
+
 // Points the TH06 engine's storage adapter at the imported data root and the
 // private save root. Declared in org.touhou.android.Th06Native.
 extern "C" void th06_android_storage_set_paths(const char* dataRoot, const char* saveRoot);
@@ -340,6 +393,168 @@ extern "C" JNIEXPORT jstring JNICALL
 Java_org_touhou_android_Th06Native_lastFatalMessage(JNIEnv* env, jobject) {
     const char* message = th06_android_fatal_message();
     return env->NewStringUTF(message != nullptr ? message : "");
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_org_touhou_android_Th12Native_isValidContentArchive(JNIEnv* env, jobject, jstring path) {
+    if (path == nullptr) return JNI_FALSE;
+    const char* utf = env->GetStringUTFChars(path, nullptr);
+    if (utf == nullptr) return JNI_FALSE;
+    const std::string file_path(utf);
+    env->ReleaseStringUTFChars(path, utf);
+    return th12_validation::is_valid_content_archive(file_path) ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_org_touhou_android_Th12Native_isValidExecutable(JNIEnv* env, jobject, jstring path) {
+    if (path == nullptr) return JNI_FALSE;
+    const char* utf = env->GetStringUTFChars(path, nullptr);
+    if (utf == nullptr) return JNI_FALSE;
+    const std::string file_path(utf);
+    env->ReleaseStringUTFChars(path, utf);
+    return th12_validation::is_valid_executable(file_path) ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_org_touhou_android_Th12Native_isValidBgmArchive(JNIEnv* env, jobject, jstring path) {
+    if (path == nullptr) return JNI_FALSE;
+    const char* utf = env->GetStringUTFChars(path, nullptr);
+    if (utf == nullptr) return JNI_FALSE;
+    const std::string file_path(utf);
+    env->ReleaseStringUTFChars(path, utf);
+    return th12_validation::is_valid_bgm_archive(file_path) ? JNI_TRUE : JNI_FALSE;
+}
+
+namespace {
+
+jboolean validate_tha1_content_jni(JNIEnv* env, jstring path, int game_number) {
+    if (path == nullptr) return JNI_FALSE;
+    const char* utf = env->GetStringUTFChars(path, nullptr);
+    if (utf == nullptr) return JNI_FALSE;
+    const int fd = open(utf, O_RDONLY | O_CLOEXEC);
+    env->ReleaseStringUTFChars(path, utf);
+    if (fd < 0) return JNI_FALSE;
+    struct stat info{};
+    constexpr std::uint64_t maxArchive = 2048ULL * 1024ULL * 1024ULL;
+    if (fstat(fd, &info) != 0 || !S_ISREG(info.st_mode) || info.st_size <= 0 ||
+        static_cast<std::uint64_t>(info.st_size) > maxArchive ||
+        static_cast<std::uint64_t>(info.st_size) > std::numeric_limits<std::size_t>::max()) {
+        close(fd);
+        return JNI_FALSE;
+    }
+    const auto length = static_cast<std::size_t>(info.st_size);
+    void* mapping = mmap(nullptr, length, PROT_READ, MAP_PRIVATE, fd, 0);
+    close(fd);
+    if (mapping == MAP_FAILED) return JNI_FALSE;
+    const bool valid = touhou::tha1::is_valid_content_archive(
+        static_cast<const std::uint8_t*>(mapping), length, game_number);
+    munmap(mapping, length);
+    return valid ? JNI_TRUE : JNI_FALSE;
+}
+
+jboolean validate_tha1_bgm_jni(JNIEnv* env, jstring path) {
+    if (path == nullptr) return JNI_FALSE;
+    const char* utf = env->GetStringUTFChars(path, nullptr);
+    if (utf == nullptr) return JNI_FALSE;
+    const int fd = open(utf, O_RDONLY | O_CLOEXEC);
+    env->ReleaseStringUTFChars(path, utf);
+    if (fd < 0) return JNI_FALSE;
+    struct stat info{};
+    if (fstat(fd, &info) != 0 || !S_ISREG(info.st_mode) || info.st_size <= 16) {
+        close(fd);
+        return JNI_FALSE;
+    }
+    std::uint8_t header[16]{};
+    const ssize_t n = read(fd, header, sizeof(header));
+    close(fd);
+    if (n < 16) return JNI_FALSE;
+    const bool valid = touhou::tha1::is_valid_bgm_header(
+        header,
+        static_cast<std::size_t>(n),
+        static_cast<std::uint64_t>(info.st_size));
+    return valid ? JNI_TRUE : JNI_FALSE;
+}
+
+} // namespace
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_org_touhou_android_Th13Native_isValidContentArchive(JNIEnv* env, jobject, jstring path) {
+    return validate_tha1_content_jni(env, path, 13);
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_org_touhou_android_Th13Native_isValidBgmArchive(JNIEnv* env, jobject, jstring path) {
+    return validate_tha1_bgm_jni(env, path);
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_org_touhou_android_Th14Native_isValidContentArchive(JNIEnv* env, jobject, jstring path) {
+    return validate_tha1_content_jni(env, path, 14);
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_org_touhou_android_Th14Native_isValidBgmArchive(JNIEnv* env, jobject, jstring path) {
+    return validate_tha1_bgm_jni(env, path);
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_org_touhou_android_Th15Native_isValidContentArchive(JNIEnv* env, jobject, jstring path) {
+    return validate_tha1_content_jni(env, path, 15);
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_org_touhou_android_Th15Native_isValidBgmArchive(JNIEnv* env, jobject, jstring path) {
+    return validate_tha1_bgm_jni(env, path);
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_org_touhou_android_Th16Native_isValidContentArchive(JNIEnv* env, jobject, jstring path) {
+    return validate_tha1_content_jni(env, path, 16);
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_org_touhou_android_Th16Native_isValidBgmArchive(JNIEnv* env, jobject, jstring path) {
+    return validate_tha1_bgm_jni(env, path);
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_org_touhou_android_Th17Native_isValidContentArchive(JNIEnv* env, jobject, jstring path) {
+    return validate_tha1_content_jni(env, path, 17);
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_org_touhou_android_Th17Native_isValidBgmArchive(JNIEnv* env, jobject, jstring path) {
+    return validate_tha1_bgm_jni(env, path);
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_org_touhou_android_Th18Native_isValidContentArchive(JNIEnv* env, jobject, jstring path) {
+    return validate_tha1_content_jni(env, path, 18);
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_org_touhou_android_Th18Native_isValidBgmArchive(JNIEnv* env, jobject, jstring path) {
+    return validate_tha1_bgm_jni(env, path);
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_org_touhou_android_Th19Native_isValidContentArchive(JNIEnv* env, jobject, jstring path) {
+    return validate_tha1_content_jni(env, path, 19);
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_org_touhou_android_Th19Native_isValidBgmArchive(JNIEnv* env, jobject, jstring path) {
+    return validate_tha1_bgm_jni(env, path);
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_org_touhou_android_Th20Native_isValidContentArchive(JNIEnv* env, jobject, jstring path) {
+    return validate_tha1_content_jni(env, path, 20);
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_org_touhou_android_Th20Native_isValidBgmArchive(JNIEnv* env, jobject, jstring path) {
+    return validate_tha1_bgm_jni(env, path);
 }
 
 // The first required game file that failed to open, or an empty string.

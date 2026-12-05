@@ -55,7 +55,10 @@ internal class FolderGameImporter(private val resolver: ContentResolver) {
     fun import(gameId: String, treeUri: Uri, gamesRoot: File): Outcome {
         require(
             gameId == "th06" || gameId == "th07" || gameId == "th08" ||
-                gameId == "th09" || gameId == "th10"
+                gameId == "th09" || gameId == "th10" || gameId == "th11" ||
+                gameId == "th12" || gameId == "th13" || gameId == "th14" ||
+                gameId == "th15" || gameId == "th16" || gameId == "th17" ||
+                gameId == "th18" || gameId == "th19" || gameId == "th20"
         ) {
             "Unsupported title $gameId"
         }
@@ -92,7 +95,52 @@ internal class FolderGameImporter(private val resolver: ContentResolver) {
                     already != null &&
                     Th10ImportRules.isContentName(step.targetName) &&
                     !Th10InstallValidation.isValidContentFile(already)
-                if (already != null && !needsTh10Repair &&
+                val needsTh11Repair = gameId == "th11" &&
+                    already != null &&
+                    Th11ImportRules.isContentName(step.targetName) &&
+                    !Th11InstallValidation.isValidContentFile(already)
+                val needsTh12Repair = gameId == "th12" &&
+                    already != null && (
+                        (Th12ImportRules.isContentName(step.targetName) &&
+                            !Th12InstallValidation.isValidContentFile(already)) ||
+                            (Th12ImportRules.isExecutableName(step.targetName) &&
+                                !Th12InstallValidation.isValidExecutableFile(already))
+                        )
+                val needsTh13Repair = gameId == "th13" &&
+                    already != null &&
+                    Th13ImportRules.isContentName(step.targetName) &&
+                    !Th13InstallValidation.isValidContentFile(already)
+                val needsTh14Repair = gameId == "th14" &&
+                    already != null &&
+                    Th14ImportRules.isContentName(step.targetName) &&
+                    !Th14InstallValidation.isValidContentFile(already)
+                val needsTh15Repair = gameId == "th15" &&
+                    already != null &&
+                    Th15ImportRules.isContentName(step.targetName) &&
+                    !Th15InstallValidation.isValidContentFile(already)
+                val needsTh16Repair = gameId == "th16" &&
+                    already != null &&
+                    Th16ImportRules.isContentName(step.targetName) &&
+                    !Th16InstallValidation.isValidContentFile(already)
+                val needsTh17Repair = gameId == "th17" &&
+                    already != null &&
+                    Th17ImportRules.isContentName(step.targetName) &&
+                    !Th17InstallValidation.isValidContentFile(already)
+                val needsTh18Repair = gameId == "th18" &&
+                    already != null &&
+                    Th18ImportRules.isContentName(step.targetName) &&
+                    !Th18InstallValidation.isValidContentFile(already)
+                val needsTh19Repair = gameId == "th19" &&
+                    already != null &&
+                    Th19ImportRules.isContentName(step.targetName) &&
+                    !Th19InstallValidation.isValidContentFile(already)
+                val needsTh20Repair = gameId == "th20" &&
+                    already != null &&
+                    Th20ImportRules.isContentName(step.targetName) &&
+                    !Th20InstallValidation.isValidContentFile(already)
+                if (already != null && !needsTh10Repair && !needsTh11Repair && !needsTh12Repair &&
+                    !needsTh13Repair && !needsTh14Repair && !needsTh15Repair && !needsTh16Repair &&
+                    !needsTh17Repair && !needsTh18Repair && !needsTh19Repair && !needsTh20Repair &&
                     already.length() > 0L && already.length() == offeredSize
                 ) {
                     // Same name and same size: the installed copy is already this
@@ -222,6 +270,347 @@ internal class FolderGameImporter(private val resolver: ContentResolver) {
             staged.removeAll(badBgm)
         }
 
+        if (gameId == "th11") {
+            val badBgm = mutableListOf<Pair<File, File>>()
+            for (pair in staged) {
+                val (temp, destination) = pair
+                when {
+                    Th11ImportRules.isContentName(destination.name) -> {
+                        if (!Th11InstallValidation.isValidContentFile(temp)) {
+                            discard(staged)
+                            return Outcome.Rejected(
+                                "${destination.name} is not a valid Touhou 11 (v1.00a) archive. " +
+                                    "Pick a folder containing th11.dat (THA1)."
+                            )
+                        }
+                    }
+                    Th11ImportRules.isBgmName(destination.name) -> {
+                        // Music is optional: skip a wrong-game or corrupt thbgm.dat rather than blocking Play.
+                        if (!Th11InstallValidation.isValidBgmFile(temp)) {
+                            runCatching { temp.delete() }
+                            badBgm += pair
+                        }
+                    }
+                    Th11ImportRules.isAnyFontName(destination.name) -> {
+                        if (!Th11InstallValidation.isValidFontFile(temp)) {
+                            discard(staged)
+                            return Outcome.Rejected(
+                                "${destination.name} is not a valid TrueType/OpenType font file."
+                            )
+                        }
+                    }
+                }
+            }
+            staged.removeAll(badBgm)
+        }
+
+        if (gameId == "th12") {
+            val badBgm = mutableListOf<Pair<File, File>>()
+            for (pair in staged) {
+                val (temp, destination) = pair
+                when {
+                    Th12ImportRules.isContentName(destination.name) -> {
+                        if (!Th12InstallValidation.isValidContentFile(temp)) {
+                            discard(staged)
+                            return Outcome.Rejected(
+                                "${destination.name} is not a valid Touhou 12 (v1.00b) archive. " +
+                                    "Pick the folder containing your Touhou 12 game files."
+                            )
+                        }
+                    }
+                    Th12ImportRules.isExecutableName(destination.name) -> {
+                        if (!Th12InstallValidation.isValidExecutableFile(temp)) {
+                            discard(staged)
+                            return Outcome.Rejected(
+                                "${destination.name} is not a valid Touhou 12 v1.00b executable. " +
+                                    "Pick the folder containing your Touhou 12 v1.00b game files."
+                            )
+                        }
+                    }
+                    Th12ImportRules.isBgmName(destination.name) -> {
+                        // Music is optional: skip a wrong-game or corrupt thbgm.dat rather than blocking Play.
+                        if (!Th12InstallValidation.isValidBgmFile(temp)) {
+                            runCatching { temp.delete() }
+                            badBgm += pair
+                        }
+                    }
+                    Th12ImportRules.isAnyFontName(destination.name) -> {
+                        if (!Th12InstallValidation.isValidFontFile(temp)) {
+                            discard(staged)
+                            return Outcome.Rejected(
+                                "${destination.name} is not a valid TrueType/OpenType font file."
+                            )
+                        }
+                    }
+                }
+            }
+            staged.removeAll(badBgm)
+        }
+
+        if (gameId == "th13") {
+            val badBgm = mutableListOf<Pair<File, File>>()
+            for (pair in staged) {
+                val (temp, destination) = pair
+                when {
+                    Th13ImportRules.isContentName(destination.name) -> {
+                        if (!Th13InstallValidation.isValidContentFile(temp)) {
+                            discard(staged)
+                            return Outcome.Rejected(
+                                "${destination.name} is not a valid Touhou 13 (v1.00c) archive. " +
+                                    "Pick the folder containing your Touhou 13 game files."
+                            )
+                        }
+                    }
+                    Th13ImportRules.isBgmName(destination.name) -> {
+                        if (!Th13InstallValidation.isValidBgmFile(temp)) {
+                            runCatching { temp.delete() }
+                            badBgm += pair
+                        }
+                    }
+                    Th13ImportRules.isFontName(destination.name) -> {
+                        if (!Th13InstallValidation.isValidFontFile(temp)) {
+                            discard(staged)
+                            return Outcome.Rejected(
+                                "${destination.name} is not a valid TrueType/OpenType font file."
+                            )
+                        }
+                    }
+                }
+            }
+            staged.removeAll(badBgm)
+        }
+
+        if (gameId == "th14") {
+            val badBgm = mutableListOf<Pair<File, File>>()
+            for (pair in staged) {
+                val (temp, destination) = pair
+                when {
+                    Th14ImportRules.isContentName(destination.name) -> {
+                        if (!Th14InstallValidation.isValidContentFile(temp)) {
+                            discard(staged)
+                            return Outcome.Rejected(
+                                "${destination.name} is not a valid Touhou 14 (v1.00b) archive. " +
+                                    "Pick the folder containing your Touhou 14 game files."
+                            )
+                        }
+                    }
+                    Th14ImportRules.isBgmName(destination.name) -> {
+                        if (!Th14InstallValidation.isValidBgmFile(temp)) {
+                            runCatching { temp.delete() }
+                            badBgm += pair
+                        }
+                    }
+                    Th14ImportRules.isFontName(destination.name) -> {
+                        if (!Th14InstallValidation.isValidFontFile(temp)) {
+                            discard(staged)
+                            return Outcome.Rejected(
+                                "${destination.name} is not a valid TrueType/OpenType font file."
+                            )
+                        }
+                    }
+                }
+            }
+            staged.removeAll(badBgm)
+        }
+
+        if (gameId == "th15") {
+            val badBgm = mutableListOf<Pair<File, File>>()
+            for (pair in staged) {
+                val (temp, destination) = pair
+                when {
+                    Th15ImportRules.isContentName(destination.name) -> {
+                        if (!Th15InstallValidation.isValidContentFile(temp)) {
+                            discard(staged)
+                            return Outcome.Rejected(
+                                "${destination.name} is not a valid Touhou 15 (v1.00b) archive. " +
+                                    "Pick the folder containing your Touhou 15 game files."
+                            )
+                        }
+                    }
+                    Th15ImportRules.isBgmName(destination.name) -> {
+                        if (!Th15InstallValidation.isValidBgmFile(temp)) {
+                            runCatching { temp.delete() }
+                            badBgm += pair
+                        }
+                    }
+                    Th15ImportRules.isFontName(destination.name) -> {
+                        if (!Th15InstallValidation.isValidFontFile(temp)) {
+                            discard(staged)
+                            return Outcome.Rejected(
+                                "${destination.name} is not a valid TrueType/OpenType font file."
+                            )
+                        }
+                    }
+                }
+            }
+            staged.removeAll(badBgm)
+        }
+
+        if (gameId == "th16") {
+            val badBgm = mutableListOf<Pair<File, File>>()
+            for (pair in staged) {
+                val (temp, destination) = pair
+                when {
+                    Th16ImportRules.isContentName(destination.name) -> {
+                        if (!Th16InstallValidation.isValidContentFile(temp)) {
+                            discard(staged)
+                            return Outcome.Rejected(
+                                "${destination.name} is not a valid Touhou 16 (v1.00a) archive. " +
+                                    "Pick the folder containing your Touhou 16 game files."
+                            )
+                        }
+                    }
+                    Th16ImportRules.isBgmName(destination.name) -> {
+                        if (!Th16InstallValidation.isValidBgmFile(temp)) {
+                            runCatching { temp.delete() }
+                            badBgm += pair
+                        }
+                    }
+                    Th16ImportRules.isFontName(destination.name) -> {
+                        if (!Th16InstallValidation.isValidFontFile(temp)) {
+                            discard(staged)
+                            return Outcome.Rejected(
+                                "${destination.name} is not a valid TrueType/OpenType font file."
+                            )
+                        }
+                    }
+                }
+            }
+            staged.removeAll(badBgm)
+        }
+
+        if (gameId == "th17") {
+            val badBgm = mutableListOf<Pair<File, File>>()
+            for (pair in staged) {
+                val (temp, destination) = pair
+                when {
+                    Th17ImportRules.isContentName(destination.name) -> {
+                        if (!Th17InstallValidation.isValidContentFile(temp)) {
+                            discard(staged)
+                            return Outcome.Rejected(
+                                "${destination.name} is not a valid Touhou 17 (v1.00b) archive. " +
+                                    "Pick the folder containing your Touhou 17 game files."
+                            )
+                        }
+                    }
+                    Th17ImportRules.isBgmName(destination.name) -> {
+                        if (!Th17InstallValidation.isValidBgmFile(temp)) {
+                            runCatching { temp.delete() }
+                            badBgm += pair
+                        }
+                    }
+                    Th17ImportRules.isFontName(destination.name) -> {
+                        if (!Th17InstallValidation.isValidFontFile(temp)) {
+                            discard(staged)
+                            return Outcome.Rejected(
+                                "${destination.name} is not a valid TrueType/OpenType font file."
+                            )
+                        }
+                    }
+                }
+            }
+            staged.removeAll(badBgm)
+        }
+
+        if (gameId == "th20") {
+            val badBgm = mutableListOf<Pair<File, File>>()
+            for (pair in staged) {
+                val (temp, destination) = pair
+                when {
+                    Th20ImportRules.isContentName(destination.name) -> {
+                        if (!Th20InstallValidation.isValidContentFile(temp)) {
+                            discard(staged)
+                            return Outcome.Rejected(
+                                "${destination.name} is not a valid Touhou 20 (v1.00a) archive. " +
+                                    "Pick the folder containing your Touhou 20 game files."
+                            )
+                        }
+                    }
+                    Th20ImportRules.isBgmName(destination.name) -> {
+                        if (!Th20InstallValidation.isValidBgmFile(temp)) {
+                            runCatching { temp.delete() }
+                            badBgm += pair
+                        }
+                    }
+                    Th20ImportRules.isFontName(destination.name) -> {
+                        if (!Th20InstallValidation.isValidFontFile(temp)) {
+                            discard(staged)
+                            return Outcome.Rejected(
+                                "${destination.name} is not a valid TrueType/OpenType font file."
+                            )
+                        }
+                    }
+                }
+            }
+            staged.removeAll(badBgm)
+        }
+
+        if (gameId == "th18") {
+            val badBgm = mutableListOf<Pair<File, File>>()
+            for (pair in staged) {
+                val (temp, destination) = pair
+                when {
+                    Th18ImportRules.isContentName(destination.name) -> {
+                        if (!Th18InstallValidation.isValidContentFile(temp)) {
+                            discard(staged)
+                            return Outcome.Rejected(
+                                "${destination.name} is not a valid Touhou 18 archive. " +
+                                    "Pick the folder containing your Touhou 18 game files."
+                            )
+                        }
+                    }
+                    Th18ImportRules.isBgmName(destination.name) -> {
+                        if (!Th18InstallValidation.isValidBgmFile(temp)) {
+                            runCatching { temp.delete() }
+                            badBgm += pair
+                        }
+                    }
+                    Th18ImportRules.isFontName(destination.name) -> {
+                        if (!Th18InstallValidation.isValidFontFile(temp)) {
+                            discard(staged)
+                            return Outcome.Rejected(
+                                "${destination.name} is not a valid TrueType/OpenType font file."
+                            )
+                        }
+                    }
+                }
+            }
+            staged.removeAll(badBgm)
+        }
+
+        if (gameId == "th19") {
+            val badBgm = mutableListOf<Pair<File, File>>()
+            for (pair in staged) {
+                val (temp, destination) = pair
+                when {
+                    Th19ImportRules.isContentName(destination.name) -> {
+                        if (!Th19InstallValidation.isValidContentFile(temp)) {
+                            discard(staged)
+                            return Outcome.Rejected(
+                                "${destination.name} is not a valid Touhou 19 archive. " +
+                                    "Pick the folder containing your Touhou 19 game files."
+                            )
+                        }
+                    }
+                    Th19ImportRules.isBgmName(destination.name) -> {
+                        if (!Th19InstallValidation.isValidBgmFile(temp)) {
+                            runCatching { temp.delete() }
+                            badBgm += pair
+                        }
+                    }
+                    Th19ImportRules.isFontName(destination.name) -> {
+                        if (!Th19InstallValidation.isValidFontFile(temp)) {
+                            discard(staged)
+                            return Outcome.Rejected(
+                                "${destination.name} is not a valid TrueType/OpenType font file."
+                            )
+                        }
+                    }
+                }
+            }
+            staged.removeAll(badBgm)
+        }
+
         // Move into place only now that every file was read and looked at.
         for ((temp, destination) in staged) {
             if (destination.exists() && !destination.delete()) {
@@ -247,6 +636,16 @@ internal class FolderGameImporter(private val resolver: ContentResolver) {
                 "th08" -> installed.any { Th08ImportRules.isBgmName(it) }
                 "th09" -> installed.any { Th09ImportRules.isBgmName(it) }
                 "th10" -> installed.any { Th10ImportRules.isBgmName(it) }
+                "th11" -> installed.any { Th11ImportRules.isBgmName(it) }
+                "th12" -> installed.any { Th12ImportRules.isBgmName(it) }
+                "th13" -> installed.any { Th13ImportRules.isBgmName(it) }
+                "th14" -> installed.any { Th14ImportRules.isBgmName(it) }
+                "th15" -> installed.any { Th15ImportRules.isBgmName(it) }
+                "th16" -> installed.any { Th16ImportRules.isBgmName(it) }
+                "th17" -> installed.any { Th17ImportRules.isBgmName(it) }
+                "th18" -> installed.any { Th18ImportRules.isBgmName(it) }
+                "th19" -> installed.any { Th19ImportRules.isBgmName(it) }
+                "th20" -> installed.any { Th20ImportRules.isBgmName(it) }
                 else -> false
             },
             missingFont = gameId == "th06" && plan.none { it.role == ImportSteps.STEP_FONT }
@@ -291,6 +690,42 @@ internal class FolderGameImporter(private val resolver: ContentResolver) {
                 val subId = DocumentsContract.getDocumentId(directory.uri)
                 val (subFiles, subDirs) = listChildren(treeUri, subId, ".")
                 if (subFiles.any { Th10ImportRules.isAnyContentCandidateName(it.name) }) {
+                    val nested = subFiles.toMutableList()
+                    for (musicDir in subDirs) {
+                        if (!isMusicDirectory(musicDir.name)) continue
+                        val musicId = DocumentsContract.getDocumentId(musicDir.uri)
+                        nested += listChildren(treeUri, musicId, musicDir.name).first
+                    }
+                    return nested
+                }
+            }
+        }
+        if (gameId == "th11" && rootFiles.none { Th11ImportRules.isAnyContentCandidateName(it.name) }) {
+            // Check one wrapper folder deep for archive extractions (e.g.
+            // `Touhou 11 - Subterranean Animism/th11.dat`).
+            for (directory in rootDirectories) {
+                if (isMusicDirectory(directory.name) || isIgnoredTh10Subdirectory(directory.name)) continue
+                val subId = DocumentsContract.getDocumentId(directory.uri)
+                val (subFiles, subDirs) = listChildren(treeUri, subId, ".")
+                if (subFiles.any { Th11ImportRules.isAnyContentCandidateName(it.name) }) {
+                    val nested = subFiles.toMutableList()
+                    for (musicDir in subDirs) {
+                        if (!isMusicDirectory(musicDir.name)) continue
+                        val musicId = DocumentsContract.getDocumentId(musicDir.uri)
+                        nested += listChildren(treeUri, musicId, musicDir.name).first
+                    }
+                    return nested
+                }
+            }
+        }
+        if (gameId == "th12" && rootFiles.none { Th12ImportRules.isAnyContentCandidateName(it.name) }) {
+            // Check one wrapper folder deep for archive extractions (e.g.
+            // `Touhou 12 - Undefined Fantastic Object/th12.dat` + `th12.exe`).
+            for (directory in rootDirectories) {
+                if (isMusicDirectory(directory.name) || isIgnoredTh10Subdirectory(directory.name)) continue
+                val subId = DocumentsContract.getDocumentId(directory.uri)
+                val (subFiles, subDirs) = listChildren(treeUri, subId, ".")
+                if (subFiles.any { Th12ImportRules.isAnyContentCandidateName(it.name) }) {
                     val nested = subFiles.toMutableList()
                     for (musicDir in subDirs) {
                         if (!isMusicDirectory(musicDir.name)) continue

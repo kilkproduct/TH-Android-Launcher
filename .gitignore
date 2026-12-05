@@ -20,3 +20,9 @@ local.properties
 
 # Scratch downloads from image search; the cards themselves live in res/drawable-nodpi.
 /image-search/
+
+# Pinned sparse checkouts of upstream engines (fetched by scripts/fetch-eagler-upstream.sh).
+android/app/src/main/cpp/eagler-upstream/
+android/app/src/main/cpp/th15-upstream/
+android/app/src/main/cpp/th17-upstream/
+android/app/src/main/cpp/th20-upstream/

@@ -75,6 +75,12 @@ internal abstract class TouchBoardView(
     protected open fun hasAutoShootButton(): Boolean = true
 
     /**
+     * Optional dedicated `C`-key special button (e.g. `"Trance"` for TH13, `"Release"`
+     * for TH16, `"EX"` for TH19, `"Hyper"` for TH20). Null omits the button completely.
+     */
+    protected open fun specialActionLabel(): String? = null
+
+    /**
      * True while the engine consumes the continuous 360-degree stick vector exclusively
      * and synthetic 8-way `DPAD_*` keys should not be emitted alongside it (preventing
      * race-induced 8-way lurches when starting or releasing the touch stick).
@@ -103,6 +109,142 @@ internal abstract class TouchBoardView(
 
     /** Keys this view currently holds down, so a release is always matched. */
     private val downKeys = LinkedHashSet<SdlKey>()
+
+    /** Active pointers currently pressing the optional special (`C`) button. */
+    private val specialPointers = LinkedHashSet<Int>()
+
+    /** Computes [left, top, right, bottom] for the optional special (`C`) button above the cluster. */
+    private fun specialButtonRect(boardWidth: Float, boardHeight: Float): FloatArray? {
+        if (specialActionLabel() == null) return null
+        val box = TouchBoard.cluster(boardWidth, boardHeight, handedness)
+        val margin = boardHeight * 0.02f
+        val diameter = (boardHeight * 0.17f).coerceIn(48f, box[2] * 0.48f)
+        val left = if (handedness == TouchBoard.Handedness.RIGHT) {
+            box[0] + box[2] - diameter
+        } else {
+            box[0]
+        }
+        val top = (box[1] - margin - diameter).coerceAtLeast(boardHeight * 0.16f)
+        return floatArrayOf(left, top, left + diameter, top + diameter)
+    }
+
+    private fun hitSpecialButton(x: Float, y: Float, boardWidth: Float, boardHeight: Float): Boolean {
+        val r = specialButtonRect(boardWidth, boardHeight) ?: return false
+        val cx = (r[0] + r[2]) / 2f
+        val cy = (r[1] + r[3]) / 2f
+        val rad = minOf(r[2] - r[0], r[3] - r[1]) / 2f
+        val dx = x - cx
+        val dy = y - cy
+        return dx * dx + dy * dy <= rad * rad
+    }
+
+    /** Reusable scratch RectF for corner buttons to avoid per-frame allocations in onDraw. */
+    private val roundRect = RectF()
+
+    /** Cached visual bitmask (held buttons + latches) so steering drags skip redundant redraws. */
+    private var lastVisualMask: Long = -1L
+
+    private data class CachedControlLayout(
+        val control: TouchBoard.Control,
+        val left: Float,
+        val top: Float,
+        val right: Float,
+        val bottom: Float,
+        val cx: Float,
+        val cy: Float,
+        val radius: Float,
+        val corner: Float,
+        val textSize: Float,
+        val baselineOffset: Float,
+    )
+
+    private var cachedLayoutWidth: Int = -1
+    private var cachedLayoutHeight: Int = -1
+    private var cachedLayoutHandedness: TouchBoard.Handedness? = null
+    private var cachedLayout: List<CachedControlLayout> = emptyList()
+
+    private fun ensureCachedLayout(boardWidth: Int, boardHeight: Int): List<CachedControlLayout> {
+        if (boardWidth == cachedLayoutWidth &&
+            boardHeight == cachedLayoutHeight &&
+            handedness == cachedLayoutHandedness &&
+            cachedLayout.isNotEmpty()
+        ) {
+            return cachedLayout
+        }
+        val w = boardWidth.toFloat()
+        val h = boardHeight.toFloat()
+        val controls = TouchBoard.activeControls(hasAutoShootButton())
+        val built = ArrayList<CachedControlLayout>(controls.size)
+        for (control in controls) {
+            val r = TouchBoard.rect(control, w, h, handedness)
+            val rw = r[2] - r[0]
+            val rh = r[3] - r[1]
+            val cx = (r[0] + r[2]) / 2f
+            val cy = (r[1] + r[3]) / 2f
+            val radius = minOf(rw, rh) / 2f
+            val corner = minOf(rw, rh) * 0.25f
+            val textSize: Float
+            val baselineOffset: Float
+            if (control.isCornerButton) {
+                textSize = (rw * 0.4f).coerceIn(14f, 48f)
+                baselineOffset = textSize * 0.36f
+            } else {
+                val baseSize = (radius * 0.55f).coerceIn(14f, 44f)
+                label.textSize = baseSize
+                val maxTextWidth = radius * 1.65f
+                val measured = label.measureText(control.label)
+                textSize = if (measured > maxTextWidth && measured > 0f) {
+                    (baseSize * (maxTextWidth / measured)).coerceAtLeast(10f)
+                } else {
+                    baseSize
+                }
+                label.textSize = textSize
+                val fm = label.fontMetrics
+                baselineOffset = -(fm.ascent + fm.descent) / 2f
+            }
+            built += CachedControlLayout(
+                control = control,
+                left = r[0],
+                top = r[1],
+                right = r[2],
+                bottom = r[3],
+                cx = cx,
+                cy = cy,
+                radius = radius,
+                corner = corner,
+                textSize = textSize,
+                baselineOffset = baselineOffset,
+            )
+        }
+        cachedLayoutWidth = boardWidth
+        cachedLayoutHeight = boardHeight
+        cachedLayoutHandedness = handedness
+        cachedLayout = built
+        return built
+    }
+
+    private fun computeVisualMask(): Long {
+        var mask = 0L
+        val held = presses.held()
+        val controls = TouchBoard.activeControls(hasAutoShootButton())
+        for (i in controls.indices) {
+            if (controls[i] in held) {
+                mask = mask or (1L shl i)
+            }
+        }
+        if (focusLatch.engaged) mask = mask or (1L shl 40)
+        if (autoShoot.engaged) mask = mask or (1L shl 41)
+        if (specialPointers.isNotEmpty()) mask = mask or (1L shl 42)
+        return mask
+    }
+
+    private fun invalidateIfVisualStateChanged() {
+        val next = computeVisualMask()
+        if (next != lastVisualMask) {
+            lastVisualMask = next
+            invalidate()
+        }
+    }
 
     /** Tells the engine the screen has been touched, once, so it skips the demo. */
 
@@ -152,54 +294,49 @@ internal abstract class TouchBoardView(
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        val boardWidth = width.toFloat()
-        val boardHeight = height.toFloat()
-        if (boardWidth <= 0f || boardHeight <= 0f) return
+        if (width <= 0 || height <= 0) return
 
         val held = presses.held()
-
-        val round = RectF()
-        for (control in TouchBoard.activeControls(hasAutoShootButton())) {
-            val r = TouchBoard.rect(control, boardWidth, boardHeight, handedness)
+        val items = ensureCachedLayout(width, height)
+        for (item in items) {
+            val control = item.control
             if (control.isCornerButton) {
-                // Square with rounded corners: it is a system key, not a game button,
-                // and it has to read as different from the circles at a glance.
-                round.set(r[0], r[1], r[2], r[3])
-                val corner = minOf(r[2] - r[0], r[3] - r[1]) * 0.25f
-                canvas.drawRoundRect(round, corner, corner, fill)
-                canvas.drawRoundRect(round, corner, corner, stroke)
-                label.textSize = ((r[2] - r[0]) * 0.4f).coerceIn(14f, 48f)
-                canvas.drawText(
-                    control.label,
-                    (r[0] + r[2]) / 2f,
-                    (r[1] + r[3]) / 2f + label.textSize * 0.36f,
-                    label
-                )
+                roundRect.set(item.left, item.top, item.right, item.bottom)
+                canvas.drawRoundRect(roundRect, item.corner, item.corner, fill)
+                canvas.drawRoundRect(roundRect, item.corner, item.corner, stroke)
+                label.textSize = item.textSize
+                canvas.drawText(control.label, item.cx, item.cy + item.baselineOffset, label)
                 continue
             }
-            // Inscribed circle, matching [TouchBoard.rect]: a tall cell gives a big
-            // circle, but never one that spills into its neighbour.
-            val radius = minOf(r[2] - r[0], r[3] - r[1]) / 2f
-            val cx = (r[0] + r[2]) / 2f
-            val cy = (r[1] + r[3]) / 2f
             val paint = when {
                 control.name == "FOCUS" -> if (focusLatch.engaged) latchedFill else fill
                 control in held -> heldFill
                 control.name == "AUTO" && autoShoot.engaged -> latchedFill
                 else -> fill
             }
+            canvas.drawCircle(item.cx, item.cy, item.radius, paint)
+            canvas.drawCircle(item.cx, item.cy, item.radius, stroke)
+            label.textSize = item.textSize
+            canvas.drawText(control.label, item.cx, item.cy + item.baselineOffset, label)
+        }
+
+        val specialLabel = specialActionLabel()
+        val sr = specialButtonRect(width.toFloat(), height.toFloat())
+        if (specialLabel != null && sr != null) {
+            val cx = (sr[0] + sr[2]) / 2f
+            val cy = (sr[1] + sr[3]) / 2f
+            val radius = minOf(sr[2] - sr[0], sr[3] - sr[1]) / 2f
+            val paint = if (specialPointers.isNotEmpty()) heldFill else fill
             canvas.drawCircle(cx, cy, radius, paint)
             canvas.drawCircle(cx, cy, radius, stroke)
-            val baseSize = (radius * 0.55f).coerceIn(14f, 44f)
+            val baseSize = (radius * 0.52f).coerceIn(12f, 38f)
             label.textSize = baseSize
-            val maxTextWidth = radius * 1.65f
-            val measured = label.measureText(control.label)
-            if (measured > maxTextWidth && measured > 0f) {
-                label.textSize = (baseSize * (maxTextWidth / measured)).coerceAtLeast(10f)
-            }
+            val measured = label.measureText(specialLabel)
+            val maxW = radius * 1.65f
+            val ts = if (measured > maxW && measured > 0f) (baseSize * (maxW / measured)).coerceAtLeast(10f) else baseSize
+            label.textSize = ts
             val fm = label.fontMetrics
-            val baseline = cy - (fm.ascent + fm.descent) / 2f
-            canvas.drawText(control.label, cx, baseline, label)
+            canvas.drawText(specialLabel, cx, cy - (fm.ascent + fm.descent) / 2f, label)
         }
     }
 
@@ -225,10 +362,12 @@ internal abstract class TouchBoardView(
                 if (event.actionMasked == MotionEvent.ACTION_CANCEL) {
                     presses.clear()
                     menuScroller.clear()
+                    specialPointers.clear()
                 } else {
                     val pointerId = event.getPointerId(event.actionIndex)
                     presses.release(pointerId)
                     menuScroller.onRelease(pointerId)
+                    specialPointers.remove(pointerId)
                 }
                 val nowMs = SystemClock.uptimeMillis()
                 syncKeys(nowMs)
@@ -244,7 +383,7 @@ internal abstract class TouchBoardView(
             else -> return false
         }
 
-        invalidate()
+        invalidateIfVisualStateChanged()
         return true
     }
 
@@ -283,10 +422,17 @@ internal abstract class TouchBoardView(
         val nowMs = SystemClock.uptimeMillis()
         val inPauseMenu = syncPauseMenuTransition()
         val includeAutoShoot = hasAutoShootButton()
+        specialPointers.clear()
         for (i in 0 until event.pointerCount) {
             val id = event.getPointerId(i)
             val x = event.getX(i)
             val y = event.getY(i)
+            if (hitSpecialButton(x, y, boardWidth, boardHeight)) {
+                specialPointers.add(id)
+                presses.release(id)
+                menuScroller.onRelease(id)
+                continue
+            }
             if (inPauseMenu) {
                 presses.moveButtonsOnly(id, x, y, boardWidth, boardHeight, handedness, includeAutoShoot)
                 val steps = menuScroller.onMove(
@@ -389,6 +535,9 @@ internal abstract class TouchBoardView(
         val effectiveAutoShoot = hasAutoShootButton() && autoShoot.engaged && !inPauseMenu
 
         val wanted = LinkedHashSet(TouchBoard.wantedKeys(held, effectiveAutoShoot, focusLatch.engaged))
+        if (specialPointers.isNotEmpty()) {
+            wanted.add(SdlKey.KEYCODE_C)
+        }
         wanted.addAll(minHold.activeKeys(nowMs))
         if (inPauseMenu) {
             pulseQueue.activeKey(nowMs)?.let { wanted.add(it) }
@@ -435,6 +584,7 @@ internal abstract class TouchBoardView(
         menuScroller.clear()
         pulseQueue.clear()
         minHold.clear()
+        specialPointers.clear()
         wasInPauseMenu = false
         pauseHeldLastFrame = false
         for (key in downKeys.toList()) {
@@ -444,6 +594,7 @@ internal abstract class TouchBoardView(
         // A finger down when the app went away would otherwise leave the player
         // walking in the direction it was last pointing.
         onStick(0f, 0f)
+        lastVisualMask = -1L
         invalidate()
     }
 

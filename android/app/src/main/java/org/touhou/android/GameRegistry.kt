@@ -38,6 +38,56 @@ internal class GameRegistry(context: Context) {
             // Music (thbgm.dat) and custom fonts are optional.
             Th10ImportRules.hasContent(File(root, gameId))
         }
+        "th11" -> {
+            // th11.dat (THA1) decides whether TH11 is installed.
+            // Music (thbgm.dat) and custom fonts are optional.
+            Th11ImportRules.hasContent(File(root, gameId))
+        }
+        "th12" -> {
+            // Both th12.dat (THA1) and th12.exe (v1.00b) are required for TH12.
+            // Music (thbgm.dat) and custom fonts are optional.
+            Th12ImportRules.hasRequiredFiles(File(root, gameId))
+        }
+        "th13" -> {
+            // th13.dat (THA1 v13) decides whether TH13 is installed.
+            // Music (thbgm.dat) and custom fonts are optional.
+            Th13ImportRules.hasContent(File(root, gameId))
+        }
+        "th14" -> {
+            // th14.dat (THA1 v14) decides whether TH14 is installed.
+            // Music (thbgm.dat) and custom fonts are optional.
+            Th14ImportRules.hasContent(File(root, gameId))
+        }
+        "th15" -> {
+            // th15.dat (THA1 v15) decides whether TH15 is installed.
+            // Music (thbgm.dat) and custom fonts are optional.
+            Th15ImportRules.hasContent(File(root, gameId))
+        }
+        "th16" -> {
+            // th16.dat (THA1 v16) decides whether TH16 is installed.
+            // Music (thbgm.dat) and custom fonts are optional.
+            Th16ImportRules.hasContent(File(root, gameId))
+        }
+        "th17" -> {
+            // th17.dat (THA1 v17) decides whether TH17 is installed.
+            // Music (thbgm.dat) and custom fonts are optional.
+            Th17ImportRules.hasContent(File(root, gameId))
+        }
+        "th18" -> {
+            // th18.dat (THA1 v18) decides whether TH18 is installed.
+            // Music (thbgm.dat) and custom fonts are optional.
+            Th18ImportRules.hasContent(File(root, gameId))
+        }
+        "th19" -> {
+            // th19.dat (THA1 v19) decides whether TH19 is installed.
+            // Music (thbgm.dat) and custom fonts are optional.
+            Th19ImportRules.hasContent(File(root, gameId))
+        }
+        "th20" -> {
+            // th20.dat (THA1 v20) decides whether TH20 is installed.
+            // Music (thbgm.dat) and custom fonts are optional.
+            Th20ImportRules.hasContent(File(root, gameId))
+        }
         else -> false
     }
 
@@ -62,7 +112,7 @@ internal class GameRegistry(context: Context) {
     /** Whether an English patch from Touhou Patch Center has been installed for [gameId]. */
     fun hasEnglishPatch(gameId: String): Boolean = when (gameId) {
         "th08" -> Th08PatchNative.hasEnglishPack(File(filesDir, Th08LaunchConfig.SAVE_RELATIVE_DIR))
-        "th06", "th07", "th09" -> File(
+        "th06", "th07", "th09", "th10", "th11", "th12", "th13", "th14", "th15", "th16", "th17", "th18", "th19", "th20" -> File(
             File(File(root, gameId), TranslationInstaller.OVERLAY_DIR_NAME),
             TranslationInstaller.INSTALLED_MARKER
         ).isFile

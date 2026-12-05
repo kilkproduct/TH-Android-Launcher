@@ -51,6 +51,36 @@ internal object BundledFont {
     /** The font name TH10 opens from its private game directory. */
     const val TH10_NAME = "msgothic.ttc"
 
+    /** The font name TH11 opens from its private game directory. */
+    const val TH11_NAME = "msgothic.ttc"
+
+    /** The font name TH12 opens from its private game directory. */
+    const val TH12_NAME = "msgothic.ttc"
+
+    /** The font name TH13 opens from its private game directory. */
+    const val TH13_NAME = "msgothic.ttc"
+
+    /** The font name TH14 opens from its private game directory. */
+    const val TH14_NAME = "msgothic.ttc"
+
+    /** The font name TH15 opens from its private game directory. */
+    const val TH15_NAME = "msgothic.ttc"
+
+    /** The font name TH16 opens from its private game directory. */
+    const val TH16_NAME = "msgothic.ttc"
+
+    /** The font name TH17 opens from its private game directory. */
+    const val TH17_NAME = "msgothic.ttc"
+
+    /** The font name TH18 opens from its private game directory. */
+    const val TH18_NAME = "msgothic.ttc"
+
+    /** The font name TH19 opens from its private game directory. */
+    const val TH19_NAME = "msgothic.ttc"
+
+    /** The font name TH20 opens from its private game directory. */
+    const val TH20_NAME = "msgothic.ttc"
+
     /**
      * Copies the bundled font into every title that has game data but no font.
      *
@@ -65,6 +95,16 @@ internal object BundledFont {
             "th08" to TH08_NAME,
             "th09" to TH09_NAME,
             "th10" to TH10_NAME,
+            "th11" to TH11_NAME,
+            "th12" to TH12_NAME,
+            "th13" to TH13_NAME,
+            "th14" to TH14_NAME,
+            "th15" to TH15_NAME,
+            "th16" to TH16_NAME,
+            "th17" to TH17_NAME,
+            "th18" to TH18_NAME,
+            "th19" to TH19_NAME,
+            "th20" to TH20_NAME,
         )
             .filter { (gameId, name) -> installInto(gameId, name, assets, filesDir) }
             .map { (gameId, _) -> gameId }

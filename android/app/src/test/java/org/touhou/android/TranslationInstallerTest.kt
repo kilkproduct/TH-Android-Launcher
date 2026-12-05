@@ -159,6 +159,36 @@ class TranslationInstallerTest {
     }
 
     @Test
+    fun `installs live srv thpatch net lang_en overlay files for th10 th11 and th12`() {
+        val root = temporary.newFolder("games_th10_12").also {
+            File(it, "th10").mkdirs()
+            File(it, "th11").mkdirs()
+            File(it, "th12").mkdirs()
+        }
+        val server = StubServer(
+            mapOf(
+                "lang_en/patch.js" to """{"id":"lang_en","title":"English language pack"}""",
+                "lang_en/files.js" to """{"th10/st01a.msg":11,"th11/st01a.msg":22,"th12/st01a.msg":33,"th12/e00.end":44}""",
+                "lang_en/th10/st01a.msg" to "th10-en-msg",
+                "lang_en/th11/st01a.msg" to "th11-en-msg",
+                "lang_en/th12/st01a.msg" to "th12-en-msg",
+                "lang_en/th12/e00.end" to "th12-en-end"
+            )
+        )
+        val installer = TranslationInstaller(root, open = server::open)
+
+        for (gameId in listOf("th10", "th11", "th12")) {
+            val offer = installer.offersFor(gameId).first()
+            val patch = installer.patch(offer.repository, offer.patchId)
+            val installed = installer.install(gameId, patch)
+            assertTrue("st01a.msg" in installed)
+            assertEquals("$gameId-en-msg", File(root, "$gameId/thpatch/st01a.msg").readText())
+            assertTrue(File(root, "$gameId/thpatch/.installed").isFile)
+        }
+        assertEquals("th12-en-end", File(root, "th12/thpatch/e00.end").readText())
+    }
+
+    @Test
     fun `enables game_text = en in TH08 port cfg without overwriting other settings`() {
         val saves = temporary.newFolder("saves_th08")
         val cfg = File(saves, "port.cfg")

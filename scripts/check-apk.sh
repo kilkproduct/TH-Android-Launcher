@@ -38,7 +38,7 @@ font_size=$(unzip -l "$apk" assets/font/MPLUS1p-Regular.ttf | awk '/MPLUS1p-Regu
   exit 1
 }
 
-required_libraries=(th06_validation main th06main th08 th09 th10 SDL2 SDL2_image SDL2_ttf SDL3 SDL3_image SDL3_ttf)
+required_libraries=(th06_validation main th06main th08 th09 th10 th11 th12 th13 th14 th15 th16 th17 th18 th19 th20 SDL2 SDL2_image SDL2_ttf SDL3 SDL3_image SDL3_ttf)
 for abi in "${expected_abis[@]}"; do
   for library in "${required_libraries[@]}"; do
     grep -q "^lib/$abi/lib$library.so$" <<< "$libs" || {
@@ -47,11 +47,11 @@ for abi in "${expected_abis[@]}"; do
     }
   done
 done
-# Nothing the player must supply may be bundled: game data, archives, audio, or
-# any font other than the one open-licensed font this app ships on purpose. That
-# font is named explicitly rather than exempted by extension, so a second font
+# Nothing the player must supply may be bundled: game data, archives, executables,
+# audio, or any font other than the one open-licensed font this app ships on purpose.
+# That font is named explicitly rather than exempted by extension, so a second font
 # cannot slip in unnoticed.
-stray_data=$(zipinfo -1 "$apk" | grep -iE '\.(dat|pak|ecl|anm|std|end|rpy|ogg|wav|mid|midi|ttc|ttf|otf)$' |
+stray_data=$(zipinfo -1 "$apk" | grep -iE '\.(dat|exe|pak|ecl|anm|std|end|rpy|ogg|wav|mid|midi|ttc|ttf|otf)$' |
   grep -vxF 'assets/font/MPLUS1p-Regular.ttf' || true)
 if [[ -n "$stray_data" ]]; then
   echo 'APK contains a game-data/archive/audio/font file; user-owned data must not be bundled:' >&2
@@ -116,6 +116,75 @@ jni_expectations=(
   "org/touhou/android/Th10GameActivity.nativeSetTouchVector:th10"
   "org/touhou/android/Th10GameActivity.nativeIsInPauseMenu:th10"
   "org/touhou/android/Th10GameActivity.nativeIsInGameplay:th10"
+  "org/touhou/android/Th11Native.isValidContentArchive:th06_validation"
+  "org/touhou/android/Th11Native.isValidBgmArchive:th06_validation"
+  "org/touhou/android/Th11GameActivity.nativeSetPaths:th11"
+  "org/touhou/android/Th11GameActivity.nativeSetAudioFocus:th11"
+  "org/touhou/android/Th11GameActivity.nativeSetTouchVector:th11"
+  "org/touhou/android/Th11GameActivity.nativeIsInPauseMenu:th11"
+  "org/touhou/android/Th11GameActivity.nativeIsInGameplay:th11"
+  "org/touhou/android/Th12Native.isValidContentArchive:th06_validation"
+  "org/touhou/android/Th12Native.isValidExecutable:th06_validation"
+  "org/touhou/android/Th12Native.isValidBgmArchive:th06_validation"
+  "org/touhou/android/Th12GameActivity.nativeSetPaths:th12"
+  "org/touhou/android/Th12GameActivity.nativeSetAudioFocus:th12"
+  "org/touhou/android/Th12GameActivity.nativeSetTouchVector:th12"
+  "org/touhou/android/Th12GameActivity.nativeIsInPauseMenu:th12"
+  "org/touhou/android/Th12GameActivity.nativeIsInGameplay:th12"
+  "org/touhou/android/Th13Native.isValidContentArchive:th06_validation"
+  "org/touhou/android/Th13Native.isValidBgmArchive:th06_validation"
+  "org/touhou/android/Th13GameActivity.nativeSetPaths:th13"
+  "org/touhou/android/Th13GameActivity.nativeSetAudioFocus:th13"
+  "org/touhou/android/Th13GameActivity.nativeSetTouchVector:th13"
+  "org/touhou/android/Th13GameActivity.nativeIsInPauseMenu:th13"
+  "org/touhou/android/Th13GameActivity.nativeIsInGameplay:th13"
+  "org/touhou/android/Th14Native.isValidContentArchive:th06_validation"
+  "org/touhou/android/Th14Native.isValidBgmArchive:th06_validation"
+  "org/touhou/android/Th14GameActivity.nativeSetPaths:th14"
+  "org/touhou/android/Th14GameActivity.nativeSetAudioFocus:th14"
+  "org/touhou/android/Th14GameActivity.nativeSetTouchVector:th14"
+  "org/touhou/android/Th14GameActivity.nativeIsInPauseMenu:th14"
+  "org/touhou/android/Th14GameActivity.nativeIsInGameplay:th14"
+  "org/touhou/android/Th15Native.isValidContentArchive:th06_validation"
+  "org/touhou/android/Th15Native.isValidBgmArchive:th06_validation"
+  "org/touhou/android/Th15GameActivity.nativeSetPaths:th15"
+  "org/touhou/android/Th15GameActivity.nativeSetAudioFocus:th15"
+  "org/touhou/android/Th15GameActivity.nativeSetTouchVector:th15"
+  "org/touhou/android/Th15GameActivity.nativeIsInPauseMenu:th15"
+  "org/touhou/android/Th15GameActivity.nativeIsInGameplay:th15"
+  "org/touhou/android/Th16Native.isValidContentArchive:th06_validation"
+  "org/touhou/android/Th16Native.isValidBgmArchive:th06_validation"
+  "org/touhou/android/Th16GameActivity.nativeSetPaths:th16"
+  "org/touhou/android/Th16GameActivity.nativeSetAudioFocus:th16"
+  "org/touhou/android/Th16GameActivity.nativeSetTouchVector:th16"
+  "org/touhou/android/Th16GameActivity.nativeIsInPauseMenu:th16"
+  "org/touhou/android/Th16GameActivity.nativeIsInGameplay:th16"
+  "org/touhou/android/Th17Native.isValidContentArchive:th06_validation"
+  "org/touhou/android/Th17Native.isValidBgmArchive:th06_validation"
+  "org/touhou/android/Th17GameActivity.nativeSetPaths:th17"
+  "org/touhou/android/Th17GameActivity.nativeSetAudioFocus:th17"
+  "org/touhou/android/Th17GameActivity.nativeSetTouchVector:th17"
+  "org/touhou/android/Th17GameActivity.nativeIsInPauseMenu:th17"
+  "org/touhou/android/Th17GameActivity.nativeIsInGameplay:th17"
+  "org/touhou/android/Th18Native.isValidContentArchive:th06_validation"
+  "org/touhou/android/Th18Native.isValidBgmArchive:th06_validation"
+  "org/touhou/android/Th18GameActivity.nativeSetPaths:th18"
+  "org/touhou/android/Th18GameActivity.nativeSetAudioFocus:th18"
+  "org/touhou/android/Th18GameActivity.nativeSetTouchVector:th18"
+  "org/touhou/android/Th18GameActivity.nativeIsInPauseMenu:th18"
+  "org/touhou/android/Th18GameActivity.nativeIsInGameplay:th18"
+  "org/touhou/android/Th19Native.isValidContentArchive:th06_validation"
+  "org/touhou/android/Th19Native.isValidBgmArchive:th06_validation"
+  "org/touhou/android/Th19GameActivity.nativeSetPaths:th19"
+  "org/touhou/android/Th19GameActivity.nativeSetAudioFocus:th19"
+  "org/touhou/android/Th19GameActivity.nativeSetTouchVector:th19"
+  "org/touhou/android/Th19GameActivity.nativeIsInPauseMenu:th19"
+  "org/touhou/android/Th19GameActivity.nativeIsInGameplay:th19"
+  "org/touhou/android/Th20Native.isValidContentArchive:th06_validation"
+  "org/touhou/android/Th20Native.isValidBgmArchive:th06_validation"
+  "org/touhou/android/Th20GameActivity.nativeSetPaths:th20"
+  "org/touhou/android/Th20GameActivity.nativeSetAudioFocus:th20"
+  "org/touhou/android/Th20GameActivity.nativeSetTouchVector:th20"
   "org/touhou/android/Th08BoardNative.setKey:th08"
   "org/touhou/android/Th08BoardNative.setStick:th08"
   "org/touhou/android/Th08BoardNative.clearInput:th08"
@@ -190,6 +259,26 @@ for abi in "${expected_abis[@]}"; do
       END { exit(found ? 0 : 1) }
     '; then
     echo "libth09.so for $abi does not export SDL_main" >&2
+    exit 1
+  fi
+  th12_lib="$work/lib/$abi/libth12.so"
+  if ! readelf --wide --dyn-syms "$th12_lib" 2>/dev/null |
+    awk '
+      { name = $8; sub(/@.*/, "", name) }
+      $4 == "FUNC" && $7 != "UND" && name == "SDL_main" { found = 1 }
+      END { exit(found ? 0 : 1) }
+    '; then
+    echo "libth12.so for $abi does not export SDL_main" >&2
+    exit 1
+  fi
+  th18_lib="$work/lib/$abi/libth18.so"
+  if ! readelf --wide --dyn-syms "$th18_lib" 2>/dev/null |
+    awk '
+      { name = $8; sub(/@.*/, "", name) }
+      $4 == "FUNC" && $7 != "UND" && name == "SDL_main" { found = 1 }
+      END { exit(found ? 0 : 1) }
+    '; then
+    echo "libth18.so for $abi does not export SDL_main" >&2
     exit 1
   fi
 done

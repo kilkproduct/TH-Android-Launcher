@@ -79,6 +79,65 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../android/app/src/main/cpp/th10-upstream
     add_test(NAME th10_engine_host COMMAND th10_engine_host_test)
 endif()
 
+add_executable(th11_archive_validator_test
+    ../android/app/src/main/cpp/th11_archive_validator.cpp
+    ../android/app/src/main/cpp/th11_archive_validator_test.cpp)
+target_include_directories(th11_archive_validator_test PRIVATE ../android/app/src/main/cpp)
+target_compile_features(th11_archive_validator_test PRIVATE cxx_std_17)
+target_compile_options(th11_archive_validator_test PRIVATE -Wall -Wextra -Werror -Wconversion -Wsign-conversion -UNDEBUG)
+add_test(NAME th11_archive_validator COMMAND th11_archive_validator_test)
+
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../android/app/src/main/cpp/th11-upstream/game/Archive.cpp")
+    add_executable(th11_engine_host_test
+        ../android/app/src/main/cpp/th11_engine_host_test.cpp
+        ../android/app/src/main/cpp/th11_archive_validator.cpp
+        ../android/app/src/main/cpp/th11-upstream/game/Archive.cpp
+        ../android/app/src/main/cpp/th11-upstream/game/Lzss.cpp
+        ../android/app/src/main/cpp/th11-upstream/game/ResourceCrypt.cpp)
+    target_include_directories(th11_engine_host_test PRIVATE
+        ../android/app/src/main/cpp
+        ../android/app/src/main/cpp/th11-upstream)
+    target_compile_features(th11_engine_host_test PRIVATE cxx_std_17)
+    target_compile_definitions(th11_engine_host_test PRIVATE TH_NATIVE_PLATFORM=1 TH11_DEVELOPMENT_HARNESS=0)
+    target_compile_options(th11_engine_host_test PRIVATE
+        -O2 -ffp-contract=off -fno-strict-aliasing -fno-exceptions -fno-rtti
+        -Wno-attributes -UNDEBUG)
+    add_test(NAME th11_engine_host COMMAND th11_engine_host_test)
+endif()
+
+add_executable(th12_archive_validator_test
+    ../android/app/src/main/cpp/th12_archive_validator.cpp
+    ../android/app/src/main/cpp/th12_archive_validator_test.cpp)
+target_include_directories(th12_archive_validator_test PRIVATE ../android/app/src/main/cpp)
+target_compile_features(th12_archive_validator_test PRIVATE cxx_std_20)
+target_compile_options(th12_archive_validator_test PRIVATE -Wall -Wextra -Werror -Wconversion -Wsign-conversion -UNDEBUG)
+add_test(NAME th12_archive_validator COMMAND th12_archive_validator_test)
+
+add_executable(tha1_archive_test
+    ../android/app/src/main/cpp/tha1_archive.cpp
+    ../android/app/src/main/cpp/tha1_archive_test.cpp)
+target_include_directories(tha1_archive_test PRIVATE ../android/app/src/main/cpp)
+target_compile_features(tha1_archive_test PRIVATE cxx_std_17)
+target_compile_options(tha1_archive_test PRIVATE -Wall -Wextra -Werror -Wconversion -Wsign-conversion -UNDEBUG)
+add_test(NAME tha1_archive COMMAND tha1_archive_test)
+
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../android/app/src/main/cpp/th12-upstream/src/Archive.cpp")
+    add_executable(th12_engine_host_test
+        ../android/app/src/main/cpp/th12_engine_host_test.cpp
+        ../android/app/src/main/cpp/th12_archive_validator.cpp
+        ../android/app/src/main/cpp/th12-upstream/src/Archive.cpp
+        ../android/app/src/main/cpp/th12-upstream/src/ExeTables.cpp
+        ../android/app/src/main/cpp/th12-upstream/src/Profile.cpp)
+    target_include_directories(th12_engine_host_test PRIVATE
+        ../android/app/src/main/cpp
+        ../android/app/src/main/cpp/th12-upstream
+        ../android/app/src/main/cpp/th12-upstream/src)
+    target_compile_features(th12_engine_host_test PRIVATE cxx_std_20)
+    target_compile_options(th12_engine_host_test PRIVATE
+        -O2 -ffp-contract=off -fno-strict-aliasing -fsigned-char -UNDEBUG)
+    add_test(NAME th12_engine_host COMMAND th12_engine_host_test)
+endif()
+
 add_executable(th07_filesystem_path_test
     ../android/app/src/main/cpp/th07_filesystem_path_test.cpp)
 target_include_directories(th07_filesystem_path_test PRIVATE ../android/app/src/main/cpp)
@@ -173,3 +232,16 @@ target_include_directories(th06_android_viewport_test PRIVATE ../android/app/src
 target_compile_features(th06_android_viewport_test PRIVATE cxx_std_17)
 target_compile_options(th06_android_viewport_test PRIVATE -Wall -Wextra -Werror -Wconversion -Wsign-conversion -UNDEBUG)
 add_test(NAME th06_android_viewport COMMAND th06_android_viewport_test)
+
+# Clean-room Touhou 18 native engine tests (assets, THA1/thbgm.fmt/ANM/THTX, 60 Hz sim).
+add_executable(th18_engine_test
+    ../android/app/src/main/cpp/tha1_archive.cpp
+    ../android/app/src/main/cpp/th18/th18_assets.cpp
+    ../android/app/src/main/cpp/th18/th18_sim.cpp
+    ../android/app/src/main/cpp/th18/th18_engine_test.cpp)
+target_include_directories(th18_engine_test PRIVATE
+    ../android/app/src/main/cpp
+    ../android/app/src/main/cpp/th18)
+target_compile_features(th18_engine_test PRIVATE cxx_std_17)
+target_compile_options(th18_engine_test PRIVATE -Wall -Wextra -Werror -UNDEBUG)
+add_test(NAME th18_engine COMMAND th18_engine_test)

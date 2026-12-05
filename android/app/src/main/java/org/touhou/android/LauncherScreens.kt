@@ -21,17 +21,23 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -39,8 +45,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.outlined.GridView
-import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DarkMode
@@ -48,22 +53,19 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.FontDownload
-import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.SportsEsports
-import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
@@ -71,38 +73,45 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -110,6 +119,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.coroutines.resume
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 
 internal data class FontSetupUi(
@@ -122,21 +132,103 @@ internal data class FontSetupUi(
     val error: String?,
 )
 
-private enum class LauncherDestination(
-    val label: String,
-    val selectedIcon: ImageVector,
-    val unselectedIcon: ImageVector,
-) {
-    Collection("Collection", Icons.Rounded.GridView, Icons.Outlined.GridView),
-    Settings("Settings", Icons.Rounded.Tune, Icons.Outlined.Tune),
+/**
+ * Pure presentation helpers for the Stage launcher, kept free of Android types so
+ * every behavior can be unit-tested on the JVM.
+ */
+internal object LauncherUiLogic {
+
+    /**
+     * Picks the title to focus first on the Cover-Art Stage: the first installed
+     * title in catalog order, falling back to the first catalog entry when nothing
+     * is imported yet.
+     */
+    fun pickFeaturedTitle(titles: List<TitleMeta>, installed: Map<String, Boolean>): TitleMeta =
+        titles.firstOrNull { installed[it.id] == true } ?: titles.first()
+
+    /** Index of [pickFeaturedTitle] inside [titles], or 0 if empty. */
+    fun pickInitialPageIndex(titles: List<TitleMeta>, installed: Map<String, Boolean>): Int {
+        if (titles.isEmpty()) return 0
+        val target = pickFeaturedTitle(titles, installed).id
+        return titles.indexOfFirst { it.id == target }.coerceAtLeast(0)
+    }
+
+    /** Count of titles currently imported and ready to play. */
+    fun installedCount(titles: List<TitleMeta>, installed: Map<String, Boolean>): Int =
+        titles.count { installed[it.id] == true }
+
+    /** Concise single-line readiness subtitle shown on the Stage dossier. */
+    fun stageSummary(
+        title: TitleMeta,
+        installed: Boolean,
+        fontInstalled: Boolean,
+        patched: Boolean,
+    ): String {
+        if (!installed) return "Import game files to play"
+        val parts = mutableListOf<String>()
+        if (patched) parts += "English patch"
+        parts += if (fontInstalled) "Japanese font ready" else "Bundled M+ 1p font"
+        parts += "Touch & gamepad"
+        return parts.joinToString(" · ")
+    }
+
+    /** Required game files summary used in setup and diagnostics for each title. */
+    fun requiredArchiveSummary(gameId: String): String = when (gameId) {
+        "th06" -> "TH06 game files"
+        "th07" -> "TH07 game files"
+        "th08" -> "TH08 game files"
+        "th09" -> "TH09 game files"
+        "th10" -> "TH10 game files"
+        "th11" -> "TH11 game files"
+        "th12" -> "TH12 game files (v1.00b)"
+        "th13" -> "TH13 game files (v1.00c)"
+        "th14" -> "TH14 game files (v1.00b)"
+        "th15" -> "TH15 game files (v1.00b)"
+        "th16" -> "TH16 game files (v1.00a)"
+        "th17" -> "TH17 game files (v1.00b)"
+        "th18" -> "TH18 game files"
+        "th19" -> "TH19 game files"
+        "th20" -> "TH20 game files (v1.00a)"
+        else -> "game files"
+    }
+
+    /** Optional files automatically picked up from the chosen game files folder. */
+    fun optionalFilesSummary(gameId: String): String = when (gameId) {
+        "th06", "th07", "th08", "th09", "th10", "th11", "th12", "th13", "th14", "th15", "th16", "th17", "th18", "th19", "th20" ->
+            "Background music, custom Japanese fonts, and existing saves are imported automatically when present."
+        else -> "Background music, fonts, and saves are imported automatically when present."
+    }
+
+    /** True when a transient launcher notice describes a failure or rejection. */
+    fun looksLikeErrorNotice(message: String): Boolean {
+        val text = message.lowercase()
+        return text.contains("could not") ||
+            text.contains("failed") ||
+            text.contains("missing") ||
+            text.contains("not a valid") ||
+            text.contains("cannot ") ||
+            text.contains("empty") ||
+            text.contains("stopped") ||
+            text.contains("unable")
+    }
 }
 
-private enum class ScreenMode {
-    FontSetup,
-    Detail,
-    Collection,
-    Settings,
-}
+private val StageBgColor = Color(0xFF0D0D10)
+private val DeckInkPrimary = Color(0xFFF5F3EE)
+private val DeckInkSecondary = Color(0xFFBBB6AE)
+private val DeckInkMuted = Color(0xFF8E8A84)
+private val DeckReadyGreen = Color(0xFF7AD9A3)
+private val DeckActionBg = Color(0xFFF5F3EE)
+private val DeckActionInk = Color(0xFF111114)
+private val DeckSecondaryBg = Color(0xFF1C1C22)
+private val DeckSecondaryBorder = Color(0xFF383844)
+private val TopBarShadow = Shadow(
+    color = Color(0xCC000000),
+    offset = Offset(0f, 1.5f),
+    blurRadius = 6f,
+)
+
+private enum class LauncherRoute { Stage, Settings }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -144,18 +236,48 @@ internal fun TouhouApp(
     th06Installed: Boolean,
     th07Installed: Boolean,
     th08Installed: Boolean,
-    th09Installed: Boolean = false,
-    th10Installed: Boolean = false,
+    th09Installed: Boolean,
+    th10Installed: Boolean,
+    th11Installed: Boolean,
+    th12Installed: Boolean,
+    th13Installed: Boolean = false,
+    th14Installed: Boolean = false,
+    th15Installed: Boolean = false,
+    th16Installed: Boolean = false,
+    th17Installed: Boolean = false,
+    th18Installed: Boolean = false,
+    th19Installed: Boolean = false,
+    th20Installed: Boolean = false,
     th06FontInstalled: Boolean,
     th07FontInstalled: Boolean,
     th08FontInstalled: Boolean,
-    th09FontInstalled: Boolean = false,
-    th10FontInstalled: Boolean = false,
+    th09FontInstalled: Boolean,
+    th10FontInstalled: Boolean,
+    th11FontInstalled: Boolean,
+    th12FontInstalled: Boolean,
+    th13FontInstalled: Boolean = false,
+    th14FontInstalled: Boolean = false,
+    th15FontInstalled: Boolean = false,
+    th16FontInstalled: Boolean = false,
+    th17FontInstalled: Boolean = false,
+    th18FontInstalled: Boolean = false,
+    th19FontInstalled: Boolean = false,
+    th20FontInstalled: Boolean = false,
     th06Patched: Boolean,
     th07Patched: Boolean,
     th08Patched: Boolean,
-    th09Patched: Boolean = false,
-    th10Patched: Boolean = false,
+    th09Patched: Boolean,
+    th10Patched: Boolean,
+    th11Patched: Boolean,
+    th12Patched: Boolean,
+    th13Patched: Boolean = false,
+    th14Patched: Boolean = false,
+    th15Patched: Boolean = false,
+    th16Patched: Boolean = false,
+    th17Patched: Boolean = false,
+    th18Patched: Boolean = false,
+    th19Patched: Boolean = false,
+    th20Patched: Boolean = false,
     importingGame: String?,
     translatingGame: String?,
     announcement: String,
@@ -167,1112 +289,1044 @@ internal fun TouhouApp(
     onPlay: (String) -> Unit,
     onTranslate: (String) -> Unit,
     onInstallFont: (String) -> Unit,
-    showMessageOverTitle: Boolean,
-    messageGame: String?,
-    onMessageSeen: () -> Unit,
-    currentReport: String?,
-    onCopyLog: () -> Unit,
-    onClearLog: () -> Unit,
-    fontSetup: FontSetupUi,
-    onSetupPermission: () -> Unit,
-    onSetupPickFolder: () -> Unit,
-    onSetupPickFile: () -> Unit,
-    onSetupInstallFound: (Uri) -> Unit,
-    onSetupSkip: () -> Unit,
+    showMessageOverTitle: Boolean = false,
+    messageGame: String? = null,
+    onMessageSeen: () -> Unit = {},
+    currentReport: String? = null,
+    onCopyLog: () -> Unit = {},
+    onClearLog: () -> Unit = {},
+    fontSetup: FontSetupUi? = null,
+    onSetupPermission: () -> Unit = {},
+    onSetupPickFolder: () -> Unit = {},
+    onSetupPickFile: () -> Unit = {},
+    onSetupInstallFound: (Uri) -> Unit = {},
+    onSetupSkip: () -> Unit = {},
+    installedVersionName: String = "1.1.0",
+    updateState: UpdateUiState = UpdateUiState.Idle,
+    onCheckForUpdates: () -> Unit = {},
+    onStartUpdateDownload: (UpdateRelease) -> Unit = {},
+    onPostponeUpdate: (UpdateRelease) -> Unit = {},
+    onCancelUpdateDownload: () -> Unit = {},
+    onRequestInstallPermission: (UpdateRelease, String) -> Unit = { _, _ -> },
+    onLaunchUpdateInstaller: (UpdateRelease, String) -> Unit = { _, _ -> },
+    onDismissUpdateDialog: () -> Unit = {},
 ) {
-    var destinationName by rememberSaveable { mutableStateOf(LauncherDestination.Collection.name) }
-    var selectedGame by rememberSaveable { mutableStateOf<String?>(null) }
-    val destination = LauncherDestination.valueOf(destinationName)
-
-    BackHandler(enabled = selectedGame != null) { selectedGame = null }
-
-    LaunchedEffect(showMessageOverTitle) {
-        if (showMessageOverTitle) {
-            selectedGame = null
-            onMessageSeen()
-        }
+    if (fontSetup?.visible == true) {
+        FontSetupScreen(
+            setup = fontSetup,
+            onRequestPermission = onSetupPermission,
+            onPickFolder = onSetupPickFolder,
+            onPickFile = onSetupPickFile,
+            onInstallFound = onSetupInstallFound,
+            onSkip = onSetupSkip,
+        )
+        return
     }
 
-    val installedMap = remember(th06Installed, th07Installed, th08Installed, th09Installed, th10Installed) {
+    val titles = TitleCatalog.all
+    val installedMap = remember(
+        th06Installed, th07Installed, th08Installed, th09Installed, th10Installed, th11Installed, th12Installed, th13Installed, th14Installed, th15Installed, th16Installed, th17Installed, th18Installed, th19Installed, th20Installed,
+    ) {
         mapOf(
             "th06" to th06Installed,
             "th07" to th07Installed,
             "th08" to th08Installed,
             "th09" to th09Installed,
             "th10" to th10Installed,
+            "th11" to th11Installed,
+            "th12" to th12Installed,
+            "th13" to th13Installed,
+            "th14" to th14Installed,
+            "th15" to th15Installed,
+            "th16" to th16Installed,
+            "th17" to th17Installed,
+            "th18" to th18Installed,
+            "th19" to th19Installed,
+            "th20" to th20Installed,
         )
     }
-    val fontMap = remember(th06FontInstalled, th07FontInstalled, th08FontInstalled, th09FontInstalled, th10FontInstalled) {
+    val fontMap = remember(
+        th06FontInstalled, th07FontInstalled, th08FontInstalled,
+        th09FontInstalled, th10FontInstalled, th11FontInstalled, th12FontInstalled, th13FontInstalled, th14FontInstalled, th15FontInstalled, th16FontInstalled, th17FontInstalled, th18FontInstalled, th19FontInstalled, th20FontInstalled,
+    ) {
         mapOf(
             "th06" to th06FontInstalled,
             "th07" to th07FontInstalled,
             "th08" to th08FontInstalled,
             "th09" to th09FontInstalled,
             "th10" to th10FontInstalled,
+            "th11" to th11FontInstalled,
+            "th12" to th12FontInstalled,
+            "th13" to th13FontInstalled,
+            "th14" to th14FontInstalled,
+            "th15" to th15FontInstalled,
+            "th16" to th16FontInstalled,
+            "th17" to th17FontInstalled,
+            "th18" to th18FontInstalled,
+            "th19" to th19FontInstalled,
+            "th20" to th20FontInstalled,
         )
     }
-    val patchedMap = remember(th06Patched, th07Patched, th08Patched, th09Patched, th10Patched) {
+    val patchedMap = remember(
+        th06Patched, th07Patched, th08Patched, th09Patched, th10Patched, th11Patched, th12Patched, th13Patched, th14Patched, th15Patched, th16Patched, th17Patched, th18Patched, th19Patched, th20Patched,
+    ) {
         mapOf(
             "th06" to th06Patched,
             "th07" to th07Patched,
             "th08" to th08Patched,
             "th09" to th09Patched,
             "th10" to th10Patched,
+            "th11" to th11Patched,
+            "th12" to th12Patched,
+            "th13" to th13Patched,
+            "th14" to th14Patched,
+            "th15" to th15Patched,
+            "th16" to th16Patched,
+            "th17" to th17Patched,
+            "th18" to th18Patched,
+            "th19" to th19Patched,
+            "th20" to th20Patched,
         )
     }
-    val readyCount = installedMap.values.count { it }
 
-    val screenMode = when {
-        fontSetup.visible -> ScreenMode.FontSetup
-        selectedGame != null -> ScreenMode.Detail
-        destination == LauncherDestination.Settings -> ScreenMode.Settings
-        else -> ScreenMode.Collection
+    var route by rememberSaveable { mutableStateOf(LauncherRoute.Stage) }
+    var setupSheetGameId by rememberSaveable { mutableStateOf<String?>(null) }
+
+    val initialPage = remember { LauncherUiLogic.pickInitialPageIndex(titles, installedMap) }
+    val pagerState = rememberPagerState(initialPage = initialPage, pageCount = { titles.size })
+    val scope = rememberCoroutineScope()
+
+    LaunchedEffect(showMessageOverTitle, messageGame) {
+        if (showMessageOverTitle) {
+            setupSheetGameId = null
+            route = LauncherRoute.Stage
+            if (messageGame != null) {
+                val targetIndex = titles.indexOfFirst { it.id == messageGame }
+                if (targetIndex >= 0 && targetIndex != pagerState.currentPage) {
+                    pagerState.animateScrollToPage(targetIndex)
+                }
+            }
+            onMessageSeen()
+        }
     }
 
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
-        topBar = {
-            LauncherTopBar(
-                screenMode = screenMode,
-                selectedGame = selectedGame,
-                readyCount = readyCount,
-                totalCount = TitleCatalog.all.size,
-                onBack = { selectedGame = null },
-            )
-        },
-        bottomBar = {
-            if (screenMode == ScreenMode.Collection || screenMode == ScreenMode.Settings) {
-                LauncherBottomBar(
-                    current = destination,
-                    hasErrorLog = currentReport != null,
-                    onSelect = { next ->
-                        destinationName = next.name
-                        selectedGame = null
+    BackHandler(enabled = route == LauncherRoute.Settings) {
+        route = LauncherRoute.Stage
+    }
+
+    AnimatedContent(
+        targetState = route,
+        transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(140)) },
+        label = "launcher_route",
+    ) { activeRoute ->
+        when (activeRoute) {
+            LauncherRoute.Stage -> {
+                CoverArtStageScreen(
+                    titles = titles,
+                    pagerState = pagerState,
+                    installedMap = installedMap,
+                    fontMap = fontMap,
+                    patchedMap = patchedMap,
+                    importingGame = importingGame,
+                    translatingGame = translatingGame,
+                    announcement = announcement,
+                    messageGame = messageGame,
+                    hasErrorReport = currentReport != null,
+                    onPlay = onPlay,
+                    onImport = onImport,
+                    onOpenSetup = { gameId -> setupSheetGameId = gameId },
+                    onOpenSettings = { route = LauncherRoute.Settings },
+                    onSelectPage = { index ->
+                        scope.launch { pagerState.animateScrollToPage(index) }
                     },
                 )
             }
-        },
-    ) { innerPadding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .background(MaterialTheme.colorScheme.background),
-            contentAlignment = Alignment.TopCenter,
-        ) {
-            AnimatedContent(
-                targetState = Pair(screenMode, selectedGame),
-                transitionSpec = {
-                    fadeIn(animationSpec = tween(200)) togetherWith fadeOut(animationSpec = tween(160))
-                },
-                label = "launcher_screen",
-            ) { (mode, gameId) ->
-                Column(
-                    modifier = Modifier
-                        .widthIn(max = 880.dp)
-                        .fillMaxWidth()
-                        .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
-                ) {
-                    when (mode) {
-                        ScreenMode.FontSetup -> FontSetupScreen(
-                            setup = fontSetup,
-                            onPermission = onSetupPermission,
-                            onScanFolder = onSetupPickFolder,
-                            onPickFile = onSetupPickFile,
-                            onInstallFound = onSetupInstallFound,
-                            onSkip = onSetupSkip,
-                        )
-                        ScreenMode.Detail -> {
-                            val activeId = gameId ?: "th06"
-                            TitleDetailScreen(
-                                meta = TitleCatalog.of(activeId),
-                                installed = installedMap[activeId] == true,
-                                fontInstalled = fontMap[activeId] == true,
-                                patched = patchedMap[activeId] == true,
-                                leftHanded = leftHanded,
-                                isImporting = importingGame == activeId,
-                                isTranslating = translatingGame == activeId,
-                                statusOverride = if (
-                                    importingGame == null &&
-                                    translatingGame == null &&
-                                    (messageGame == null || messageGame == activeId)
-                                ) {
-                                    announcement
-                                } else {
-                                    null
-                                },
-                                onImport = { onImport(activeId) },
-                                onPlay = { onPlay(activeId) },
-                                onTranslate = { onTranslate(activeId) },
-                                onInstallFont = { onInstallFont(activeId) },
-                            )
-                        }
-                        ScreenMode.Collection -> CollectionScreen(
-                            installedMap = installedMap,
-                            importingGame = importingGame,
-                            translatingGame = translatingGame,
-                            onOpenGame = { selectedGame = it },
-                            onQuickPlay = onPlay,
-                        )
-                        ScreenMode.Settings -> SettingsScreen(
-                            darkTheme = darkTheme,
-                            onDarkThemeChanged = onDarkThemeChanged,
-                            leftHanded = leftHanded,
-                            onLeftHandedChanged = onLeftHandedChanged,
-                            currentReport = currentReport,
-                            onCopyLog = onCopyLog,
-                            onClearLog = onClearLog,
-                        )
-                    }
-                    Spacer(Modifier.height(8.dp))
-                }
+            LauncherRoute.Settings -> {
+                SettingsScreen(
+                    titles = titles,
+                    installedMap = installedMap,
+                    fontMap = fontMap,
+                    patchedMap = patchedMap,
+                    darkTheme = darkTheme,
+                    onDarkThemeChanged = onDarkThemeChanged,
+                    leftHanded = leftHanded,
+                    onLeftHandedChanged = onLeftHandedChanged,
+                    currentReport = currentReport,
+                    onCopyLog = onCopyLog,
+                    onClearLog = onClearLog,
+                    onBack = { route = LauncherRoute.Stage },
+                    onJumpToTitle = { index ->
+                        route = LauncherRoute.Stage
+                        scope.launch { pagerState.scrollToPage(index) }
+                    },
+                    installedVersionName = installedVersionName,
+                    updateState = updateState,
+                    onCheckForUpdates = onCheckForUpdates,
+                )
             }
         }
     }
-}
 
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun LauncherTopBar(
-    screenMode: ScreenMode,
-    selectedGame: String?,
-    readyCount: Int,
-    totalCount: Int,
-    onBack: () -> Unit,
-) {
-    val palette = LocalTouhouPalette.current
-    TopAppBar(
-        colors = TopAppBarDefaults.topAppBarColors(
-            containerColor = MaterialTheme.colorScheme.background,
-            scrolledContainerColor = MaterialTheme.colorScheme.surface,
-        ),
-        navigationIcon = {
-            if (screenMode == ScreenMode.Detail) {
-                IconButton(onClick = onBack) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = "Back to collection",
-                    )
-                }
-            }
-        },
-        title = {
-            when (screenMode) {
-                ScreenMode.Detail -> {
-                    val meta = TitleCatalog.of(selectedGame ?: "th06")
-                    Column {
-                        Text(
-                            text = "${meta.code} · ${meta.year}",
-                            style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace),
-                            color = meta.accent(palette.isDark),
-                        )
-                        Text(
-                            text = meta.subtitle,
-                            style = MaterialTheme.typography.titleMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.semantics { heading() },
-                        )
-                    }
-                }
-                ScreenMode.Settings -> {
-                    Text(
-                        text = "Settings",
-                        style = MaterialTheme.typography.headlineSmall,
-                        modifier = Modifier.semantics { heading() },
-                    )
-                }
-                ScreenMode.FontSetup -> {
-                    Text(
-                        text = "Game Font",
-                        style = MaterialTheme.typography.headlineSmall,
-                        modifier = Modifier.semantics { heading() },
-                    )
-                }
-                ScreenMode.Collection -> {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        // Subtle vermilion shrine-seal accent bar
-                        Box(
-                            modifier = Modifier
-                                .size(width = 4.dp, height = 22.dp)
-                                .clip(RoundedCornerShape(2.dp))
-                                .background(palette.brandAccent)
-                        )
-                        Text(
-                            text = "Touhou Launcher",
-                            style = MaterialTheme.typography.titleLarge.copy(
-                                fontWeight = FontWeight.Bold,
-                            ),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.semantics { heading() },
-                        )
-                    }
-                }
-            }
-        },
-        actions = {
-            if (screenMode == ScreenMode.Collection) {
-                Surface(
-                    shape = RoundedCornerShape(999.dp),
-                    color = if (readyCount > 0) palette.readyContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-                    modifier = Modifier.padding(end = 12.dp),
-                ) {
-                    Text(
-                        text = "$readyCount/$totalCount ready",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = if (readyCount > 0) palette.readyContent else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                    )
-                }
-            }
-        },
+    AppUpdateDialog(
+        state = updateState,
+        installedVersion = installedVersionName,
+        onStartDownload = onStartUpdateDownload,
+        onPostpone = onPostponeUpdate,
+        onCancelDownload = onCancelUpdateDownload,
+        onRequestInstallPermission = onRequestInstallPermission,
+        onLaunchInstaller = onLaunchUpdateInstaller,
+        onDismiss = onDismissUpdateDialog,
     )
-}
 
-@Composable
-private fun LauncherBottomBar(
-    current: LauncherDestination,
-    hasErrorLog: Boolean,
-    onSelect: (LauncherDestination) -> Unit,
-) {
-    val palette = LocalTouhouPalette.current
-    Column {
-        HorizontalDivider(thickness = 1.dp, color = palette.hairline)
-        NavigationBar(
+    val sheetGame = setupSheetGameId?.let { id -> titles.firstOrNull { it.id == id } }
+    if (sheetGame != null && route == LauncherRoute.Stage) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { setupSheetGameId = null },
+            sheetState = sheetState,
             containerColor = MaterialTheme.colorScheme.surface,
-            tonalElevation = 0.dp,
+            contentColor = MaterialTheme.colorScheme.onSurface,
         ) {
-            LauncherDestination.entries.forEach { dest ->
-                val selected = current == dest
-                NavigationBarItem(
-                    selected = selected,
-                    onClick = { onSelect(dest) },
-                    icon = {
-                        if (dest == LauncherDestination.Settings && hasErrorLog) {
-                            BadgedBox(
-                                badge = {
-                                    Badge(
-                                        containerColor = MaterialTheme.colorScheme.error,
-                                    )
-                                }
-                            ) {
-                                Icon(
-                                    imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                                    contentDescription = "Settings, error log available",
-                                )
-                            }
-                        } else {
-                            Icon(
-                                imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                                contentDescription = null,
-                            )
-                        }
-                    },
-                    label = {
-                        Text(
-                            text = dest.label,
-                            style = MaterialTheme.typography.labelMedium,
-                        )
-                    },
-                    colors = NavigationBarItemDefaults.colors(
-                        selectedIconColor = MaterialTheme.colorScheme.primary,
-                        selectedTextColor = MaterialTheme.colorScheme.onSurface,
-                        indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    ),
-                )
-            }
+            TitleSetupSheetContent(
+                title = sheetGame,
+                installed = installedMap[sheetGame.id] == true,
+                fontInstalled = fontMap[sheetGame.id] == true,
+                patched = patchedMap[sheetGame.id] == true,
+                busyImporting = importingGame == sheetGame.id,
+                busyTranslating = translatingGame == sheetGame.id,
+                anyBusy = importingGame != null || translatingGame != null,
+                leftHanded = leftHanded,
+                announcement = announcement.takeIf { messageGame == null || messageGame == sheetGame.id }.orEmpty(),
+                onImport = { onImport(sheetGame.id) },
+                onInstallFont = { onInstallFont(sheetGame.id) },
+                onTranslate = { onTranslate(sheetGame.id) },
+                onOpenSettings = {
+                    setupSheetGameId = null
+                    route = LauncherRoute.Settings
+                },
+            )
         }
     }
 }
 
-// ---------------------------------------------------------------------------
-// Collection screen (adaptive: showcase stack on phones, gallery on tablets)
-// ---------------------------------------------------------------------------
-
+/**
+ * Full-screen cover-art launcher stage.
+ *
+ * Each official TH06-TH20 CD cover is decoded off the UI thread as RGB_565 and
+ * stretched edge-to-edge across the viewport (ContentScale.FillBounds). Chrome
+ * stays quiet and grounded on a single lightweight overlay scrim so the cover
+ * artwork carries all the color and swipes stay smooth at 60/120 Hz.
+ */
 @Composable
-private fun CollectionScreen(
+private fun CoverArtStageScreen(
+    titles: List<TitleMeta>,
+    pagerState: androidx.compose.foundation.pager.PagerState,
     installedMap: Map<String, Boolean>,
+    fontMap: Map<String, Boolean>,
+    patchedMap: Map<String, Boolean>,
     importingGame: String?,
     translatingGame: String?,
-    onOpenGame: (String) -> Unit,
-    onQuickPlay: (String) -> Unit,
+    announcement: String,
+    messageGame: String?,
+    hasErrorReport: Boolean,
+    onPlay: (String) -> Unit,
+    onImport: (String) -> Unit,
+    onOpenSetup: (String) -> Unit,
+    onOpenSettings: () -> Unit,
+    onSelectPage: (Int) -> Unit,
 ) {
-    val readyCount = installedMap.values.count { it }
+    val context = LocalContext.current
+    val currentPage by remember(pagerState, titles.size) {
+        derivedStateOf { pagerState.currentPage.coerceIn(0, titles.lastIndex) }
+    }
+    val activeTitle = titles[currentPage]
+    val readyCount = remember(titles, installedMap) {
+        LauncherUiLogic.installedCount(titles, installedMap)
+    }
+    val activeInstalled = installedMap[activeTitle.id] == true
+    val activeFont = fontMap[activeTitle.id] == true
+    val activePatched = patchedMap[activeTitle.id] == true
+    val activeImporting = importingGame == activeTitle.id
+    val activeTranslating = translatingGame == activeTitle.id
+    val anyBusy = importingGame != null || translatingGame != null
 
-    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-        val wideLayout = maxWidth >= 600.dp
-        if (wideLayout) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                TitleCatalog.all.forEach { meta ->
-                    val installed = installedMap[meta.id] == true
-                    val busy = importingGame == meta.id || translatingGame == meta.id
-                    Box(modifier = Modifier.weight(1f)) {
-                        GalleryPosterCard(
-                            meta = meta,
-                            installed = installed,
-                            busy = busy,
-                            onOpen = { onOpenGame(meta.id) },
-                            onQuickPlay = { onQuickPlay(meta.id) },
-                        )
-                    }
-                }
+    val dockListState = rememberLazyListState()
+
+    // Prewarm small RGB_565 thumbnails once off the UI thread so the selector strip never stutters.
+    LaunchedEffect(titles) {
+        PosterBitmapCache.prewarm(
+            context = context,
+            resIds = titles.map { it.posterRes },
+            thumbnail = true,
+        )
+    }
+
+    // Prewarm the active and adjacent full-screen covers so swiping stays frame-paced.
+    LaunchedEffect(currentPage, titles) {
+        val neighbors = buildList {
+            add(titles[currentPage].posterRes)
+            if (currentPage + 1 < titles.size) add(titles[currentPage + 1].posterRes)
+            if (currentPage - 1 >= 0) add(titles[currentPage - 1].posterRes)
+        }
+        PosterBitmapCache.prewarm(
+            context = context,
+            resIds = neighbors,
+            thumbnail = false,
+        )
+    }
+
+    // Keep the active title visible in the bottom strip once a pager fling settles.
+    LaunchedEffect(currentPage, pagerState.isScrollInProgress) {
+        if (!pagerState.isScrollInProgress) {
+            val visible = dockListState.layoutInfo.visibleItemsInfo
+            val fullyVisible = visible.any { info ->
+                info.index == currentPage &&
+                    info.offset >= 0 &&
+                    info.offset + info.size <= dockListState.layoutInfo.viewportEndOffset
             }
-        } else {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                TitleCatalog.all.forEach { meta ->
-                    val installed = installedMap[meta.id] == true
-                    val busy = importingGame == meta.id || translatingGame == meta.id
-                    ShowcaseTitleCard(
-                        meta = meta,
-                        installed = installed,
-                        busy = busy,
-                        onOpen = { onOpenGame(meta.id) },
-                        onQuickPlay = { onQuickPlay(meta.id) },
-                    )
-                }
+            if (!fullyVisible) {
+                dockListState.animateScrollToItem((currentPage - 1).coerceAtLeast(0))
             }
         }
     }
 
-    if (readyCount == 0) {
-        Surface(
-            shape = MaterialTheme.shapes.medium,
-            color = MaterialTheme.colorScheme.surfaceContainer,
-            border = BorderStroke(1.dp, LocalTouhouPalette.current.hairline),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.Top,
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.FolderOpen,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(20.dp),
-                )
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        text = "Bring your own PC game files",
-                        style = MaterialTheme.typography.titleSmall,
-                    )
-                    Text(
-                        text = "Tap any title above to pick your PC install folder. Files are copied into private app storage and never bundled.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ShowcaseTitleCard(
-    meta: TitleMeta,
-    installed: Boolean,
-    busy: Boolean,
-    onOpen: () -> Unit,
-    onQuickPlay: () -> Unit,
-) {
-    val palette = LocalTouhouPalette.current
-    val accent = meta.accent(palette.isDark)
-    val cardShape = MaterialTheme.shapes.large
-
-    Card(
-        shape = cardShape,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(
-            width = 1.dp,
-            color = if (installed) accent.copy(alpha = 0.45f) else palette.hairline,
-        ),
-        elevation = CardDefaults.cardElevation(defaultElevation = if (palette.isDark) 0.dp else 2.dp),
+    BoxWithConstraints(
         modifier = Modifier
-            .fillMaxWidth()
-            .clip(cardShape)
-            .clickable(onClickLabel = "Open ${meta.code} ${meta.subtitle}") { onOpen() },
+            .fillMaxSize()
+            .background(StageBgColor),
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 186.dp),
-        ) {
-            Image(
-                painter = painterResource(meta.posterRes),
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.matchParentSize(),
-            )
-            // Rich directional scrim keeping poster artwork vivid while guaranteeing AAA contrast on text
-            Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .background(
-                        Brush.verticalGradient(
-                            0.0f to Color(0x6608090F),
-                            0.42f to Color(0x5508090F),
-                            0.74f to Color(0xCC090B12),
-                            1.0f to Color(0xF2090B12),
-                        )
-                    )
-            )
-            // Subtle signature left accent bar
-            Box(
-                modifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .padding(vertical = 18.dp)
-                    .width(3.dp)
-                    .height(48.dp)
-                    .clip(RoundedCornerShape(topEnd = 3.dp, bottomEnd = 3.dp))
-                    .background(accent)
-            )
+        val isWide = maxWidth >= 600.dp
 
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 186.dp)
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = Color(0xB80A0C14),
-                        border = BorderStroke(1.dp, accent.copy(alpha = 0.65f)),
-                    ) {
-                        Text(
-                            text = "${meta.code} · ${meta.year}",
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontFamily = FontFamily.Monospace,
-                                fontWeight = FontWeight.Bold,
-                            ),
-                            color = Color(0xFFF8F6F2),
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                        )
-                    }
-                    ReadinessPill(installed = installed, busy = busy, onDarkBackdrop = true)
-                }
-
-                Spacer(Modifier.height(32.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.Bottom,
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(end = 12.dp)
-                            .semantics(mergeDescendants = true) {
-                                contentDescription = if (installed) {
-                                    "${meta.code} ${meta.subtitle}, ready to play"
-                                } else {
-                                    "${meta.code} ${meta.subtitle}, game data not imported"
-                                }
-                            },
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        Text(
-                            text = meta.subtitle,
-                            style = MaterialTheme.typography.titleLarge,
-                            color = Color(0xFFFDFBF7),
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = if (installed) "Tap card for font, patch & folder" else "Tap to import game folder",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Color(0xFFD2D5E2),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-
-                    if (installed && TitleCatalog.isPlayable(meta.id) && !busy) {
-                        Button(
-                            onClick = onQuickPlay,
-                            shape = RoundedCornerShape(999.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = meta.ctaContainer(palette.isDark),
-                                contentColor = meta.ctaContent(palette.isDark),
-                            ),
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-                            modifier = Modifier.heightIn(min = 48.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.PlayArrow,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp),
-                            )
-                            Spacer(Modifier.width(4.dp))
-                            Text(
-                                text = "Play",
-                                style = MaterialTheme.typography.labelLarge,
-                            )
-                        }
-                    } else {
-                        Surface(
-                            shape = CircleShape,
-                            color = Color(0x99121521),
-                            border = BorderStroke(1.dp, Color(0x4DFFFFFF)),
-                            modifier = Modifier.size(40.dp),
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                                    contentDescription = null,
-                                    tint = Color(0xFFF8F6F2),
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun GalleryPosterCard(
-    meta: TitleMeta,
-    installed: Boolean,
-    busy: Boolean,
-    onOpen: () -> Unit,
-    onQuickPlay: () -> Unit,
-) {
-    val palette = LocalTouhouPalette.current
-    val accent = meta.accent(palette.isDark)
-    val cardShape = MaterialTheme.shapes.large
-
-    Card(
-        shape = cardShape,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(
-            width = 1.dp,
-            color = if (installed) accent.copy(alpha = 0.5f) else palette.hairline,
-        ),
-        elevation = CardDefaults.cardElevation(defaultElevation = if (palette.isDark) 0.dp else 2.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(cardShape)
-            .clickable(onClickLabel = "Open ${meta.code} ${meta.subtitle}") { onOpen() },
-    ) {
-        Column {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(3f / 4f),
-            ) {
+        // Full-bleed swipeable covers stretched edge-to-edge across the screen.
+        HorizontalPager(
+            state = pagerState,
+            key = { index -> titles[index].id },
+            modifier = Modifier.fillMaxSize(),
+            beyondViewportPageCount = 1,
+        ) { page ->
+            val title = titles[page]
+            val bitmap = rememberPosterBitmap(resId = title.posterRes, thumbnail = false)
+            if (bitmap != null) {
                 Image(
-                    painter = painterResource(meta.posterRes),
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
+                    bitmap = bitmap,
+                    contentDescription = "${title.code} ${title.subtitle} cover art",
+                    contentScale = ContentScale.FillBounds,
+                    filterQuality = FilterQuality.Medium,
                     modifier = Modifier.fillMaxSize(),
                 )
+            } else {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(
-                            Brush.verticalGradient(
-                                0.0f to Color(0x5508090F),
-                                0.45f to Color.Transparent,
-                                0.72f to Color(0xBF090B12),
-                                1.0f to Color(0xF5090B12),
-                            )
-                        )
+                        .background(StageBgColor),
                 )
+            }
+        }
+
+        // Single non-scrolling readability scrim drawn once over the viewport (not per page).
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .drawWithCache {
+                    val topFade = Brush.verticalGradient(
+                        0.0f to Color(0x9E0B0B0E),
+                        0.16f to Color.Transparent,
+                        startY = 0f,
+                        endY = size.height,
+                    )
+                    val bottomFade = if (isWide) {
+                        Brush.verticalGradient(
+                            0.0f to Color.Transparent,
+                            0.38f to Color(0x450B0B0E),
+                            0.72f to Color(0xD80B0B0E),
+                            1.0f to Color(0xF50B0B0E),
+                            startY = 0f,
+                            endY = size.height,
+                        )
+                    } else {
+                        Brush.verticalGradient(
+                            0.0f to Color.Transparent,
+                            0.48f to Color(0x280B0B0E),
+                            0.68f to Color(0xC80B0B0E),
+                            0.84f to Color(0xEB0B0B0E),
+                            1.0f to Color(0xF70B0B0E),
+                            startY = 0f,
+                            endY = size.height,
+                        )
+                    }
+                    onDrawBehind {
+                        drawRect(topFade)
+                        drawRect(bottomFade)
+                    }
+                },
+        )
+
+        // Quiet foreground header, grounded action deck, and flat CD cover strip.
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding(),
+        ) {
+            StageTopBar(
+                readyCount = readyCount,
+                totalCount = titles.size,
+                hasErrorReport = hasErrorReport,
+                onOpenSettings = onOpenSettings,
+            )
+
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(horizontal = if (isWide) 28.dp else 20.dp),
+            ) {
+                val showNotice = announcement.isNotBlank() &&
+                    (messageGame == null || messageGame == activeTitle.id)
+
+                StageActionDeck(
+                    title = activeTitle,
+                    installed = activeInstalled,
+                    fontInstalled = activeFont,
+                    patched = activePatched,
+                    busyImporting = activeImporting,
+                    busyTranslating = activeTranslating,
+                    anyBusy = anyBusy,
+                    notice = if (showNotice) announcement else "",
+                    hasErrorReport = hasErrorReport,
+                    onPlay = { onPlay(activeTitle.id) },
+                    onImport = { onImport(activeTitle.id) },
+                    onOpenSetup = { onOpenSetup(activeTitle.id) },
+                    onOpenSettings = onOpenSettings,
+                    modifier = Modifier
+                        .align(if (isWide) Alignment.BottomEnd else Alignment.BottomStart)
+                        .widthIn(max = if (isWide) 420.dp else 520.dp)
+                        .padding(bottom = 14.dp),
+                )
+            }
+
+            CoverSelectorStrip(
+                titles = titles,
+                activeIndex = currentPage,
+                installedMap = installedMap,
+                listState = dockListState,
+                onSelect = onSelectPage,
+            )
+        }
+    }
+}
+
+@Composable
+private fun StageTopBar(
+    readyCount: Int,
+    totalCount: Int,
+    hasErrorReport: Boolean,
+    onOpenSettings: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 20.dp, end = 8.dp, top = 6.dp, bottom = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                text = "Touhou",
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontWeight = FontWeight.Bold,
+                    shadow = TopBarShadow,
+                ),
+                color = DeckInkPrimary,
+                modifier = Modifier.semantics { heading() },
+            )
+            Text(
+                text = "$readyCount/$totalCount",
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontFeatureSettings = "tnum",
+                    shadow = TopBarShadow,
+                ),
+                color = DeckInkSecondary,
+            )
+        }
+
+        IconButton(
+            onClick = onOpenSettings,
+            modifier = Modifier
+                .size(48.dp)
+                .semantics {
+                    contentDescription = if (hasErrorReport) {
+                        "Settings, error log available"
+                    } else {
+                        "Settings"
+                    }
+                },
+        ) {
+            BadgedBox(
+                badge = {
+                    if (hasErrorReport) {
+                        Badge(containerColor = Color(0xFFE0525E))
+                    }
+                },
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Settings,
+                    contentDescription = null,
+                    tint = DeckInkPrimary,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun StageActionDeck(
+    title: TitleMeta,
+    installed: Boolean,
+    fontInstalled: Boolean,
+    patched: Boolean,
+    busyImporting: Boolean,
+    busyTranslating: Boolean,
+    anyBusy: Boolean,
+    notice: String,
+    hasErrorReport: Boolean,
+    onPlay: () -> Unit,
+    onImport: () -> Unit,
+    onOpenSetup: () -> Unit,
+    onOpenSettings: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                text = "${title.code}  ${title.year}",
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    fontFeatureSettings = "tnum",
+                ),
+                color = DeckInkSecondary,
+            )
+            Text(
+                text = if (installed) "Ready" else "Not imported",
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontWeight = FontWeight.SemiBold,
+                ),
+                color = if (installed) DeckReadyGreen else DeckInkMuted,
+            )
+        }
+
+        Text(
+            text = title.subtitle,
+            style = MaterialTheme.typography.displaySmall,
+            color = DeckInkPrimary,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+
+        Text(
+            text = LauncherUiLogic.stageSummary(
+                title = title,
+                installed = installed,
+                fontInstalled = fontInstalled,
+                patched = patched,
+            ),
+            style = MaterialTheme.typography.bodySmall,
+            color = DeckInkSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+
+        if (busyImporting || busyTranslating) {
+            Surface(
+                shape = RoundedCornerShape(6.dp),
+                color = Color(0xE618181E),
+                border = BorderStroke(1.dp, DeckSecondaryBorder),
+                modifier = Modifier.padding(top = 4.dp),
+            ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(12.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                        .semantics { liveRegion = LiveRegionMode.Polite },
                     verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = Color(0xB80A0C14),
-                        border = BorderStroke(1.dp, accent.copy(alpha = 0.65f)),
-                    ) {
-                        Text(
-                            text = meta.code,
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontFamily = FontFamily.Monospace,
-                                fontWeight = FontWeight.Bold,
-                            ),
-                            color = Color(0xFFF8F6F2),
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
-                        )
-                    }
-                    ReadinessPill(installed = installed, busy = busy, onDarkBackdrop = true)
-                }
-
-                Column(
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .fillMaxWidth()
-                        .padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Text(
-                        text = meta.year,
-                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
-                        color = accent,
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp,
+                        color = DeckInkPrimary,
                     )
                     Text(
-                        text = meta.subtitle,
-                        style = MaterialTheme.typography.titleMedium.copy(fontFamily = FontFamily.Serif),
-                        color = Color(0xFFFDFBF7),
+                        text = notice.ifBlank {
+                            if (busyImporting) "Importing ${title.code} game files..." else "Installing English patch..."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = DeckInkPrimary,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
-
-            if (installed && TitleCatalog.isPlayable(meta.id) && !busy) {
-                Box(modifier = Modifier.padding(10.dp)) {
-                    Button(
-                        onClick = onQuickPlay,
-                        shape = MaterialTheme.shapes.small,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = meta.ctaContainer(palette.isDark),
-                            contentColor = meta.ctaContent(palette.isDark),
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.PlayArrow,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text("Play ${meta.code}", style = MaterialTheme.typography.labelLarge)
+        } else if (notice.isNotBlank()) {
+            val isError = LauncherUiLogic.looksLikeErrorNotice(notice)
+            Surface(
+                shape = RoundedCornerShape(6.dp),
+                color = if (isError) Color(0xEB35151A) else Color(0xE618181E),
+                border = BorderStroke(
+                    1.dp,
+                    if (isError) Color(0x99E5737C) else DeckSecondaryBorder,
+                ),
+                modifier = Modifier.padding(top = 4.dp),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                        .semantics { liveRegion = LiveRegionMode.Polite },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        imageVector = if (isError) Icons.Rounded.ErrorOutline else Icons.Rounded.Info,
+                        contentDescription = null,
+                        tint = if (isError) Color(0xFFFFB2B8) else DeckInkSecondary,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Text(
+                        text = notice,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = DeckInkPrimary,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (isError && hasErrorReport) {
+                        TextButton(
+                            onClick = onOpenSettings,
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                        ) {
+                            Text(
+                                text = "Log",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = Color(0xFFFFC5CA),
+                            )
+                        }
                     }
                 }
             }
         }
-    }
-}
 
-@Composable
-private fun ReadinessPill(
-    installed: Boolean,
-    busy: Boolean,
-    onDarkBackdrop: Boolean,
-) {
-    val palette = LocalTouhouPalette.current
-    val container = when {
-        busy -> Color(0xCC1E2438)
-        installed -> if (onDarkBackdrop) Color(0xD9103322) else palette.readyContainer
-        else -> if (onDarkBackdrop) Color(0xD93A2611) else palette.pendingContainer
-    }
-    val content = when {
-        busy -> Color(0xFFE3E7F5)
-        installed -> if (onDarkBackdrop) Color(0xFFA7F3C8) else palette.readyContent
-        else -> if (onDarkBackdrop) Color(0xFFFFDDA8) else palette.pendingContent
-    }
-    val text = when {
-        busy -> "Working…"
-        installed -> "Ready"
-        else -> "Import needed"
-    }
-    Surface(
-        shape = RoundedCornerShape(999.dp),
-        color = container,
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(7.dp)
-                    .clip(CircleShape)
-                    .background(content)
-            )
-            Text(
-                text = text,
-                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                color = content,
-            )
-        }
-    }
-}
+        Spacer(modifier = Modifier.height(6.dp))
 
-// ---------------------------------------------------------------------------
-// Title detail screen
-// ---------------------------------------------------------------------------
-
-@Composable
-private fun TitleDetailScreen(
-    meta: TitleMeta,
-    installed: Boolean,
-    fontInstalled: Boolean,
-    patched: Boolean,
-    leftHanded: Boolean,
-    isImporting: Boolean,
-    isTranslating: Boolean,
-    statusOverride: String?,
-    onImport: () -> Unit,
-    onPlay: () -> Unit,
-    onTranslate: () -> Unit,
-    onInstallFont: () -> Unit,
-) {
-    val palette = LocalTouhouPalette.current
-    val accent = meta.accent(palette.isDark)
-    val busy = isImporting || isTranslating
-
-    // Hero poster header
-    Card(
-        shape = MaterialTheme.shapes.extraLarge,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, accent.copy(alpha = 0.45f)),
-        elevation = CardDefaults.cardElevation(defaultElevation = if (palette.isDark) 0.dp else 2.dp),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(236.dp),
-        ) {
-            Image(
-                painter = painterResource(meta.posterRes),
-                contentDescription = "${meta.code} ${meta.subtitle} artwork",
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            0.0f to Color(0x4D08090F),
-                            0.40f to Color(0x3308090F),
-                            0.72f to Color(0xCC090B12),
-                            1.0f to Color(0xF7090B12),
-                        )
-                    )
-            )
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(16.dp),
-            ) {
-                ReadinessPill(installed = installed, busy = busy, onDarkBackdrop = true)
-            }
-            Column(
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .fillMaxWidth()
-                    .padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Text(
-                    text = "${meta.code} · ${meta.year}",
-                    style = MaterialTheme.typography.labelMedium.copy(
-                        fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.Bold,
-                    ),
-                    color = accent,
-                )
-                Text(
-                    text = meta.subtitle,
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = Color(0xFFFDFBF7),
-                )
-            }
-        }
-    }
-
-    // Primary action buttons
-    if (installed && TitleCatalog.isPlayable(meta.id)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             Button(
-                onClick = onPlay,
-                enabled = !busy,
-                shape = MaterialTheme.shapes.medium,
+                onClick = if (installed) onPlay else onImport,
+                enabled = !anyBusy,
+                shape = RoundedCornerShape(6.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = meta.ctaContainer(palette.isDark),
-                    contentColor = meta.ctaContent(palette.isDark),
+                    containerColor = DeckActionBg,
+                    contentColor = DeckActionInk,
+                    disabledContainerColor = Color(0xFF34343D),
+                    disabledContentColor = Color(0xFF8C8C96),
                 ),
+                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp),
                 modifier = Modifier
-                    .weight(1.35f)
-                    .heightIn(min = 52.dp),
+                    .weight(1f)
+                    .heightIn(min = 48.dp),
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.PlayArrow,
+                    imageVector = if (installed) Icons.Rounded.PlayArrow else Icons.Rounded.FolderOpen,
                     contentDescription = null,
                     modifier = Modifier.size(20.dp),
                 )
-                Spacer(Modifier.width(6.dp))
-                Text("Play ${meta.code}", style = MaterialTheme.typography.labelLarge)
-            }
-            FilledTonalButton(
-                onClick = onImport,
-                enabled = !busy,
-                shape = MaterialTheme.shapes.medium,
-                modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = 52.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Refresh,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = if (installed) "Play ${title.code}" else "Import files",
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
-                Spacer(Modifier.width(6.dp))
-                Text("Re-import", maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-        }
-    } else {
-        Button(
-            onClick = onImport,
-            enabled = !busy,
-            shape = MaterialTheme.shapes.medium,
-            colors = ButtonDefaults.buttonColors(
-                containerColor = meta.ctaContainer(palette.isDark),
-                contentColor = meta.ctaContent(palette.isDark),
-            ),
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 52.dp),
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.FolderOpen,
-                contentDescription = null,
-                modifier = Modifier.size(20.dp),
-            )
-            Spacer(Modifier.width(8.dp))
-            Text("Select ${meta.code} game folder", style = MaterialTheme.typography.labelLarge)
-        }
-    }
 
-    // Live operation progress
-    if (isImporting || isTranslating) {
-        Surface(
-            shape = MaterialTheme.shapes.medium,
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            modifier = Modifier
-                .fillMaxWidth()
-                .semantics { liveRegion = LiveRegionMode.Polite },
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp),
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                verticalAlignment = Alignment.CenterVertically,
+            Surface(
+                onClick = onOpenSetup,
+                shape = RoundedCornerShape(6.dp),
+                color = DeckSecondaryBg,
+                border = BorderStroke(1.dp, DeckSecondaryBorder),
+                modifier = Modifier.heightIn(min = 48.dp),
             ) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(22.dp),
-                    strokeWidth = 2.5.dp,
-                )
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        text = if (isImporting) "Importing ${meta.code} files…" else "Installing English translation…",
-                        style = MaterialTheme.typography.titleSmall,
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Tune,
+                        contentDescription = null,
+                        tint = DeckInkPrimary,
+                        modifier = Modifier.size(18.dp),
                     )
                     Text(
-                        text = if (isImporting) {
-                            "Copying and validating archives into private storage. Keep the app open."
-                        } else {
-                            "Downloading English patch files from Touhou Patch Center (srv.thpatch.net)."
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        text = "Manage",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = DeckInkPrimary,
+                        maxLines = 1,
                     )
                 }
             }
         }
-    } else if (statusOverride != null && statusOverride.isNotBlank()) {
-        NoticeCard(
-            message = statusOverride,
-            isError = false,
-        )
     }
+}
 
-    // Truthful readiness & extras card
-    Card(
-        shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(containerColor = palette.cardElevated),
-        border = BorderStroke(1.dp, palette.hairline),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-        modifier = Modifier.fillMaxWidth(),
+/**
+ * Flat, zero-animation bottom selector strip showing square CD covers for TH06-TH20.
+ */
+@Composable
+private fun CoverSelectorStrip(
+    titles: List<TitleMeta>,
+    activeIndex: Int,
+    installedMap: Map<String, Boolean>,
+    listState: androidx.compose.foundation.lazy.LazyListState,
+    onSelect: (Int) -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 10.dp),
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            Text(
-                text = "Title status & options",
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier
-                    .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 8.dp)
-                    .semantics { heading() },
-            )
+        HorizontalDivider(
+            color = Color(0x20FFFFFF),
+            thickness = 1.dp,
+            modifier = Modifier.padding(bottom = 10.dp),
+        )
+        LazyRow(
+            state = listState,
+            contentPadding = PaddingValues(horizontal = 20.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.Top,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            itemsIndexed(titles, key = { _, item -> item.id }) { index, title ->
+                val isSelected = index == activeIndex
+                val isInstalled = installedMap[title.id] == true
+                val thumbBitmap = rememberPosterBitmap(resId = title.posterRes, thumbnail = true)
 
-            DetailRow(
-                icon = if (installed) Icons.Rounded.CheckCircle else Icons.Rounded.FolderOpen,
-                iconTint = if (installed) palette.readyContent else palette.pendingContent,
-                iconBg = if (installed) palette.readyContainer else palette.pendingContainer,
-                title = "Game data",
-                subtitle = if (installed) {
-                    "Verified and stored in private app storage. Music is used if present."
-                } else {
-                    "Required. Pick your PC ${meta.code} folder — music is optional."
-                },
-            )
-
-            if (installed) {
-                HorizontalDivider(
-                    color = palette.hairline,
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                )
-                DetailRow(
-                    icon = Icons.Rounded.FontDownload,
-                    iconTint = MaterialTheme.colorScheme.primary,
-                    iconBg = MaterialTheme.colorScheme.primaryContainer,
-                    title = "Game font",
-                    subtitle = if (fontInstalled) {
-                        "Font file installed in ${meta.code}. You can switch to MS Gothic anytime."
-                    } else {
-                        "Using bundled M+ 1p Japanese font. MS Gothic is optional."
-                    },
-                    actionLabel = if (fontInstalled) "Change" else "Add MS Gothic",
-                    actionEnabled = !busy,
-                    onAction = onInstallFont,
-                )
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .clickable { onSelect(index) }
+                        .padding(horizontal = 2.dp, vertical = 2.dp)
+                        .semantics {
+                            selected = isSelected
+                            contentDescription = "${title.code} ${title.subtitle}, " +
+                                if (isInstalled) "ready to play" else "not imported"
+                        },
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(50.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(Color(0xFF1A1A20))
+                            .border(
+                                width = if (isSelected) 2.dp else 1.dp,
+                                color = if (isSelected) DeckInkPrimary else Color(0x33FFFFFF),
+                                shape = RoundedCornerShape(4.dp),
+                            ),
+                    ) {
+                        if (thumbBitmap != null) {
+                            Image(
+                                bitmap = thumbBitmap,
+                                contentDescription = null,
+                                contentScale = ContentScale.FillBounds,
+                                filterQuality = FilterQuality.Low,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
+                        if (!isSelected) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(Color(0x52000000)),
+                            )
+                        }
+                    }
+                    Text(
+                        text = title.code,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                            fontFeatureSettings = "tnum",
+                        ),
+                        color = if (isSelected) DeckInkPrimary else DeckInkMuted,
+                        maxLines = 1,
+                    )
+                    Box(
+                        modifier = Modifier
+                            .width(18.dp)
+                            .height(2.dp)
+                            .background(
+                                if (isInstalled) DeckReadyGreen else Color.Transparent,
+                            ),
+                    )
+                }
             }
-
-            if (installed && PatchInstallPlan.supportedFor(meta.id)) {
-                HorizontalDivider(
-                    color = palette.hairline,
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                )
-                DetailRow(
-                    icon = Icons.Rounded.Translate,
-                    iconTint = if (patched) palette.readyContent else MaterialTheme.colorScheme.primary,
-                    iconBg = if (patched) palette.readyContainer else MaterialTheme.colorScheme.primaryContainer,
-                    title = "English patch (thpatch)",
-                    subtitle = if (patched) {
-                        "English patch installed from Touhou Patch Center (srv.thpatch.net)."
-                    } else {
-                        "Optional community English patch from Touhou Patch Center (srv.thpatch.net)."
-                    },
-                    actionLabel = when {
-                        isTranslating -> "Installing…"
-                        patched -> "Update"
-                        else -> "Install"
-                    },
-                    actionEnabled = !busy,
-                    onAction = onTranslate,
-                )
-            }
-
-            HorizontalDivider(
-                color = palette.hairline,
-                modifier = Modifier.padding(horizontal = 16.dp),
-            )
-            DetailRow(
-                icon = Icons.Rounded.SportsEsports,
-                iconTint = MaterialTheme.colorScheme.onSurfaceVariant,
-                iconBg = MaterialTheme.colorScheme.surfaceContainerHigh,
-                title = "Touch controls",
-                subtitle = (if (leftHanded) "Left-handed cluster" else "Right-handed cluster") +
-                    " · Drag anywhere to steer · Drag up/down in pause menu to scroll.",
-            )
         }
     }
 }
 
+/**
+ * In-context Material 3 ModalBottomSheet for per-title data import, font choice,
+ * English patch management, and controls summary.
+ */
 @Composable
-private fun DetailRow(
-    icon: ImageVector,
-    iconTint: Color,
-    iconBg: Color,
-    title: String,
-    subtitle: String,
-    actionLabel: String? = null,
-    actionEnabled: Boolean = true,
-    onAction: (() -> Unit)? = null,
+private fun TitleSetupSheetContent(
+    title: TitleMeta,
+    installed: Boolean,
+    fontInstalled: Boolean,
+    patched: Boolean,
+    busyImporting: Boolean,
+    busyTranslating: Boolean,
+    anyBusy: Boolean,
+    leftHanded: Boolean,
+    announcement: String,
+    onImport: () -> Unit,
+    onInstallFont: () -> Unit,
+    onTranslate: () -> Unit,
+    onOpenSettings: () -> Unit,
 ) {
-    Row(
+    val palette = LocalTouhouPalette.current
+    val supportsPatch = PatchInstallPlan.supportedFor(title.id)
+    val thumbBitmap = rememberPosterBitmap(resId = title.posterRes, thumbnail = true)
+
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+            .verticalScroll(rememberScrollState())
+            .navigationBarsPadding()
+            .padding(horizontal = 24.dp)
+            .padding(bottom = 28.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        // Sheet Header
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(52.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                    .border(1.dp, palette.hairline, RoundedCornerShape(6.dp)),
+            ) {
+                if (thumbBitmap != null) {
+                    Image(
+                        bitmap = thumbBitmap,
+                        contentDescription = null,
+                        contentScale = ContentScale.FillBounds,
+                        filterQuality = FilterQuality.Medium,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "${title.code}  ${title.year}",
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontWeight = FontWeight.SemiBold,
+                        fontFeatureSettings = "tnum",
+                    ),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = title.subtitle,
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+        }
+
+        if (announcement.isNotBlank()) {
+            val isError = LauncherUiLogic.looksLikeErrorNotice(announcement)
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = if (isError) {
+                    MaterialTheme.colorScheme.errorContainer
+                } else {
+                    MaterialTheme.colorScheme.surfaceVariant
+                },
+            ) {
+                Text(
+                    text = announcement,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (isError) {
+                        MaterialTheme.colorScheme.onErrorContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                )
+            }
+        }
+
+        HorizontalDivider(color = palette.hairline)
+
+        // 1. Game Files Row
+        SetupActionRow(
+            icon = Icons.Rounded.FolderOpen,
+            title = "Game files",
+            detail = buildString {
+                append(
+                    if (installed) {
+                        "Game files imported into private app storage. "
+                    } else {
+                        "Import ${LauncherUiLogic.requiredArchiveSummary(title.id)} to play. "
+                    },
+                )
+                append(LauncherUiLogic.optionalFilesSummary(title.id))
+            },
+            actionLabel = if (installed) "Re-import" else "Import game files",
+            busy = busyImporting,
+            enabled = !anyBusy,
+            onAction = onImport,
+        )
+
+        HorizontalDivider(color = palette.hairline)
+
+        // 2. Font Row
+        SetupActionRow(
+            icon = Icons.Rounded.FontDownload,
+            title = "Japanese font",
+            detail = if (fontInstalled) {
+                "Japanese font is ready in private storage. You can replace it with a custom Japanese font anytime."
+            } else {
+                "Uses the bundled M+ 1p Japanese font automatically. Add a custom Japanese font if you prefer."
+            },
+            actionLabel = if (fontInstalled) "Change" else "Add font",
+            busy = false,
+            enabled = !anyBusy,
+            onAction = onInstallFont,
+        )
+
+        HorizontalDivider(color = palette.hairline)
+
+        // 3. Translation Row
+        if (supportsPatch) {
+            SetupActionRow(
+                icon = Icons.Rounded.Translate,
+                title = "English patch",
+                detail = if (patched) {
+                    "Touhou Patch Center English overlay installed."
+                } else {
+                    "Optional download from Touhou Patch Center (thpatch.net)."
+                },
+                actionLabel = if (patched) "Update" else "Install",
+                busy = busyTranslating,
+                enabled = installed && !anyBusy,
+                onAction = onTranslate,
+            )
+            HorizontalDivider(color = palette.hairline)
+        }
+
+        // 4. Touch & Gamepad Row
+        SetupActionRow(
+            icon = Icons.Rounded.SportsEsports,
+            title = "Touch & gamepad",
+            detail = "${if (leftHanded) "Left-handed" else "Right-handed"} on-screen buttons, 360-degree touch steering, and 4-way menu & name-entry swiping.",
+            actionLabel = "Configure",
+            busy = false,
+            enabled = true,
+            onAction = onOpenSettings,
+        )
+    }
+}
+
+@Composable
+private fun SetupActionRow(
+    icon: ImageVector,
+    title: String,
+    detail: String,
+    actionLabel: String,
+    busy: Boolean,
+    enabled: Boolean,
+    onAction: () -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            modifier = Modifier
-                .size(38.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(iconBg),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = iconTint,
-                modifier = Modifier.size(20.dp),
-            )
-        }
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(22.dp),
+        )
         Column(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            Text(text = title, style = MaterialTheme.typography.titleSmall)
             Text(
-                text = subtitle,
+                text = title,
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                text = detail,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        if (actionLabel != null && onAction != null) {
-            FilledTonalButton(
-                onClick = onAction,
-                enabled = actionEnabled,
-                shape = MaterialTheme.shapes.small,
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                modifier = Modifier.heightIn(min = 48.dp),
-            ) {
-                Text(text = actionLabel, style = MaterialTheme.typography.labelMedium)
+        FilledTonalButton(
+            onClick = onAction,
+            enabled = enabled && !busy,
+            shape = RoundedCornerShape(10.dp),
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+            modifier = Modifier.heightIn(min = 40.dp),
+        ) {
+            if (busy) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(16.dp),
+                    strokeWidth = 2.dp,
+                )
+            } else {
+                Text(
+                    text = actionLabel,
+                    style = MaterialTheme.typography.labelLarge,
+                    maxLines = 1,
+                )
             }
         }
     }
 }
 
-// ---------------------------------------------------------------------------
-// Settings screen
-// ---------------------------------------------------------------------------
-
+/**
+ * Full-screen Settings screen with Appearance, On-Screen Controls diagram,
+ * Error Logs, 6-title Library jump overview, and Storage note.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SettingsScreen(
+    titles: List<TitleMeta>,
+    installedMap: Map<String, Boolean>,
+    fontMap: Map<String, Boolean>,
+    patchedMap: Map<String, Boolean>,
     darkTheme: Boolean,
     onDarkThemeChanged: (Boolean) -> Unit,
     leftHanded: Boolean,
@@ -1280,596 +1334,381 @@ private fun SettingsScreen(
     currentReport: String?,
     onCopyLog: () -> Unit,
     onClearLog: () -> Unit,
+    onBack: () -> Unit,
+    onJumpToTitle: (Int) -> Unit,
+    installedVersionName: String = "1.1.0",
+    updateState: UpdateUiState = UpdateUiState.Idle,
+    onCheckForUpdates: () -> Unit = {},
 ) {
     val palette = LocalTouhouPalette.current
+    val uriHandler = LocalUriHandler.current
+    var copiedFeedback by remember { mutableStateOf(false) }
 
-    // Show active error logs right at the top of Settings so players don't have to hunt for them.
-    if (currentReport != null) {
-        SettingsErrorLogsSection(
-            report = currentReport,
-            onCopyLog = onCopyLog,
-            onClearLog = onClearLog,
-        )
-    }
-
-    // Appearance section
-    SettingsSectionCard(title = "Appearance") {
-        SettingsSwitchRow(
-            icon = Icons.Rounded.DarkMode,
-            title = "Dark appearance",
-            subtitle = if (darkTheme) {
-                "Lacquered Obsidian theme active."
-            } else {
-                "Warm Washi Paper light theme active."
-            },
-            checked = darkTheme,
-            onCheckedChange = onDarkThemeChanged,
-        )
-    }
-
-    // Touch controls section with live handedness diagram
-    SettingsSectionCard(title = "On-screen controls") {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            ControlsLayoutPreview(leftHanded = leftHanded)
-        }
-        HorizontalDivider(
-            color = palette.hairline,
-            modifier = Modifier.padding(horizontal = 16.dp),
-        )
-        SettingsSwitchRow(
-            icon = Icons.Rounded.TouchApp,
-            title = "Left-handed controls",
-            subtitle = "Places Shoot, Focus, Bomb, Auto, and Pause on the left. Drag anywhere else to steer.",
-            checked = leftHanded,
-            onCheckedChange = onLeftHandedChanged,
-        )
-        HorizontalDivider(
-            color = palette.hairline,
-            modifier = Modifier.padding(horizontal = 16.dp),
-        )
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Text(
-                text = "Pause menu navigation",
-                style = MaterialTheme.typography.titleSmall,
-            )
-            Text(
-                text = "Tap II to open the game's pause menu. Drag up or down anywhere off the buttons to scroll through options, then tap Shoot to confirm.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+    LaunchedEffect(copiedFeedback) {
+        if (copiedFeedback) {
+            delayMainThread(1800L)
+            copiedFeedback = false
         }
     }
 
-    // Empty-state error logs section at the bottom when no errors have occurred.
-    if (currentReport == null) {
-        SettingsErrorLogsSection(
-            report = null,
-            onCopyLog = onCopyLog,
-            onClearLog = onClearLog,
-        )
-    }
-
-    // Storage & privacy note
-    SettingsSectionCard(title = "Storage & ownership") {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.Top,
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(38.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Shield,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(20.dp),
-                )
-            }
-            Text(
-                text = "Game data is imported from folders you choose and stored privately on this device. No copyrighted game archives, audio, or proprietary fonts are bundled with this app.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.weight(1f),
-            )
-        }
-    }
-}
-
-@Composable
-private fun SettingsSectionCard(
-    title: String,
-    content: @Composable () -> Unit,
-) {
-    val palette = LocalTouhouPalette.current
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier
-                .padding(horizontal = 4.dp)
-                .semantics { heading() },
-        )
-        Card(
-            shape = MaterialTheme.shapes.large,
-            colors = CardDefaults.cardColors(containerColor = palette.cardElevated),
-            border = BorderStroke(1.dp, palette.hairline),
-            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            content()
-        }
-    }
-}
-
-@Composable
-private fun SettingsSwitchRow(
-    icon: ImageVector,
-    title: String,
-    subtitle: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 64.dp)
-            .toggleable(
-                value = checked,
-                role = Role.Switch,
-                onValueChange = onCheckedChange,
-            )
-            .padding(horizontal = 16.dp, vertical = 12.dp)
-            .semantics(mergeDescendants = true) {},
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            modifier = Modifier
-                .size(38.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(20.dp),
-            )
-        }
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            Text(text = title, style = MaterialTheme.typography.titleSmall)
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        Switch(
-            checked = checked,
-            onCheckedChange = null, // handled by the full-row toggleable for a generous touch target
-            colors = SwitchDefaults.colors(
-                checkedTrackColor = MaterialTheme.colorScheme.primary,
-                checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-            ),
-        )
-    }
-}
-
-@Composable
-private fun ControlsLayoutPreview(leftHanded: Boolean) {
-    val palette = LocalTouhouPalette.current
-    val boardBg = if (palette.isDark) Color(0xFF0C0E16) else Color(0xFF1A1E2B)
-    val clusterSide = if (leftHanded) Alignment.BottomStart else Alignment.BottomEnd
-    val pauseSide = if (leftHanded) Alignment.TopStart else Alignment.TopEnd
-    val stickSide = if (leftHanded) Alignment.CenterEnd else Alignment.CenterStart
-
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(124.dp)
-            .clip(MaterialTheme.shapes.medium)
-            .background(boardBg)
-            .border(1.dp, palette.hairline, MaterialTheme.shapes.medium)
-            .padding(10.dp)
-            .semantics {
-                contentDescription = if (leftHanded) {
-                    "Preview: buttons and pause on the left, steering area on the right"
-                } else {
-                    "Preview: buttons and pause on the right, steering area on the left"
-                }
-            },
-    ) {
-        // Pause badge
-        Box(
-            modifier = Modifier
-                .align(pauseSide)
-                .size(24.dp)
-                .clip(RoundedCornerShape(6.dp))
-                .background(Color(0x33FFFFFF))
-                .border(1.dp, Color(0x88FFFFFF), RoundedCornerShape(6.dp)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text("II", style = MaterialTheme.typography.labelSmall, color = Color.White)
-        }
-
-        // Steering area indicator
-        Column(
-            modifier = Modifier
-                .align(stickSide)
-                .padding(horizontal = 24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(CircleShape)
-                    .border(1.5.dp, Color(0x55FFFFFF), CircleShape)
-                    .background(Color(0x18FFFFFF)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(14.dp)
-                        .clip(CircleShape)
-                        .background(palette.brandAccent.copy(alpha = 0.85f))
-                )
-            }
-            Text(
-                text = "Steer / Scroll",
-                style = MaterialTheme.typography.labelSmall,
-                color = Color(0xFFC5C9D8),
-            )
-        }
-
-        // Action cluster matching TouchBoard geometry
-        Column(
-            modifier = Modifier.align(clusterSide),
-            verticalArrangement = Arrangement.spacedBy(5.dp),
-            horizontalAlignment = if (leftHanded) Alignment.Start else Alignment.End,
-        ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                if (leftHanded) {
-                    PreviewButtonChip("Shoot", wide = true)
-                    PreviewButtonChip("Focus", wide = false)
-                } else {
-                    PreviewButtonChip("Focus", wide = false)
-                    PreviewButtonChip("Shoot", wide = true)
-                }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                if (leftHanded) {
-                    PreviewButtonChip("Auto", wide = false)
-                    PreviewButtonChip("Bomb", wide = true)
-                } else {
-                    PreviewButtonChip("Bomb", wide = true)
-                    PreviewButtonChip("Auto", wide = false)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun PreviewButtonChip(label: String, wide: Boolean) {
-    Box(
-        modifier = Modifier
-            .height(26.dp)
-            .width(if (wide) 52.dp else 44.dp)
-            .clip(RoundedCornerShape(999.dp))
-            .background(Color(0x2EFFFFFF))
-            .border(1.dp, Color(0x70FFFFFF), RoundedCornerShape(999.dp)),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-            color = Color(0xFFF5F6FA),
-            maxLines = 1,
-        )
-    }
-}
-
-// ---------------------------------------------------------------------------
-// Font setup screen (optional / fallback)
-// ---------------------------------------------------------------------------
-
-@Composable
-private fun FontSetupScreen(
-    setup: FontSetupUi,
-    onPermission: () -> Unit,
-    onScanFolder: () -> Unit,
-    onPickFile: () -> Unit,
-    onInstallFound: (Uri) -> Unit,
-    onSkip: () -> Unit,
-) {
-    val palette = LocalTouhouPalette.current
-
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        Text(
-            text = "Original Japanese font (optional)",
-            style = MaterialTheme.typography.headlineSmall,
-            modifier = Modifier.semantics { heading() },
-        )
-        Text(
-            text = "Games already draw text using the bundled M+ 1p font and run without this step. Adding ${FontStore.FILE_NAME} (Windows MS Gothic) restores the original PC typeface.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-
-        Card(
-            shape = MaterialTheme.shapes.large,
-            colors = CardDefaults.cardColors(containerColor = palette.cardElevated),
-            border = BorderStroke(1.dp, palette.hairline),
-            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Search,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(18.dp),
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = {
+                    Text(
+                        text = "Settings",
+                        style = MaterialTheme.typography.titleLarge,
                     )
-                    Text("Device check", style = MaterialTheme.typography.titleSmall)
-                }
-                if (setup.scanning) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                        Text("Searching…", style = MaterialTheme.typography.bodyMedium)
+                },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = "Back to library",
+                        )
                     }
-                } else {
-                    Text(
-                        text = when (setup.message) {
-                            FontSetupState.ScanMessage.NOT_LOOKED -> "Not searched yet."
-                            FontSetupState.ScanMessage.FOUND_ON_DEVICE ->
-                                "Found a copy on this device. Tap below to install it."
-                            FontSetupState.ScanMessage.NOT_FOUND ->
-                                "No copy found in readable storage. You can search a specific folder or pick ${FontStore.FILE_NAME} directly."
-                            FontSetupState.ScanMessage.NOT_FOUND_LOOKED_PARTIALLY ->
-                                "Storage access is restricted, so this search was partial. Choose a folder below to search without extra permission."
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background,
+                    titleContentColor = MaterialTheme.colorScheme.onBackground,
+                ),
+            )
+        },
+        containerColor = MaterialTheme.colorScheme.background,
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 12.dp)
+                .widthIn(max = 720.dp),
+            verticalArrangement = Arrangement.spacedBy(24.dp),
+        ) {
+            // 1. Error logs (surfaced first when present)
+            if (currentReport != null) {
+                SettingsSection(title = "Error log") {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.4f)),
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Text(
+                                text = LaunchReport.summary(currentReport),
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            SelectionContainer {
+                                Text(
+                                    text = currentReport.take(4000),
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        fontFamily = FontFamily.Monospace,
+                                        fontSize = 11.sp,
+                                        lineHeight = 16.sp,
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 12,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                FilledTonalButton(
+                                    onClick = {
+                                        onCopyLog()
+                                        copiedFeedback = true
+                                    },
+                                    shape = RoundedCornerShape(10.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.ContentCopy,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(if (copiedFeedback) "Copied" else "Copy error log")
+                                }
+                                OutlinedButton(
+                                    onClick = onClearLog,
+                                    shape = RoundedCornerShape(10.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.DeleteOutline,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Clear")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 2. Appearance
+            SettingsSection(title = "Appearance") {
+                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                    SegmentedButton(
+                        selected = darkTheme,
+                        onClick = { onDarkThemeChanged(true) },
+                        shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+                        icon = {
+                            Icon(
+                                imageVector = Icons.Rounded.DarkMode,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
                         },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                    )
+                    ) {
+                        Text("Dark")
+                    }
+                    SegmentedButton(
+                        selected = !darkTheme,
+                        onClick = { onDarkThemeChanged(false) },
+                        shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+                        icon = {
+                            Icon(
+                                imageVector = Icons.Rounded.LightMode,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        },
+                    ) {
+                        Text("Light")
+                    }
                 }
             }
-        }
 
-        if (setup.error != null) {
-            Surface(
-                color = MaterialTheme.colorScheme.errorContainer,
-                shape = MaterialTheme.shapes.medium,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(
-                    text = setup.error,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onErrorContainer,
-                    modifier = Modifier
-                        .padding(14.dp)
-                        .semantics { liveRegion = LiveRegionMode.Polite },
-                )
-            }
-        }
-
-        if (setup.foundUri != null && !setup.scanning) {
-            Button(
-                onClick = { onInstallFound(setup.foundUri) },
-                shape = MaterialTheme.shapes.medium,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp),
-            ) {
-                Text("Install the copy found on this device")
-            }
-        }
-
-        FilledTonalButton(
-            onClick = onScanFolder,
-            enabled = !setup.scanning,
-            shape = MaterialTheme.shapes.medium,
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 48.dp),
-        ) {
-            Text("Search a folder")
-        }
-
-        if (setup.showPermission) {
-            OutlinedButton(
-                onClick = onPermission,
-                enabled = !setup.scanning,
-                shape = MaterialTheme.shapes.medium,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp),
-            ) {
-                Text("Allow file access, then search this device")
-            }
-        }
-
-        Button(
-            onClick = onPickFile,
-            enabled = !setup.scanning,
-            shape = MaterialTheme.shapes.medium,
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 48.dp),
-        ) {
-            Text(setup.installLabel)
-        }
-
-        TextButton(
-            onClick = onSkip,
-            enabled = !setup.scanning,
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 48.dp),
-        ) {
-            Text("Continue without it")
-        }
-    }
-}
-
-// ---------------------------------------------------------------------------
-// Settings error logs section & shared status cards
-// ---------------------------------------------------------------------------
-
-@Composable
-private fun SettingsErrorLogsSection(
-    report: String?,
-    onCopyLog: () -> Unit,
-    onClearLog: () -> Unit,
-) {
-    val palette = LocalTouhouPalette.current
-    SettingsSectionCard(title = "Error logs") {
-        if (report == null) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.CheckCircle,
-                        contentDescription = null,
-                        tint = palette.readyContent,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            // 3. On-Screen Controls
+            SettingsSection(title = "On-screen controls") {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                        SegmentedButton(
+                            selected = !leftHanded,
+                            onClick = { onLeftHandedChanged(false) },
+                            shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+                        ) {
+                            Text("Buttons on right")
+                        }
+                        SegmentedButton(
+                            selected = leftHanded,
+                            onClick = { onLeftHandedChanged(true) },
+                            shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+                        ) {
+                            Text("Buttons on left")
+                        }
+                    }
+                    ControlsDiagram(leftHanded = leftHanded)
                     Text(
-                        text = "No error logs recorded",
-                        style = MaterialTheme.typography.titleSmall,
-                    )
-                    Text(
-                        text = "Launch errors, native crash notes, and patch failures appear here so you can inspect or copy them.",
+                        text = "Drag anywhere outside the buttons to steer in 360 degrees. In pause menus and high-score or replay name-entry screens, swipe up, down, left, or right to navigate.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
-        } else {
-            val summary = remember(report) { LaunchReport.summary(report) }
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
+
+            // 4. Library Overview (All Titles TH06-TH20)
+            SettingsSection(title = "Library (${LauncherUiLogic.installedCount(titles, installedMap)} of ${titles.size} ready)") {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = palette.cardElevated,
+                    border = BorderStroke(1.dp, palette.hairline),
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        titles.forEachIndexed { index, title ->
+                            val ready = installedMap[title.id] == true
+                            val patched = patchedMap[title.id] == true
+                            val hasFont = fontMap[title.id] == true
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { onJumpToTitle(index) }
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                Text(
+                                    text = title.code,
+                                    style = MaterialTheme.typography.labelLarge.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        fontFeatureSettings = "tnum",
+                                    ),
+                                    color = title.accent(palette.isDark),
+                                    modifier = Modifier.width(46.dp),
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = title.subtitle,
+                                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = when {
+                                            !ready -> "Not imported"
+                                            patched -> "Ready · English patch"
+                                            hasFont -> "Ready · Japanese font"
+                                            else -> "Ready · Bundled font"
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = if (ready) palette.readyContent else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                            if (index < titles.lastIndex) {
+                                HorizontalDivider(
+                                    color = palette.hairline,
+                                    modifier = Modifier.padding(horizontal = 16.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 5. App Updates
+            SettingsSection(title = "App updates") {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = palette.cardElevated,
+                    border = BorderStroke(1.dp, palette.hairline),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text(
+                                text = "Version $installedVersionName",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            val statusText = when (updateState) {
+                                UpdateUiState.Checking -> "Checking GitHub Releases…"
+                                is UpdateUiState.UpToDate -> "You are on the latest stable release."
+                                is UpdateUiState.Available -> "Update v${updateState.release.version} is available."
+                                else -> "Stable updates are verified with SHA-256 and signing certificate checks."
+                            }
+                            Text(
+                                text = statusText,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        FilledTonalButton(
+                            onClick = onCheckForUpdates,
+                            enabled = updateState !is UpdateUiState.Checking &&
+                                updateState !is UpdateUiState.Downloading &&
+                                updateState !is UpdateUiState.Verifying,
+                            shape = RoundedCornerShape(10.dp),
+                        ) {
+                            Text(if (updateState is UpdateUiState.Checking) "Checking…" else "Check")
+                        }
+                    }
+                }
+            }
+
+            // 6. Storage & Ownership Note
+            SettingsSection(title = "Storage & game files") {
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.Top,
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.ErrorOutline,
+                        imageVector = Icons.Rounded.Shield,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.error,
-                        modifier = Modifier
-                            .padding(top = 2.dp)
-                            .size(20.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp),
                     )
                     Text(
-                        text = summary,
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier
-                            .weight(1f)
-                            .semantics { liveRegion = LiveRegionMode.Polite },
+                        text = "Imported game files, saves, replays, and settings stay inside private app storage. No copyrighted Touhou game files are bundled with this launcher.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+            }
 
-                Surface(
-                    shape = MaterialTheme.shapes.small,
-                    color = MaterialTheme.colorScheme.surfaceContainerLowest,
-                    border = BorderStroke(1.dp, palette.hairline),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 84.dp, max = 260.dp),
-                ) {
-                    SelectionContainer {
-                        Text(
-                            text = report,
-                            style = MaterialTheme.typography.bodySmall.copy(
-                                fontFamily = FontFamily.Monospace,
-                                lineHeight = 18.sp,
-                            ),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .verticalScroll(rememberScrollState())
-                                .padding(12.dp),
-                        )
-                    }
-                }
+            // 7. Credits & Open-Source Engines
+            SettingsSection(title = "Credits: game engines (TH06-TH20)") {
+                CreditListCard(
+                    entries = CreditsCatalog.engineCredits,
+                    onOpenUrl = { url -> runCatching { uriHandler.openUri(url) } },
+                )
+            }
 
+            // 8. Libraries, Fonts & Translations
+            SettingsSection(title = "Credits: libraries, fonts & translations") {
+                CreditListCard(
+                    entries = CreditsCatalog.libraryCredits,
+                    onOpenUrl = { url -> runCatching { uriHandler.openUri(url) } },
+                )
+            }
+
+            // 9. Version & Project Repository Footer
+            HorizontalDivider(color = palette.hairline)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp, bottom = 20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    text = "${CreditsCatalog.PROJECT_NAME} v$installedVersionName",
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontFeatureSettings = "tnum",
+                    ),
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .clickable {
+                            runCatching { uriHandler.openUri(CreditsCatalog.PROJECT_REPO_URL) }
+                        }
+                        .heightIn(min = 48.dp)
+                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                        .semantics {
+                            contentDescription = "Open ${CreditsCatalog.PROJECT_NAME} repository on GitHub"
+                        },
                     verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Box(modifier = Modifier.weight(1f)) {
-                        CopyLogButton(visible = true, onCopy = onCopyLog)
-                    }
-                    TextButton(
-                        onClick = onClearLog,
-                        modifier = Modifier.heightIn(min = 48.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.DeleteOutline,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(Modifier.width(4.dp))
-                        Text("Clear")
-                    }
+                    Text(
+                        text = CreditsCatalog.PROJECT_REPO_LABEL,
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontWeight = FontWeight.Medium,
+                        ),
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(15.dp),
+                    )
                 }
             }
         }
@@ -1877,84 +1716,330 @@ private fun SettingsErrorLogsSection(
 }
 
 @Composable
-private fun NoticeCard(
-    message: String,
-    isError: Boolean,
+private fun CreditListCard(
+    entries: List<CreditEntry>,
+    onOpenUrl: (String) -> Unit,
 ) {
-    val container = if (isError) {
-        MaterialTheme.colorScheme.errorContainer
-    } else {
-        MaterialTheme.colorScheme.surfaceContainer
-    }
-    val content = if (isError) {
-        MaterialTheme.colorScheme.onErrorContainer
-    } else {
-        MaterialTheme.colorScheme.onSurfaceVariant
-    }
+    val palette = LocalTouhouPalette.current
     Surface(
-        shape = MaterialTheme.shapes.medium,
-        color = container,
-        border = if (isError) null else BorderStroke(1.dp, LocalTouhouPalette.current.hairline),
-        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(10.dp),
+        color = palette.cardElevated,
+        border = BorderStroke(1.dp, palette.hairline),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.Top,
-        ) {
-            Icon(
-                imageVector = if (isError) Icons.Rounded.ErrorOutline else Icons.Rounded.Info,
-                contentDescription = null,
-                tint = content,
-                modifier = Modifier.size(18.dp),
-            )
-            Text(
-                text = message,
-                style = MaterialTheme.typography.bodyMedium,
-                color = content,
-                modifier = Modifier
-                    .weight(1f)
-                    .semantics { liveRegion = LiveRegionMode.Polite },
-            )
+        Column(modifier = Modifier.fillMaxWidth()) {
+            entries.forEachIndexed { index, entry ->
+                val url = entry.url
+                val rowModifier = if (url != null) {
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .clickable { onOpenUrl(url) }
+                        .padding(horizontal = 16.dp, vertical = 12.dp)
+                        .semantics {
+                            contentDescription = "${entry.title}, ${entry.license}, opens external link"
+                        }
+                } else {
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp)
+                }
+                Row(
+                    modifier = rowModifier,
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            text = entry.title,
+                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = entry.detail,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            text = entry.license,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    if (url != null) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                }
+                if (index < entries.lastIndex) {
+                    HorizontalDivider(
+                        color = palette.hairline,
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                    )
+                }
+            }
         }
     }
 }
 
-private const val COPIED_LABEL_MILLIS = 2_000L
-
 @Composable
-private fun CopyLogButton(visible: Boolean, onCopy: () -> Unit) {
-    if (!visible) return
-    var copied by remember { mutableStateOf(false) }
-    LaunchedEffect(copied) {
-        if (!copied) return@LaunchedEffect
-        suspendCancellableCoroutine<Unit> { resume ->
-            Handler(Looper.getMainLooper())
-                .postDelayed({ if (resume.isActive) resume.resume(Unit) }, COPIED_LABEL_MILLIS)
-        }
-        copied = false
+private fun SettingsSection(
+    title: String,
+    content: @Composable () -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.labelLarge.copy(
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 0.4.sp,
+            ),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.semantics { heading() },
+        )
+        content()
     }
-    OutlinedButton(
-        onClick = {
-            onCopy()
-            copied = true
-        },
-        shape = MaterialTheme.shapes.small,
+}
+
+/** Tactile landscape schematic illustrating left- vs right-handed button placement. */
+@Composable
+private fun ControlsDiagram(leftHanded: Boolean) {
+    val palette = LocalTouhouPalette.current
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = palette.cardElevated,
+        border = BorderStroke(1.dp, palette.hairline),
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 48.dp),
+            .height(104.dp)
+            .semantics {
+                contentDescription = if (leftHanded) {
+                    "Action buttons on the left side, movement zone across the rest of the screen"
+                } else {
+                    "Action buttons on the right side, movement zone across the rest of the screen"
+                }
+            },
     ) {
-        Icon(
-            imageVector = Icons.Rounded.ContentCopy,
-            contentDescription = null,
-            modifier = Modifier.size(16.dp),
-        )
-        Spacer(Modifier.width(8.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (leftHanded) {
+                ButtonClusterPreview()
+                PlayfieldPreview(modifier = Modifier.weight(1f))
+            } else {
+                PlayfieldPreview(modifier = Modifier.weight(1f))
+                ButtonClusterPreview()
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlayfieldPreview(modifier: Modifier = Modifier) {
+    val palette = LocalTouhouPalette.current
+    Box(
+        modifier = modifier
+            .fillMaxHeight()
+            .clip(RoundedCornerShape(10.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+            .border(1.dp, palette.hairline, RoundedCornerShape(10.dp)),
+        contentAlignment = Alignment.Center,
+    ) {
         Text(
-            text = if (copied) "Error log copied" else "Copy error log",
-            style = MaterialTheme.typography.labelLarge,
+            text = "4:3 Game · Drag to steer",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
+}
+
+@Composable
+private fun ButtonClusterPreview() {
+    Column(
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            MiniControlDot("FOC")
+            MiniControlDot("BOM")
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            MiniControlDot("AUTO")
+            MiniControlDot("SHT")
+        }
+    }
+}
+
+@Composable
+private fun MiniControlDot(label: String) {
+    val palette = LocalTouhouPalette.current
+    Box(
+        modifier = Modifier
+            .size(34.dp)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f))
+            .border(1.dp, palette.hairline, CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp, fontWeight = FontWeight.Bold),
+            color = MaterialTheme.colorScheme.onPrimaryContainer,
+            maxLines = 1,
+        )
+    }
+}
+
+/**
+ * Fallback first-launch font setup screen shown only when a build lacks the
+ * bundled Japanese font asset.
+ */
+@Composable
+private fun FontSetupScreen(
+    setup: FontSetupUi,
+    onRequestPermission: () -> Unit,
+    onPickFolder: () -> Unit,
+    onPickFile: () -> Unit,
+    onInstallFound: (Uri) -> Unit,
+    onSkip: () -> Unit,
+) {
+    val palette = LocalTouhouPalette.current
+    Surface(
+        modifier = Modifier.fillMaxSize(),
+        color = MaterialTheme.colorScheme.background,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(24.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Text(
+                text = "Japanese font setup",
+                style = MaterialTheme.typography.headlineMedium,
+                color = MaterialTheme.colorScheme.onBackground,
+            )
+            Text(
+                text = when (setup.message) {
+                    FontSetupState.ScanMessage.NOT_LOOKED ->
+                        "Looking for msgothic.ttc on this device..."
+                    FontSetupState.ScanMessage.FOUND_ON_DEVICE ->
+                        "Found msgothic.ttc on this device. Install it so every game renders Japanese text cleanly."
+                    FontSetupState.ScanMessage.NOT_FOUND_LOOKED_PARTIALLY ->
+                        "Could not find msgothic.ttc yet. Allow storage access or pick the file directly."
+                    FontSetupState.ScanMessage.NOT_FOUND ->
+                        "Select msgothic.ttc or a folder containing it so menus and dialogue render properly."
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (setup.error != null) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.errorContainer,
+                ) {
+                    Text(
+                        text = setup.error,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp),
+                    )
+                }
+            }
+            if (setup.scanning) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                    Text(
+                        text = "Checking storage...",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            if (setup.foundUri != null) {
+                Button(
+                    onClick = { onInstallFound(setup.foundUri) },
+                    enabled = !setup.scanning,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Icon(Icons.Rounded.CheckCircle, contentDescription = null)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(setup.installLabel)
+                }
+            }
+            if (setup.showPermission) {
+                FilledTonalButton(
+                    onClick = onRequestPermission,
+                    enabled = !setup.scanning,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Icon(Icons.Rounded.Search, contentDescription = null)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Search device storage")
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                OutlinedButton(
+                    onClick = onPickFolder,
+                    enabled = !setup.scanning,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Pick folder")
+                }
+                OutlinedButton(
+                    onClick = onPickFile,
+                    enabled = !setup.scanning,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Icon(Icons.Rounded.FontDownload, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Pick file")
+                }
+            }
+            HorizontalDivider(color = palette.hairline)
+            TextButton(
+                onClick = onSkip,
+                enabled = !setup.scanning,
+                modifier = Modifier.align(Alignment.End),
+            ) {
+                Text("Continue without adding a font")
+            }
+        }
+    }
+}
+
+private suspend fun delayMainThread(millis: Long) = suspendCancellableCoroutine<Unit> { cont ->
+    val handler = Handler(Looper.getMainLooper())
+    val runnable = Runnable {
+        if (cont.isActive) cont.resume(Unit)
+    }
+    handler.postDelayed(runnable, millis)
+    cont.invokeOnCancellation { handler.removeCallbacks(runnable) }
 }

@@ -1,0 +1,108 @@
+package org.touhou.android
+
+import java.io.File
+
+/**
+ * Folder-import and storage layout rules for Touhou 18: Unconnected Marketeers.
+ */
+internal object Th18ImportRules {
+    const val CONTENT_FILE = "th18.dat"
+    const val BGM_FILE = "thbgm.dat"
+    const val FONT_FILE = FontInstallRules.FILE_NAME
+    const val SCORE_FILE = "scoreth18.dat"
+
+    const val ROLE_CONTENT = "game"
+    const val ROLE_MUSIC = ImportSteps.STEP_MUSIC
+    const val ROLE_FONT = ImportSteps.STEP_FONT
+    const val ROLE_SAVE = "save"
+
+    fun isContentName(name: String): Boolean = name.equals(CONTENT_FILE, ignoreCase = true)
+
+    fun isAlternateContentName(name: String): Boolean =
+        name.equals("th18e.dat", ignoreCase = true) ||
+            name.equals("th18c.dat", ignoreCase = true)
+
+    fun isBgmName(name: String): Boolean = name.equals(BGM_FILE, ignoreCase = true)
+
+    fun isFontName(name: String): Boolean =
+        name.equals(FONT_FILE, ignoreCase = true) || name.equals("msgothic.ttf", ignoreCase = true)
+
+    fun isScoreName(name: String): Boolean = name.equals(SCORE_FILE, ignoreCase = true)
+
+    fun contentFile(directory: File): File? {
+        if (!directory.isDirectory) return null
+        return directory.listFiles()
+            ?.firstOrNull { it.isFile && it.length() > 0L && isContentName(it.name) }
+    }
+
+    fun bgmFile(directory: File): File? {
+        if (!directory.isDirectory) return null
+        return directory.listFiles()
+            ?.firstOrNull { it.isFile && it.length() > 0L && isBgmName(it.name) }
+    }
+
+    fun hasContent(directory: File): Boolean = contentFile(directory) != null
+
+    fun hasMusic(directory: File): Boolean = bgmFile(directory) != null
+
+    fun planFolder(candidates: List<FolderImport.Candidate>): FolderImport.Result {
+        if (candidates.isEmpty()) {
+            return FolderImport.Result.Rejection(
+                "That folder is empty or cannot be read. Pick the folder that holds th18.dat."
+            )
+        }
+        val topLevel = candidates.filter { it.directory == "." }
+        val content = topLevel.firstOrNull { isContentName(it.name) }
+            ?: topLevel.firstOrNull { isAlternateContentName(it.name) }
+            ?: return FolderImport.Result.Rejection(
+                "That folder is missing th18.dat. Pick the folder containing your Touhou 18 game files."
+            )
+
+        val steps = mutableListOf<FolderImport.Plan>()
+        steps += FolderImport.Plan(
+            role = ROLE_CONTENT,
+            sourceName = content.name,
+            targetName = CONTENT_FILE,
+            required = true,
+            directory = content.directory
+        )
+
+        val bgm = candidates
+            .filter { isBgmName(it.name) }
+            .sortedWith(compareBy { it.directory != "." })
+            .firstOrNull()
+        if (bgm != null) {
+            steps += FolderImport.Plan(
+                role = ROLE_MUSIC,
+                sourceName = bgm.name,
+                targetName = BGM_FILE,
+                required = false,
+                directory = bgm.directory
+            )
+        }
+
+        val font = topLevel.firstOrNull { isFontName(it.name) }
+        if (font != null) {
+            steps += FolderImport.Plan(
+                role = ROLE_FONT,
+                sourceName = font.name,
+                targetName = FONT_FILE,
+                required = false,
+                directory = font.directory
+            )
+        }
+
+        val score = topLevel.firstOrNull { isScoreName(it.name) }
+        if (score != null) {
+            steps += FolderImport.Plan(
+                role = ROLE_SAVE,
+                sourceName = score.name,
+                targetName = SCORE_FILE,
+                required = false,
+                directory = score.directory
+            )
+        }
+
+        return FolderImport.Result.Ready(steps)
+    }
+}

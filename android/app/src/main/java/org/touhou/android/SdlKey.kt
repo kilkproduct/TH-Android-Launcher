@@ -21,6 +21,9 @@ internal enum class SdlKey(val androidKeyCode: Int) {
     KEYCODE_DPAD_LEFT(21),
     KEYCODE_DPAD_RIGHT(22),
 
+    /** `SDL_SCANCODE_C`, special mechanic key (TH13 Trance, TH16 Season Release, TH19 EX, TH20 Hyper). */
+    KEYCODE_C(31),
+
     /** `SDL_SCANCODE_S`, TH_BUTTON_SHOOT. Held for as long as auto shoot is on. */
     KEYCODE_S(47),
 

@@ -5,6 +5,7 @@
 #include <SDL.h>
 #include <android/log.h>
 #include <cstdarg>
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <mutex>
@@ -150,3 +151,38 @@ double seconds() {
 }
 
 } // namespace th10::host
+
+extern "C" std::uint32_t th10_android_thpatch_size(const char* name) {
+    if (name == nullptr || *name == '\0') return 0;
+    const auto& data_dir = th10::host::paths().data;
+    if (data_dir.empty()) return 0;
+    const char* base = name;
+    for (const char* p = name; *p; ++p) {
+        if (*p == '/' || *p == '\\') base = p + 1;
+    }
+    if (*base == '\0') return 0;
+    const std::string overlay = data_dir + "/thpatch/" + base;
+    struct stat st {};
+    if (stat(overlay.c_str(), &st) != 0 || !S_ISREG(st.st_mode) || st.st_size <= 0 ||
+        static_cast<std::uint64_t>(st.st_size) > 64ULL * 1024ULL * 1024ULL) {
+        return 0;
+    }
+    return static_cast<std::uint32_t>(st.st_size);
+}
+
+extern "C" bool th10_android_thpatch_read(const char* name, std::uint8_t* out, std::uint32_t capacity) {
+    if (name == nullptr || *name == '\0' || out == nullptr || capacity == 0) return false;
+    const auto& data_dir = th10::host::paths().data;
+    if (data_dir.empty()) return false;
+    const char* base = name;
+    for (const char* p = name; *p; ++p) {
+        if (*p == '/' || *p == '\\') base = p + 1;
+    }
+    if (*base == '\0') return false;
+    const std::string overlay = data_dir + "/thpatch/" + base;
+    FILE* f = std::fopen(overlay.c_str(), "rb");
+    if (!f) return false;
+    const bool ok = std::fread(out, 1, capacity, f) == capacity;
+    std::fclose(f);
+    return ok;
+}
