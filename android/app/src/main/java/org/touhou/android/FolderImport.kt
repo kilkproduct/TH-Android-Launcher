@@ -78,6 +78,7 @@ internal object FolderImport {
         if (gameId == "th15") return Th15ImportRules.planFolder(candidates)
         if (gameId == "th16") return Th16ImportRules.planFolder(candidates)
         if (gameId == "th17") return Th17ImportRules.planFolder(candidates)
+        if (gameId == "th18") return Th18ImportRules.planFolder(candidates)
         if (gameId == "th19") return Th19ImportRules.planFolder(candidates)
         if (gameId == "th20") return Th20ImportRules.planFolder(candidates)
         val names = candidates.filter { it.directory == "." }.map { it.name }

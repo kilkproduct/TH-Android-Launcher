@@ -16,7 +16,7 @@ A single native Android app (`org.touhou.android`) with a Kotlin launcher and 14
 | TH15 — Legacy of Lunatic Kingdom | `libth15.so` (C++ / SDL2 / FreeType / GLES3) | `saekaze/th15-switch` (CC0-1.0 / MIT) |
 | TH16 — Hidden Star in Four Seasons | `libth16.so` (C++ / SDL3 / GLES3) | `Ritosa2333/eagler-touhou` (MIT) |
 | TH17 — Wily Beast and Weakest Creature | `libth17.so` (C++ / SDL2 / SDL2_ttf / GLES3) | `saekaze/th17-switch` / `eagler-touhou` (CC0-1.0 / MIT) |
-| TH18 — Unconnected Marketeers | *Not integrated* | Blocked: `owo-aya/th18` has no open-source license and assumes 32-bit pointers (`sizeof(void*) == 4`) |
+| TH18 — Unconnected Marketeers | Clean-room native C++17 / SDL3 / GLES3 (`android/app/src/main/cpp/th18`) | Native `libth18.so` in `:th18` (THA1/ZWAV runtime reader, ANM/THTX + `thbgm.fmt`/`thbgm.dat` streaming, Ability Card Market, 360° touch controls); physical-device verification with retail data pending |
 | TH19 — Unfinished Dream of All Living Ghost | `libth19.so` (C++ / SDL3 / GLES3) | `Ritosa2333/eagler-touhou` (MIT) |
 | TH20 — Fossilized Wonders | `libth20.so` (wasm2c C + C++ / SDL2 / FreeType / GLES3) | `saekaze/th20-switch` / `eagler-touhou` (CC0-1.0 / MIT) |
 

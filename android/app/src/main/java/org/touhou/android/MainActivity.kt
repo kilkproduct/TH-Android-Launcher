@@ -49,6 +49,12 @@ class MainActivity : ComponentActivity() {
     /** Folder picker for "look in a folder" on the font screen. */
     private lateinit var fontFolderPicker: ActivityResultLauncher<Uri?>
     private lateinit var fontPermissionRequest: ActivityResultLauncher<Array<String>>
+    private lateinit var installPermissionLauncher: ActivityResultLauncher<Intent>
+    private var updateCoordinator: AppUpdateCoordinator? = null
+    private var updateState by mutableStateOf<UpdateUiState>(UpdateUiState.Idle)
+    private var pendingInstallApkPath: String? = null
+    private var pendingInstallRelease: UpdateRelease? = null
+    private var installedVersionName: String = "1.0.0"
 
     /** Whether the app-level font is in place; the first-launch screen depends on it. */
     private var appFontInstalled by mutableStateOf(false)
@@ -84,6 +90,7 @@ class MainActivity : ComponentActivity() {
     private var th15Installed by mutableStateOf(false)
     private var th16Installed by mutableStateOf(false)
     private var th17Installed by mutableStateOf(false)
+    private var th18Installed by mutableStateOf(false)
     private var th19Installed by mutableStateOf(false)
     private var th20Installed by mutableStateOf(false)
     /** Whether the font each engine draws its text with is in place. */
@@ -99,6 +106,7 @@ class MainActivity : ComponentActivity() {
     private var th15FontInstalled by mutableStateOf(false)
     private var th16FontInstalled by mutableStateOf(false)
     private var th17FontInstalled by mutableStateOf(false)
+    private var th18FontInstalled by mutableStateOf(false)
     private var th19FontInstalled by mutableStateOf(false)
     private var th20FontInstalled by mutableStateOf(false)
     private var th06Patched by mutableStateOf(false)
@@ -113,6 +121,7 @@ class MainActivity : ComponentActivity() {
     private var th15Patched by mutableStateOf(false)
     private var th16Patched by mutableStateOf(false)
     private var th17Patched by mutableStateOf(false)
+    private var th18Patched by mutableStateOf(false)
     private var th19Patched by mutableStateOf(false)
     private var th20Patched by mutableStateOf(false)
     /** Set while a translation is being downloaded and written. */
@@ -181,11 +190,19 @@ class MainActivity : ComponentActivity() {
             // the search can see, and the screen must say which answer it got.
             startFontScan()
         }
+        installPermissionLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+            val apkPath = pendingInstallApkPath
+            val release = pendingInstallRelease
+            if (apkPath != null && release != null && UpdateInstallHandoff.canRequestPackageInstalls(this)) {
+                launchVerifiedApkInstaller(release, apkPath)
+            }
+        }
         val preferences = getSharedPreferences(PREFERENCES, MODE_PRIVATE)
         darkTheme = preferences.getBoolean(DARK_THEME, true)
         leftHanded = TouchPreferences.isLeftHanded(preferences.getString(TouchPreferences.HANDEDNESS, null))
         fontSetupDismissed = preferences.getBoolean(FONT_SETUP_DISMISSED, false)
         bundledFontAvailable = BundledFont.isAvailable(assets)
+        initAppUpdater(preferences)
         listener = WeakReference(this)
         refreshGameStates()
         backfillFonts()
@@ -241,6 +258,7 @@ class MainActivity : ComponentActivity() {
                     th15Installed = th15Installed,
                     th16Installed = th16Installed,
                     th17Installed = th17Installed,
+                    th18Installed = th18Installed,
                     th19Installed = th19Installed,
                     th20Installed = th20Installed,
                     th06FontInstalled = th06FontInstalled,
@@ -255,6 +273,7 @@ class MainActivity : ComponentActivity() {
                     th15FontInstalled = th15FontInstalled,
                     th16FontInstalled = th16FontInstalled,
                     th17FontInstalled = th17FontInstalled,
+                    th18FontInstalled = th18FontInstalled,
                     th19FontInstalled = th19FontInstalled,
                     th20FontInstalled = th20FontInstalled,
                     th06Patched = th06Patched,
@@ -269,6 +288,7 @@ class MainActivity : ComponentActivity() {
                     th15Patched = th15Patched,
                     th16Patched = th16Patched,
                     th17Patched = th17Patched,
+                    th18Patched = th18Patched,
                     th19Patched = th19Patched,
                     th20Patched = th20Patched,
                     importingGame = importingGame,
@@ -301,9 +321,99 @@ class MainActivity : ComponentActivity() {
                     onSetupPickFolder = ::requestFontFolderScan,
                     onSetupPickFile = ::requestFontForSetup,
                     onSetupInstallFound = ::installFoundFont,
-                    onSetupSkip = ::dismissFontSetup
+                    onSetupSkip = ::dismissFontSetup,
+                    installedVersionName = installedVersionName,
+                    updateState = updateState,
+                    onCheckForUpdates = { updateCoordinator?.checkForUpdates(manual = true) },
+                    onStartUpdateDownload = { release -> updateCoordinator?.startDownload(release) },
+                    onPostponeUpdate = { release -> updateCoordinator?.postpone(release) },
+                    onCancelUpdateDownload = { updateCoordinator?.cancelDownload() },
+                    onRequestInstallPermission = ::requestInstallUnknownAppsPermission,
+                    onLaunchUpdateInstaller = ::launchVerifiedApkInstaller,
+                    onDismissUpdateDialog = { updateState = UpdateUiState.Idle }
                 )
             }
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun initAppUpdater(preferences: android.content.SharedPreferences) {
+        val pkgInfo = runCatching {
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                packageManager.getPackageInfo(
+                    packageName,
+                    android.content.pm.PackageManager.PackageInfoFlags.of(0L),
+                )
+            } else {
+                packageManager.getPackageInfo(packageName, 0)
+            }
+        }.getOrNull()
+        val versionName = pkgInfo?.versionName?.takeIf { it.isNotBlank() } ?: "1.0.0"
+        val versionCode = if (pkgInfo != null) {
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+                pkgInfo.longVersionCode
+            } else {
+                pkgInfo.versionCode.toLong()
+            }
+        } else {
+            1L
+        }
+        installedVersionName = versionName
+        val policy = UpdateCheckPolicy(SharedPrefsUpdateStore(preferences))
+        val coordinator = AppUpdateCoordinator(
+            context = applicationContext,
+            installedVersionName = versionName,
+            installedVersionCode = versionCode,
+            policy = policy,
+            onStateChanged = { next ->
+                runOnUiThread {
+                    if (!isDestroyed && !isFinishing) {
+                        updateState = next
+                        if (next is UpdateUiState.ReadyToInstall) {
+                            launchVerifiedApkInstaller(next.release, next.verifiedApkPath)
+                        }
+                    }
+                }
+            },
+        )
+        updateCoordinator = coordinator
+        // Asynchronous, non-blocking startup check (24h cached, silent on network failure).
+        coordinator.checkForUpdates(manual = false)
+    }
+
+    private fun requestInstallUnknownAppsPermission(release: UpdateRelease, verifiedApkPath: String) {
+        pendingInstallRelease = release
+        pendingInstallApkPath = verifiedApkPath
+        runCatching {
+            installPermissionLauncher.launch(UpdateInstallHandoff.buildUnknownSourcesIntent(packageName))
+        }.onFailure {
+            updateState = UpdateUiState.Failed(
+                "Could not open Android's Install Unknown Apps setting.",
+                release = release,
+            )
+        }
+    }
+
+    private fun launchVerifiedApkInstaller(release: UpdateRelease, verifiedApkPath: String) {
+        val apkFile = File(verifiedApkPath)
+        if (!apkFile.isFile) {
+            updateState = UpdateUiState.Failed(
+                "Verified update file is no longer available. Please download again.",
+                release = release,
+            )
+            return
+        }
+        pendingInstallRelease = null
+        pendingInstallApkPath = null
+        runCatching {
+            val uri = UpdateInstallHandoff.contentUriForApk(this, apkFile)
+            startActivity(UpdateInstallHandoff.buildInstallIntent(uri))
+            updateState = UpdateUiState.Idle
+        }.onFailure { err ->
+            updateState = UpdateUiState.Failed(
+                "Could not open Android's package installer: ${err.message ?: "unknown error"}.",
+                release = release,
+            )
         }
     }
 
@@ -488,6 +598,7 @@ class MainActivity : ComponentActivity() {
         reportTh15Error()
         reportTh16Error()
         reportTh17Error()
+        reportTh18Error()
         reportTh19Error()
         reportTh20Error()
         if (launchReport == null) {
@@ -616,6 +727,18 @@ class MainActivity : ComponentActivity() {
         val reason = Th17LaunchConfig.headline(errorText)
         publishLaunchReport(
             title = "TH17",
+            reason = reason,
+            crashNote = errorText
+        )
+    }
+
+    /** Reports a startup or runtime failure written by the isolated `:th18` process. */
+    private fun reportTh18Error() {
+        val saveDir = File(filesDir, Th18LaunchConfig.SAVE_RELATIVE_DIR)
+        val errorText = Th18LaunchConfig.consumeLastError(saveDir) ?: return
+        val reason = Th18LaunchConfig.headline(errorText)
+        publishLaunchReport(
+            title = "TH18",
             reason = reason,
             crashNote = errorText
         )
@@ -798,6 +921,20 @@ class MainActivity : ComponentActivity() {
             startActivity(Intent(this, Th17GameActivity::class.java))
             return
         }
+        if (gameId == "th18") {
+            val dataDir = File(filesDir, Th18LaunchConfig.DATA_RELATIVE_DIR)
+            val validation = Th18InstallValidation.inspect(dataDir)
+            if (validation is Th18InstallValidation.Outcome.Rejected) {
+                publishLaunchReport(
+                    title = "TH18",
+                    reason = validation.reason,
+                    crashNote = null
+                )
+                return
+            }
+            startActivity(Intent(this, Th18GameActivity::class.java))
+            return
+        }
         if (gameId == "th19") {
             val dataDir = File(filesDir, Th19LaunchConfig.DATA_RELATIVE_DIR)
             val validation = Th19InstallValidation.inspect(dataDir)
@@ -956,7 +1093,7 @@ class MainActivity : ComponentActivity() {
             }.getOrNull()
             // The titles that already have game data get the file straight away;
             // the app-level copy covers every import that comes later.
-            val targets = listOf("th06", "th07", "th08", "th09", "th10", "th11", "th12", "th13", "th14", "th15", "th16", "th17", "th19", "th20").filter { GameRegistry(this).isImported(it) }
+            val targets = listOf("th06", "th07", "th08", "th09", "th10", "th11", "th12", "th13", "th14", "th15", "th16", "th17", "th18", "th19", "th20").filter { GameRegistry(this).isImported(it) }
             val outcome = FontInstaller(contentResolver).install(uri, displayName, targets, filesDir)
             publish {
                 scanningForFont = false
@@ -1238,7 +1375,7 @@ class MainActivity : ComponentActivity() {
             th08FontInstalled || th09FontInstalled || th10FontInstalled ||
             th11FontInstalled || th12FontInstalled || th13FontInstalled ||
             th14FontInstalled || th15FontInstalled || th16FontInstalled ||
-            th17FontInstalled || th19FontInstalled || th20FontInstalled,
+            th17FontInstalled || th18FontInstalled || th19FontInstalled || th20FontInstalled,
         bundledAvailable = bundledFontAvailable
     ) == FontSetupState.Offer.REQUIRED
 
@@ -1256,6 +1393,7 @@ class MainActivity : ComponentActivity() {
         th15Installed = registry.isImported("th15")
         th16Installed = registry.isImported("th16")
         th17Installed = registry.isImported("th17")
+        th18Installed = registry.isImported("th18")
         th19Installed = registry.isImported("th19")
         th20Installed = registry.isImported("th20")
         // Reported separately from "installed": the font is what makes a launch
@@ -1272,6 +1410,7 @@ class MainActivity : ComponentActivity() {
         th15FontInstalled = registry.hasFont("th15")
         th16FontInstalled = registry.hasFont("th16")
         th17FontInstalled = registry.hasFont("th17")
+        th18FontInstalled = registry.hasFont("th18")
         th19FontInstalled = registry.hasFont("th19")
         th20FontInstalled = registry.hasFont("th20")
         th06Patched = registry.hasEnglishPatch("th06")
@@ -1286,6 +1425,7 @@ class MainActivity : ComponentActivity() {
         th15Patched = registry.hasEnglishPatch("th15")
         th16Patched = registry.hasEnglishPatch("th16")
         th17Patched = registry.hasEnglishPatch("th17")
+        th18Patched = registry.hasEnglishPatch("th18")
         th19Patched = registry.hasEnglishPatch("th19")
         th20Patched = registry.hasEnglishPatch("th20")
         // The app-level copy is separate from the per-title ones: it is what a
@@ -1316,7 +1456,7 @@ class MainActivity : ComponentActivity() {
         val assetManager = assets
         val storage = filesDir
         worker.submit {
-            val allGames = listOf("th06", "th07", "th08", "th09", "th10", "th11", "th12", "th13", "th14", "th15", "th16", "th17", "th19", "th20")
+            val allGames = listOf("th06", "th07", "th08", "th09", "th10", "th11", "th12", "th13", "th14", "th15", "th16", "th17", "th18", "th19", "th20")
             val before = allGames.associateWith { GameRegistry(this).hasFont(it) }
             runCatching {
                 if (appCopy) FontStore.installIntoAll(storage)
@@ -1335,6 +1475,8 @@ class MainActivity : ComponentActivity() {
         // The shared worker is deliberately not cancelled or shut down here: an
         // import that started before a rotation or finish must complete and be
         // adopted by the next activity instance (which reads activeImport).
+        updateCoordinator?.shutdown()
+        updateCoordinator = null
         listener?.let { reference -> if (reference.get() === this) reference.clear() }
         super.onDestroy()
     }
@@ -1384,6 +1526,7 @@ private fun titleName(gameId: String): String = when (gameId) {
     "th15" -> "TH15"
     "th16" -> "TH16"
     "th17" -> "TH17"
+    "th18" -> "TH18"
     "th19" -> "TH19"
     "th20" -> "TH20"
     else -> gameId.uppercase()

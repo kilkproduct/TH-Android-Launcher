@@ -23,6 +23,7 @@ include(${CMAKE_CURRENT_SOURCE_DIR}/th14_engine.cmake)
 include(${CMAKE_CURRENT_SOURCE_DIR}/th15_engine.cmake)
 include(${CMAKE_CURRENT_SOURCE_DIR}/th16_engine.cmake)
 include(${CMAKE_CURRENT_SOURCE_DIR}/th17_engine.cmake)
+include(${CMAKE_CURRENT_SOURCE_DIR}/th18_engine.cmake)
 include(${CMAKE_CURRENT_SOURCE_DIR}/th19_engine.cmake)
 include(${CMAKE_CURRENT_SOURCE_DIR}/th20_engine.cmake)
 

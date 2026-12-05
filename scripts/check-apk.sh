@@ -38,7 +38,7 @@ font_size=$(unzip -l "$apk" assets/font/MPLUS1p-Regular.ttf | awk '/MPLUS1p-Regu
   exit 1
 }
 
-required_libraries=(th06_validation main th06main th08 th09 th10 th11 th12 th13 th14 th15 th16 th17 th19 th20 SDL2 SDL2_image SDL2_ttf SDL3 SDL3_image SDL3_ttf)
+required_libraries=(th06_validation main th06main th08 th09 th10 th11 th12 th13 th14 th15 th16 th17 th18 th19 th20 SDL2 SDL2_image SDL2_ttf SDL3 SDL3_image SDL3_ttf)
 for abi in "${expected_abis[@]}"; do
   for library in "${required_libraries[@]}"; do
     grep -q "^lib/$abi/lib$library.so$" <<< "$libs" || {
@@ -166,6 +166,13 @@ jni_expectations=(
   "org/touhou/android/Th17GameActivity.nativeSetTouchVector:th17"
   "org/touhou/android/Th17GameActivity.nativeIsInPauseMenu:th17"
   "org/touhou/android/Th17GameActivity.nativeIsInGameplay:th17"
+  "org/touhou/android/Th18Native.isValidContentArchive:th06_validation"
+  "org/touhou/android/Th18Native.isValidBgmArchive:th06_validation"
+  "org/touhou/android/Th18GameActivity.nativeSetPaths:th18"
+  "org/touhou/android/Th18GameActivity.nativeSetAudioFocus:th18"
+  "org/touhou/android/Th18GameActivity.nativeSetTouchVector:th18"
+  "org/touhou/android/Th18GameActivity.nativeIsInPauseMenu:th18"
+  "org/touhou/android/Th18GameActivity.nativeIsInGameplay:th18"
   "org/touhou/android/Th19Native.isValidContentArchive:th06_validation"
   "org/touhou/android/Th19Native.isValidBgmArchive:th06_validation"
   "org/touhou/android/Th19GameActivity.nativeSetPaths:th19"
@@ -262,6 +269,16 @@ for abi in "${expected_abis[@]}"; do
       END { exit(found ? 0 : 1) }
     '; then
     echo "libth12.so for $abi does not export SDL_main" >&2
+    exit 1
+  fi
+  th18_lib="$work/lib/$abi/libth18.so"
+  if ! readelf --wide --dyn-syms "$th18_lib" 2>/dev/null |
+    awk '
+      { name = $8; sub(/@.*/, "", name) }
+      $4 == "FUNC" && $7 != "UND" && name == "SDL_main" { found = 1 }
+      END { exit(found ? 0 : 1) }
+    '; then
+    echo "libth18.so for $abi does not export SDL_main" >&2
     exit 1
   fi
 done

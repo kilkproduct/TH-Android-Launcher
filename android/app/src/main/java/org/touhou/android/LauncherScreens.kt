@@ -183,6 +183,7 @@ internal object LauncherUiLogic {
         "th15" -> "TH15 game files (v1.00b)"
         "th16" -> "TH16 game files (v1.00a)"
         "th17" -> "TH17 game files (v1.00b)"
+        "th18" -> "TH18 game files"
         "th19" -> "TH19 game files"
         "th20" -> "TH20 game files (v1.00a)"
         else -> "game files"
@@ -190,7 +191,7 @@ internal object LauncherUiLogic {
 
     /** Optional files automatically picked up from the chosen game files folder. */
     fun optionalFilesSummary(gameId: String): String = when (gameId) {
-        "th06", "th07", "th08", "th09", "th10", "th11", "th12", "th13", "th14", "th15", "th16", "th17", "th19", "th20" ->
+        "th06", "th07", "th08", "th09", "th10", "th11", "th12", "th13", "th14", "th15", "th16", "th17", "th18", "th19", "th20" ->
             "Background music, custom Japanese fonts, and existing saves are imported automatically when present."
         else -> "Background music, fonts, and saves are imported automatically when present."
     }
@@ -245,6 +246,7 @@ internal fun TouhouApp(
     th15Installed: Boolean = false,
     th16Installed: Boolean = false,
     th17Installed: Boolean = false,
+    th18Installed: Boolean = false,
     th19Installed: Boolean = false,
     th20Installed: Boolean = false,
     th06FontInstalled: Boolean,
@@ -259,6 +261,7 @@ internal fun TouhouApp(
     th15FontInstalled: Boolean = false,
     th16FontInstalled: Boolean = false,
     th17FontInstalled: Boolean = false,
+    th18FontInstalled: Boolean = false,
     th19FontInstalled: Boolean = false,
     th20FontInstalled: Boolean = false,
     th06Patched: Boolean,
@@ -273,6 +276,7 @@ internal fun TouhouApp(
     th15Patched: Boolean = false,
     th16Patched: Boolean = false,
     th17Patched: Boolean = false,
+    th18Patched: Boolean = false,
     th19Patched: Boolean = false,
     th20Patched: Boolean = false,
     importingGame: String?,
@@ -298,6 +302,15 @@ internal fun TouhouApp(
     onSetupPickFile: () -> Unit = {},
     onSetupInstallFound: (Uri) -> Unit = {},
     onSetupSkip: () -> Unit = {},
+    installedVersionName: String = "1.0.0",
+    updateState: UpdateUiState = UpdateUiState.Idle,
+    onCheckForUpdates: () -> Unit = {},
+    onStartUpdateDownload: (UpdateRelease) -> Unit = {},
+    onPostponeUpdate: (UpdateRelease) -> Unit = {},
+    onCancelUpdateDownload: () -> Unit = {},
+    onRequestInstallPermission: (UpdateRelease, String) -> Unit = { _, _ -> },
+    onLaunchUpdateInstaller: (UpdateRelease, String) -> Unit = { _, _ -> },
+    onDismissUpdateDialog: () -> Unit = {},
 ) {
     if (fontSetup?.visible == true) {
         FontSetupScreen(
@@ -313,7 +326,7 @@ internal fun TouhouApp(
 
     val titles = TitleCatalog.all
     val installedMap = remember(
-        th06Installed, th07Installed, th08Installed, th09Installed, th10Installed, th11Installed, th12Installed, th13Installed, th14Installed, th15Installed, th16Installed, th17Installed, th19Installed, th20Installed,
+        th06Installed, th07Installed, th08Installed, th09Installed, th10Installed, th11Installed, th12Installed, th13Installed, th14Installed, th15Installed, th16Installed, th17Installed, th18Installed, th19Installed, th20Installed,
     ) {
         mapOf(
             "th06" to th06Installed,
@@ -328,13 +341,14 @@ internal fun TouhouApp(
             "th15" to th15Installed,
             "th16" to th16Installed,
             "th17" to th17Installed,
+            "th18" to th18Installed,
             "th19" to th19Installed,
             "th20" to th20Installed,
         )
     }
     val fontMap = remember(
         th06FontInstalled, th07FontInstalled, th08FontInstalled,
-        th09FontInstalled, th10FontInstalled, th11FontInstalled, th12FontInstalled, th13FontInstalled, th14FontInstalled, th15FontInstalled, th16FontInstalled, th17FontInstalled, th19FontInstalled, th20FontInstalled,
+        th09FontInstalled, th10FontInstalled, th11FontInstalled, th12FontInstalled, th13FontInstalled, th14FontInstalled, th15FontInstalled, th16FontInstalled, th17FontInstalled, th18FontInstalled, th19FontInstalled, th20FontInstalled,
     ) {
         mapOf(
             "th06" to th06FontInstalled,
@@ -349,12 +363,13 @@ internal fun TouhouApp(
             "th15" to th15FontInstalled,
             "th16" to th16FontInstalled,
             "th17" to th17FontInstalled,
+            "th18" to th18FontInstalled,
             "th19" to th19FontInstalled,
             "th20" to th20FontInstalled,
         )
     }
     val patchedMap = remember(
-        th06Patched, th07Patched, th08Patched, th09Patched, th10Patched, th11Patched, th12Patched, th13Patched, th14Patched, th15Patched, th16Patched, th17Patched, th19Patched, th20Patched,
+        th06Patched, th07Patched, th08Patched, th09Patched, th10Patched, th11Patched, th12Patched, th13Patched, th14Patched, th15Patched, th16Patched, th17Patched, th18Patched, th19Patched, th20Patched,
     ) {
         mapOf(
             "th06" to th06Patched,
@@ -369,6 +384,7 @@ internal fun TouhouApp(
             "th15" to th15Patched,
             "th16" to th16Patched,
             "th17" to th17Patched,
+            "th18" to th18Patched,
             "th19" to th19Patched,
             "th20" to th20Patched,
         )
@@ -444,10 +460,24 @@ internal fun TouhouApp(
                         route = LauncherRoute.Stage
                         scope.launch { pagerState.scrollToPage(index) }
                     },
+                    installedVersionName = installedVersionName,
+                    updateState = updateState,
+                    onCheckForUpdates = onCheckForUpdates,
                 )
             }
         }
     }
+
+    AppUpdateDialog(
+        state = updateState,
+        installedVersion = installedVersionName,
+        onStartDownload = onStartUpdateDownload,
+        onPostpone = onPostponeUpdate,
+        onCancelDownload = onCancelUpdateDownload,
+        onRequestInstallPermission = onRequestInstallPermission,
+        onLaunchInstaller = onLaunchUpdateInstaller,
+        onDismiss = onDismissUpdateDialog,
+    )
 
     val sheetGame = setupSheetGameId?.let { id -> titles.firstOrNull { it.id == id } }
     if (sheetGame != null && route == LauncherRoute.Stage) {
@@ -1329,6 +1359,9 @@ private fun SettingsScreen(
     onClearLog: () -> Unit,
     onBack: () -> Unit,
     onJumpToTitle: (Int) -> Unit,
+    installedVersionName: String = "1.0.0",
+    updateState: UpdateUiState = UpdateUiState.Idle,
+    onCheckForUpdates: () -> Unit = {},
 ) {
     val palette = LocalTouhouPalette.current
     var copiedFeedback by remember { mutableStateOf(false) }
@@ -1573,7 +1606,56 @@ private fun SettingsScreen(
                 }
             }
 
-            // 5. Storage & Ownership Note
+            // 5. App Updates
+            SettingsSection(title = "App updates") {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = palette.cardElevated,
+                    border = BorderStroke(1.dp, palette.hairline),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text(
+                                text = "Version $installedVersionName",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            val statusText = when (updateState) {
+                                UpdateUiState.Checking -> "Checking GitHub Releases…"
+                                is UpdateUiState.UpToDate -> "You are on the latest stable release."
+                                is UpdateUiState.Available -> "Update v${updateState.release.version} is available."
+                                else -> "Stable updates are verified with SHA-256 and signing certificate checks."
+                            }
+                            Text(
+                                text = statusText,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        FilledTonalButton(
+                            onClick = onCheckForUpdates,
+                            enabled = updateState !is UpdateUiState.Checking &&
+                                updateState !is UpdateUiState.Downloading &&
+                                updateState !is UpdateUiState.Verifying,
+                            shape = RoundedCornerShape(10.dp),
+                        ) {
+                            Text(if (updateState is UpdateUiState.Checking) "Checking…" else "Check")
+                        }
+                    }
+                }
+            }
+
+            // 6. Storage & Ownership Note
             SettingsSection(title = "Storage & game files") {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),

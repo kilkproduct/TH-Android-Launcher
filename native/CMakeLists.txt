@@ -232,3 +232,16 @@ target_include_directories(th06_android_viewport_test PRIVATE ../android/app/src
 target_compile_features(th06_android_viewport_test PRIVATE cxx_std_17)
 target_compile_options(th06_android_viewport_test PRIVATE -Wall -Wextra -Werror -Wconversion -Wsign-conversion -UNDEBUG)
 add_test(NAME th06_android_viewport COMMAND th06_android_viewport_test)
+
+# Clean-room Touhou 18 native engine tests (assets, THA1/thbgm.fmt/ANM/THTX, 60 Hz sim).
+add_executable(th18_engine_test
+    ../android/app/src/main/cpp/tha1_archive.cpp
+    ../android/app/src/main/cpp/th18/th18_assets.cpp
+    ../android/app/src/main/cpp/th18/th18_sim.cpp
+    ../android/app/src/main/cpp/th18/th18_engine_test.cpp)
+target_include_directories(th18_engine_test PRIVATE
+    ../android/app/src/main/cpp
+    ../android/app/src/main/cpp/th18)
+target_compile_features(th18_engine_test PRIVATE cxx_std_17)
+target_compile_options(th18_engine_test PRIVATE -Wall -Wextra -Werror -UNDEBUG)
+add_test(NAME th18_engine COMMAND th18_engine_test)
