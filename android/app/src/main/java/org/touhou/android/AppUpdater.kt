@@ -46,7 +46,13 @@ object AppUpdateConfig {
         "https://api.github.com/repos/$GITHUB_OWNER/$GITHUB_REPO/releases?per_page=10"
     const val MANIFEST_ASSET_NAME = "update-manifest.json"
     const val CHECKSUMS_ASSET_NAME = "SHA256SUMS.txt"
-    const val UNIVERSAL_APK_NAME = "Touhou-Native-Android-Universal.apk"
+    const val UNIVERSAL_APK_NAME = "TH Android Launcher.apk"
+    val PREFERRED_APK_NAMES: Set<String> = setOf(
+        UNIVERSAL_APK_NAME,
+        "TH.Android.Launcher.apk",
+        "TH-Android-Launcher.apk",
+        "Touhou-Native-Android-Universal.apk",
+    )
     const val CACHE_WINDOW_MS = 24L * 60L * 60L * 1000L
     const val POSTPONE_WINDOW_MS = 24L * 60L * 60L * 1000L
     const val MAX_APK_BYTES = 512L * 1024L * 1024L // 512 MiB hard cap
@@ -392,7 +398,7 @@ object GitHubReleaseParser {
                 when {
                     name == AppUpdateConfig.MANIFEST_ASSET_NAME -> manifestUrl = url
                     name == AppUpdateConfig.CHECKSUMS_ASSET_NAME -> checksumsUrl = url
-                    name == AppUpdateConfig.UNIVERSAL_APK_NAME ||
+                    name in AppUpdateConfig.PREFERRED_APK_NAMES ||
                         (apkUrl == null && name.endsWith(".apk", ignoreCase = true)) -> {
                         apkName = name
                         apkUrl = url

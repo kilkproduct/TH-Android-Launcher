@@ -54,7 +54,7 @@ class MainActivity : ComponentActivity() {
     private var updateState by mutableStateOf<UpdateUiState>(UpdateUiState.Idle)
     private var pendingInstallApkPath: String? = null
     private var pendingInstallRelease: UpdateRelease? = null
-    private var installedVersionName: String = "1.0.0"
+    private var installedVersionName: String = "1.1.0"
 
     /** Whether the app-level font is in place; the first-launch screen depends on it. */
     private var appFontInstalled by mutableStateOf(false)

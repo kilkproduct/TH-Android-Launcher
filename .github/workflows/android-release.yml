@@ -134,8 +134,12 @@ jobs:
           set -euo pipefail
           install -d -m 700 "$RUNNER_TEMP/signing"
           if [[ -n "$ANDROID_KEYSTORE_BASE64" ]]; then
+            if [[ -z "$ANDROID_KEYSTORE_PASSWORD" || -z "$ANDROID_KEY_ALIAS" || -z "$ANDROID_KEY_PASSWORD" ]]; then
+              echo 'ANDROID_KEYSTORE_BASE64 requires ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, and ANDROID_KEY_PASSWORD.' >&2
+              exit 1
+            fi
             keystore_path="$RUNNER_TEMP/signing/touhou-release.jks"
-            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$keystore_path"
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '\r\n' | base64 --decode > "$keystore_path"
             chmod 600 "$keystore_path"
             keytool -list -keystore "$keystore_path" -storepass "$ANDROID_KEYSTORE_PASSWORD" -alias "$ANDROID_KEY_ALIAS" >/dev/null
             {
@@ -145,7 +149,7 @@ jobs:
             } >> "$GITHUB_OUTPUT"
           elif [[ -n "$ANDROID_DEBUG_KEYSTORE_BASE64" ]]; then
             keystore_path="$RUNNER_TEMP/signing/touhou-debug.jks"
-            printf '%s' "$ANDROID_DEBUG_KEYSTORE_BASE64" | base64 --decode > "$keystore_path"
+            printf '%s' "$ANDROID_DEBUG_KEYSTORE_BASE64" | tr -d '\r\n' | base64 --decode > "$keystore_path"
             chmod 600 "$keystore_path"
             keytool -list -keystore "$keystore_path" -storepass android -alias touhou-debug >/dev/null
             {
@@ -158,7 +162,7 @@ jobs:
             exit 1
           fi
 
-      - name: Run unit tests, lint, and build universal ARM64 APK
+      - name: Run unit tests, lint, and build signed ARM64 APK
         env:
           APP_VERSION_NAME: ${{ steps.version.outputs.version_name }}
           APP_VERSION_CODE: ${{ steps.version.outputs.version_code }}
@@ -176,27 +180,24 @@ jobs:
             gradle --no-daemon testDebugUnitTest lintDebug assembleDebug
           fi
 
-      - name: Verify APK signature, ABI contents, 16 KiB alignment, and build manifest
+      - name: Verify APK signature, ABI contents, and 16 KiB alignment
         env:
           SIGNING_MODE: ${{ steps.signing.outputs.mode }}
           KEYSTORE_PATH: ${{ steps.signing.outputs.keystore_path }}
           KEY_ALIAS: ${{ steps.signing.outputs.key_alias }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          VERSION_NAME: ${{ steps.version.outputs.version_name }}
-          VERSION_CODE: ${{ steps.version.outputs.version_code }}
-          RELEASE_TAG: ${{ steps.version.outputs.tag }}
         run: |
           set -euo pipefail
           if [[ "$SIGNING_MODE" == "release" ]]; then
-            built=android/app/build/outputs/apk/release/app-release.apk
+            built="android/app/build/outputs/apk/release/TH Android Launcher.apk"
             store_pass="$ANDROID_KEYSTORE_PASSWORD"
           else
-            built=android/app/build/outputs/apk/debug/app-debug.apk
+            built="android/app/build/outputs/apk/debug/TH Android Launcher.apk"
             store_pass="android"
           fi
           test -f "$built"
           mkdir -p dist
-          apk=dist/Touhou-Native-Android-Universal.apk
+          apk="dist/TH Android Launcher.apk"
           cp "$built" "$apk"
           bash scripts/check-apk.sh "$apk" arm64-v8a
           sdk_root=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}
@@ -209,48 +210,22 @@ jobs:
           expected_cert=$(keytool -exportcert -keystore "$KEYSTORE_PATH" -storepass "$store_pass" -alias "$KEY_ALIAS" | sha256sum | awk '{print toupper($1)}')
           actual_cert=$(printf '%s\n' "$cert_info" | awk '/Signer #1 certificate SHA-256 digest:/ {print $NF; exit}' | tr -d ':' | tr '[:lower:]' '[:upper:]')
           [[ -n "$actual_cert" && "$actual_cert" == "$expected_cert" ]] || { echo 'APK signer certificate mismatch' >&2; exit 1; }
-          (cd dist && sha256sum Touhou-Native-Android-Universal.apk > SHA256SUMS.txt)
+          (cd dist && sha256sum "TH Android Launcher.apk" > SHA256SUMS.txt)
 
           cat > release-notes.md <<'EOF'
-          ## Touhou Native Android Collection
+          ## TH Android Launcher
 
-          This release ships one universal APK (`Touhou-Native-Android-Universal.apk`) for `arm64-v8a` Android devices. Signed consistently so in-place upgrades preserve all imported game files, saves, replays, fonts, and settings.
+          This release ships one signed APK (`TH Android Launcher.apk`) for `arm64-v8a` Android devices. Signed consistently so in-place upgrades preserve all imported game files, saves, replays, fonts, and settings.
 
           SHA-256 verification checksums are published in `SHA256SUMS.txt` and `update-manifest.json`.
           Original Touhou game data is not included. Import game files you own through the app.
 
-          ### Game status (TH06–TH20)
+          ### Game engines (TH06–TH20)
           - TH06–TH17, TH19, TH20: native Android engines with 360-degree touch steering, pause/name-entry navigation, and isolated game processes.
           - TH18: native clean-room Android C++17 / SDL3 / GLES3 engine reading user-imported TH18 THA1 archives (`th18.dat`) and streaming BGM (`thbgm.dat`).
           EOF
 
-          python3 - <<'PY'
-          import datetime, hashlib, json, os
-          from pathlib import Path
-
-          apk_path = Path("dist/Touhou-Native-Android-Universal.apk")
-          sha = hashlib.sha256(apk_path.read_bytes()).hexdigest()
-          size = apk_path.stat().st_size
-          tag = os.environ["RELEASE_TAG"]
-          repo = os.environ["GITHUB_REPOSITORY"]
-          notes = Path("release-notes.md").read_text(encoding="utf-8").strip()
-
-          manifest = {
-              "schemaVersion": 1,
-              "versionName": os.environ["VERSION_NAME"],
-              "versionCode": int(os.environ["VERSION_CODE"]),
-              "apkName": apk_path.name,
-              "apkUrl": f"https://github.com/{repo}/releases/download/{tag}/{apk_path.name}",
-              "sha256": sha,
-              "sizeBytes": size,
-              "releaseNotes": notes,
-              "htmlUrl": f"https://github.com/{repo}/releases/tag/{tag}",
-              "publishedAt": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-          }
-          Path("dist/update-manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
-          PY
-
-      - name: Publish universal APK and SHA256SUMS.txt first
+      - name: Publish signed APK and SHA256SUMS.txt first
         env:
           GH_TOKEN: ${{ github.token }}
           IS_PRERELEASE: ${{ steps.version.outputs.is_prerelease }}
@@ -261,17 +236,58 @@ jobs:
             prerelease_flag=(--prerelease)
           fi
           gh release create "$GITHUB_REF_NAME" \
-            dist/Touhou-Native-Android-Universal.apk \
+            "dist/TH Android Launcher.apk#TH Android Launcher.apk" \
             dist/SHA256SUMS.txt \
             --title "$GITHUB_REF_NAME" \
             --notes-file release-notes.md \
             "${prerelease_flag[@]}"
 
-      - name: Verify APK asset is live before publishing update-manifest.json
+      - name: Verify live APK asset and publish update-manifest.json
         if: ${{ steps.version.outputs.is_prerelease == 'false' }}
         env:
           GH_TOKEN: ${{ github.token }}
+          VERSION_NAME: ${{ steps.version.outputs.version_name }}
+          VERSION_CODE: ${{ steps.version.outputs.version_code }}
+          RELEASE_TAG: ${{ steps.version.outputs.tag }}
         run: |
           set -euo pipefail
-          gh release view "$GITHUB_REF_NAME" --json assets --jq '.assets[].name' | grep -qx 'Touhou-Native-Android-Universal.apk'
-          gh release upload "$GITHUB_REF_NAME" dist/update-manifest.json --clobber
+          gh release view "$GITHUB_REF_NAME" --json assets > "$RUNNER_TEMP/release-assets.json"
+          python3 - <<'PY'
+          import datetime, hashlib, json, os
+          from pathlib import Path
+
+          apk_path = Path("dist/TH Android Launcher.apk")
+          sha = hashlib.sha256(apk_path.read_bytes()).hexdigest()
+          size = apk_path.stat().st_size
+          tag = os.environ["RELEASE_TAG"]
+          repo = os.environ["GITHUB_REPOSITORY"]
+          notes = Path("release-notes.md").read_text(encoding="utf-8").strip()
+
+          assets = json.loads(Path(os.environ["RUNNER_TEMP"], "release-assets.json").read_text(encoding="utf-8"))["assets"]
+          apk_assets = [a for a in assets if a.get("name", "").lower().endswith(".apk")]
+          if not apk_assets:
+              raise SystemExit("ERROR: Published release has no live .apk asset")
+          live_name = apk_assets[0]["name"]
+          live_url = apk_assets[0]["url"]
+
+          # Keep SHA256SUMS.txt matching both the local display name and GitHub's live asset name.
+          sums_lines = [f"{sha}  TH Android Launcher.apk"]
+          if live_name != "TH Android Launcher.apk":
+              sums_lines.append(f"{sha}  {live_name}")
+          Path("dist/SHA256SUMS.txt").write_text("\n".join(sums_lines) + "\n", encoding="utf-8")
+
+          manifest = {
+              "schemaVersion": 1,
+              "versionName": os.environ["VERSION_NAME"],
+              "versionCode": int(os.environ["VERSION_CODE"]),
+              "apkName": live_name,
+              "apkUrl": live_url,
+              "sha256": sha,
+              "sizeBytes": size,
+              "releaseNotes": notes,
+              "htmlUrl": f"https://github.com/{repo}/releases/tag/{tag}",
+              "publishedAt": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+          }
+          Path("dist/update-manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+          PY
+          gh release upload "$GITHUB_REF_NAME" dist/SHA256SUMS.txt dist/update-manifest.json --clobber

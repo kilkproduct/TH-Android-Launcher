@@ -45,6 +45,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DarkMode
@@ -105,6 +106,7 @@ import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -299,7 +301,7 @@ internal fun TouhouApp(
     onSetupPickFile: () -> Unit = {},
     onSetupInstallFound: (Uri) -> Unit = {},
     onSetupSkip: () -> Unit = {},
-    installedVersionName: String = "1.0.0",
+    installedVersionName: String = "1.1.0",
     updateState: UpdateUiState = UpdateUiState.Idle,
     onCheckForUpdates: () -> Unit = {},
     onStartUpdateDownload: (UpdateRelease) -> Unit = {},
@@ -1334,11 +1336,12 @@ private fun SettingsScreen(
     onClearLog: () -> Unit,
     onBack: () -> Unit,
     onJumpToTitle: (Int) -> Unit,
-    installedVersionName: String = "1.0.0",
+    installedVersionName: String = "1.1.0",
     updateState: UpdateUiState = UpdateUiState.Idle,
     onCheckForUpdates: () -> Unit = {},
 ) {
     val palette = LocalTouhouPalette.current
+    val uriHandler = LocalUriHandler.current
     var copiedFeedback by remember { mutableStateOf(false) }
 
     LaunchedEffect(copiedFeedback) {
@@ -1647,7 +1650,140 @@ private fun SettingsScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            // 7. Credits & Open-Source Engines
+            SettingsSection(title = "Credits: game engines (TH06-TH20)") {
+                CreditListCard(
+                    entries = CreditsCatalog.engineCredits,
+                    onOpenUrl = { url -> runCatching { uriHandler.openUri(url) } },
+                )
+            }
+
+            // 8. Libraries, Fonts & Translations
+            SettingsSection(title = "Credits: libraries, fonts & translations") {
+                CreditListCard(
+                    entries = CreditsCatalog.libraryCredits,
+                    onOpenUrl = { url -> runCatching { uriHandler.openUri(url) } },
+                )
+            }
+
+            // 9. Version & Project Repository Footer
+            HorizontalDivider(color = palette.hairline)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp, bottom = 20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    text = "${CreditsCatalog.PROJECT_NAME} v$installedVersionName",
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontFeatureSettings = "tnum",
+                    ),
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .clickable {
+                            runCatching { uriHandler.openUri(CreditsCatalog.PROJECT_REPO_URL) }
+                        }
+                        .heightIn(min = 48.dp)
+                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                        .semantics {
+                            contentDescription = "Open ${CreditsCatalog.PROJECT_NAME} repository on GitHub"
+                        },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = CreditsCatalog.PROJECT_REPO_LABEL,
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontWeight = FontWeight.Medium,
+                        ),
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(15.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CreditListCard(
+    entries: List<CreditEntry>,
+    onOpenUrl: (String) -> Unit,
+) {
+    val palette = LocalTouhouPalette.current
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = palette.cardElevated,
+        border = BorderStroke(1.dp, palette.hairline),
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            entries.forEachIndexed { index, entry ->
+                val url = entry.url
+                val rowModifier = if (url != null) {
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .clickable { onOpenUrl(url) }
+                        .padding(horizontal = 16.dp, vertical = 12.dp)
+                        .semantics {
+                            contentDescription = "${entry.title}, ${entry.license}, opens external link"
+                        }
+                } else {
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp)
+                }
+                Row(
+                    modifier = rowModifier,
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            text = entry.title,
+                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = entry.detail,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            text = entry.license,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    if (url != null) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                }
+                if (index < entries.lastIndex) {
+                    HorizontalDivider(
+                        color = palette.hairline,
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                    )
+                }
+            }
         }
     }
 }

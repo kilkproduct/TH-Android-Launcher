@@ -42,8 +42,8 @@ class AppUpdateTest {
     ): UpdateRelease = UpdateRelease(
         version = version,
         versionCode = versionCode,
-        apkName = AppUpdateConfig.UNIVERSAL_APK_NAME,
-        apkUrl = "https://github.com/kilkproduct/TH-Android-Launcher/releases/download/v$version/${AppUpdateConfig.UNIVERSAL_APK_NAME}",
+        apkName = "TH.Android.Launcher.apk",
+        apkUrl = "https://github.com/kilkproduct/TH-Android-Launcher/releases/download/v$version/TH.Android.Launcher.apk",
         sha256 = sha256,
         sizeBytes = sizeBytes,
         releaseNotes = "Bug fixes and TH18 engine.",
@@ -267,11 +267,22 @@ class AppUpdateTest {
 
     @Test
     fun trustedHttpsUrlRejectsHttpAndUntrustedHosts() {
-        assertTrue(isTrustedHttpsUrl("https://github.com/kilkproduct/TH-Android-Launcher/releases/download/v1.0.0/app.apk"))
+        assertTrue(isTrustedHttpsUrl("https://github.com/kilkproduct/TH-Android-Launcher/releases/download/v1.1.0/TH.Android.Launcher.apk"))
+        assertTrue(isTrustedHttpsUrl("https://github.com/kilkproduct/TH-Android-Launcher/releases/download/v1.1.0/TH%20Android%20Launcher.apk"))
         assertTrue(isTrustedHttpsUrl("https://objects.githubusercontent.com/github-production-release-asset/123"))
         assertFalse(isTrustedHttpsUrl("http://github.com/kilkproduct/TH-Android-Launcher/releases/download/v1.0.0/app.apk"))
         assertFalse(isTrustedHttpsUrl("https://evil.example.com/app.apk"))
         assertFalse(isTrustedHttpsUrl("file:///sdcard/app.apk"))
+    }
+
+    @Test
+    fun sha256SumsParserPreservesSpacesInThAndroidLauncherApkName() {
+        val sha = "d".repeat(64)
+        val parsed = GitHubReleaseParser.parseSha256Sums(
+            "$sha  TH Android Launcher.apk\n$sha  TH.Android.Launcher.apk\n",
+        )
+        assertEquals(sha, parsed["TH Android Launcher.apk"])
+        assertEquals(sha, parsed["TH.Android.Launcher.apk"])
     }
 
     // --- 4. Download Progress, Cancellation & Cleanup ---

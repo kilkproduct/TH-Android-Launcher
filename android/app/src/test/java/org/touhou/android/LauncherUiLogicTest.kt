@@ -89,4 +89,21 @@ class LauncherUiLogicTest {
         assertEquals(4, PosterDecodeMath.computeSampleSize(640, 637, 128, 128))
         assertEquals(1, PosterDecodeMath.computeSampleSize(640, 637, 640, 640))
     }
+
+    @Test
+    fun `credits catalog covers TH06 through TH20 and valid https links`() {
+        assertEquals("https://github.com/kilkproduct/TH-Android-Launcher", CreditsCatalog.PROJECT_REPO_URL)
+        val engineText = CreditsCatalog.engineCredits.joinToString("\n") { "${it.title} ${it.detail}" }
+        for (num in 6..20) {
+            val code = "TH%02d".format(num)
+            assertTrue("Missing credit entry for $code", engineText.contains(code))
+        }
+        for (entry in CreditsCatalog.all) {
+            assertTrue(entry.title.isNotBlank())
+            assertTrue(entry.license.isNotBlank())
+            entry.url?.let { url ->
+                assertTrue("Credit link must use HTTPS: $url", url.startsWith("https://"))
+            }
+        }
+    }
 }

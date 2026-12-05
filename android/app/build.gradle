@@ -18,11 +18,11 @@ android {
         // monotonic APP_VERSION_CODE (MAJOR*10000 + MINOR*100 + PATCH) from the Git tag.
         def resolvedVersionName = (project.findProperty('appVersionName')
             ?: System.getenv('APP_VERSION_NAME')
-            ?: '1.0.0').toString().trim()
+            ?: '1.1.0').toString().trim()
         def semverMatch = (resolvedVersionName =~ /^v?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/)
         def computedVersionCode = semverMatch.matches()
             ? (semverMatch.group(1).toInteger() * 10000 + semverMatch.group(2).toInteger() * 100 + semverMatch.group(3).toInteger())
-            : 10000
+            : 10100
         def resolvedVersionCode = (project.findProperty('appVersionCode')
             ?: System.getenv('APP_VERSION_CODE')
             ?: computedVersionCode.toString()).toString().trim().toInteger()
@@ -43,35 +43,48 @@ android {
     def releaseKeystoreFile = System.getenv('ANDROID_KEYSTORE_FILE')
     signingConfigs {
         stableDebug {
-            if (stableDebugKeystore != null) {
+            if (stableDebugKeystore != null && !stableDebugKeystore.trim().isEmpty()) {
                 storeFile file(stableDebugKeystore)
                 storePassword(System.getenv('ANDROID_DEBUG_KEYSTORE_PASSWORD') ?: 'android')
                 keyAlias(System.getenv('ANDROID_DEBUG_KEY_ALIAS') ?: 'touhou-debug')
                 keyPassword(System.getenv('ANDROID_DEBUG_KEY_PASSWORD') ?: 'android')
+                enableV1Signing true
+                enableV2Signing true
             }
         }
         releaseSigning {
-            if (releaseKeystoreFile != null) {
+            if (releaseKeystoreFile != null && !releaseKeystoreFile.trim().isEmpty()) {
                 storeFile file(releaseKeystoreFile)
                 storePassword(System.getenv('ANDROID_KEYSTORE_PASSWORD') ?: '')
                 keyAlias(System.getenv('ANDROID_KEY_ALIAS') ?: '')
                 keyPassword(System.getenv('ANDROID_KEY_PASSWORD') ?: '')
+                enableV1Signing true
+                enableV2Signing true
             }
         }
     }
     buildTypes {
         debug {
-            // Local builds use Android Studio's debug key. Tagged CI releases inject the
-            // same private keystore every run to preserve in-place update compatibility.
-            if (stableDebugKeystore != null) signingConfig signingConfigs.stableDebug
+            // Use the persistent signing keystore whenever CI injects it so debug and
+            // release builds share one signing identity and support in-place updates.
+            if (releaseKeystoreFile != null && !releaseKeystoreFile.trim().isEmpty()) {
+                signingConfig signingConfigs.releaseSigning
+            } else if (stableDebugKeystore != null && !stableDebugKeystore.trim().isEmpty()) {
+                signingConfig signingConfigs.stableDebug
+            }
         }
         release {
             minifyEnabled false
-            if (releaseKeystoreFile != null) {
+            if (releaseKeystoreFile != null && !releaseKeystoreFile.trim().isEmpty()) {
                 signingConfig signingConfigs.releaseSigning
-            } else if (stableDebugKeystore != null) {
+            } else if (stableDebugKeystore != null && !stableDebugKeystore.trim().isEmpty()) {
                 signingConfig signingConfigs.stableDebug
             }
+        }
+    }
+    applicationVariants.all { variant ->
+        variant.outputs.all { output ->
+            outputFileName = 'TH Android Launcher.apk'
         }
     }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
