@@ -108,9 +108,12 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
@@ -1650,7 +1653,15 @@ private fun SettingsScreen(
                 }
             }
 
-            // 7. Credits & Open-Source Engines
+            // 7. Credits: This App
+            SettingsSection(title = "Credits: this app") {
+                CreditListCard(
+                    entries = CreditsCatalog.appCredits,
+                    onOpenUrl = { url -> runCatching { uriHandler.openUri(url) } },
+                )
+            }
+
+            // 8. Credits & Open-Source Engines
             SettingsSection(title = "Credits: game engines (TH06-TH20)") {
                 CreditListCard(
                     entries = CreditsCatalog.engineCredits,
@@ -1658,7 +1669,7 @@ private fun SettingsScreen(
                 )
             }
 
-            // 8. Libraries, Fonts & Translations
+            // 9. Libraries, Fonts & Translations
             SettingsSection(title = "Credits: libraries, fonts & translations") {
                 CreditListCard(
                     entries = CreditsCatalog.libraryCredits,
@@ -1666,7 +1677,7 @@ private fun SettingsScreen(
                 )
             }
 
-            // 9. Version & Project Repository Footer
+            // 10. Version & Project Repository Footer
             HorizontalDivider(color = palette.hairline)
             Column(
                 modifier = Modifier
@@ -1690,7 +1701,8 @@ private fun SettingsScreen(
                         }
                         .heightIn(min = 48.dp)
                         .padding(horizontal = 12.dp, vertical = 10.dp)
-                        .semantics {
+                        .clearAndSetSemantics {
+                            role = Role.Button
                             contentDescription = "Open ${CreditsCatalog.PROJECT_NAME} repository on GitHub"
                         },
                     verticalAlignment = Alignment.CenterVertically,
@@ -1735,7 +1747,8 @@ private fun CreditListCard(
                         .heightIn(min = 48.dp)
                         .clickable { onOpenUrl(url) }
                         .padding(horizontal = 16.dp, vertical = 12.dp)
-                        .semantics {
+                        .clearAndSetSemantics {
+                            role = Role.Button
                             contentDescription = "${entry.title}, ${entry.license}, opens external link"
                         }
                 } else {

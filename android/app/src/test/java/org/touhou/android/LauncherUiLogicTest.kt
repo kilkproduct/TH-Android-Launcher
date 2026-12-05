@@ -91,8 +91,14 @@ class LauncherUiLogicTest {
     }
 
     @Test
-    fun `credits catalog covers TH06 through TH20 and valid https links`() {
+    fun `credits catalog covers app repo, TH06 through TH20, and valid https links`() {
         assertEquals("https://github.com/kilkproduct/TH-Android-Launcher", CreditsCatalog.PROJECT_REPO_URL)
+        assertTrue(
+            "App credit entry must include TH Android Launcher repo link",
+            CreditsCatalog.appCredits.any {
+                it.title == CreditsCatalog.PROJECT_NAME && it.url == CreditsCatalog.PROJECT_REPO_URL
+            },
+        )
         val engineText = CreditsCatalog.engineCredits.joinToString("\n") { "${it.title} ${it.detail}" }
         for (num in 6..20) {
             val code = "TH%02d".format(num)

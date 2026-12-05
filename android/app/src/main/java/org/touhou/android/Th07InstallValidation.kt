@@ -71,14 +71,6 @@ internal object Th07InstallValidation {
         return Outcome.Ready
     }
 
-    /** Converts an outcome into the exception the transactional importer expects. */
-    fun requireReady(root: File) {
-        when (val outcome = inspect(root)) {
-            is Outcome.Ready -> Unit
-            is Outcome.Rejected -> throw IOException(outcome.reason)
-        }
-    }
-
     private fun readHeader(file: File, count: Int): ByteArray? =
         try {
             RandomAccessFile(file, "r").use { input ->

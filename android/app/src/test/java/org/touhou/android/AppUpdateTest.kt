@@ -312,6 +312,47 @@ class AppUpdateTest {
     }
 
     @Test
+    fun downloaderContinuesAcrossZeroByteReadsWithoutTruncating() {
+        val payload = ByteArray(16_384) { (it % 199).toByte() }
+        val dest = File(tempFolder.root, "updates/zero-read.apk")
+        val chunkedZeroStream = object : InputStream() {
+            private var offset = 0
+            private var emittedZero = false
+
+            override fun read(): Int =
+                if (offset < payload.size) payload[offset++].toInt() and 0xFF else -1
+
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                if (offset >= payload.size) return -1
+                if (offset > 0 && !emittedZero) {
+                    emittedZero = true
+                    return 0
+                }
+                val chunk = minOf(len, 4096, payload.size - offset)
+                System.arraycopy(payload, offset, b, off, chunk)
+                offset += chunk
+                return chunk
+            }
+        }
+
+        val out = ApkDownloader.download(
+            url = "https://github.com/kilkproduct/TH-Android-Launcher/releases/download/v1.1.0/TH.Android.Launcher.apk",
+            destinationFile = dest,
+            expectedSizeBytes = payload.size.toLong(),
+            cancelled = AtomicBoolean(false),
+            opener = { DownloadStream(chunkedZeroStream, payload.size.toLong()) },
+        ) { _, _ -> }
+
+        assertEquals(payload.size.toLong(), out.length())
+        assertEquals(
+            ApkIntegrityVerifier.computeFileSha256(out),
+            ApkIntegrityVerifier.computeFileSha256(
+                File(tempFolder.root, "expected.bin").apply { writeBytes(payload) },
+            ),
+        )
+    }
+
+    @Test
     fun downloaderCancelsCleanlyAndDeletesPartialFiles() {
         val dest = File(tempFolder.root, "updates/cancelled.apk")
         val cancelled = AtomicBoolean(false)

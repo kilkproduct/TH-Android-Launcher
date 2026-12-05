@@ -18,6 +18,15 @@ internal object CreditsCatalog {
     const val PROJECT_REPO_LABEL = "github.com/kilkproduct/TH-Android-Launcher"
     const val PROJECT_REPO_URL = "https://github.com/kilkproduct/TH-Android-Launcher"
 
+    val appCredits: List<CreditEntry> = listOf(
+        CreditEntry(
+            title = PROJECT_NAME,
+            detail = "This app: native Android launcher, SAF importer, updater, and TH18 engine ($PROJECT_REPO_LABEL)",
+            license = "GPL-3.0",
+            url = PROJECT_REPO_URL,
+        ),
+    )
+
     val engineCredits: List<CreditEntry> = listOf(
         CreditEntry(
             title = "TH06: GensokyoClub/th06",
@@ -174,5 +183,5 @@ internal object CreditsCatalog {
         ),
     )
 
-    val all: List<CreditEntry> = engineCredits + libraryCredits
+    val all: List<CreditEntry> = appCredits + engineCredits + libraryCredits
 }
