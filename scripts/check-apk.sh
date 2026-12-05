@@ -96,7 +96,6 @@ jni_expectations=(
   "org/touhou/android/Th06Native.endSession:th06_validation"
   "org/touhou/android/Th06Native.isInPauseMenu:th06_validation"
   "org/touhou/android/Th07GameActivity.nativeIsInPauseMenu:main"
-  "org/touhou/android/Th07Native.hasSupportedGameVersion:th06_validation"
   "org/touhou/android/Th08Native.isValidContentArchive:th06_validation"
   "org/touhou/android/Th08Native.isValidBgmArchive:th06_validation"
   "org/touhou/android/Th09Native.isValidContentArchive:th06_validation"
