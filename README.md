@@ -120,11 +120,7 @@ For copyright or licensing concerns, email `kilkproduct@protonmail.com` or follo
 
 ## Contributing
 
-Contributions are welcome, especially physical-device test reports for TH08 through TH20, audio playback checks, genuine device screenshots, and bug fixes for engine integration or touch controls.
-
 - Build instructions for ARM64 Android: [docs/build-android.md](docs/build-android.md)
 - Architecture and engine integration notes: [docs/android-native-architecture.md](docs/android-native-architecture.md) and [docs/engine-integration-guide.md](docs/engine-integration-guide.md)
 - Release signing and publication process: [docs/release.md](docs/release.md)
 - Device testing checklist: [docs/testing/th06.md](docs/testing/th06.md)
-
-Never commit original game files, music, saves, signing keystores, or API tokens to the repository. Open an issue before starting large architectural changes so the approach can be discussed up front.
