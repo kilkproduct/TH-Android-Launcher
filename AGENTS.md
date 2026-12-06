@@ -1,15 +1,15 @@
 # Agent instructions
 
-> **Mandatory startup gate:** Before planning, editing, or running project commands, read this file and [`skills/README.md`](skills/README.md), classify the task, and read the complete `SKILL.md` for every selected skill. Do not treat skill selection as optional and do not claim a skill was used unless its workflow was actually applied.
+> **Mandatory startup gate:** Before planning, editing, or running project commands, read this file and [`.agents/skills/README.md`](.agents/skills/README.md), classify the task, and read the complete `SKILL.md` for every selected skill. Do not treat skill selection as optional and do not claim a skill was used unless its workflow was actually applied.
 
 These instructions apply to the entire repository. A deeper `AGENTS.md`, if one is later added, may refine instructions for its subtree. System/platform rules and the user's explicit request remain higher priority; project-specific architecture and documentation override generic skill recommendations.
 
-Skills are exposed both canonically under `skills/` and through `.agents/skills/` discovery links. Automatic discovery is only a hint: even when a tool lists a skill, explicitly open its complete canonical `SKILL.md` and any applicable references before using it.
+The skill library is canonical at `.agents/skills/<name>/SKILL.md`. Automatic discovery is only a hint: even when a tool lists a skill, explicitly open its complete `SKILL.md` and any applicable references before using it.
 
 ## Before changing files
 
-1. Read [`skills/README.md`](skills/README.md), classify the task with its routing table, and select the smallest relevant skill set.
-2. Read each selected canonical `skills/<name>/SKILL.md` completely, then read the supporting resources it marks applicable.
+1. Read [`.agents/skills/README.md`](.agents/skills/README.md), classify the task with its routing table, and select the smallest relevant skill set.
+2. Read each selected canonical `.agents/skills/<name>/SKILL.md` completely, then read the supporting resources it marks applicable.
 3. Inspect repository status and the relevant tree. Do not assume the stack or commands.
 4. Read `README.md`, the affected manifests/configuration, and relevant documents under `docs/`.
 5. For engine/import/release work, check current status and evidence boundaries; historical recommendations in `docs/architecture-audit.md` are not current authorization.
@@ -49,4 +49,4 @@ Skills are exposed both canonically under `skills/` and through `.agents/skills/
 - Match checks to the changed surface. Existing checks include host C++ CMake/CTest, Android/JVM unit tests, Android lint/build, and APK/package validation; emulator/physical-device checks remain separate evidence tiers.
 - For behavior changes, prefer a failing focused test before implementation, then the broader relevant suite.
 - Never claim a test, build, lint, CI run, accessibility check, gameplay run, or release passed unless it actually ran and its output supports that exact claim.
-- Before reporting completion, apply [`skills/verification-before-completion/SKILL.md`](skills/verification-before-completion/SKILL.md), inspect the full Git diff, and report unavailable checks as limitations.
+- Before reporting completion, apply [`.agents/skills/verification-before-completion/SKILL.md`](.agents/skills/verification-before-completion/SKILL.md), inspect the full Git diff, and report unavailable checks as limitations.

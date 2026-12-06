@@ -131,21 +131,21 @@
       "repository": "https://github.com/freetype/freetype",
       "version": "9973564cfa63763a3e4ac67c09147899539b1e07 (2.13.2 line)",
       "license": "FTL OR GPL-2.0-or-later",
-      "status": "Pinned SDL_ttf submodule compiled for text rendering; notice included in THIRD_PARTY_LICENSES/FreeType-FTL.txt"
+      "status": "Pinned SDL_ttf submodule compiled for text rendering; notice in FreeType-FTL.txt (this directory)"
     },
     {
       "name": "miniaudio",
       "repository": "https://github.com/mackron/miniaudio",
       "version": "0.11.25",
       "license": "MIT-0 OR Public Domain",
-      "status": "Compiled for Android AAudio/OpenSL ES audio in TH07 and TH09-TH19; notice in THIRD_PARTY_LICENSES/miniaudio-MIT-or-PD.txt"
+      "status": "Compiled for Android AAudio/OpenSL ES audio in TH07 and TH09-TH19; notice in miniaudio-MIT-or-PD.txt (this directory)"
     },
     {
       "name": "stb (stb_image & stb_vorbis)",
       "repository": "https://github.com/nothings/stb",
-      "version": "stb_image 2.30 / stb_vorbis",
+      "version": "versions vendored per upstream engine (see engine rows)",
       "license": "MIT OR Public Domain",
-      "status": "Compiled inside SDL_image and native engines; notices in THIRD_PARTY_LICENSES/"
+      "status": "Compiled inside SDL_image and native engines; notices in this directory"
     },
     {
       "name": "M PLUS 1p (MPLUS1p-Regular.ttf)",
@@ -229,7 +229,35 @@
       "repository": "https://github.com/saekaze/th20-switch",
       "version": "6b4c9f545a890215e931d5cf750df80952be5c5c (upstream 85941f0d564cf10378d2af6b14d41a000bd27612, libdeflate 2335c047e91cac6fd04cb0fd2769380395149f15)",
       "license": "CC0-1.0 AND MIT AND zlib AND Apache-2.0-with-LLVM-exception",
-      "status": "Pinned checkout via scripts/fetch-eagler-upstream.sh; built as libth20.so for arm64-v8a"
+      "status": "Pinned checkout via scripts/fetch-eagler-upstream.sh; built as libth20.so for arm64-v8a; notices in th20-saekaze-CC0-MIT.txt, libdeflate-MIT.txt, zlib-1.3.1-zlib.txt, WABT-Apache-2.0.txt, LLVM-Apache-2.0-WITH-LLVM-exception.txt (this directory)"
+    },
+    {
+      "name": "ebiggers/libdeflate",
+      "repository": "https://github.com/ebiggers/libdeflate",
+      "version": "v1.22 (2335c047e91cac6fd04cb0fd2769380395149f15)",
+      "license": "MIT",
+      "status": "Compiled into libth20.so; notice in libdeflate-MIT.txt (this directory)"
+    },
+    {
+      "name": "madler/zlib",
+      "repository": "https://github.com/madler/zlib",
+      "version": "1.3.1 (51b7f2abdade71cd9bb0e7a373ef2610ec6f9daf)",
+      "license": "zlib",
+      "status": "Compiled into libth20.so; notice in zlib-1.3.1-zlib.txt (this directory)"
+    },
+    {
+      "name": "WebAssembly/wabt (wasm2c runtime)",
+      "repository": "https://github.com/WebAssembly/wabt",
+      "version": "pinned inside saekaze/th20-switch (wasm2c)",
+      "license": "Apache-2.0",
+      "status": "wasm-rt compiled into libth20.so; notice in WABT-Apache-2.0.txt (this directory)"
+    },
+    {
+      "name": "llvm/llvm-project (libc++abi / libunwind)",
+      "repository": "https://github.com/llvm/llvm-project",
+      "version": "c13b7485b87909fcf739f62cfa382b55407433c0",
+      "license": "Apache-2.0 WITH LLVM-exception",
+      "status": "Statically linked into libth20.so; notice in LLVM-Apache-2.0-WITH-LLVM-exception.txt (this directory)"
     },
     {
       "name": "Touhou Patch Center (thpatch)",

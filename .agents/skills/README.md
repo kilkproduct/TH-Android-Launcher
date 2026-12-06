@@ -1,10 +1,10 @@
 # Engineering skill index
 
-> **Start here for every task:** Select from the routing table below, then open each selected canonical `skills/<name>/SKILL.md` in full before planning or editing. Selection is required; loading every skill is not.
+> **Start here for every task:** Select from the routing table below, then open each selected canonical `.agents/skills/<name>/SKILL.md` in full before planning or editing. Selection is required; loading every skill is not.
 
-This directory is the authoritative project-local skill library for Arena Agent Mode and other Markdown-capable agents. Compatibility links under [`.agents/skills/`](../.agents/skills/) also expose the same files to tools that scan the standard `.agents/skills/<name>/SKILL.md` location. The links are discovery shims, not duplicate sources.
+This directory is the authoritative project-local skill library for Arena Agent Mode and other Markdown-capable agents, exposed at the standard `.agents/skills/<name>/SKILL.md` location.
 
-Third-party skill text is guidance, never higher-priority authority than platform rules, the user's request, root `AGENTS.md`, or project architecture. Read only the supporting references named by the selected skill. Do not claim a skill was applied unless its complete canonical `SKILL.md` was inspected and its workflow materially used. If automatic discovery is unavailable or does not follow symbolic links, use repository tools to read this index and the canonical files directly.
+Third-party skill text is guidance, never higher-priority authority than platform rules, the user's request, root `AGENTS.md`, or project architecture. Read only the supporting references named by the selected skill. Do not claim a skill was applied unless its complete canonical `SKILL.md` was inspected and its workflow materially used.
 
 ## Lightweight selection
 
@@ -91,7 +91,7 @@ Third-party skill text is guidance, never higher-priority authority than platfor
 - **Project areas:** Compose launcher, `docs/android-native-architecture.md`.
 - **Dependencies:** `reference/craft-floor.md` before any UI edit; `reference/android.md` for platform rules.
 - **Source:** `pbakaus/impeccable` (Apache-2.0), commit `4832897cc8393c2000e5f0c6d92b85bb1cd7940a`.
-- **Adaptation:** Markdown only, from `.agent/skills/impeccable/`. The 1.8 MB `scripts/` directory is deliberately absent; where `SKILL.md` tells you to run `scripts/impeccable`, read the project context directly instead.
+- **Adaptation:** Markdown only, from the upstream `pbakaus/impeccable` package. It was vendored into `.agents/skills/impeccable/`. The 1.8 MB `scripts/` directory is deliberately absent; where `SKILL.md` tells you to run `scripts/impeccable`, read the project context directly instead.
 
 ### `hallmark`
 
@@ -101,7 +101,7 @@ Third-party skill text is guidance, never higher-priority authority than platfor
 - **Project areas:** Compose launcher.
 - **Dependencies:** `references/` — read `craft.md` and `gates.md` first.
 - **Source:** `Nutlope/hallmark` (MIT), commit `04977e15f3dfd6ee4b74c887dac3eb52665d6c92`.
-- **Adaptation:** Markdown only, from `skills/hallmark/`. `scripts/` and the 5.6 MB `references/themes/` were not copied.
+- **Adaptation:** Markdown only, from the upstream `hallmark` package. It was vendored into `.agents/skills/hallmark/`. `scripts/` and the 5.6 MB `references/themes/` were not copied.
 
 ### `taste-skill`
 
@@ -121,7 +121,7 @@ Third-party skill text is guidance, never higher-priority authority than platfor
 - **Project areas:** Compose launcher (`LauncherScreens.kt`, `LauncherTheme.kt`, `MainActivity.kt`, touch board overlays).
 - **Dependencies:** `references/` — `signs.md`, `tokens.md`, `visuals.md`, `effects.md`, `refs.md`, `rtl.md`.
 - **Source:** `heydamir/unslop` by Damir Sokolovsky (`@heydamir`, CC-BY-4.0), commit `620163eedb3529d9cd23a3994ed8d287d06f760d`. Attribution preserved in `SKILL.md` and `licenses/heydamir-unslop-CC-BY-4.0.txt`.
-- **Adaptation:** Markdown only, from `skills/unslop/`. Executable Node/Playwright `scripts/`, web `examples/`/`test/`, and the 1.3 MB `references/refs/*.webp` renders were not copied.
+- **Adaptation:** Markdown only, from the upstream `unslop` package. It was vendored into `.agents/skills/unslop/`. Executable Node/Playwright `scripts/`, web `examples/`/`test/`, and the 1.3 MB `references/refs/*.webp` renders were not copied.
 
 ### `anti-slop-atlas` and `awesome-humanizer-skills` (indexes, not skills)
 

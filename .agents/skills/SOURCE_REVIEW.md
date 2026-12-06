@@ -53,7 +53,7 @@ This is one native Android application, not a web/full-stack system. The launche
 
 ## Compatibility adaptations
 
-- Canonical skills remain under `skills/`; relative links under `.agents/skills/` make them visible to tools that scan the standard discovery location. `AGENTS.md` still requires explicit complete-file reads because discovery behavior varies by agent.
+- The skill library lives at `.agents/skills/`; that location is canonical. `AGENTS.md` still requires explicit complete-file reads because discovery behavior varies by agent.
 - No imported skill requires Claude Code plugins, hooks, slash commands, `Task`, `TodoWrite`, or Claude-only subagents.
 - Superpowers namespace references were changed to local skill names; optional subagent work is performed by the main agent when unavailable.
 - No executable source script was imported. Supporting files are Markdown references only. This held for the design-skill batch too: `impeccable` and `hallmark` are normally run through a bundled launcher binary (`scripts/impeccable`), and that directory was excluded. Where their text says to run it, read the project context directly instead; the repository has no `PRODUCT.md` or `DESIGN.md` and none was invented.
@@ -68,4 +68,4 @@ This is one native Android application, not a web/full-stack system. The launche
 - There is no database architecture implementation skill because the project has no database.
 - There is no backend/auth implementation skill because the project has no backend or identity system.
 - There is no standalone native/Compose performance skill; current skills require measurement and route performance work through domain workflows.
-- `.agents/skills/` improves discovery but cannot guarantee that every Arena or third-party agent auto-loads or follows a skill. Root `AGENTS.md` therefore keeps explicit selection and complete-file reading as the portable fallback.
+- Placing the library at `.agents/skills/` improves discovery but cannot guarantee that every Arena or third-party agent auto-loads or follows a skill. Root `AGENTS.md` therefore keeps explicit selection and complete-file reading as the portable fallback.

@@ -26,6 +26,7 @@ jobs:
           test "$(git -C android/app/src/main/cpp/th12-upstream rev-parse HEAD)" = c13dd01b66f561485b171219031f57148766d7c0
       - name: Build native validators and run archive tests
         run: |
+          python3 -m unittest -v scripts/test_update_download_stats.py
           cmake -S native -B build/native -DCMAKE_BUILD_TYPE=Release
           cmake --build build/native --parallel 2
           ctest --test-dir build/native --output-on-failure

@@ -1,5 +1,5 @@
-# Agent skill discovery bridge
+# Project skill library
 
-The entries under `.agents/skills/` are relative symbolic links to the canonical project skills under [`../skills/`](../skills/). This standard discovery location makes the skills visible to agents that scan `.agents/skills/<name>/SKILL.md`, while keeping one authoritative copy of every skill.
+The engineering skill library lives in [`skills/`](skills/) and is the single canonical copy of every skill. Agents that scan the standard `.agents/skills/<name>/SKILL.md` location will find them there; there is no second copy to keep in sync.
 
-Do not edit through this directory as if it were a second library. Update the canonical files under `skills/`, keep the link names synchronized with their `name` frontmatter, and retain the manual selection workflow in `AGENTS.md` and `skills/README.md` for agents that do not support automatic discovery.
+Start with [`skills/README.md`](skills/README.md), classify the task, and read the complete `SKILL.md` for each selected skill before planning or editing. Keep the manual selection workflow in `AGENTS.md` and `skills/README.md` as the portable fallback for agents that do not auto-discover this location.
