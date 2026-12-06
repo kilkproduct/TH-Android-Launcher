@@ -42,6 +42,13 @@ To install manually:
 2. Optional: compare the file's SHA-256 digest against the `SHA256SUMS.txt` file attached to the same release.
 3. Open the APK on your Android device and allow installing unknown apps for your browser or file manager if Android prompts you.
 
+## Screenshots
+
+![Screenshot 1](Screenshot_20261206_210858_org_touhou_android_MainActivity.jpg)
+![Screenshot 2](Screenshot_20261206_211040_org_touhou_android_Th06GameActivity.jpg)
+![Screenshot 3](Screenshot_20261206_211000_org_touhou_android_Th08GameActivity.jpg)
+![Screenshot 4](Screenshot_20261206_210911_org_touhou_android_Th08GameActivity.jpg)
+
 ## System requirements
 
 - **Android version:** Android 8.0 (API 26) or newer (`targetSdk 35`, `compileSdk 36`).
