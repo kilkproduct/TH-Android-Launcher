@@ -42,17 +42,6 @@ To install manually:
 2. Optional: compare the file's SHA-256 digest against the `SHA256SUMS.txt` file attached to the same release.
 3. Open the APK on your Android device and allow installing unknown apps for your browser or file manager if Android prompts you.
 
-## Features
-
-- Native ARM64 execution across TH06 through TH20 with no Windows compatibility layer or x86 emulation.
-- Isolated `:th08` through `:th20` Android processes so engine crashes or exits return cleanly to the launcher and write a copyable error report.
-- Shared on-screen touch board with full-screen 360-degree analog steering, Shoot, Bomb, Focus latch, Auto-shoot latch, Pause, discrete pause-menu scrolling, and mirrored left- or right-handed layouts ([docs/on-screen-controls.md](docs/on-screen-controls.md)).
-- Storage Access Framework folder import with native C++ archive validation (`PBG3`, `PBG4`, `PBGZ`, `T8PK`, `THA1`, `ZWAV`) and atomic directory swaps that keep an existing install intact if a re-import fails.
-- Bundled open-licensed Japanese font ([M PLUS 1p](https://github.com/coz-m/MPLUS_FONTS), SIL OFL 1.1) so in-game Japanese text renders without requiring `msgothic.ttc`, plus optional font import if you prefer your own font file.
-- Optional on-demand English translation downloads from [Touhou Patch Center](https://www.thpatch.net/) for supported titles, installed into private app storage only when you tap **Install English patch** ([docs/translations.md](docs/translations.md)).
-- Built-in updater that checks GitHub Releases asynchronously and verifies SHA-256 checksums, package ID, `versionCode`, and signing certificate before invoking Android's package installer.
-- Light (Washi Paper) and dark (Sumi Obsidian) Material 3 themes with TalkBack labels and external keyboard/gamepad support.
-
 ## System requirements
 
 - **Android version:** Android 8.0 (API 26) or newer (`targetSdk 35`, `compileSdk 36`).
