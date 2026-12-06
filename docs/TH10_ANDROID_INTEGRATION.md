@@ -77,8 +77,8 @@ TH10 integrates cleanly into the existing `TH-Android-Launcher` architecture wit
 
 ## 5. Licensing & Attribution
 
-All upstream licenses are preserved in `THIRD_PARTY_LICENSES/` and `licenses/`:
-- `saekaze/th10-switch` Switch-port adaptations: **CC0 1.0** (`THIRD_PARTY_LICENSES/th10-switch-CC0.txt`)
-- `Ritosa2333/th10` core C++ engine & SDL host: **MIT License** (`THIRD_PARTY_LICENSES/th10-upstream-MIT.txt`)
-- Berkeley SoftFloat 3e (`rebuild/third_party/softfloat.c`): **BSD-3-Clause** (`THIRD_PARTY_LICENSES/Berkeley-SoftFloat-BSD-3-Clause.txt`)
-- `miniaudio`, `stb_image`, `stb_vorbis`, `SDL2`, `FreeType`: existing notices in `THIRD_PARTY_LICENSES/` (plus `SDL2-zlib.txt`).
+All upstream licenses are preserved in `THIRD_PARTY_LICENSES/`:
+- `saekaze/th10-switch` Switch-port adaptations: **CC0 1.0** (`THIRD_PARTY_LICENSES/th10-switch-CC0-1.0.txt`)
+- `Ritosa2333/th10` core C++ engine & SDL host: **MIT License** (`THIRD_PARTY_LICENSES/th10-Ritosa2333-MIT.txt`)
+- Berkeley SoftFloat 3e (`rebuild/third_party/softfloat.c`): **BSD-3-Clause** (`THIRD_PARTY_LICENSES/SoftFloat-3e-BSD-3-Clause.txt`)
+- `miniaudio`, `stb_image`, `stb_vorbis`, `SDL2`, `FreeType`: notices in `THIRD_PARTY_LICENSES/` (`miniaudio-MIT-or-PD.txt`, `stb_image-MIT-or-PD.txt`, `stb_vorbis-MIT-or-PD.txt`, `SDL-zlib.txt`, `FreeType-FTL.txt`).

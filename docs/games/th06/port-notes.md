@@ -176,7 +176,7 @@ ratio, the centre of the screen left clear, two fingers holding two controls).
 
 This engine is **GPL-3.0**, and it is linked into the shipped APK. Publishing a
 binary built from this tree obliges the distributor to convey the complete
-corresponding source under GPL-3.0. See `licenses/THIRD_PARTY_NOTICES.md`.
+corresponding source under GPL-3.0. See `THIRD_PARTY_LICENSES/README.md`.
 
 ## Runtime file requirements
 

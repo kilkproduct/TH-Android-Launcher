@@ -235,7 +235,7 @@ android/
   native-common/             # only independently proven JNI/diagnostic utilities
   test-fixtures/             # synthetic archive fixtures only; no copyrighted game data
 config/games/                # declarative metadata, supported versions, status/capabilities
-licenses/                    # per-engine, dependency and patch notices/clearance records
+THIRD_PARTY_LICENSES/    # per-engine, dependency and patch notices/clearance records
 ci/                           # archive scanner, APK native-library/ABI verifier
 ```
 
@@ -429,7 +429,7 @@ The requested stages are kept in order; each subsequent game is a separately sco
 ## Follow-up records that must exist before integrations
 
 - `docs/decisions/0001-android-host-and-engine-modules.md` — approved foundation and boundary.
-- `licenses/engines.csv` and generated SPDX/SBOM + notices per release.
+- `THIRD_PARTY_LICENSES/engines.csv` and generated SPDX/SBOM + notices per release.
 - `config/games/thXX.json` — source version, requirements, validator and real support state per title.
 - `test-plans/thXX.md` — device/gameplay coverage and result artifacts that contain no game data.
 - `docs/import/thXX.md` — required files, import behavior, validated versions, known failures and reimport/storage behavior.

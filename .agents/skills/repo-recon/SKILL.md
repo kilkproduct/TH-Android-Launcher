@@ -208,7 +208,7 @@ overview, and the answers are written down:
 ## Project and Arena adaptation
 
 - A committed `RECON.md` is optional. Prefer session notes unless the user asks for durable onboarding documentation; do not create repository artifacts merely to prove the skill ran.
-- Include `.gitmodules`, GitHub Actions, `licenses/dependencies.json`, architecture/status documents, and gitlink state in this project's map.
+- Include `.gitmodules`, GitHub Actions, `THIRD_PARTY_LICENSES/dependencies.json`, architecture/status documents, and gitlink state in this project's map.
 - Distinguish authored Android code, copied SDL Java glue, the pinned TH07 gitlink, build-tree overlays, and user-owned game data.
 - Read files with Arena repository tools and run only trusted project commands. Do not initialize submodules, download dependencies, or execute scripts unless the task requires it and their contents have been inspected.
 

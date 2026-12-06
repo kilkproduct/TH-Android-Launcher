@@ -34,10 +34,10 @@ No copyrighted Touhou game data, music, saves, replays, or derived assets are bu
 
 ## Download and installation
 
-Official releases ship a single signed `arm64-v8a` APK from [GitHub Releases](https://github.com/kilkproduct/TH-Android-Launcher/releases) ([repository](https://github.com/kilkproduct/TH-Android-Launcher)).
+Official releases ship a single signed `arm64-v8a` APK from [GitHub Releases](https://github.com/kilkproduct/TH-Android-Launcher/releases).
 
 <!-- DOWNLOAD_STATS_START -->
-Cached release counter: **3 APK downloads** across 1 stable release ([breakdown](stats/downloads.json)). Counts official universal APK asset downloads only, not unique users or installations.
+Cached release counter: **4 APK downloads** across 1 stable release ([breakdown](stats/downloads.json)). Counts official universal APK asset downloads only, not unique users or installations.
 <!-- DOWNLOAD_STATS_END -->
 
 To install manually:
@@ -52,32 +52,6 @@ To install manually:
 
 - **One-tap import:** tap the **Get it on Obtainium** badge at the top of this page on your Android device, then confirm the pre-filled configuration (`org.touhou.android`). If Obtainium is not installed yet, the redirect page points you to Obtainium first.
 - **Manual setup:** open Obtainium, tap **Add App**, paste `https://github.com/kilkproduct/TH-Android-Launcher`, and tap **Add**. Obtainium skips prereleases by default and picks up the stable release APK automatically.
-
-## Supported games (TH06–TH20)
-
-All 15 engines compile into the ARM64 APK and pass CI checks (native archive validator tests, JVM unit tests, Android lint, JNI/`SDL_main` export checks, 16 KiB ELF page alignment, and data-exclusion checks). Physical-device launch and gameplay have been checked on TH06 and TH07, while audio listening checks and physical-device testing for TH08 through TH20 remain open. See [docs/game-compatibility-matrix.md](docs/game-compatibility-matrix.md) for per-title status details.
-
-| Code | Title | Native runtime | Required files | Device status |
-| :--- | :--- | :--- | :--- | :--- |
-| TH06 | Embodiment of Scarlet Devil | C++20 / SDL2 / GLES2 (`libth06main.so`) | PBG3 `.dat` archive set | Launched & played; audio check open |
-| TH07 | Perfect Cherry Blossom | C++17 / SDL3 / GLES3 (`libmain.so`) | `th07.dat` | Launched & played; audio check open |
-| TH08 | Imperishable Night | Rust / wgpu / winit / cpal (`libth08.so`, `:th08`) | `th08.dat` or `th08.pak` | Builds in CI; device test pending |
-| TH09 | Phantasmagoria of Flower View | C++17 / SDL3 / GLES3 (`libth09.so`, `:th09`) | `th09.dat` | Builds in CI; device test pending |
-| TH10 | Mountain of Faith | C++17 / SDL2 / GLES3 (`libth10.so`, `:th10`) | `th10.dat` | Builds in CI; device test pending |
-| TH11 | Subterranean Animism | C++17 / SDL2 / GLES3 (`libth11.so`, `:th11`) | `th11.dat` | Builds in CI; device test pending |
-| TH12 | Undefined Fantastic Object | C++20 / SDL2 / GLES3 (`libth12.so`, `:th12`) | `th12.dat` and `th12.exe` (v1.00b) | Builds in CI; device test pending |
-| TH13 | Ten Desires | C++17 / SDL3 / GLES3 (`libth13.so`, `:th13`) | `th13.dat` | Builds in CI; device test pending |
-| TH14 | Double Dealing Character | C++17 / SDL3 / GLES3 (`libth14.so`, `:th14`) | `th14.dat` | Builds in CI; device test pending |
-| TH15 | Legacy of Lunatic Kingdom | C++17 / SDL2 / FreeType / GLES3 (`libth15.so`, `:th15`) | `th15.dat` | Builds in CI; device test pending |
-| TH16 | Hidden Star in Four Seasons | C++17 / SDL3 / GLES3 (`libth16.so`, `:th16`) | `th16.dat` | Builds in CI; device test pending |
-| TH17 | Wily Beast and Weakest Creature | C++17 / SDL2 / SDL2_ttf / GLES3 (`libth17.so`, `:th17`) | `th17.dat` | Builds in CI; device test pending |
-| TH18 | Unconnected Marketeers | Clean-room C++17 / SDL3 / GLES3 (`libth18.so`, `:th18`) | `th18.dat` | Builds in CI; device test pending |
-| TH19 | Unfinished Dream of All Living Ghost | C++17 / SDL3 / GLES3 (`libth19.so`, `:th19`) | `th19.dat` | Builds in CI; device test pending |
-| TH20 | Fossilized Wonders | wasm2c C + C++17 / SDL2 / FreeType / GLES3 (`libth20.so`, `:th20`) | `th20.dat` | Builds in CI; device test pending |
-
-## Screenshots
-
-No genuine screenshots of the Compose launcher or the integrated engines running on physical Android hardware are committed to this repository yet. Older placeholder images under `docs/evidence/th06/` belong to a removed Phase 1 test harness and are intentionally omitted here. If you test the release APK on an Android device, real screenshots are welcome via pull request.
 
 ## Features
 
@@ -140,13 +114,7 @@ This repository is licensed under the **GNU General Public License v3.0** ([LICE
 
 Original Touhou Project games (TH06–TH20), characters, music, and official cover artwork belong to **Team Shanghai Alice (ZUN)**. This project is an independent open-source effort and does not distribute copyrighted game files.
 
-### Upstream engines and libraries
-
-- **Game engines:** [GensokyoClub/th06](https://github.com/GensokyoClub/th06) (GPL-3.0), [some100/th07](https://github.com/some100/th07) (CC0-1.0), [kauri-off/th08-rs](https://github.com/kauri-off/th08-rs) (GPL-3.0-or-later), [Ritosa2333/th09](https://github.com/Ritosa2333/th09) (MIT), [saekaze/th10-switch](https://github.com/saekaze/th10-switch), [th11-switch](https://github.com/saekaze/th11-switch), [th12-switch](https://github.com/saekaze/th12-switch), [th15-switch](https://github.com/saekaze/th15-switch), [th17-switch](https://github.com/saekaze/th17-switch), [th20-switch](https://github.com/saekaze/th20-switch) (CC0-1.0 / MIT), and [Ritosa2333/eagler-touhou](https://github.com/Ritosa2333/eagler-touhou) (MIT). TH18 (`android/app/src/main/cpp/th18`) is authored in-tree.
-- **Native runtime libraries:** [SDL2 / SDL3](https://github.com/libsdl-org/SDL) with `SDL_image` and `SDL_ttf` (zlib), [FreeType](https://github.com/freetype/freetype) (FTL / GPL-2.0-or-later), [miniaudio](https://github.com/mackron/miniaudio) (MIT-0 / Public Domain), [stb](https://github.com/nothings/stb) (`stb_image`, `stb_vorbis`, MIT / Public Domain), [Berkeley SoftFloat 3e](https://github.com/ucb-bar/berkeley-softfloat-3) (BSD-3-Clause), [libdeflate](https://github.com/ebiggers/libdeflate) (MIT), [zlib](https://github.com/madler/zlib) (zlib), [WABT (`wasm2c`)](https://github.com/WebAssembly/wabt) and [LLVM](https://github.com/llvm/llvm-project) (Apache-2.0 with LLVM Exception), and Rust crates [wgpu](https://github.com/gfx-rs/wgpu), [winit](https://github.com/rust-windowing/winit), and [cpal](https://github.com/RustAudio/cpal) (MIT / Apache-2.0).
-- **Fonts, translations, and README badges:** [M PLUS 1p](https://github.com/coz-m/MPLUS_FONTS) (SIL OFL 1.1), [Touhou Patch Center](https://www.thpatch.net/) (CC BY-SA 4.0, downloaded only on user request), Obtainium badge from [ImranR98/Obtainium](https://github.com/ImranR98/Obtainium) (GPL-3.0), and GitHub badge from [Kunzisoft/Github-badge](https://github.com/Kunzisoft/Github-badge) (CC-BY-SA 3.0).
-
-Full license texts, pinned commits, and machine-readable inventories live in [THIRD_PARTY_LICENSES/README.md](THIRD_PARTY_LICENSES/README.md), [licenses/THIRD_PARTY_NOTICES.md](licenses/THIRD_PARTY_NOTICES.md), and [licenses/dependencies.json](licenses/dependencies.json).
+License texts, pinned commits, and the machine-readable inventory for the third-party engines, libraries, fonts, patches, and badges in this repository are indexed in [THIRD_PARTY_LICENSES/README.md](THIRD_PARTY_LICENSES/README.md).
 
 For copyright or licensing concerns, email `kilkproduct@protonmail.com` or follow [TAKEDOWN_REQUESTS.md](TAKEDOWN_REQUESTS.md).
 
