@@ -36,10 +36,6 @@ No copyrighted Touhou game data, music, saves, replays, or derived assets are bu
 
 Official releases ship a single signed `arm64-v8a` APK from [GitHub Releases](https://github.com/kilkproduct/TH-Android-Launcher/releases).
 
-<!-- DOWNLOAD_STATS_START -->
-Cached release counter: **4 APK downloads** across 1 stable release ([breakdown](stats/downloads.json)). Counts official universal APK asset downloads only, not unique users or installations.
-<!-- DOWNLOAD_STATS_END -->
-
 To install manually:
 
 1. Open the [latest stable release](https://github.com/kilkproduct/TH-Android-Launcher/releases/latest) and download `TH.Android.Launcher.apk`.
