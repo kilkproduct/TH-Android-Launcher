@@ -44,10 +44,10 @@ To install manually:
 
 ## Screenshots
 
-![Screenshot 1](Screenshot_20261206_210858_org_touhou_android_MainActivity.jpg)
-![Screenshot 2](Screenshot_20261206_211040_org_touhou_android_Th06GameActivity.jpg)
-![Screenshot 3](Screenshot_20261206_211000_org_touhou_android_Th08GameActivity.jpg)
-![Screenshot 4](Screenshot_20261206_210911_org_touhou_android_Th08GameActivity.jpg)
+![Screenshot 1](screenshots/Screenshot_20261206_210858_org_touhou_android_MainActivity.jpg)
+![Screenshot 2](screenshots/Screenshot_20261206_211040_org_touhou_android_Th06GameActivity.jpg)
+![Screenshot 3](screenshots/Screenshot_20261206_211000_org_touhou_android_Th08GameActivity.jpg)
+![Screenshot 4](screenshots/Screenshot_20261206_210911_org_touhou_android_Th08GameActivity.jpg)
 
 ## System requirements
 
