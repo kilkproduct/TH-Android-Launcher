@@ -13,8 +13,14 @@ Native Android launcher and ARM64 game engines for **Touhou 06 through Touhou 20
   <a href="https://github.com/kilkproduct/TH-Android-Launcher/releases/latest">
     <img src="docs/badges/get-it-on-github.png" alt="Get it on GitHub" height="58" />
   </a>
-  <a href="https://rookieenough.github.io/Orion-Data/app/?id=th-android-launcher">
-    <img src="https://raw.githubusercontent.com/RookieEnough/Orion-Store/refs/heads/main/assets/orion-badge.png" alt="Get it on Orion Store" height="58" />
+</p>
+
+<p>
+  <a href="https://github.com/kilkproduct/TH-Android-Launcher">
+    <img src="https://img.shields.io/github/stars/kilkproduct/TH-Android-Launcher?style=flat&logo=github&label=Stars&color=B51F2C" alt="GitHub Stars" />
+  </a>
+  <a href="stats/downloads.json">
+    <img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fkilkproduct%2FTH-Android-Launcher%2Fmain%2Fstats%2Fdownloads-badge.json" alt="Official universal APK downloads across stable releases" />
   </a>
 </p>
 
