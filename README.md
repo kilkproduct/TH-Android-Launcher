@@ -30,7 +30,7 @@ Native Android launcher and ARM64 game engines for **Touhou 06 through Touhou 20
 
 TH Android Launcher (`org.touhou.android`) packages a Kotlin and Jetpack Compose launcher alongside 15 native `arm64-v8a` engines covering Touhou 06 (*Embodiment of Scarlet Devil*) through Touhou 20 (*Fossilized Wonders*). TH06 and TH07 run in the main app process; TH08 through TH20 each run in an isolated `:thXX` Android process so an engine exit leaves the launcher untouched.
 
-No copyrighted Touhou game data, music, saves, replays, or derived assets are bundled in the APK or downloaded by the app. You supply your own legally obtained Windows game files through Android's folder picker.
+No copyrighted Touhou game data, music, saves, replays, or derived assets are bundled in the APK or downloaded by the app. You supply your own legally obtained game files through Android's folder picker.
 
 ## Download and installation
 
@@ -41,13 +41,6 @@ To install manually:
 1. Open the [latest stable release](https://github.com/kilkproduct/TH-Android-Launcher/releases/latest) and download `TH.Android.Launcher.apk`.
 2. Optional: compare the file's SHA-256 digest against the `SHA256SUMS.txt` file attached to the same release.
 3. Open the APK on your Android device and allow installing unknown apps for your browser or file manager if Android prompts you.
-
-## Obtainium setup
-
-[Obtainium](https://github.com/ImranR98/Obtainium) tracks this repository's GitHub Releases directly and installs signed updates in place without an app store.
-
-- **One-tap import:** tap the **Get it on Obtainium** badge at the top of this page on your Android device, then confirm the pre-filled configuration (`org.touhou.android`). If Obtainium is not installed yet, the redirect page points you to Obtainium first.
-- **Manual setup:** open Obtainium, tap **Add App**, paste `https://github.com/kilkproduct/TH-Android-Launcher`, and tap **Add**. Obtainium skips prereleases by default and picks up the stable release APK automatically.
 
 ## Features
 
@@ -66,7 +59,7 @@ To install manually:
 - **CPU architecture:** 64-bit ARM (`arm64-v8a`). 32-bit ARM and x86/x86_64 builds are not shipped.
 - **Graphics:** OpenGL ES 3.0 hardware support.
 - **Storage:** about 75 MB for the installed APK, plus space for the game archives and optional BGM files you import (typically 200 MB to 1 GB per title).
-- **Game files:** legally obtained Windows copies of whichever Touhou titles you want to play.
+- **Game files:** legally obtained copies of whichever Touhou titles you want to play.
 
 ## Importing legally obtained game files
 
@@ -106,7 +99,7 @@ You can update in three ways:
 
 ## Licensing and third-party acknowledgements
 
-This repository is licensed under the **GNU General Public License v3.0** ([LICENSE](LICENSE)), which governs the combined APK due to the linked GPL-3.0 native engines (TH06 and TH08).
+This repository is licensed under the **GNU General Public License v3.0** ([LICENSE](LICENSE)).
 
 Original Touhou Project games (TH06–TH20), characters, music, and official cover artwork belong to **Team Shanghai Alice (ZUN)**. This project is an independent open-source effort and does not distribute copyrighted game files.
 
