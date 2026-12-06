@@ -102,10 +102,3 @@ Original Touhou Project games (TH06–TH20), characters, music, and official cov
 License texts, pinned commits, and the machine-readable inventory for the third-party engines, libraries, fonts, patches, and badges in this repository are indexed in [THIRD_PARTY_LICENSES/README.md](THIRD_PARTY_LICENSES/README.md).
 
 For copyright or licensing concerns, email `kilkproduct@protonmail.com` or follow [TAKEDOWN_REQUESTS.md](TAKEDOWN_REQUESTS.md).
-
-## Contributing
-
-- Build instructions for ARM64 Android: [docs/build-android.md](docs/build-android.md)
-- Architecture and engine integration notes: [docs/android-native-architecture.md](docs/android-native-architecture.md) and [docs/engine-integration-guide.md](docs/engine-integration-guide.md)
-- Release signing and publication process: [docs/release.md](docs/release.md)
-- Device testing checklist: [docs/testing/th06.md](docs/testing/th06.md)
