@@ -25,6 +25,8 @@ import java.net.URL
 internal class TranslationInstaller(
     /** Root of the private game installs, i.e. `filesDir/games`. */
     private val root: File,
+    /** Language code for the patch, e.g. "lang_en", "lang_es". Defaults to English. */
+    private val language: String = DEFAULT_LANGUAGE,
     /** Where patch content is fetched from. Overridden in tests. */
     private val baseUrl: String = DEFAULT_BASE_URL,
     private val open: (String) -> InputStream = ::openUrl
@@ -53,7 +55,7 @@ internal class TranslationInstaller(
         if (!PatchInstallPlan.supportedFor(gameId)) return emptyList()
         val offers = mutableListOf<Offer>()
         val seenPatchIds = mutableSetOf<String>()
-        for ((repository, patchId) in CATALOGUE) {
+        for ((repository, patchId) in catalogueFor(language)) {
             if (patchId in seenPatchIds) continue
             val patch = runCatching { patch(repository, patchId) }.getOrNull() ?: continue
             if (!patch.supports(gameId)) continue
@@ -177,16 +179,18 @@ internal class TranslationInstaller(
         const val DEFAULT_BASE_URL = "https://srv.thpatch.net"
         const val OVERLAY_DIR_NAME = "thpatch"
         const val INSTALLED_MARKER = ".installed"
+        /** Default language code: English. */
+        const val DEFAULT_LANGUAGE = "lang_en"
 
         /**
-         * English patch locations checked on Touhou Patch Center:
-         * 1. `"" to "lang_en"` -> `https://srv.thpatch.net/lang_en/` (live thpatch.net layout)
-         * 2. `"thpatch" to "lang_en"` -> repository-prefixed mirrors/tests
+         * Patch locations for [language] on Touhou Patch Center.
+         * 1. `"" to <language>` -> `https://srv.thpatch.net/<language>/` (live thpatch.net layout)
+         * 2. `"thpatch" to <language>` -> repository-prefixed mirrors/tests
          * 3. `"nmlgc" to "base_tsa"` -> shared base assets when mirrored on the same host
          */
-        private val CATALOGUE = listOf(
-            "" to "lang_en",
-            "thpatch" to "lang_en",
+        private fun catalogueFor(language: String): List<Pair<String, String>> = listOf(
+            "" to language,
+            "thpatch" to language,
             "nmlgc" to "base_tsa"
         )
 

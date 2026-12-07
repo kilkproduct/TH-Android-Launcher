@@ -77,7 +77,14 @@ class Th06GameActivity : SDLActivity() {
      */
     private fun attachTouchBoard() {
         val root = SDLActivity.mLayout ?: return
-        val board = Th06TouchBoard(this, handedness())
+        val prefs = getSharedPreferences(TouchPreferences.FILE, MODE_PRIVATE)
+        val board = Th06TouchBoard(
+            this,
+            handedness(),
+            buttonSize = TouchPreferences.buttonSize(prefs),
+            buttonOpacity = TouchPreferences.buttonOpacity(prefs),
+            joystickDeadZone = TouchPreferences.joystickDeadZone(prefs),
+        )
         board.id = View.generateViewId()
         root.addView(
             board,

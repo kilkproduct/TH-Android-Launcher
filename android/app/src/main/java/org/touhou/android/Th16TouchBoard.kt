@@ -15,7 +15,10 @@ import org.libsdl.app.SDLActivity
 internal class Th16TouchBoard(
     context: Context,
     handedness: TouchBoard.Handedness = TouchBoard.defaultHandedness,
-) : TouchBoardView(context, handedness) {
+    buttonSize: Float = 1.0f,
+    buttonOpacity: Float = 0.85f,
+    joystickDeadZone: Float = 0.06f,
+) : TouchBoardView(context, handedness, buttonSize, buttonOpacity, joystickDeadZone) {
 
     override fun keyDown(androidKeyCode: Int) = SDLActivity.onNativeKeyDown(androidKeyCode)
 

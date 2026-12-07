@@ -64,6 +64,7 @@ import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -313,6 +314,21 @@ internal fun TouhouApp(
     onRequestInstallPermission: (UpdateRelease, String) -> Unit = { _, _ -> },
     onLaunchUpdateInstaller: (UpdateRelease, String) -> Unit = { _, _ -> },
     onDismissUpdateDialog: () -> Unit = {},
+    // Issue #16: translation language
+    translationLanguage: String = TouchPreferences.TRANSLATION_LANGUAGE_DEFAULT,
+    onTranslationLanguageChanged: (String) -> Unit = {},
+    // Issue #17: GPU / power mode
+    gpuMode: String = TouchPreferences.GPU_MODE_PERFORMANCE,
+    onGpuModeChanged: (String) -> Unit = {},
+    // Issue #20: touch control options
+    touchButtonSize: Float = 1.0f,
+    onTouchButtonSizeChanged: (Float) -> Unit = {},
+    touchButtonOpacity: Float = 0.85f,
+    onTouchButtonOpacityChanged: (Float) -> Unit = {},
+    touchJoystickDeadZone: Float = 0.06f,
+    onTouchJoystickDeadZoneChanged: (Float) -> Unit = {},
+    // Issue #19: data folder access
+    onBrowseDataFolder: () -> Unit = {},
 ) {
     if (fontSetup?.visible == true) {
         FontSetupScreen(
@@ -395,6 +411,15 @@ internal fun TouhouApp(
     var route by rememberSaveable { mutableStateOf(LauncherRoute.Stage) }
     var setupSheetGameId by rememberSaveable { mutableStateOf<String?>(null) }
 
+    // Issue #16: translation language state
+    var translationLanguage by rememberSaveable { mutableStateOf(translationLanguage) }
+    // Issue #17: GPU / power mode state
+    var gpuMode by rememberSaveable { mutableStateOf(gpuMode) }
+    // Issue #20: touch control options state
+    var touchButtonSize by rememberSaveable { mutableStateOf(touchButtonSize) }
+    var touchButtonOpacity by rememberSaveable { mutableStateOf(touchButtonOpacity) }
+    var touchJoystickDeadZone by rememberSaveable { mutableStateOf(touchJoystickDeadZone) }
+
     val initialPage = remember { LauncherUiLogic.pickInitialPageIndex(titles, installedMap) }
     val pagerState = rememberPagerState(initialPage = initialPage, pageCount = { titles.size })
     val scope = rememberCoroutineScope()
@@ -465,6 +490,17 @@ internal fun TouhouApp(
                     installedVersionName = installedVersionName,
                     updateState = updateState,
                     onCheckForUpdates = onCheckForUpdates,
+                    translationLanguage = translationLanguage,
+                    onTranslationLanguageChanged = onTranslationLanguageChanged,
+                    gpuMode = gpuMode,
+                    onGpuModeChanged = onGpuModeChanged,
+                    touchButtonSize = touchButtonSize,
+                    onTouchButtonSizeChanged = onTouchButtonSizeChanged,
+                    touchButtonOpacity = touchButtonOpacity,
+                    onTouchButtonOpacityChanged = onTouchButtonOpacityChanged,
+                    touchJoystickDeadZone = touchJoystickDeadZone,
+                    onTouchJoystickDeadZoneChanged = onTouchJoystickDeadZoneChanged,
+                    onBrowseDataFolder = onBrowseDataFolder,
                 )
             }
         }
@@ -1347,6 +1383,21 @@ private fun SettingsScreen(
     installedVersionName: String = "1.1.0",
     updateState: UpdateUiState = UpdateUiState.Idle,
     onCheckForUpdates: () -> Unit = {},
+    // Issue #16: translation language
+    translationLanguage: String = TouchPreferences.TRANSLATION_LANGUAGE_DEFAULT,
+    onTranslationLanguageChanged: (String) -> Unit = {},
+    // Issue #17: GPU / power mode
+    gpuMode: String = TouchPreferences.GPU_MODE_PERFORMANCE,
+    onGpuModeChanged: (String) -> Unit = {},
+    // Issue #20: touch control options
+    touchButtonSize: Float = 1.0f,
+    onTouchButtonSizeChanged: (Float) -> Unit = {},
+    touchButtonOpacity: Float = 0.85f,
+    onTouchButtonOpacityChanged: (Float) -> Unit = {},
+    touchJoystickDeadZone: Float = 0.06f,
+    onTouchJoystickDeadZoneChanged: (Float) -> Unit = {},
+    // Issue #19: data folder access
+    onBrowseDataFolder: () -> Unit = {},
 ) {
     val palette = LocalTouhouPalette.current
     val uriHandler = LocalUriHandler.current
@@ -1523,6 +1574,121 @@ private fun SettingsScreen(
                 }
             }
 
+            // 3b. Touch control options (Issue #20)
+            SettingsSection(title = "Touch control options") {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        text = "Button size",
+                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Slider(
+                        value = touchButtonSize,
+                        onValueChange = { onTouchButtonSizeChanged(it) },
+                        valueRange = 0.5f..2.0f,
+                        steps = 3,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Text(
+                        text = "Button opacity",
+                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Slider(
+                        value = touchButtonOpacity,
+                        onValueChange = { onTouchButtonOpacityChanged(it) },
+                        valueRange = 0.1f..1.0f,
+                        steps = 9,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Text(
+                        text = "Joystick dead zone",
+                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Slider(
+                        value = touchJoystickDeadZone,
+                        onValueChange = { onTouchJoystickDeadZoneChanged(it) },
+                        valueRange = 0.02f..0.15f,
+                        steps = 7,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Text(
+                        text = "Larger buttons are easier to tap; a smaller dead zone makes the stick more sensitive.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
+            // 3c. Translation language (Issue #16)
+            SettingsSection(title = "Translation language") {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                        SegmentedButton(
+                            selected = translationLanguage == TouchPreferences.TRANSLATION_LANGUAGE_DEFAULT,
+                            onClick = { onTranslationLanguageChanged(TouchPreferences.TRANSLATION_LANGUAGE_DEFAULT) },
+                            shape = SegmentedButtonDefaults.itemShape(index = 0, count = 3),
+                        ) {
+                            Text("English")
+                        }
+                        SegmentedButton(
+                            selected = translationLanguage == "lang_es",
+                            onClick = { onTranslationLanguageChanged("lang_es") },
+                            shape = SegmentedButtonDefaults.itemShape(index = 1, count = 3),
+                        ) {
+                            Text("Spanish")
+                        }
+                        SegmentedButton(
+                            selected = translationLanguage == "lang_fr",
+                            onClick = { onTranslationLanguageChanged("lang_fr") },
+                            shape = SegmentedButtonDefaults.itemShape(index = 2, count = 3),
+                        ) {
+                            Text("French")
+                        }
+                    }
+                    Text(
+                        text = "Choose which language patch to download from Touhou Patch Center when you install a translation. Not every title has every language.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
+            // 3d. GPU / power mode (Issue #17)
+            SettingsSection(title = "GPU / power mode") {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                        SegmentedButton(
+                            selected = gpuMode == TouchPreferences.GPU_MODE_PERFORMANCE,
+                            onClick = { onGpuModeChanged(TouchPreferences.GPU_MODE_PERFORMANCE) },
+                            shape = SegmentedButtonDefaults.itemShape(index = 0, count = 3),
+                        ) {
+                            Text("Performance")
+                        }
+                        SegmentedButton(
+                            selected = gpuMode == TouchPreferences.GPU_MODE_BALANCED,
+                            onClick = { onGpuModeChanged(TouchPreferences.GPU_MODE_BALANCED) },
+                            shape = SegmentedButtonDefaults.itemShape(index = 1, count = 3),
+                        ) {
+                            Text("Balanced")
+                        }
+                        SegmentedButton(
+                            selected = gpuMode == TouchPreferences.GPU_MODE_POWER_SAVER,
+                            onClick = { onGpuModeChanged(TouchPreferences.GPU_MODE_POWER_SAVER) },
+                            shape = SegmentedButtonDefaults.itemShape(index = 2, count = 3),
+                        ) {
+                            Text("Power saver")
+                        }
+                    }
+                    Text(
+                        text = "Performance: no limits. Balanced: modest frame-rate and resolution limits to reduce heat. Power saver: aggressive limits to reduce overheating and battery drain on Mali GPUs.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
             // 4. Library Overview (All Titles TH06-TH20)
             SettingsSection(title = "Library (${LauncherUiLogic.installedCount(titles, installedMap)} of ${titles.size} ready)") {
                 Surface(
@@ -1638,20 +1804,44 @@ private fun SettingsScreen(
                 }
             }
 
-            // 6. Storage & Ownership Note
+            // 6. Storage & game files (Issue #19: data folder access)
             SettingsSection(title = "Storage & game files") {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.Top,
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Shield,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp),
-                    )
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.Top,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Shield,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Text(
+                            text = "Imported game files, saves, replays, and settings stay inside private app storage. No copyrighted Touhou game files are bundled with this launcher.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        OutlinedButton(
+                            onClick = onBrowseDataFolder,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.FolderOpen,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Browse data folder")
+                        }
+                    }
                     Text(
-                        text = "Imported game files, saves, replays, and settings stay inside private app storage. No copyrighted Touhou game files are bundled with this launcher.",
+                        text = "Open a folder on this device to export save files and replays, or import translation and mod data files into your games.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

@@ -32,6 +32,62 @@ internal object TouchBoard {
     internal const val STICK_DEAD_ZONE_DP = 6f
 
     /**
+     * Direction from the stick's origin to the thumb, with an optional dead-zone override.
+     * When [deadZoneDp] is null the built-in [STICK_DEAD_ZONE_DP] is used.
+     */
+    internal fun directionOf(
+        originX: Float,
+        originY: Float,
+        x: Float,
+        y: Float,
+        screenWidth: Float,
+        deadZoneDp: Float? = null,
+    ): Direction {
+        val dx = x - originX
+        val dy = y - originY
+        val deadZone = screenWidth * (deadZoneDp ?: STICK_DEAD_ZONE_DP) / 360f
+        val absX = kotlin.math.abs(dx)
+        val absY = kotlin.math.abs(dy)
+        if (absX < deadZone && absY < deadZone) return Direction.NONE
+
+        val horizontal = when {
+            dx <= -deadZone -> -1
+            dx >= deadZone -> 1
+            else -> 0
+        }
+        val vertical = when {
+            dy <= -deadZone -> -1
+            dy >= deadZone -> 1
+            else -> 0
+        }
+        if (horizontal == 0 && vertical == 0) return Direction.NONE
+
+        val diagonal = horizontal != 0 && vertical != 0 &&
+            minOf(absX, absY) >= maxOf(absX, absY) * DIAGONAL_RATIO
+        return when {
+            diagonal && vertical < 0 && horizontal < 0 -> Direction.UP_LEFT
+            diagonal && vertical < 0 && horizontal > 0 -> Direction.UP_RIGHT
+            diagonal && vertical > 0 && horizontal < 0 -> Direction.DOWN_LEFT
+            diagonal && vertical > 0 && horizontal > 0 -> Direction.DOWN_RIGHT
+            vertical < 0 -> Direction.UP
+            vertical > 0 -> Direction.DOWN
+            horizontal < 0 -> Direction.LEFT
+            else -> Direction.RIGHT
+        }
+    }
+
+    /** The keys the joystick presses for a direction, with an optional dead-zone override. */
+    internal fun directionKeys(
+        originX: Float,
+        originY: Float,
+        x: Float,
+        y: Float,
+        screenWidth: Float,
+        deadZoneDp: Float? = null,
+    ): List<SdlKey> =
+        directionOf(originX, originY, x, y, screenWidth, deadZoneDp).keys
+
+    /**
      * How far around the buttons a thumb does not steer, in dp.
      *
      * Wide enough for a thumb to rest beside a button without drifting the player
@@ -389,52 +445,6 @@ internal object TouchBoard {
      * the thumb steers from wherever it is comfortable. A press exactly on the
      * origin is [Direction.NONE].
      */
-    internal fun directionOf(originX: Float, originY: Float, x: Float, y: Float, screenWidth: Float): Direction {
-        val dx = x - originX
-        val dy = y - originY
-        val deadZone = screenWidth * STICK_DEAD_ZONE_DP / 360f
-        val absX = kotlin.math.abs(dx)
-        val absY = kotlin.math.abs(dy)
-        if (absX < deadZone && absY < deadZone) return Direction.NONE
-
-        val horizontal = when {
-            dx <= -deadZone -> -1
-            dx >= deadZone -> 1
-            else -> 0
-        }
-        val vertical = when {
-            dy <= -deadZone -> -1
-            dy >= deadZone -> 1
-            else -> 0
-        }
-        if (horizontal == 0 && vertical == 0) return Direction.NONE
-
-        // A thumb slightly off one axis must not be diagonal: only a clear lean in
-        // both is. A diagonal is two directions at once, which is slower than one, so
-        // it must be deliberate.
-        val diagonal = horizontal != 0 && vertical != 0 &&
-            minOf(absX, absY) >= maxOf(absX, absY) * DIAGONAL_RATIO
-        return when {
-            diagonal && vertical < 0 && horizontal < 0 -> Direction.UP_LEFT
-            diagonal && vertical < 0 && horizontal > 0 -> Direction.UP_RIGHT
-            diagonal && vertical > 0 && horizontal < 0 -> Direction.DOWN_LEFT
-            diagonal && vertical > 0 && horizontal > 0 -> Direction.DOWN_RIGHT
-            vertical < 0 -> Direction.UP
-            vertical > 0 -> Direction.DOWN
-            horizontal < 0 -> Direction.LEFT
-            else -> Direction.RIGHT
-        }
-    }
-
-    /**
-     * The keys the joystick presses for a direction.
-     *
-     * Empty for [Direction.NONE]; one key for a straight direction, two for a
-     * diagonal, because the engine reads diagonals as two bits at once.
-     */
-    internal fun directionKeys(originX: Float, originY: Float, x: Float, y: Float, screenWidth: Float): List<SdlKey> =
-        directionOf(originX, originY, x, y, screenWidth).keys
-
     /** The finger steering and the floating centre its 360-degree vector is measured from. */
     internal class Stick(
         val pointerId: Int,
@@ -838,10 +848,10 @@ internal object TouchBoard {
         fun suppressedPointer(): Int? = suppressedPointerId
 
         /** The direction the steering finger is holding, or [Direction.NONE]. */
-        fun direction(pointerId: Int, x: Float, y: Float, screenWidth: Float): Direction {
+        fun direction(pointerId: Int, x: Float, y: Float, screenWidth: Float, deadZoneDp: Float? = null): Direction {
             val s = stick ?: return Direction.NONE
             if (s.pointerId != pointerId) return Direction.NONE
-            val d = directionOf(s.originX, s.originY, x, y, screenWidth)
+            val d = directionOf(s.originX, s.originY, x, y, screenWidth, deadZoneDp)
             if (d == Direction.NONE) stickDirections.remove(pointerId) else stickDirections[pointerId] = d
             return d
         }
