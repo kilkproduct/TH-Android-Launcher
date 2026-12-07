@@ -2,7 +2,7 @@
   "repository": "kilkproduct/TH-Android-Launcher",
   "metric": "apk_downloads",
   "note": "Total downloads of official universal APK assets across stable GitHub releases. Measures APK asset downloads, not unique users or active installations.",
-  "total_apk_downloads": 4,
+  "total_apk_downloads": 9,
   "stable_releases_counted": 1,
   "latest_stable_release": "v1.1.0",
   "releases": [
@@ -12,11 +12,11 @@
       "assets": [
         {
           "name": "TH.Android.Launcher.apk",
-          "downloads": 4
+          "downloads": 9
         }
       ],
-      "apk_downloads": 4
+      "apk_downloads": 9
     }
   ],
-  "updated_at": "2026-12-06T06:48:07Z"
+  "updated_at": "2026-12-07T07:01:49Z"
 }
