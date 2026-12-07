@@ -174,12 +174,20 @@ jobs:
             grep -q . /tmp/th-android-launcher.sum || { echo 'SHA256SUMS.txt has no TH.Android.Launcher.apk entry' >&2; exit 1; }
             (cd dist && sha256sum -c /tmp/th-android-launcher.sum)
             cp dist/TH.Android.Launcher.apk 'dist/THAL ARM64-v8a.apk'
-            cp 'android/app/build/outputs/apk/release/THAL ARMv7.apk' 'dist/THAL-v7.apk'
+            cp 'android/app/build/outputs/apk/release/THAL ARMv7.apk' 'dist/thal-arm32.apk'
+            cp 'android/app/build/outputs/apk/release/THAL ARMv7.apk' /tmp/thal-arm32.apk
+            echo "spot-A dist: $(cd dist && ls -la | tail -n +2 | awk '{print $5, $NF}' | tr '\n' ' ')"
             cp 'android/app/build/outputs/apk/release/THAL Universal.apk' 'dist/THAL Universal.apk'
             (cd dist && sha256sum *.apk)
+            echo "spot-B dist: $(cd dist && ls | tr '\n' ' ')"
+            sleep 5
+            echo "spot-C dist: $(cd dist && ls | tr '\n' ' ')"
+            ls -la /tmp/thal-arm32.apk
+            sleep 5
+            echo "spot-D dist: $(cd dist && ls | tr '\n' ' ')"
             # Hard-assert the three publishable files exist with content; annotate with the
             # directory listings if not, so a missing file is diagnosable in CI annotations.
-            for f in 'THAL ARM64-v8a.apk' 'THAL-v7.apk' 'THAL Universal.apk'; do
+            for f in 'THAL ARM64-v8a.apk' 'thal-arm32.apk' 'THAL Universal.apk'; do
               if [[ ! -s "dist/$f" ]]; then
                 echo '== dist ==' >&2; ls -la dist >&2 || true
                 echo '== gradle outputs ==' >&2; ls -la android/app/build/outputs/apk/release/ >&2 || true
@@ -205,7 +213,7 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: THAL ARMv7.apk
-          path: dist/THAL-v7.apk
+          path: dist/thal-arm32.apk
           if-no-files-found: error
 
       - name: Upload THAL Universal.apk
@@ -241,12 +249,12 @@ jobs:
             echo '-- THAL ARM64-v8a.apk (arm64-v8a)'
             bash scripts/check-apk.sh 'dist/THAL ARM64-v8a.apk' arm64-v8a
             echo '-- THAL ARMv7.apk (armeabi-v7a)'
-            bash scripts/check-apk.sh 'dist/THAL-v7.apk' armeabi-v7a
+            bash scripts/check-apk.sh 'dist/thal-arm32.apk' armeabi-v7a
             echo '-- THAL Universal.apk (arm64-v8a,armeabi-v7a)'
             bash scripts/check-apk.sh 'dist/THAL Universal.apk' arm64-v8a,armeabi-v7a
 
             echo '== [2/4] No x86 / x86_64 anywhere =='
-            for apk in 'dist/THAL ARM64-v8a.apk' 'dist/THAL-v7.apk' 'dist/THAL Universal.apk'; do
+            for apk in 'dist/THAL ARM64-v8a.apk' 'dist/thal-arm32.apk' 'dist/THAL Universal.apk'; do
               if zipinfo -1 "$apk" | grep -E '^lib/(x86|x86_64)/' ; then
                 echo "x86/x86_64 native libraries found in $apk" >&2
                 exit 1
@@ -256,23 +264,23 @@ jobs:
 
             echo '== [3/4] Signing verification and certificate consistency =='
             declare -A digests=()
-            for apk in 'dist/THAL ARM64-v8a.apk' 'dist/THAL-v7.apk' 'dist/THAL Universal.apk'; do
+            for apk in 'dist/THAL ARM64-v8a.apk' 'dist/thal-arm32.apk' 'dist/THAL Universal.apk'; do
               "$apksigner" verify --verbose --print-certs "$apk"
               digests["$apk"]=$("$apksigner" verify --verbose --print-certs "$apk" |
                 awk '/certificate SHA-256 digest:/ {print $NF; exit}' | tr -d ':')
               test -n "${digests[$apk]}"
             done
-            if [[ "${digests['dist/THAL ARM64-v8a.apk']}" != "${digests['dist/THAL-v7.apk']}" \
+            if [[ "${digests['dist/THAL ARM64-v8a.apk']}" != "${digests['dist/thal-arm32.apk']}" \
                || "${digests['dist/THAL ARM64-v8a.apk']}" != "${digests['dist/THAL Universal.apk']}" ]]; then
               echo 'Signing certificate mismatch across the three APKs' >&2
               echo "  ARM64:   ${digests['dist/THAL ARM64-v8a.apk']}" >&2
-              echo "  ARMv7:   ${digests['dist/THAL-v7.apk']}" >&2
+              echo "  ARMv7:   ${digests['dist/thal-arm32.apk']}" >&2
               echo "  Universal: ${digests['dist/THAL Universal.apk']}" >&2
               exit 1
             fi
             echo 'All three APKs are signed with the same certificate.'
             if [[ "$SIGNING_MODE" == "release" || "$SIGNING_MODE" == "debug" ]]; then
-              cert_info=$("$apksigner" verify --verbose --print-certs 'dist/THAL-v7.apk')
+              cert_info=$("$apksigner" verify --verbose --print-certs 'dist/thal-arm32.apk')
               expected_cert=$(keytool -exportcert -keystore "$KEYSTORE_PATH" -storepass:env VERIFIED_KEYSTORE_PASSWORD -alias "$KEY_ALIAS" | sha256sum | awk '{print toupper($1)}')
               actual_cert=$(printf '%s\n' "$cert_info" | awk '/certificate SHA-256 digest:/ {print $NF; exit}' | tr -d ':' | tr '[:lower:]' '[:upper:]')
               [[ -n "$actual_cert" && "$actual_cert" == "$expected_cert" ]] || { echo "ARMv7 APK signer certificate does not match the keystore (expected=${expected_cert:-empty}, actual=${actual_cert:-empty})" >&2; exit 1; }
@@ -282,13 +290,13 @@ jobs:
             echo '== [4/4] applicationId / versionCode / versionName consistency =='
             test -n "$aapt" || { echo 'Neither aapt nor aapt2 found in build-tools' >&2; exit 1; }
             declare -A badging=()
-            for apk in 'dist/THAL ARM64-v8a.apk' 'dist/THAL-v7.apk' 'dist/THAL Universal.apk'; do
+            for apk in 'dist/THAL ARM64-v8a.apk' 'dist/thal-arm32.apk' 'dist/THAL Universal.apk'; do
               line=$("$aapt" dump badging "$apk" | sed -n "s/^package: //p")
               echo "$apk -> $line"
               badging["$apk"]=$(printf '%s' "$line" | grep -oE "name='[^']+' versionCode='[^']+' versionName='[^']+'")
               test -n "${badging[$apk]}"
             done
-            if [[ "${badging['dist/THAL ARM64-v8a.apk']}" != "${badging['dist/THAL-v7.apk']}" \
+            if [[ "${badging['dist/THAL ARM64-v8a.apk']}" != "${badging['dist/thal-arm32.apk']}" \
                || "${badging['dist/THAL ARM64-v8a.apk']}" != "${badging['dist/THAL Universal.apk']}" ]]; then
               echo 'applicationId / versionCode / versionName mismatch across the three APKs' >&2
               exit 1
