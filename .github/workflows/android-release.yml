@@ -173,40 +173,93 @@ jobs:
           else
             gradle --no-daemon testDebugUnitTest lintDebug assembleDebug
           fi
+          out_dir="app/build/outputs/apk/${{ steps.signing.outputs.mode }}"
+          mkdir -p ../dist
+          cp "$out_dir/TH Android Launcher.apk" "../dist/TH Android Launcher.apk"
 
-      - name: Verify APK signature, ABI contents, and 16 KiB alignment
+      - name: Build signed ARMv7 APK
+        env:
+          APP_VERSION_NAME: ${{ steps.version.outputs.version_name }}
+          APP_VERSION_CODE: ${{ steps.version.outputs.version_code }}
+          ANDROID_KEYSTORE_FILE: ${{ steps.signing.outputs.mode == 'release' && steps.signing.outputs.keystore_path || '' }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ env.VERIFIED_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ steps.signing.outputs.key_alias }}
+          ANDROID_KEY_PASSWORD: ${{ env.VERIFIED_KEY_PASSWORD }}
+          ANDROID_DEBUG_KEYSTORE_FILE: ${{ steps.signing.outputs.mode == 'debug' && steps.signing.outputs.keystore_path || '' }}
+          ANDROID_DEBUG_KEYSTORE_PASSWORD: ${{ env.VERIFIED_KEYSTORE_PASSWORD }}
+          ANDROID_DEBUG_KEY_ALIAS: ${{ steps.signing.outputs.key_alias }}
+          ANDROID_DEBUG_KEY_PASSWORD: ${{ env.VERIFIED_KEY_PASSWORD }}
+        working-directory: android
+        run: |
+          set -euo pipefail
+          if [[ "${{ steps.signing.outputs.mode }}" == "release" ]]; then
+            gradle --no-daemon --stacktrace --console=plain assembleRelease -PthalAbi=armeabi-v7a
+          else
+            gradle --no-daemon --stacktrace --console=plain assembleDebug -PthalAbi=armeabi-v7a
+          fi
+          out_dir="app/build/outputs/apk/${{ steps.signing.outputs.mode }}"
+          mkdir -p ../dist
+          cp "$out_dir/THAL ARMv7.apk" "../dist/THAL ARMv7.apk"
+
+      - name: Build signed Universal APK (arm64-v8a + armeabi-v7a)
+        env:
+          APP_VERSION_NAME: ${{ steps.version.outputs.version_name }}
+          APP_VERSION_CODE: ${{ steps.version.outputs.version_code }}
+          ANDROID_KEYSTORE_FILE: ${{ steps.signing.outputs.mode == 'release' && steps.signing.outputs.keystore_path || '' }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ env.VERIFIED_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ steps.signing.outputs.key_alias }}
+          ANDROID_KEY_PASSWORD: ${{ env.VERIFIED_KEY_PASSWORD }}
+          ANDROID_DEBUG_KEYSTORE_FILE: ${{ steps.signing.outputs.mode == 'debug' && steps.signing.outputs.keystore_path || '' }}
+          ANDROID_DEBUG_KEYSTORE_PASSWORD: ${{ env.VERIFIED_KEYSTORE_PASSWORD }}
+          ANDROID_DEBUG_KEY_ALIAS: ${{ steps.signing.outputs.key_alias }}
+          ANDROID_DEBUG_KEY_PASSWORD: ${{ env.VERIFIED_KEY_PASSWORD }}
+        working-directory: android
+        run: |
+          set -euo pipefail
+          if [[ "${{ steps.signing.outputs.mode }}" == "release" ]]; then
+            gradle --no-daemon --stacktrace --console=plain assembleRelease -PthalAbi=universal
+          else
+            gradle --no-daemon --stacktrace --console=plain assembleDebug -PthalAbi=universal
+          fi
+          out_dir="app/build/outputs/apk/${{ steps.signing.outputs.mode }}"
+          mkdir -p ../dist
+          cp "$out_dir/THAL Universal.apk" "../dist/THAL Universal.apk"
+
+      - name: Verify APKs, signatures, ABI contents, and 16 KiB alignment
         env:
           SIGNING_MODE: ${{ steps.signing.outputs.mode }}
           KEYSTORE_PATH: ${{ steps.signing.outputs.keystore_path }}
           KEY_ALIAS: ${{ steps.signing.outputs.key_alias }}
         run: |
           set -euo pipefail
-          if [[ "$SIGNING_MODE" == "release" ]]; then
-            built="android/app/build/outputs/apk/release/TH Android Launcher.apk"
-          else
-            built="android/app/build/outputs/apk/debug/TH Android Launcher.apk"
-          fi
-          test -f "$built"
           mkdir -p dist
-          apk="dist/TH Android Launcher.apk"
-          cp "$built" "$apk"
-          bash scripts/check-apk.sh "$apk" arm64-v8a
+          # All three variants were staged into dist/ by their respective build
+          # steps immediately after each gradle assemble, so the shared gradle
+          # outputs directory cannot remove an earlier variant's APK.
+          for apk in "dist/TH Android Launcher.apk" "dist/THAL ARMv7.apk" "dist/THAL Universal.apk"; do
+            test -f "$apk" || { echo "Missing staged APK: $apk" >&2; exit 1; }
+          done
+          bash scripts/check-apk.sh "dist/TH Android Launcher.apk" arm64-v8a
+          bash scripts/check-apk.sh "dist/THAL ARMv7.apk" armeabi-v7a
+          bash scripts/check-apk.sh "dist/THAL Universal.apk" arm64-v8a,armeabi-v7a
           sdk_root=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}
           test -n "$sdk_root"
           apksigner=$(find "$sdk_root/build-tools" -type f -name apksigner | sort -V | tail -1)
           test -x "$apksigner"
-          cert_info=$("$apksigner" verify --verbose --print-certs "$apk")
-          printf '%s\n' "$cert_info"
-          "$apksigner" verify "$apk"
-          expected_cert=$(keytool -exportcert -keystore "$KEYSTORE_PATH" -storepass:env VERIFIED_KEYSTORE_PASSWORD -alias "$KEY_ALIAS" | sha256sum | awk '{print toupper($1)}')
-          actual_cert=$(printf '%s\n' "$cert_info" | awk '/certificate SHA-256 digest:/ {print $NF; exit}' | tr -d ':' | tr '[:lower:]' '[:upper:]')
-          [[ -n "$actual_cert" && "$actual_cert" == "$expected_cert" ]] || { echo "APK signer certificate mismatch (expected=${expected_cert:-empty}, actual=${actual_cert:-empty})" >&2; exit 1; }
-          (cd dist && sha256sum "TH Android Launcher.apk" > SHA256SUMS.txt)
+          for apk in "dist/TH Android Launcher.apk" "dist/THAL ARMv7.apk" "dist/THAL Universal.apk"; do
+            cert_info=$("$apksigner" verify --verbose --print-certs "$apk")
+            printf '%s\n' "$cert_info"
+            "$apksigner" verify "$apk"
+            expected_cert=$(keytool -exportcert -keystore "$KEYSTORE_PATH" -storepass:env VERIFIED_KEYSTORE_PASSWORD -alias "$KEY_ALIAS" | sha256sum | awk '{print toupper($1)}')
+            actual_cert=$(printf '%s\n' "$cert_info" | awk '/certificate SHA-256 digest:/ {print $NF; exit}' | tr -d ':' | tr '[:lower:]' '[:upper:]')
+            [[ -n "$actual_cert" && "$actual_cert" == "$expected_cert" ]] || { echo "APK signer certificate mismatch for $apk (expected=${expected_cert:-empty}, actual=${actual_cert:-empty})" >&2; exit 1; }
+          done
+          (cd dist && sha256sum "TH Android Launcher.apk" "THAL ARMv7.apk" "THAL Universal.apk" > SHA256SUMS.txt)
 
           cat > release-notes.md <<'EOF'
           ## TH Android Launcher
 
-          This release ships one signed APK (`TH Android Launcher.apk`) for `arm64-v8a` Android devices. Signed consistently so in-place upgrades preserve all imported game files, saves, replays, fonts, and settings.
+          This release ships three signed APKs: `TH Android Launcher.apk` (`arm64-v8a`), `THAL ARMv7.apk` (`armeabi-v7a`), and `THAL Universal.apk` (`arm64-v8a` + `armeabi-v7a`). All are signed consistently so in-place upgrades preserve all imported game files, saves, replays, fonts, and settings.
 
           SHA-256 verification checksums are published in `SHA256SUMS.txt` and `update-manifest.json`.
           Original Touhou game data is not included. Import game files you own through the app.
@@ -233,6 +286,8 @@ jobs:
           fi
           gh release create "$RELEASE_TAG" \
             "dist/TH Android Launcher.apk#TH Android Launcher.apk" \
+            "dist/THAL ARMv7.apk#THAL ARMv7.apk" \
+            "dist/THAL Universal.apk#THAL Universal.apk" \
             dist/SHA256SUMS.txt \
             --title "$RELEASE_TAG" \
             --notes-file release-notes.md \
@@ -252,9 +307,11 @@ jobs:
           import datetime, hashlib, json, os
           from pathlib import Path
 
-          apk_path = Path("dist/TH Android Launcher.apk")
-          sha = hashlib.sha256(apk_path.read_bytes()).hexdigest()
-          size = apk_path.stat().st_size
+          apks = {
+              "TH Android Launcher.apk": Path("dist/TH Android Launcher.apk"),
+              "THAL ARMv7.apk": Path("dist/THAL ARMv7.apk"),
+              "THAL Universal.apk": Path("dist/THAL Universal.apk"),
+          }
           tag = os.environ["RELEASE_TAG"]
           repo = os.environ["GITHUB_REPOSITORY"]
           notes = Path("release-notes.md").read_text(encoding="utf-8").strip()
@@ -266,10 +323,17 @@ jobs:
           live_name = apk_assets[0]["name"]
           live_url = apk_assets[0]["url"]
 
-          # Keep SHA256SUMS.txt matching both the local display name and GitHub's live asset name.
-          sums_lines = [f"{sha}  TH Android Launcher.apk"]
-          if live_name != "TH Android Launcher.apk":
-              sums_lines.append(f"{sha}  {live_name}")
+          # SHA-256 for the primary (ARM64) APK used by the update manifest.
+          primary_sha = hashlib.sha256(apks["TH Android Launcher.apk"].read_bytes()).hexdigest()
+          primary_size = apks["TH Android Launcher.apk"].stat().st_size
+
+          # Keep SHA256SUMS.txt matching all three APK assets.
+          live_names = {a["name"] for a in apk_assets}
+          sums_lines = []
+          for name in ["TH Android Launcher.apk", "THAL ARMv7.apk", "THAL Universal.apk"]:
+              if name in live_names:
+                  sha = hashlib.sha256(apks[name].read_bytes()).hexdigest()
+                  sums_lines.append(f"{sha}  {name}")
           Path("dist/SHA256SUMS.txt").write_text("\n".join(sums_lines) + "\n", encoding="utf-8")
 
           manifest = {
@@ -278,8 +342,8 @@ jobs:
               "versionCode": int(os.environ["VERSION_CODE"]),
               "apkName": live_name,
               "apkUrl": live_url,
-              "sha256": sha,
-              "sizeBytes": size,
+              "sha256": primary_sha,
+              "sizeBytes": primary_size,
               "releaseNotes": notes,
               "htmlUrl": f"https://github.com/{repo}/releases/tag/{tag}",
               "publishedAt": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
