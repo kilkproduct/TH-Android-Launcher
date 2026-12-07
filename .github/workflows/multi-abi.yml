@@ -137,6 +137,12 @@ jobs:
             echo "::error title=ARMv7 APK missing::not in outputs after successful gradle exit; tree: ${listing:-<no files under outputs>}"
             exit 1
           }
+          # The Universal build step removes this file from outputs/apk/release, so
+          # capture it now and stage it outside the workspace.
+          rm -rf /tmp/thal-v7
+          mkdir -p /tmp/thal-v7
+          cp app/build/outputs/apk/release/THAL ARMv7.apk /tmp/thal-arm32.apk
+          ls -la /tmp/thal-arm32.apk
 
       - name: Build signed Universal APK (arm64-v8a + armeabi-v7a)
         env:
@@ -185,8 +191,8 @@ jobs:
             grep -q . /tmp/th-android-launcher.sum || { echo 'SHA256SUMS.txt has no TH.Android.Launcher.apk entry' >&2; exit 1; }
             (cd dist && sha256sum -c /tmp/th-android-launcher.sum)
             cp dist/TH.Android.Launcher.apk 'dist/THAL ARM64-v8a.apk'
-            cp 'android/app/build/outputs/apk/release/THAL ARMv7.apk' /tmp/thal-arm32.apk
-                        cp 'android/app/build/outputs/apk/release/THAL Universal.apk' 'dist/THAL Universal.apk'
+            # /tmp/thal-arm32.apk was staged by the ARMv7 build step (the Universal build removes it from gradle outputs).
+            cp 'android/app/build/outputs/apk/release/THAL Universal.apk' 'dist/THAL Universal.apk'
             (cd dist && sha256sum *.apk)
             ls -la /tmp/thal-arm32.apk
             # Hard-assert the three publishable files exist with content; annotate with the
