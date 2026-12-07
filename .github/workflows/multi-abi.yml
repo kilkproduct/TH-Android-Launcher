@@ -124,7 +124,14 @@ jobs:
           ANDROID_DEBUG_KEY_ALIAS: ${{ steps.signing.outputs.key_alias }}
           ANDROID_DEBUG_KEY_PASSWORD: ${{ env.VERIFIED_KEY_PASSWORD }}
         working-directory: android
-        run: rm -rf build/th08-jniLibs && gradle --no-daemon --stacktrace assembleRelease -PthalAbi=armeabi-v7a
+        run: |
+          set -o pipefail
+          log=$(mktemp)
+          if ! (rm -rf build/th08-jniLibs && gradle --no-daemon --stacktrace --console=plain assembleRelease -PthalAbi=armeabi-v7a) 2>&1 | tee "$log"; then
+            summary=$(grep -E 'FAILURE:|What went wrong|error:|FAILED|Exception|Killed' "$log" | tail -n 25 | tr '\n' ' ' | sed 's/  */ /g' | cut -c1-1900)
+            echo "::error title=ARMv7 Gradle build failed::${summary:-See step log for details.}"
+            exit 1
+          fi
 
       - name: Build signed Universal APK (arm64-v8a + armeabi-v7a)
         env:
@@ -137,7 +144,14 @@ jobs:
           ANDROID_DEBUG_KEY_ALIAS: ${{ steps.signing.outputs.key_alias }}
           ANDROID_DEBUG_KEY_PASSWORD: ${{ env.VERIFIED_KEY_PASSWORD }}
         working-directory: android
-        run: rm -rf build/th08-jniLibs && gradle --no-daemon --stacktrace assembleRelease -PthalAbi=universal
+        run: |
+          set -o pipefail
+          log=$(mktemp)
+          if ! (rm -rf build/th08-jniLibs && gradle --no-daemon --stacktrace --console=plain assembleRelease -PthalAbi=universal) 2>&1 | tee "$log"; then
+            summary=$(grep -E 'FAILURE:|What went wrong|error:|FAILED|Exception|Killed' "$log" | tail -n 25 | tr '\n' ' ' | sed 's/  */ /g' | cut -c1-1900)
+            echo "::error title=Universal Gradle build failed::${summary:-See step log for details.}"
+            exit 1
+          fi
 
       - name: Collect the three APKs (ARM64 from the existing release, others from the builds above)
         env:
