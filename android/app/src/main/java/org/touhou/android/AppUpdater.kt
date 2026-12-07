@@ -421,6 +421,7 @@ object GitHubReleaseParser {
 
             var manifestUrl: String? = null
             var checksumsUrl: String? = null
+            var apkName: String? = null
             var apkUrl: String? = null
             var apkSize: Long = -1L
 
@@ -434,11 +435,13 @@ object GitHubReleaseParser {
                     name == AppUpdateConfig.MANIFEST_ASSET_NAME -> manifestUrl = url
                     name == AppUpdateConfig.CHECKSUMS_ASSET_NAME -> checksumsUrl = url
                     name == targetApkName -> {
+                        apkName = name
                         apkUrl = url
                         apkSize = size
                     }
                     // Backward-compatible fallback for legacy APK asset names on older releases.
                     apkUrl == null && name in AppUpdateConfig.PREFERRED_APK_NAMES -> {
+                        apkName = name
                         apkUrl = url
                         apkSize = size
                     }
@@ -446,7 +449,7 @@ object GitHubReleaseParser {
             }
 
             // Require an actual APK asset on the release so partial/unfinished releases are never offered.
-            if (apkUrl == null || apkSize <= 0L || apkSize > AppUpdateConfig.MAX_APK_BYTES) {
+            if (apkUrl == null || apkName == null || apkSize <= 0L || apkSize > AppUpdateConfig.MAX_APK_BYTES) {
                 continue
             }
 
@@ -456,7 +459,7 @@ object GitHubReleaseParser {
                 if (manifestBody != null) {
                     val parsed = parseManifestJson(manifestBody, installedAbi, releaseNotes, htmlUrl)
                     // Cross-check manifest version matches the release tag to prevent stale/mismatched metadata.
-                    if (parsed != null && parsed.version == tagVersion && parsed.apkName == targetApkName) {
+                    if (parsed != null && parsed.version == tagVersion && parsed.apkName == apkName) {
                         candidate = parsed
                     }
                 }
@@ -464,12 +467,12 @@ object GitHubReleaseParser {
 
             if (candidate == null && checksumsUrl != null) {
                 val sumsBody = runCatching { fetcher.fetchText(checksumsUrl) }.getOrNull()
-                val expectedSha = sumsBody?.let { parseSha256Sums(it)[targetApkName] }
+                val expectedSha = sumsBody?.let { parseSha256Sums(it)[apkName] }
                 if (expectedSha != null) {
                     candidate = UpdateRelease(
                         version = tagVersion,
                         versionCode = tagVersion.toVersionCode(),
-                        apkName = targetApkName,
+                        apkName = apkName,
                         apkUrl = apkUrl,
                         sha256 = expectedSha,
                         sizeBytes = apkSize,
