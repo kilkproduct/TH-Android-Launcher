@@ -279,6 +279,8 @@ jobs:
           MANUAL_NOTES: ${{ github.event.inputs.release_notes }}
         run: |
           printf '%s\n' "$MANUAL_NOTES" > release-notes.md
+
+      - name: Publish signed APK and SHA256SUMS.txt first
         env:
           GH_TOKEN: ${{ github.token }}
           EVENT_NAME: ${{ github.event_name }}
