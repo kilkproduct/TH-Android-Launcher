@@ -180,7 +180,7 @@ class AppUpdateTest {
                 "body": "Release 1.3.0 notes",
                 "html_url": "https://github.com/kilkproduct/TH-Android-Launcher/releases/tag/v1.3.0",
                 "assets": [
-                  { "name": "TH.Android.Launcher.apk", "browser_download_url": "$apkUrl", "size": 31457280 },
+                  { "name": "THAL ARM64-v8a.apk", "browser_download_url": "$apkUrl", "size": 31457280 },
                   { "name": "update-manifest.json", "browser_download_url": "$manifestUrl", "size": 512 }
                 ]
               },
@@ -200,10 +200,14 @@ class AppUpdateTest {
               "schemaVersion": 1,
               "versionName": "1.3.0",
               "versionCode": 10300,
-              "apkName": "TH.Android.Launcher.apk",
-              "apkUrl": "$apkUrl",
-              "sha256": "$sha",
-              "sizeBytes": 31457280,
+              "apks": {
+                "arm64-v8a": {
+                  "name": "THAL ARM64-v8a.apk",
+                  "url": "$apkUrl",
+                  "sha256": "$sha",
+                  "sizeBytes": 31457280
+                }
+              },
               "releaseNotes": "Added TH18 native engine & fixed movement bugs."
             }
         """.trimIndent()
@@ -212,6 +216,7 @@ class AppUpdateTest {
             releasesArrayJson = releasesJson,
             installedVersion = SemVer(1, 0, 0),
             installedVersionCode = 10000L,
+            installedAbi = "arm64-v8a",
             fetcher = { url ->
                 assertEquals(manifestUrl, url)
                 manifestJson
@@ -246,7 +251,7 @@ class AppUpdateTest {
                 "prerelease": false,
                 "body": "Fallback checksum release",
                 "assets": [
-                  { "name": "TH.Android.Launcher.apk", "browser_download_url": "$apkUrl", "size": 12000000 },
+                  { "name": "THAL ARM64-v8a.apk", "browser_download_url": "$apkUrl", "size": 12000000 },
                   { "name": "SHA256SUMS.txt", "browser_download_url": "$sumsUrl", "size": 120 }
                 ]
               }
@@ -257,7 +262,8 @@ class AppUpdateTest {
             releasesArrayJson = releasesJson,
             installedVersion = SemVer(1, 0, 0),
             installedVersionCode = 10000L,
-            fetcher = { "$sha  TH.Android.Launcher.apk\n" },
+            installedAbi = "arm64-v8a",
+            fetcher = { "$sha  THAL ARM64-v8a.apk\n" },
         )
         assertNotNull(result)
         // v1.2.0 had no manifest and no SHA256SUMS.txt -> safely skipped in favor of verified v1.1.0
@@ -288,6 +294,7 @@ class AppUpdateTest {
             releasesArrayJson = releasesJson,
             installedVersion = SemVer(1, 0, 0),
             installedVersionCode = 10000L,
+            installedAbi = "universal",
             fetcher = { "$sha  Touhou-Native-Android-Universal.apk\n" },
         )
         assertNotNull(result)
