@@ -157,17 +157,31 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          set -euo pipefail
-          rm -rf dist
-          mkdir -p dist
-          gh release download v1.1.0 --repo "$GITHUB_REPOSITORY" \
-            --pattern 'TH.Android.Launcher.apk' --pattern 'SHA256SUMS.txt' --dir dist --clobber
-          # Integrity check: the preserved ARM64 APK must match the release's published checksum.
-          (cd dist && grep 'TH.Android.Launcher.apk' SHA256SUMS.txt | sha256sum -c -)
-          cp dist/TH.Android.Launcher.apk 'dist/THAL ARM64-v8a.apk'
-          cp 'android/app/build/outputs/apk/release/THAL ARMv7.apk' 'dist/THAL ARMv7.apk'
-          cp 'android/app/build/outputs/apk/release/THAL Universal.apk' 'dist/THAL Universal.apk'
-          (cd dist && sha256sum *.apk)
+          set -o pipefail
+          log=$(mktemp)
+          if ! (
+            set -euo pipefail
+            rm -rf dist
+            mkdir -p dist
+            gh release download v1.1.0 --repo "$GITHUB_REPOSITORY" \
+              --pattern 'TH.Android.Launcher.apk' --pattern 'SHA256SUMS.txt' --dir dist --clobber
+            ls -la dist
+            # Integrity check: the preserved ARM64 APK must match the release's published checksum.
+            # SHA256SUMS.txt lists both "TH Android Launcher.apk" (original release-time name) and
+            # "TH.Android.Launcher.apk" (GitHub's normalized asset name); verify only the dotted one,
+            # which is the file that was downloaded. Anchor the filename so both lines cannot match.
+            grep -E '  TH\.Android\.Launcher\.apk$' dist/SHA256SUMS.txt > /tmp/th-android-launcher.sum
+            grep -q . /tmp/th-android-launcher.sum || { echo 'SHA256SUMS.txt has no TH.Android.Launcher.apk entry' >&2; exit 1; }
+            (cd dist && sha256sum -c /tmp/th-android-launcher.sum)
+            cp dist/TH.Android.Launcher.apk 'dist/THAL ARM64-v8a.apk'
+            cp 'android/app/build/outputs/apk/release/THAL ARMv7.apk' 'dist/THAL ARMv7.apk'
+            cp 'android/app/build/outputs/apk/release/THAL Universal.apk' 'dist/THAL Universal.apk'
+            (cd dist && sha256sum *.apk)
+          ) 2>&1 | tee "$log"; then
+            summary=$(tail -n 15 "$log" | tr '\n' ' ' | sed 's/  */ /g' | cut -c1-1900)
+            echo "::error title=Collect APKs failed::${summary:-See step log for details.}"
+            exit 1
+          fi
 
       - name: Verify ABI contents, signatures and identity consistency across all three APKs
         env:
