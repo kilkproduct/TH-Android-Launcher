@@ -1,12 +1,16 @@
 #!/usr/bin/env python3
 """
-Build libth08.so for Android (arm64-v8a) from the pristine pinned th08-upstream
-submodule without modifying any files inside the submodule.
+Build libth08.so for Android (arm64-v8a or armeabi-v7a) from the pristine pinned
+th08-upstream submodule without modifying any files inside the submodule.
 
 Stages a clean copy of the upstream Rust workspace into --stage-dir, applies
 anchor-verified patches for org.touhou.android private storage paths and JNI
 class names, compiles with Cargo + Android NDK clang using explicit 16 KiB ELF
-page-size alignment, and strips debug info into --out-dir/arm64-v8a/libth08.so.
+page-size alignment, and strips debug info into --out-dir/<abi>/libth08.so.
+
+Pass --abi armeabi-v7a to build the 32-bit ARM variant (ARMv7 Android, rustc
+target armv7-linux-androideabi). The default, arm64-v8a, preserves the original
+build behaviour.
 """
 
 from __future__ import annotations
@@ -637,7 +641,30 @@ def host_ndk_tag() -> str:
     raise SystemExit(f"error: unsupported host platform for Android NDK: {sys_name}/{machine}")
 
 
-def build_arm64(
+# Per-ABI toolchain configuration. The NDK clang wrapper name, Cargo target
+# triple, environment variable names, and the jniLibs output directory all
+# differ between ABIs; everything else (staging, patching, profiles) is shared.
+ABI_CONFIG = {
+    "arm64-v8a": {
+        "triple": "aarch64-linux-android",
+        # clang wrapper prefix inside <ndk>/toolchains/llvm/prebuilt/<host>/bin,
+        # e.g. aarch64-linux-android26-clang.
+        "clang_prefix": "aarch64-linux-android",
+        # Component of CARGO_TARGET_<NAME>_{LINKER,RUSTFLAGS} / CC_<name>.
+        "env_upper": "AARCH64_LINUX_ANDROID",
+        "env_lower": "aarch64_linux_android",
+    },
+    "armeabi-v7a": {
+        "triple": "armv7-linux-androideabi",
+        "clang_prefix": "armv7a-linux-androideabi",
+        "env_upper": "ARMV7_LINUX_ANDROIDEABI",
+        "env_lower": "armv7_linux_androideabi",
+    },
+}
+
+
+def build_for_abi(
+    abi: str,
     stage: Path,
     target_dir: Path,
     out_dir: Path,
@@ -645,11 +672,14 @@ def build_arm64(
     min_sdk: int,
     profile: str,
 ) -> None:
-    triple = "aarch64-linux-android"
+    config = ABI_CONFIG[abi]
+    triple = config["triple"]
+    env_upper = config["env_upper"]
+    env_lower = config["env_lower"]
     bin_dir = ndk_dir / "toolchains" / "llvm" / "prebuilt" / host_ndk_tag() / "bin"
     ext = ".cmd" if platform.system().lower() == "windows" else ""
-    clang = bin_dir / f"{triple}{min_sdk}-clang{ext}"
-    clangxx = bin_dir / f"{triple}{min_sdk}-clang++{ext}"
+    clang = bin_dir / f"{config['clang_prefix']}{min_sdk}-clang{ext}"
+    clangxx = bin_dir / f"{config['clang_prefix']}{min_sdk}-clang++{ext}"
     ar = bin_dir / ("llvm-ar.exe" if ext else "llvm-ar")
     strip = bin_dir / ("llvm-strip.exe" if ext else "llvm-strip")
 
@@ -659,17 +689,18 @@ def build_arm64(
     env = os.environ.copy()
     env["ANDROID_NDK_HOME"] = str(ndk_dir)
     env["ANDROID_NDK_ROOT"] = str(ndk_dir)
-    env["CC_aarch64_linux_android"] = str(clang)
-    env["CXX_aarch64_linux_android"] = str(clangxx)
-    env["AR_aarch64_linux_android"] = str(ar)
-    env["CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER"] = str(clang)
+    env[f"CC_{env_lower}"] = str(clang)
+    env[f"CXX_{env_lower}"] = str(clangxx)
+    env[f"AR_{env_lower}"] = str(ar)
+    env[f"CARGO_TARGET_{env_upper}_LINKER"] = str(clang)
     env["CARGO_TARGET_DIR"] = str(target_dir)
 
     # Guarantee 16 KiB ELF PT_LOAD alignment for Android 15+ devices and scripts/check-apk.sh.
-    existing_flags = env.get("CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS", "").strip()
+    rustflags_name = f"CARGO_TARGET_{env_upper}_RUSTFLAGS"
+    existing_flags = env.get(rustflags_name, "").strip()
     page_flag = "-C link-arg=-Wl,-z,max-page-size=16384"
     if page_flag not in existing_flags:
-        env["CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS"] = (
+        env[rustflags_name] = (
             f"{existing_flags} {page_flag}".strip()
         )
 
@@ -693,7 +724,7 @@ def build_arm64(
     if not built_so.is_file():
         raise SystemExit(f"error: expected built library at {built_so}")
 
-    abi_out = out_dir / "arm64-v8a"
+    abi_out = out_dir / abi
     abi_out.mkdir(parents=True, exist_ok=True)
     dst_so = abi_out / "libth08.so"
     shutil.copy2(built_so, dst_so)
@@ -707,10 +738,12 @@ def main() -> None:
     parser.add_argument("--src", type=Path, required=True, help="Pristine th08-upstream directory")
     parser.add_argument("--stage-dir", type=Path, required=True, help="Build-tree staging directory")
     parser.add_argument("--target-dir", type=Path, help="Cargo target directory")
-    parser.add_argument("--out-dir", type=Path, help="Output jniLibs directory (arm64-v8a/libth08.so)")
+    parser.add_argument("--out-dir", type=Path, help="Output jniLibs directory (<abi>/libth08.so)")
     parser.add_argument("--ndk", type=Path, help="Android NDK directory")
     parser.add_argument("--min-sdk", type=int, default=26, help="Android minSdk API level (default: 26)")
     parser.add_argument("--profile", default="release", help="Cargo build profile (default: release)")
+    parser.add_argument("--abi", choices=sorted(ABI_CONFIG), default="arm64-v8a",
+                        help="Target ABI (default: arm64-v8a, the historical behaviour)")
     parser.add_argument("--stage-only", action="store_true", help="Only stage and patch; do not run cargo")
     args = parser.parse_args()
 
@@ -724,7 +757,8 @@ def main() -> None:
     if not args.target_dir or not args.out_dir or not args.ndk:
         raise SystemExit("error: --target-dir, --out-dir, and --ndk are required unless --stage-only is set")
 
-    build_arm64(
+    build_for_abi(
+        abi=args.abi,
         stage=args.stage_dir.resolve(),
         target_dir=args.target_dir.resolve(),
         out_dir=args.out_dir.resolve(),

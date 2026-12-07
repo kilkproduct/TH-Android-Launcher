@@ -4,7 +4,7 @@
 
 # TH Android Launcher
 
-Native Android launcher and ARM64 game engines for **Touhou 06 through Touhou 20**.
+Native Android launcher and native game engines for **Touhou 06 through Touhou 20**.
 
 <p>
   <a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22org.touhou.android%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2Fkilkproduct%2FTH-Android-Launcher%22%2C%22author%22%3A%22kilkproduct%22%2C%22name%22%3A%22TH%20Android%20Launcher%22%7D">
@@ -28,17 +28,17 @@ Native Android launcher and ARM64 game engines for **Touhou 06 through Touhou 20
 
 ---
 
-TH Android Launcher (`org.touhou.android`) packages a Kotlin and Jetpack Compose launcher alongside 15 native `arm64-v8a` engines covering Touhou 06 (*Embodiment of Scarlet Devil*) through Touhou 20 (*Fossilized Wonders*). TH06 and TH07 run in the main app process; TH08 through TH20 each run in an isolated `:thXX` Android process so an engine exit leaves the launcher untouched.
+TH Android Launcher (`org.touhou.android`) packages a Kotlin and Jetpack Compose launcher alongside 15 native engines built for `arm64-v8a` and `armeabi-v7a`, covering Touhou 06 (*Embodiment of Scarlet Devil*) through Touhou 20 (*Fossilized Wonders*). TH06 and TH07 run in the main app process; TH08 through TH20 each run in an isolated `:thXX` Android process so an engine exit leaves the launcher untouched.
 
 No copyrighted Touhou game data, music, saves, replays, or derived assets are bundled in the APK or downloaded by the app. You supply your own legally obtained game files through Android's folder picker.
 
 ## Download and installation
 
-Official releases ship a single signed `arm64-v8a` APK from [GitHub Releases](https://github.com/kilkproduct/TH-Android-Launcher/releases).
+Signed APKs are built from this repository for `arm64-v8a` and `armeabi-v7a`, plus a universal APK containing both ABIs (no x86/x86_64); [GitHub Releases](https://github.com/kilkproduct/TH-Android-Launcher/releases) hosts the published builds. Note that the v1.1.0 release predates the ARMv7 variant and ships ARM64 only; check the latest release for the ARMv7 and universal APKs.
 
 To install manually:
 
-1. Open the [latest stable release](https://github.com/kilkproduct/TH-Android-Launcher/releases/latest) and download `TH.Android.Launcher.apk`.
+1. Open the [latest stable release](https://github.com/kilkproduct/TH-Android-Launcher/releases/latest) and download the APK for your architecture (`THAL ARM64-v8a.apk`, `THAL ARMv7.apk`, or `THAL Universal.apk`).
 2. Optional: compare the file's SHA-256 digest against the `SHA256SUMS.txt` file attached to the same release.
 3. Open the APK on your Android device and allow installing unknown apps for your browser or file manager if Android prompts you.
 
@@ -52,7 +52,7 @@ To install manually:
 ## System requirements
 
 - **Android version:** Android 8.0 (API 26) or newer (`targetSdk 35`, `compileSdk 36`).
-- **CPU architecture:** 64-bit ARM (`arm64-v8a`). 32-bit ARM and x86/x86_64 builds are not shipped.
+- **CPU architecture:** 64-bit ARM (`arm64-v8a`) and 32-bit ARM (`armeabi-v7a`). The universal APK bundles both. x86/x86_64 builds are not shipped. ARMv7 support is validated by build and APK checks in CI; it has not had on-device acceptance testing.
 - **Graphics:** OpenGL ES 3.0 hardware support.
 - **Storage:** about 75 MB for the installed APK, plus space for the game archives and optional BGM files you import (typically 200 MB to 1 GB per title).
 - **Game files:** legally obtained copies of whichever Touhou titles you want to play.

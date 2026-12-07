@@ -4,6 +4,25 @@ plugins {
     id 'org.jetbrains.kotlin.plugin.compose'
 }
 
+// Optional ABI selection for producing the published APK variants from the same
+// source tree. Without -PthalAbi the build behaves exactly as before (ARM64-only
+// engines, 'TH Android Launcher.apk'), which the existing release pipeline relies
+// on. Supported values:
+//   -PthalAbi=arm64-v8a   -> arm64-v8a only,       'THAL ARM64-v8a.apk'
+//   -PthalAbi=armeabi-v7a -> armeabi-v7a only,     'THAL ARMv7.apk'
+//   -PthalAbi=universal   -> arm64-v8a+armeabi-v7a, 'THAL Universal.apk'
+// No x86 or x86_64 ABI is ever produced.
+def thalAbiSelection = (project.findProperty('thalAbi') ?: '').toString().trim()
+if (!thalAbiSelection.isEmpty() && !(thalAbiSelection in ['arm64-v8a', 'armeabi-v7a', 'universal'])) {
+    throw new GradleException("thalAbi must be one of arm64-v8a, armeabi-v7a, universal (got '${thalAbiSelection}')")
+}
+def thalAbis = thalAbiSelection == 'universal' ? ['arm64-v8a', 'armeabi-v7a']
+    : (thalAbiSelection.isEmpty() ? ['arm64-v8a'] : [thalAbiSelection])
+def thalOutputFileName = thalAbiSelection == 'universal' ? 'THAL Universal.apk'
+    : thalAbiSelection == 'armeabi-v7a' ? 'THAL ARMv7.apk'
+    : thalAbiSelection == 'arm64-v8a' ? 'THAL ARM64-v8a.apk'
+    : 'TH Android Launcher.apk'
+
 android {
     namespace 'org.touhou.android'
     compileSdk 36
@@ -29,7 +48,9 @@ android {
         versionCode resolvedVersionCode
         versionName resolvedVersionName
         // Integrated native engines are built and verified for ARM64 in CI.
-        ndk { abiFilters 'arm64-v8a' }
+        // -PthalAbi selects the published variant (see top of this file); the
+        // default keeps the historical ARM64-only behaviour.
+        ndk { abiFilters(*thalAbis) }
         externalNativeBuild {
             cmake { cppFlags '-std=c++17' }
         }
@@ -84,7 +105,7 @@ android {
     }
     applicationVariants.all { variant ->
         variant.outputs.all { output ->
-            outputFileName = 'TH Android Launcher.apk'
+            outputFileName = thalOutputFileName
         }
     }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
@@ -136,27 +157,40 @@ def th08StageDir = layout.buildDirectory.dir('th08-rust-src')
 def th08TargetDir = layout.buildDirectory.dir('th08-cargo-target')
 def th08JniLibsDir = layout.buildDirectory.dir('th08-jniLibs')
 
-def buildTh08Native = tasks.register('buildTh08Native', Exec) {
-    description = 'Stage, patch, and compile libth08.so (arm64-v8a) from the pinned th08-upstream submodule.'
-    inputs.file(th08BuildScript)
-    inputs.file(new File(th08UpstreamDir, 'Cargo.toml'))
-    inputs.file(new File(th08UpstreamDir, 'Cargo.lock'))
-    outputs.file(th08JniLibsDir.map { it.file('arm64-v8a/libth08.so') })
-    doFirst {
-        commandLine(
-            'python3',
-            th08BuildScript.absolutePath,
-            '--src', th08UpstreamDir.absolutePath,
-            '--stage-dir', th08StageDir.get().asFile.absolutePath,
-            '--target-dir', th08TargetDir.get().asFile.absolutePath,
-            '--out-dir', th08JniLibsDir.get().asFile.absolutePath,
-            '--ndk', android.ndkDirectory.absolutePath,
-            '--min-sdk', "${android.defaultConfig.minSdk}",
-            '--profile', 'release'
-        )
+def th08AbiBuildTasks = thalAbis.collect { abi ->
+    tasks.register(abi == 'arm64-v8a' ? 'buildTh08NativeArm64' : 'buildTh08NativeArmv7', Exec) {
+        description = "Stage, patch, and compile libth08.so (${abi}) from the pinned th08-upstream submodule."
+        inputs.file(th08BuildScript)
+        inputs.file(new File(th08UpstreamDir, 'Cargo.toml'))
+        inputs.file(new File(th08UpstreamDir, 'Cargo.lock'))
+        outputs.file(th08JniLibsDir.map { it.file("${abi}/libth08.so") })
+        doFirst {
+            commandLine(
+                'python3',
+                th08BuildScript.absolutePath,
+                '--src', th08UpstreamDir.absolutePath,
+                '--stage-dir', th08StageDir.get().asFile.absolutePath,
+                '--target-dir', th08TargetDir.get().asFile.absolutePath,
+                '--out-dir', th08JniLibsDir.get().asFile.absolutePath,
+                '--ndk', android.ndkDirectory.absolutePath,
+                '--min-sdk', "${android.defaultConfig.minSdk}",
+                '--profile', 'release',
+                '--abi', abi
+            )
+        }
     }
+}
+// The per-ABI compilers share the staged source tree, so when both are selected
+// (universal variant) the armv7 build must not prune the tree while the arm64
+// build is reading it.
+tasks.matching { it.name == 'buildTh08NativeArmv7' }.configureEach {
+    mustRunAfter('buildTh08NativeArm64')
+}
+// Aggregator the merge tasks depend on; builds exactly the ABIs this variant packages.
+tasks.register('buildTh08Native') {
+    dependsOn(th08AbiBuildTasks)
 }
 
 tasks.matching { it.name.startsWith('merge') && it.name.endsWith('JniLibFolders') }.configureEach {
-    dependsOn(buildTh08Native)
+    dependsOn('buildTh08Native')
 }

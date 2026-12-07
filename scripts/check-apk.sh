@@ -68,6 +68,7 @@ while IFS= read -r entry; do
   machine=$(readelf -h "$file" | sed -n 's/^[[:space:]]*Machine:[[:space:]]*//p')
   case "$abi:$machine" in
     arm64-v8a:AArch64) ;;
+    armeabi-v7a:ARM) ;;
     *) echo "ELF machine $machine does not match ABI $abi: $entry" >&2; exit 1 ;;
   esac
   aligns=$(readelf -lW "$file" | awk '$1 == "LOAD" {print $NF}')
