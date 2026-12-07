@@ -1,5 +1,15 @@
 cmake_minimum_required(VERSION 3.22.1)
 project(touhou_native LANGUAGES C CXX)
+
+# The 64-bit ARM toolchain in NDK r28 emits 16 KiB-aligned PT_LOAD segments, but
+# the 32-bit ARM toolchain does not. Android 15 requires 16 KiB alignment for all
+# native libraries, and scripts/check-apk.sh enforces it for every shipped .so,
+# so enforce it for every target (engines, SDL, FreeType) in armeabi-v7a builds.
+# arm64-v8a builds are unaffected (they already satisfy the stricter default).
+if(ANDROID AND CMAKE_ANDROID_ARCH_ABI STREQUAL "armeabi-v7a")
+    add_link_options(-Wl,-z,max-page-size=16384)
+endif()
+
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
