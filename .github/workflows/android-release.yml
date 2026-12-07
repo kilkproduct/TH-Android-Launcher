@@ -167,13 +167,13 @@ jobs:
         run: |
           set -euo pipefail
           if [[ "${{ steps.signing.outputs.mode }}" == "release" ]]; then
-            gradle --no-daemon testReleaseUnitTest lintRelease assembleRelease
+            gradle --no-daemon testReleaseUnitTest lintRelease assembleRelease -PthalAbi=arm64-v8a
           else
-            gradle --no-daemon testDebugUnitTest lintDebug assembleDebug
+            gradle --no-daemon testDebugUnitTest lintDebug assembleDebug -PthalAbi=arm64-v8a
           fi
           out_dir="app/build/outputs/apk/${{ steps.signing.outputs.mode }}"
           mkdir -p ../dist
-          cp "$out_dir/TH Android Launcher.apk" "../dist/TH Android Launcher.apk"
+          cp "$out_dir/THAL ARM64-v8a.apk" "../dist/THAL ARM64-v8a.apk"
 
       - name: Build signed ARMv7 APK
         env:
@@ -234,17 +234,17 @@ jobs:
           # All three variants were staged into dist/ by their respective build
           # steps immediately after each gradle assemble, so the shared gradle
           # outputs directory cannot remove an earlier variant's APK.
-          for apk in "dist/TH Android Launcher.apk" "dist/THAL ARMv7.apk" "dist/THAL Universal.apk"; do
+          for apk in "dist/THAL ARM64-v8a.apk" "dist/THAL ARMv7.apk" "dist/THAL Universal.apk"; do
             test -f "$apk" || { echo "Missing staged APK: $apk" >&2; exit 1; }
           done
-          bash scripts/check-apk.sh "dist/TH Android Launcher.apk" arm64-v8a
+          bash scripts/check-apk.sh "dist/THAL ARM64-v8a.apk" arm64-v8a
           bash scripts/check-apk.sh "dist/THAL ARMv7.apk" armeabi-v7a
           bash scripts/check-apk.sh "dist/THAL Universal.apk" arm64-v8a,armeabi-v7a
           sdk_root=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}
           test -n "$sdk_root"
           apksigner=$(find "$sdk_root/build-tools" -type f -name apksigner | sort -V | tail -1)
           test -x "$apksigner"
-          for apk in "dist/TH Android Launcher.apk" "dist/THAL ARMv7.apk" "dist/THAL Universal.apk"; do
+          for apk in "dist/THAL ARM64-v8a.apk" "dist/THAL ARMv7.apk" "dist/THAL Universal.apk"; do
             cert_info=$("$apksigner" verify --verbose --print-certs "$apk")
             printf '%s\n' "$cert_info"
             "$apksigner" verify "$apk"
@@ -252,12 +252,12 @@ jobs:
             actual_cert=$(printf '%s\n' "$cert_info" | awk '/certificate SHA-256 digest:/ {print $NF; exit}' | tr -d ':' | tr '[:lower:]' '[:upper:]')
             [[ -n "$actual_cert" && "$actual_cert" == "$expected_cert" ]] || { echo "APK signer certificate mismatch for $apk (expected=${expected_cert:-empty}, actual=${actual_cert:-empty})" >&2; exit 1; }
           done
-          (cd dist && sha256sum "TH Android Launcher.apk" "THAL ARMv7.apk" "THAL Universal.apk" > SHA256SUMS.txt)
+          (cd dist && sha256sum "THAL ARM64-v8a.apk" "THAL ARMv7.apk" "THAL Universal.apk" > SHA256SUMS.txt)
 
           cat > release-notes.md <<'EOF'
           ## TH Android Launcher
 
-          This release ships three signed APKs: `TH Android Launcher.apk` (`arm64-v8a`), `THAL ARMv7.apk` (`armeabi-v7a`), and `THAL Universal.apk` (`arm64-v8a` + `armeabi-v7a`). All are signed consistently so in-place upgrades preserve all imported game files, saves, replays, fonts, and settings.
+          This release ships three signed APKs: `THAL ARM64-v8a.apk` (`arm64-v8a`), `THAL ARMv7.apk` (`armeabi-v7a`), and `THAL Universal.apk` (`arm64-v8a` + `armeabi-v7a`). All are signed consistently so in-place upgrades preserve all imported game files, saves, replays, fonts, and settings.
 
           SHA-256 verification checksums are published in `SHA256SUMS.txt` and `update-manifest.json`.
           Original Touhou game data is not included. Import game files you own through the app.
@@ -290,7 +290,7 @@ jobs:
             extra_flags+=(--target "$GITHUB_SHA")
           fi
           gh release create "$RELEASE_TAG" \
-            "dist/TH Android Launcher.apk#TH Android Launcher.apk" \
+            "dist/THAL ARM64-v8a.apk#THAL ARM64-v8a.apk" \
             "dist/THAL ARMv7.apk#THAL ARMv7.apk" \
             "dist/THAL Universal.apk#THAL Universal.apk" \
             dist/SHA256SUMS.txt \
@@ -312,43 +312,46 @@ jobs:
           import datetime, hashlib, json, os
           from pathlib import Path
 
-          apks = {
-              "TH Android Launcher.apk": Path("dist/TH Android Launcher.apk"),
-              "THAL ARMv7.apk": Path("dist/THAL ARMv7.apk"),
-              "THAL Universal.apk": Path("dist/THAL Universal.apk"),
+          abi_map = {
+              "arm64-v8a": ("THAL ARM64-v8a.apk", Path("dist/THAL ARM64-v8a.apk")),
+              "armeabi-v7a": ("THAL ARMv7.apk", Path("dist/THAL ARMv7.apk")),
+              "universal": ("THAL Universal.apk", Path("dist/THAL Universal.apk")),
           }
           tag = os.environ["RELEASE_TAG"]
           repo = os.environ["GITHUB_REPOSITORY"]
           notes = Path("release-notes.md").read_text(encoding="utf-8").strip()
 
           assets = json.loads(Path(os.environ["RUNNER_TEMP"], "release-assets.json").read_text(encoding="utf-8"))["assets"]
-          apk_assets = [a for a in assets if a.get("name", "").lower().endswith(".apk")]
+          apk_assets = {a["name"]: a for a in assets if a.get("name", "").lower().endswith(".apk")}
           if not apk_assets:
               raise SystemExit("ERROR: Published release has no live .apk asset")
-          live_name = apk_assets[0]["name"]
-          live_url = apk_assets[0]["url"]
 
-          # SHA-256 for the primary (ARM64) APK used by the update manifest.
-          primary_sha = hashlib.sha256(apks["TH Android Launcher.apk"].read_bytes()).hexdigest()
-          primary_size = apks["TH Android Launcher.apk"].stat().st_size
+          # Build per-ABI manifest entries using live asset URLs from the release.
+          apks = {}
+          for abi, (name, local_path) in abi_map.items():
+              if name not in apk_assets:
+                  raise SystemExit(f"ERROR: Published release missing asset '{name}'")
+              live_asset = apk_assets[name]
+              sha = hashlib.sha256(local_path.read_bytes()).hexdigest()
+              apks[abi] = {
+                  "name": name,
+                  "url": live_asset["browser_download_url"],
+                  "sha256": sha,
+                  "sizeBytes": local_path.stat().st_size,
+              }
 
           # Keep SHA256SUMS.txt matching all three APK assets.
-          live_names = {a["name"] for a in apk_assets}
           sums_lines = []
-          for name in ["TH Android Launcher.apk", "THAL ARMv7.apk", "THAL Universal.apk"]:
-              if name in live_names:
-                  sha = hashlib.sha256(apks[name].read_bytes()).hexdigest()
-                  sums_lines.append(f"{sha}  {name}")
+          for abi, (name, _) in abi_map.items():
+              sha = hashlib.sha256(Path(f"dist/{name}").read_bytes()).hexdigest()
+              sums_lines.append(f"{sha}  {name}")
           Path("dist/SHA256SUMS.txt").write_text("\n".join(sums_lines) + "\n", encoding="utf-8")
 
           manifest = {
               "schemaVersion": 1,
               "versionName": os.environ["VERSION_NAME"],
               "versionCode": int(os.environ["VERSION_CODE"]),
-              "apkName": live_name,
-              "apkUrl": live_url,
-              "sha256": primary_sha,
-              "sizeBytes": primary_size,
+              "apks": apks,
               "releaseNotes": notes,
               "htmlUrl": f"https://github.com/{repo}/releases/tag/{tag}",
               "publishedAt": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),

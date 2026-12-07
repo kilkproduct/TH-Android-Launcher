@@ -47,13 +47,29 @@ object AppUpdateConfig {
         "https://api.github.com/repos/$GITHUB_OWNER/$GITHUB_REPO/releases?per_page=10"
     const val MANIFEST_ASSET_NAME = "update-manifest.json"
     const val CHECKSUMS_ASSET_NAME = "SHA256SUMS.txt"
-    const val UNIVERSAL_APK_NAME = "TH Android Launcher.apk"
+    const val ARM64_APK_NAME = "THAL ARM64-v8a.apk"
+    const val ARM7_APK_NAME = "THAL ARMv7.apk"
+    const val UNIVERSAL_APK_NAME = "THAL Universal.apk"
     val PREFERRED_APK_NAMES: Set<String> = setOf(
+        ARM64_APK_NAME,
+        ARM7_APK_NAME,
         UNIVERSAL_APK_NAME,
+        "TH Android Launcher.apk",
         "TH.Android.Launcher.apk",
         "TH-Android-Launcher.apk",
         "Touhou-Native-Android-Universal.apk",
     )
+
+    /** Maps the device's primary supported ABI to the APK variant name for updates. */
+    fun apkNameForInstalledAbi(): String {
+        val supportedAbis = Build.SUPPORTED_ABIS
+        val primaryAbi = if (supportedAbis.isNotEmpty()) supportedAbis[0] else Build.CPU_ABI
+        return when {
+            primaryAbi.startsWith("arm64") -> ARM64_APK_NAME
+            primaryAbi.startsWith("armeabi") -> ARM7_APK_NAME
+            else -> UNIVERSAL_APK_NAME
+        }
+    }
     const val CACHE_WINDOW_MS = 24L * 60L * 60L * 1000L
     const val POSTPONE_WINDOW_MS = 24L * 60L * 60L * 1000L
     const val MAX_APK_BYTES = 512L * 1024L * 1024L // 512 MiB hard cap
@@ -319,15 +335,32 @@ object GitHubReleaseParser {
 
     /**
      * Parses `update-manifest.json` produced by the release workflow.
+     *
+     * @param installedAbi the ABI of the currently installed app ("arm64-v8a", "armeabi-v7a", etc.).
+     *   Used to select the matching variant from the multi-variant manifest.
      */
-    fun parseManifestJson(manifestJson: String, fallbackReleaseNotes: String = "", fallbackHtmlUrl: String = ""): UpdateRelease? {
+    fun parseManifestJson(
+        manifestJson: String,
+        installedAbi: String,
+        fallbackReleaseNotes: String = "",
+        fallbackHtmlUrl: String = "",
+    ): UpdateRelease? {
         val obj = runCatching { JSONObject(manifestJson) }.getOrNull() ?: return null
         val version = SemVer.parseStable(obj.optString("versionName", "")) ?: return null
-        val apkName = obj.optString("apkName", "").trim()
-        val apkUrl = obj.optString("apkUrl", "").trim()
-        val sha256 = obj.optString("sha256", "").trim().lowercase(Locale.US)
-        val sizeBytes = obj.optLong("sizeBytes", -1L)
         val vc = if (obj.isNull("versionCode")) null else obj.optLong("versionCode", -1L).takeIf { it > 0L }
+
+        // Select the ABI key matching the installed app.
+        val abiKey = when {
+            installedAbi.startsWith("arm64") -> "arm64-v8a"
+            installedAbi.startsWith("armeabi") -> "armeabi-v7a"
+            else -> "universal"
+        }
+
+        val variantObj = obj.optJSONObject("apks")?.optJSONObject(abiKey) ?: return null
+        val apkName = variantObj.optString("name", "").trim()
+        val apkUrl = variantObj.optString("url", "").trim()
+        val sha256 = variantObj.optString("sha256", "").trim().lowercase(Locale.US)
+        val sizeBytes = variantObj.optLong("sizeBytes", -1L)
         if (!apkName.endsWith(".apk", ignoreCase = true)) return null
         if (!isTrustedHttpsUrl(apkUrl) || !isValidSha256Hex(sha256)) return null
         if (sizeBytes <= 0L || sizeBytes > AppUpdateConfig.MAX_APK_BYTES) return null
@@ -361,8 +394,15 @@ object GitHubReleaseParser {
         releasesArrayJson: String,
         installedVersion: SemVer,
         installedVersionCode: Long,
+        installedAbi: String,
         fetcher: TextHttpFetcher,
     ): UpdateRelease? {
+        val targetApkName = when {
+            installedAbi.startsWith("arm64") -> AppUpdateConfig.ARM64_APK_NAME
+            installedAbi.startsWith("armeabi") -> AppUpdateConfig.ARM7_APK_NAME
+            else -> AppUpdateConfig.UNIVERSAL_APK_NAME
+        }
+
         val array = runCatching { JSONArray(releasesArrayJson) }.getOrNull() ?: return null
         var best: UpdateRelease? = null
 
@@ -381,7 +421,6 @@ object GitHubReleaseParser {
 
             var manifestUrl: String? = null
             var checksumsUrl: String? = null
-            var apkName: String? = null
             var apkUrl: String? = null
             var apkSize: Long = -1L
 
@@ -394,9 +433,12 @@ object GitHubReleaseParser {
                 when {
                     name == AppUpdateConfig.MANIFEST_ASSET_NAME -> manifestUrl = url
                     name == AppUpdateConfig.CHECKSUMS_ASSET_NAME -> checksumsUrl = url
-                    name in AppUpdateConfig.PREFERRED_APK_NAMES ||
-                        (apkUrl == null && name.endsWith(".apk", ignoreCase = true)) -> {
-                        apkName = name
+                    name == targetApkName -> {
+                        apkUrl = url
+                        apkSize = size
+                    }
+                    // Backward-compatible fallback for legacy APK asset names on older releases.
+                    apkUrl == null && name in AppUpdateConfig.PREFERRED_APK_NAMES -> {
                         apkUrl = url
                         apkSize = size
                     }
@@ -404,7 +446,7 @@ object GitHubReleaseParser {
             }
 
             // Require an actual APK asset on the release so partial/unfinished releases are never offered.
-            if (apkUrl == null || apkName == null || apkSize <= 0L || apkSize > AppUpdateConfig.MAX_APK_BYTES) {
+            if (apkUrl == null || apkSize <= 0L || apkSize > AppUpdateConfig.MAX_APK_BYTES) {
                 continue
             }
 
@@ -412,9 +454,9 @@ object GitHubReleaseParser {
             if (manifestUrl != null) {
                 val manifestBody = runCatching { fetcher.fetchText(manifestUrl) }.getOrNull()
                 if (manifestBody != null) {
-                    val parsed = parseManifestJson(manifestBody, releaseNotes, htmlUrl)
+                    val parsed = parseManifestJson(manifestBody, installedAbi, releaseNotes, htmlUrl)
                     // Cross-check manifest version matches the release tag to prevent stale/mismatched metadata.
-                    if (parsed != null && parsed.version == tagVersion && parsed.apkName == apkName) {
+                    if (parsed != null && parsed.version == tagVersion && parsed.apkName == targetApkName) {
                         candidate = parsed
                     }
                 }
@@ -422,12 +464,12 @@ object GitHubReleaseParser {
 
             if (candidate == null && checksumsUrl != null) {
                 val sumsBody = runCatching { fetcher.fetchText(checksumsUrl) }.getOrNull()
-                val expectedSha = sumsBody?.let { parseSha256Sums(it)[apkName] }
+                val expectedSha = sumsBody?.let { parseSha256Sums(it)[targetApkName] }
                 if (expectedSha != null) {
                     candidate = UpdateRelease(
                         version = tagVersion,
                         versionCode = tagVersion.toVersionCode(),
-                        apkName = apkName,
+                        apkName = targetApkName,
                         apkUrl = apkUrl,
                         sha256 = expectedSha,
                         sizeBytes = apkSize,
@@ -922,10 +964,13 @@ class AppUpdateCoordinator(
                     }
 
                     val json = textFetcher.fetchText(AppUpdateConfig.RELEASES_API_URL)
+                    val supportedAbis = Build.SUPPORTED_ABIS
+                    val installedAbi = if (supportedAbis.isNotEmpty()) supportedAbis[0] else Build.CPU_ABI
                     val latest = GitHubReleaseParser.findLatestStableUpdate(
                         releasesArrayJson = json,
                         installedVersion = installed,
                         installedVersionCode = installedVersionCode,
+                        installedAbi = installedAbi,
                         fetcher = textFetcher,
                     )
                     policy.recordCheckResult(latest)
