@@ -10,6 +10,10 @@ on:
         required: true
         default: 'v1.1.0'
         type: string
+      release_notes:
+        description: 'Release notes / changelog (manual override; auto-generated if left blank)'
+        required: false
+        type: string
 permissions:
   contents: write
 jobs:
@@ -269,7 +273,12 @@ jobs:
           - TH18: native clean-room Android C++17 / SDL3 / GLES3 engine reading user-imported TH18 THA1 archives (`th18.dat`) and streaming BGM (`thbgm.dat`).
           EOF
 
-      - name: Publish signed APK and SHA256SUMS.txt first
+      - name: Apply manual release notes if provided
+        if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.release_notes != '' }}
+        env:
+          MANUAL_NOTES: ${{ github.event.inputs.release_notes }}
+        run: |
+          printf '%s\n' "$MANUAL_NOTES" > release-notes.md
         env:
           GH_TOKEN: ${{ github.token }}
           EVENT_NAME: ${{ github.event_name }}
