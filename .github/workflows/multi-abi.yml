@@ -141,7 +141,7 @@ jobs:
           # capture it now and stage it outside the workspace.
           rm -rf /tmp/thal-v7
           mkdir -p /tmp/thal-v7
-          cp app/build/outputs/apk/release/THAL ARMv7.apk /tmp/thal-arm32.apk
+          cp 'app/build/outputs/apk/release/THAL ARMv7.apk' /tmp/thal-arm32.apk
           ls -la /tmp/thal-arm32.apk
 
       - name: Build signed Universal APK (arm64-v8a + armeabi-v7a)
