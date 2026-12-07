@@ -189,62 +189,86 @@ jobs:
           KEYSTORE_PATH: ${{ steps.signing.outputs.keystore_path }}
           KEY_ALIAS: ${{ steps.signing.outputs.key_alias }}
         run: |
-          set -euo pipefail
-          sdk_root=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}
-          test -n "$sdk_root"
-          apksigner=$(find "$sdk_root/build-tools" -type f -name apksigner | sort -V | tail -1)
-          aapt=$(find "$sdk_root/build-tools" -type f -name aapt | sort -V | tail -1)
+          set -o pipefail
+          log=$(mktemp)
+          if ! (
+            set -euo pipefail
+            sdk_root=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}
+            test -n "$sdk_root"
+            apksigner=$(find "$sdk_root/build-tools" -type f -name apksigner | sort -V | tail -1)
+            # build-tools may ship aapt or only aapt2; prefer aapt, fall back to aapt2.
+            aapt=$(find "$sdk_root/build-tools" -type f -name aapt | sort -V | tail -1)
+            if [[ -z "$aapt" ]]; then
+              aapt=$(find "$sdk_root/build-tools" -type f -name aapt2 | sort -V | tail -1)
+            fi
+            echo "apksigner: ${apksigner:-not found}"
+            echo "aapt: ${aapt:-not found (aapt and aapt2 both missing)}"
+            test -x "$apksigner"
 
-          # 1. ABI set, native ELF architecture, 16 KiB alignment, JNI surface, font asset.
-          bash scripts/check-apk.sh 'dist/THAL ARM64-v8a.apk' arm64-v8a
-          bash scripts/check-apk.sh 'dist/THAL ARMv7.apk' armeabi-v7a
-          bash scripts/check-apk.sh 'dist/THAL Universal.apk' arm64-v8a,armeabi-v7a
+            echo '== [1/4] ABI set, native ELF architecture, 16 KiB alignment, JNI surface, font asset =='
+            echo '-- THAL ARM64-v8a.apk (arm64-v8a)'
+            bash scripts/check-apk.sh 'dist/THAL ARM64-v8a.apk' arm64-v8a
+            echo '-- THAL ARMv7.apk (armeabi-v7a)'
+            bash scripts/check-apk.sh 'dist/THAL ARMv7.apk' armeabi-v7a
+            echo '-- THAL Universal.apk (arm64-v8a,armeabi-v7a)'
+            bash scripts/check-apk.sh 'dist/THAL Universal.apk' arm64-v8a,armeabi-v7a
 
-          # 2. No x86 / x86_64 anywhere in any of the three APKs.
-          for apk in 'dist/THAL ARM64-v8a.apk' 'dist/THAL ARMv7.apk' 'dist/THAL Universal.apk'; do
-            if zipinfo -1 "$apk" | grep -E '^lib/(x86|x86_64)/' ; then
-              echo "x86/x86_64 native libraries found in $apk" >&2
+            echo '== [2/4] No x86 / x86_64 anywhere =='
+            for apk in 'dist/THAL ARM64-v8a.apk' 'dist/THAL ARMv7.apk' 'dist/THAL Universal.apk'; do
+              if zipinfo -1 "$apk" | grep -E '^lib/(x86|x86_64)/' ; then
+                echo "x86/x86_64 native libraries found in $apk" >&2
+                exit 1
+              fi
+            done
+            echo 'No x86/x86_64 native libraries in any APK.'
+
+            echo '== [3/4] Signing verification and certificate consistency =='
+            declare -A digests=()
+            for apk in 'dist/THAL ARM64-v8a.apk' 'dist/THAL ARMv7.apk' 'dist/THAL Universal.apk'; do
+              "$apksigner" verify --verbose --print-certs "$apk"
+              digests["$apk"]=$("$apksigner" verify --verbose --print-certs "$apk" |
+                awk '/certificate SHA-256 digest:/ {print $NF; exit}' | tr -d ':')
+              test -n "${digests[$apk]}"
+            done
+            if [[ "${digests['dist/THAL ARM64-v8a.apk']}" != "${digests['dist/THAL ARMv7.apk']}" \
+               || "${digests['dist/THAL ARM64-v8a.apk']}" != "${digests['dist/THAL Universal.apk']}" ]]; then
+              echo 'Signing certificate mismatch across the three APKs' >&2
+              echo "  ARM64:   ${digests['dist/THAL ARM64-v8a.apk']}" >&2
+              echo "  ARMv7:   ${digests['dist/THAL ARMv7.apk']}" >&2
+              echo "  Universal: ${digests['dist/THAL Universal.apk']}" >&2
               exit 1
             fi
-          done
-          echo 'No x86/x86_64 native libraries in any APK.'
+            echo 'All three APKs are signed with the same certificate.'
+            if [[ "$SIGNING_MODE" == "release" || "$SIGNING_MODE" == "debug" ]]; then
+              cert_info=$("$apksigner" verify --verbose --print-certs 'dist/THAL ARMv7.apk')
+              expected_cert=$(keytool -exportcert -keystore "$KEYSTORE_PATH" -storepass:env VERIFIED_KEYSTORE_PASSWORD -alias "$KEY_ALIAS" | sha256sum | awk '{print toupper($1)}')
+              actual_cert=$(printf '%s\n' "$cert_info" | awk '/certificate SHA-256 digest:/ {print $NF; exit}' | tr -d ':' | tr '[:lower:]' '[:upper:]')
+              [[ -n "$actual_cert" && "$actual_cert" == "$expected_cert" ]] || { echo "ARMv7 APK signer certificate does not match the keystore (expected=${expected_cert:-empty}, actual=${actual_cert:-empty})" >&2; exit 1; }
+              echo 'APK signer certificate matches the keystore.'
+            fi
 
-          # 3. Signing: every APK verifies, and all three use the same certificate.
-          declare -A digests=()
-          for apk in 'dist/THAL ARM64-v8a.apk' 'dist/THAL ARMv7.apk' 'dist/THAL Universal.apk'; do
-            "$apksigner" verify --verbose --print-certs "$apk"
-            digests["$apk"]=$("$apksigner" verify --verbose --print-certs "$apk" |
-              awk '/certificate SHA-256 digest:/ {print $NF; exit}' | tr -d ':')
-            test -n "${digests[$apk]}"
-          done
-          if [[ "${digests['dist/THAL ARM64-v8a.apk']}" != "${digests['dist/THAL ARMv7.apk']}" \
-             || "${digests['dist/THAL ARM64-v8a.apk']}" != "${digests['dist/THAL Universal.apk']}" ]]; then
-            echo 'Signing certificate mismatch across the three APKs' >&2
+            echo '== [4/4] applicationId / versionCode / versionName consistency =='
+            test -n "$aapt" || { echo 'Neither aapt nor aapt2 found in build-tools' >&2; exit 1; }
+            declare -A badging=()
+            for apk in 'dist/THAL ARM64-v8a.apk' 'dist/THAL ARMv7.apk' 'dist/THAL Universal.apk'; do
+              line=$("$aapt" dump badging "$apk" | sed -n "s/^package: //p")
+              echo "$apk -> $line"
+              badging["$apk"]=$(printf '%s' "$line" | grep -oE "name='[^']+' versionCode='[^']+' versionName='[^']+'")
+              test -n "${badging[$apk]}"
+            done
+            if [[ "${badging['dist/THAL ARM64-v8a.apk']}" != "${badging['dist/THAL ARMv7.apk']}" \
+               || "${badging['dist/THAL ARM64-v8a.apk']}" != "${badging['dist/THAL Universal.apk']}" ]]; then
+              echo 'applicationId / versionCode / versionName mismatch across the three APKs' >&2
+              exit 1
+            fi
+            echo "Identity consistent across all three APKs: ${badging['dist/THAL ARM64-v8a.apk']}"
+          ) 2>&1 | tee "$log"; then
+            echo 'Verification passed for all three APKs.'
+          else
+            rc=$?
+            echo "::error title=Verify APKs failed (exit $rc)::$(tail -n 25 "$log" | tr '\n' ' ' | sed 's/  */ /g' | cut -c1-1900)"
             exit 1
           fi
-          echo 'All three APKs are signed with the same certificate.'
-          if [[ "$SIGNING_MODE" == "release" || "$SIGNING_MODE" == "debug" ]]; then
-            cert_info=$("$apksigner" verify --verbose --print-certs 'dist/THAL ARMv7.apk')
-            expected_cert=$(keytool -exportcert -keystore "$KEYSTORE_PATH" -storepass:env VERIFIED_KEYSTORE_PASSWORD -alias "$KEY_ALIAS" | sha256sum | awk '{print toupper($1)}')
-            actual_cert=$(printf '%s\n' "$cert_info" | awk '/certificate SHA-256 digest:/ {print $NF; exit}' | tr -d ':' | tr '[:lower:]' '[:upper:]')
-            [[ -n "$actual_cert" && "$actual_cert" == "$expected_cert" ]] || { echo "ARMv7 APK signer certificate does not match the keystore (expected=${expected_cert:-empty}, actual=${actual_cert:-empty})" >&2; exit 1; }
-            echo 'APK signer certificate matches the keystore.'
-          fi
-
-          # 4. Same applicationId, versionCode and versionName in all three APKs.
-          declare -A badging=()
-          for apk in 'dist/THAL ARM64-v8a.apk' 'dist/THAL ARMv7.apk' 'dist/THAL Universal.apk'; do
-            line=$("$aapt" dump badging "$apk" | sed -n "s/^package: //p")
-            echo "$apk -> $line"
-            badging["$apk"]=$(printf '%s' "$line" | grep -oE "name='[^']+' versionCode='[^']+' versionName='[^']+'")
-            test -n "${badging[$apk]}"
-          done
-          if [[ "${badging['dist/THAL ARM64-v8a.apk']}" != "${badging['dist/THAL ARMv7.apk']}" \
-             || "${badging['dist/THAL ARM64-v8a.apk']}" != "${badging['dist/THAL Universal.apk']}" ]]; then
-            echo 'applicationId / versionCode / versionName mismatch across the three APKs' >&2
-            exit 1
-          fi
-          echo "Identity consistent across all three APKs: ${badging['dist/THAL ARM64-v8a.apk']}"
 
       - name: Upload THAL ARM64-v8a.apk
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
