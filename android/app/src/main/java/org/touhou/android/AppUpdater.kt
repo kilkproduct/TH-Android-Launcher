@@ -967,8 +967,8 @@ class AppUpdateCoordinator(
                     }
 
                     val json = textFetcher.fetchText(AppUpdateConfig.RELEASES_API_URL)
-                    val supportedAbis = Build.SUPPORTED_ABIS
-                    val installedAbi = if (supportedAbis.isNotEmpty()) supportedAbis[0] else Build.CPU_ABI
+                    // SUPPORTED_ABIS is available on API 21+; minSdk is 26, so it is always present.
+                    val installedAbi = Build.SUPPORTED_ABIS.firstOrNull() ?: "armeabi-v7a"
                     val latest = GitHubReleaseParser.findLatestStableUpdate(
                         releasesArrayJson = json,
                         installedVersion = installed,
