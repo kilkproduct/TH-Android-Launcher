@@ -182,9 +182,13 @@ def th08AbiBuildTasks = thalAbis.collect { abi ->
 }
 // The per-ABI compilers share the staged source tree, so when both are selected
 // (universal variant) the armv7 build must not prune the tree while the arm64
-// build is reading it.
-tasks.matching { it.name == 'buildTh08NativeArmv7' }.configureEach {
-    mustRunAfter('buildTh08NativeArm64')
+// build is reading it. Only apply the ordering when both ABIs are actually
+// registered: mustRunAfter('buildTh08NativeArm64') on an unregistered task name
+// fails task-graph resolution with UnknownTaskException.
+if (thalAbis.containsAll(['arm64-v8a', 'armeabi-v7a'])) {
+    tasks.matching { it.name == 'buildTh08NativeArmv7' }.configureEach {
+        mustRunAfter('buildTh08NativeArm64')
+    }
 }
 // Aggregator the merge tasks depend on; builds exactly the ABIs this variant packages.
 tasks.register('buildTh08Native') {
