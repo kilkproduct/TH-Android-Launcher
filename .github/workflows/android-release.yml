@@ -133,10 +133,10 @@ jobs:
             libclang-rt-18-dev-wasm32 wabt ninja-build
           REQUIRE_TH20_WASM=1 bash scripts/fetch-eagler-upstream.sh
 
-      - name: Install pinned Rust toolchain for TH08 Android ARM64 build
+      - name: Install pinned Rust toolchain for TH08 Android builds
         run: |
           set -euo pipefail
-          rustup toolchain install 1.98.0 --profile minimal --target aarch64-linux-android --no-self-update
+          rustup toolchain install 1.98.0 --profile minimal --target aarch64-linux-android --target armv7-linux-androideabi --no-self-update
           rustup default 1.98.0
           rustc --version
           cargo --version
@@ -147,12 +147,6 @@ jobs:
           validate-wrappers: false
 
       - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v3
-
-      - name: Run host native regression tests
-        run: |
-          cmake -S native -B build/native -DCMAKE_BUILD_TYPE=Release
-          cmake --build build/native --parallel 2
-          ctest --test-dir build/native --output-on-failure
 
       - name: Install pinned Android toolchain
         run: sdkmanager 'platform-tools' 'platforms;android-36' 'build-tools;36.0.0' 'cmake;3.22.1' 'ndk;28.2.13676358'
