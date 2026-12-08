@@ -29,6 +29,9 @@ internal object Th075Native {
     /** The direction the on-screen stick is asking for (x right, y down, length = speed fraction). */
     external fun setTouchVector(x: Float, y: Float)
 
+    /** Issue #17: GPU / power mode. 0=performance, 1=balanced, 2=power saver. */
+    external fun setGpuMode(mode: Int)
+
     /** True while TH07.5's in-game pause menu is active on screen. */
     external fun isInPauseMenu(): Boolean
 

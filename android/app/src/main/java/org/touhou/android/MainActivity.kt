@@ -1170,7 +1170,7 @@ class MainActivity : ComponentActivity() {
             }.getOrNull()
             // The titles that already have game data get the file straight away;
             // the app-level copy covers every import that comes later.
-            val targets = listOf("th06", "th07", "th08", "th09", "th10", "th11", "th12", "th13", "th14", "th15", "th16", "th17", "th18", "th19", "th20").filter { GameRegistry(this).isImported(it) }
+            val targets = listOf("th06", "th07", "th075", "th08", "th09", "th10", "th11", "th12", "th13", "th14", "th15", "th16", "th17", "th18", "th19", "th20").filter { GameRegistry(this).isImported(it) }
             val outcome = FontInstaller(contentResolver).install(uri, displayName, targets, filesDir)
             publish {
                 scanningForFont = false
@@ -1537,7 +1537,7 @@ class MainActivity : ComponentActivity() {
         val assetManager = assets
         val storage = filesDir
         worker.submit {
-            val allGames = listOf("th06", "th07", "th08", "th09", "th10", "th11", "th12", "th13", "th14", "th15", "th16", "th17", "th18", "th19", "th20")
+            val allGames = listOf("th06", "th07", "th075", "th08", "th09", "th10", "th11", "th12", "th13", "th14", "th15", "th16", "th17", "th18", "th19", "th20")
             val before = allGames.associateWith { GameRegistry(this).hasFont(it) }
             runCatching {
                 if (appCopy) FontStore.installIntoAll(storage)

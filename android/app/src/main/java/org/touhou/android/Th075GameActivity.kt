@@ -96,6 +96,9 @@ class Th075GameActivity : SDLActivity() {
             return describe("The engine's storage could not be prepared", storageFailure)
         }
 
+        // Issue #17: Apply GPU / power mode before the engine starts.
+        runCatching { Th075Native.setGpuMode(gpuMode()) }
+
         runCatching { Th075Native.beginSession() }
         return null
     }

@@ -36,7 +36,6 @@ static const char* kLogTag = "TH075Android";
 // ---------------------------------------------------------------------------
 // The th075 engine exposes a C host interface. These are declared here and
 // implemented by the upstream engine source (compiled into libth075.so).
-// When the upstream API differs, patch th075_engine.cmake to expose these names.
 //
 // int   th075_engine_init(int argc, char** argv, int render_density);
 // void  th075_engine_shutdown();
@@ -44,18 +43,22 @@ static const char* kLogTag = "TH075Android";
 // void  th075_engine_set_audio_suspended(bool suspended);
 // void  th075_engine_set_touch(float stick_x, float stick_y);
 // void  th075_engine_touch_event(int phase, int finger, float x, float y);
+// const char* th075_engine_last_error();    // last file that failed to open, or ""
+// const char* th075_engine_fatal_message(); // engine's own fatal message, or ""
 //
 // If the upstream engine uses different names, add wrapper shims in
 // th075_engine.cmake's patch step or here.
-extern "C" int   th075_engine_init(int argc, char** argv, int render_density);
-extern "C" void  th075_engine_shutdown();
-extern "C" bool  th075_engine_step();
-extern "C" void  th075_engine_set_audio_suspended(bool suspended);
-extern "C" void  th075_engine_set_touch(float stick_x, float stick_y);
-extern "C" void  th075_engine_touch_event(int phase, int finger, float x, float y);
+extern "C" int     th075_engine_init(int argc, char** argv, int render_density);
+extern "C" void    th075_engine_shutdown();
+extern "C" bool    th075_engine_step();
+extern "C" void    th075_engine_set_audio_suspended(bool suspended);
+extern "C" void    th075_engine_set_touch(float stick_x, float stick_y);
+extern "C" void    th075_engine_touch_event(int phase, int finger, float x, float y);
+extern "C" const char* th075_engine_last_error();
+extern "C" const char* th075_engine_fatal_message();
 
 // ---------------------------------------------------------------------------
-// JNI-injected configuration, set by Th075GameActivity before the engine starts.
+// JNI-injected configuration, set by Th075Native / Th075GameActivity.
 std::atomic<bool>   g_audio_focused{true};
 std::atomic<bool>   g_backgrounded{false};
 std::atomic<int>    g_gpu_mode{0};         // 0=performance, 1=balanced, 2=power saver
@@ -69,6 +72,10 @@ std::atomic<float>  g_touch_y{0.0f};
 // Storage roots passed from Java (data dir + save dir).
 char g_data_dir[4096]  = "";
 char g_save_dir[4096]  = "";
+
+// Last error / fatal message for the current launch.
+char g_last_error[4096]   = "";
+char g_last_fatal[4096]   = "";
 
 // ---------------------------------------------------------------------------
 // Frame pacing (Issue #17 / #24): debt-based 60 Hz cap.
@@ -113,31 +120,143 @@ int render_density_for_gpu_mode(int mode) {
 }
 
 // ---------------------------------------------------------------------------
-// Android host entry point: called from Th075GameActivity via JNI after the
-// SDL surface and OpenGL context exist. Runs the engine main loop on this
-// (SDL) thread with frame pacing and audio-focus/background handling.
+// JNI exports called from Th075Native (Java_org_touhou_android_Th075Native_*).
+// These match the `external fun` declarations in Th075Native.kt.
+
 extern "C" JNIEXPORT void JNICALL
-Java_org_touhou_android_Th075GameActivity_th075AndroidRun(JNIEnv* env, jclass) {
+Java_org_touhou_android_Th075Native_setStoragePaths(JNIEnv* env, jclass,
+                                                    jstring data_dir, jstring save_dir) {
+    auto copy = [env](jstring s, char* out, size_t out_size) {
+        if (!s) { out[0] = '\0'; return; }
+        const char* c = env->GetStringUTFChars(s, nullptr);
+        if (!c) { out[0] = '\0'; return; }
+        std::strncpy(out, c, out_size - 1);
+        out[out_size - 1] = '\0';
+        env->ReleaseStringUTFChars(s, c);
+    };
+    copy(data_dir, g_data_dir, sizeof(g_data_dir));
+    copy(save_dir, g_save_dir, sizeof(g_save_dir));
+    setenv("TH075_DATA_DIR", g_data_dir, 1);
+    setenv("TH075_SAVE_DIR", g_save_dir, 1);
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_org_touhou_android_Th075Native_lastLaunchFailure(JNIEnv* env, jclass) {
+    return env->NewStringUTF(g_last_error[0] ? g_last_error : "");
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_org_touhou_android_Th075Native_lastFatalMessage(JNIEnv* env, jclass) {
+    return env->NewStringUTF(g_last_fatal[0] ? g_last_fatal : "");
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_org_touhou_android_Th075Native_setTouchVector(JNIEnv*, jclass,
+                                                   jfloat x, jfloat y) {
+    g_stick_x.store(x, std::memory_order_relaxed);
+    g_stick_y.store(y, std::memory_order_relaxed);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_org_touhou_android_Th075Native_setGpuMode(JNIEnv*, jclass, jint mode) {
+    g_gpu_mode.store(static_cast<int>(mode), std::memory_order_relaxed);
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_org_touhou_android_Th075Native_isInPauseMenu(JNIEnv*, jclass) {
+    return JNI_FALSE;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_org_touhou_android_Th075Native_beginSession(JNIEnv*, jclass) {
+    g_last_error[0] = '\0';
+    g_last_fatal[0] = '\0';
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_org_touhou_android_Th075Native_endSession(JNIEnv*, jclass) {
+    // Nothing to clean up here; engine shutdown happens via SDL_main return.
+}
+
+// ---------------------------------------------------------------------------
+// SDL_main: the engine runs on the SDL thread, started by SDLActivity.
+//
+// SDLActivity loads SDL2 + libth075.so and calls SDL_main. This is the engine
+// entry point. It applies GPU-mode render density, then runs the engine's own
+// main loop with debt-based 60 Hz frame pacing.
+extern "C" int SDL_main(int argc, char* argv[]) {
+    // Apply GPU-mode render density hint before the engine creates its window.
     const int render_density = render_density_for_gpu_mode(
         g_gpu_mode.load(std::memory_order_relaxed));
+    char density_env[8];
+    std::snprintf(density_env, sizeof(density_env), "%d", render_density);
+    setenv("TH075_RENDER_DENSITY", density_env, 1);
 
-    LOGI("TH07.5 Android host starting (GPU mode=%d, render density=%d)",
+    LOGI("TH07.5 Android SDL_main starting (GPU mode=%d, render density=%d)",
          g_gpu_mode.load(std::memory_order_relaxed), render_density);
 
-    // Build argv for the engine. th075 reads its data/save roots from argv or
-    // from the TH075_DATA_DIR / TH075_SAVE_DIR environment variables set by
-    // nativeSetPaths.
-    char* argv[4] = {
+    // Initialize SDL with video + audio + game controller (joystick).
+    if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMECONTROLLER) != 0) {
+        LOGE("SDL_Init failed: %s", SDL_GetError());
+        std::strncpy(g_last_fatal, "SDL_Init failed", sizeof(g_last_fatal) - 1);
+        g_last_fatal[sizeof(g_last_fatal) - 1] = '\0';
+        return 1;
+    }
+
+    // Request an OpenGL ES 3 context on Android.
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+    SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
+    SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
+
+    // Fullscreen landscape window; Android SurfaceView owns the size.
+    SDL_Window* window = SDL_CreateWindow(
+        "Touhou 07.5 - Immaterial and Missing Power",
+        SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED,
+        1280, 720,
+        SDL_WINDOW_OPENGL | SDL_WINDOW_FULLSCREEN | SDL_WINDOW_RESIZABLE);
+    if (!window) {
+        LOGE("SDL_CreateWindow failed: %s", SDL_GetError());
+        std::strncpy(g_last_fatal, "SDL_CreateWindow failed", sizeof(g_last_fatal) - 1);
+        g_last_fatal[sizeof(g_last_fatal) - 1] = '\0';
+        SDL_Quit();
+        return 1;
+    }
+    SDL_SetWindowFullscreen(window, SDL_TRUE);
+    SDL_ShowWindow(window);
+
+    SDL_GLContext gl_context = SDL_GL_CreateContext(window);
+    if (!gl_context) {
+        LOGE("SDL_GL_CreateContext failed: %s", SDL_GetError());
+        std::strncpy(g_last_fatal, "SDL_GL_CreateContext failed", sizeof(g_last_fatal) - 1);
+        g_last_fatal[sizeof(g_last_fatal) - 1] = '\0';
+        SDL_DestroyWindow(window);
+        SDL_Quit();
+        return 1;
+    }
+    SDL_GL_MakeCurrent(window, gl_context);
+
+    // Build argv for the engine.
+    char* argv_local[4] = {
         const_cast<char*>("th075"),
         const_cast<char*>("--android"),
         nullptr,
         nullptr,
     };
-    int argc = 2;
+    int argc_local = 2;
 
-    if (th075_engine_init(argc, argv, render_density) != 0) {
-        LOGE("th075_engine_init failed");
-        return;
+    // Initialize the engine. If it fails, record the error and return.
+    if (th075_engine_init(argc_local, argv_local, render_density) != 0) {
+        const char* err = th075_engine_last_error();
+        std::strncpy(g_last_error, err ? err : "engine init failed",
+                     sizeof(g_last_error) - 1);
+        g_last_error[sizeof(g_last_error) - 1] = '\0';
+        LOGE("th075_engine_init failed: %s", g_last_error);
+        SDL_GL_DeleteContext(gl_context);
+        SDL_DestroyWindow(window);
+        SDL_Quit();
+        return 1;
     }
 
     bool running = true;
@@ -198,62 +317,9 @@ Java_org_touhou_android_Th075GameActivity_th075AndroidRun(JNIEnv* env, jclass) {
     }
 
     th075_engine_shutdown();
-    LOGI("TH07.5 Android host stopped");
-}
-
-// ---------------------------------------------------------------------------
-// JNI exports called from Th075GameActivity.
-
-extern "C" JNIEXPORT void JNICALL
-Java_org_touhou_android_Th075GameActivity_nativeSetPaths(JNIEnv* env, jclass,
-                                                         jstring data_dir, jstring save_dir) {
-    auto copy = [env](jstring s, char* out, size_t out_size) {
-        if (!s) { out[0] = '\0'; return; }
-        const char* c = env->GetStringUTFChars(s, nullptr);
-        if (!c) { out[0] = '\0'; return; }
-        std::strncpy(out, c, out_size - 1);
-        out[out_size - 1] = '\0';
-        env->ReleaseStringUTFChars(s, c);
-    };
-    copy(data_dir, g_data_dir, sizeof(g_data_dir));
-    copy(save_dir, g_save_dir, sizeof(g_save_dir));
-    setenv("TH075_DATA_DIR", g_data_dir, 1);
-    setenv("TH075_SAVE_DIR", g_save_dir, 1);
-}
-
-extern "C" JNIEXPORT void JNICALL
-Java_org_touhou_android_Th075GameActivity_nativeSetAudioFocus(JNIEnv*, jclass, jboolean focused) {
-    g_audio_focused.store(focused != JNI_FALSE, std::memory_order_relaxed);
-}
-
-extern "C" JNIEXPORT void JNICALL
-Java_org_touhou_android_Th075GameActivity_nativeSetTouchVector(JNIEnv*, jclass,
-                                                               jfloat x, jfloat y) {
-    g_stick_x.store(x, std::memory_order_relaxed);
-    g_stick_y.store(y, std::memory_order_relaxed);
-}
-
-extern "C" JNIEXPORT void JNICALL
-Java_org_touhou_android_Th075GameActivity_nativeSetTouchEvent(JNIEnv*, jclass,
-                                                              jint phase, jint finger,
-                                                              jfloat x, jfloat y) {
-    g_touch_phase.store(phase, std::memory_order_relaxed);
-    g_touch_finger.store(finger, std::memory_order_relaxed);
-    g_touch_x.store(x, std::memory_order_relaxed);
-    g_touch_y.store(y, std::memory_order_relaxed);
-}
-
-extern "C" JNIEXPORT void JNICALL
-Java_org_touhou_android_Th075GameActivity_nativeSetGpuMode(JNIEnv*, jclass, jint mode) {
-    g_gpu_mode.store(static_cast<int>(mode), std::memory_order_relaxed);
-}
-
-extern "C" JNIEXPORT jint JNICALL
-Java_org_touhou_android_Th075GameActivity_nativeGetGpuMode(JNIEnv*, jclass) {
-    return g_gpu_mode.load(std::memory_order_relaxed);
-}
-
-extern "C" JNIEXPORT jint JNICALL
-Java_org_touhou_android_Th075GameActivity_nativeGetRenderDensity(JNIEnv*, jclass) {
-    return render_density_for_gpu_mode(g_gpu_mode.load(std::memory_order_relaxed));
+    SDL_GL_DeleteContext(gl_context);
+    SDL_DestroyWindow(window);
+    SDL_Quit();
+    LOGI("TH07.5 Android SDL_main stopped");
+    return 0;
 }

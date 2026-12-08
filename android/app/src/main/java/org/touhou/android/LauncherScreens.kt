@@ -180,6 +180,7 @@ internal object LauncherUiLogic {
     fun requiredArchiveSummary(gameId: String): String = when (gameId) {
         "th06" -> "TH06 game files"
         "th07" -> "TH07 game files"
+        "th075" -> "TH07.5 game files"
         "th08" -> "TH08 game files"
         "th09" -> "TH09 game files"
         "th10" -> "TH10 game files"
@@ -198,7 +199,7 @@ internal object LauncherUiLogic {
 
     /** Optional files automatically picked up from the chosen game files folder. */
     fun optionalFilesSummary(gameId: String): String = when (gameId) {
-        "th06", "th07", "th08", "th09", "th10", "th11", "th12", "th13", "th14", "th15", "th16", "th17", "th18", "th19", "th20" ->
+        "th06", "th07", "th075", "th08", "th09", "th10", "th11", "th12", "th13", "th14", "th15", "th16", "th17", "th18", "th19", "th20" ->
             "Background music, custom Japanese fonts, and existing saves are imported automatically when present."
         else -> "Background music, fonts, and saves are imported automatically when present."
     }
@@ -344,11 +345,12 @@ internal fun TouhouApp(
 
     val titles = TitleCatalog.all
     val installedMap = remember(
-        th06Installed, th07Installed, th08Installed, th09Installed, th10Installed, th11Installed, th12Installed, th13Installed, th14Installed, th15Installed, th16Installed, th17Installed, th18Installed, th19Installed, th20Installed,
+        th06Installed, th07Installed, th075Installed, th08Installed, th09Installed, th10Installed, th11Installed, th12Installed, th13Installed, th14Installed, th15Installed, th16Installed, th17Installed, th18Installed, th19Installed, th20Installed,
     ) {
         mapOf(
             "th06" to th06Installed,
             "th07" to th07Installed,
+            "th075" to th075Installed,
             "th08" to th08Installed,
             "th09" to th09Installed,
             "th10" to th10Installed,

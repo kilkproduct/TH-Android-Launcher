@@ -86,6 +86,15 @@ internal object TitleCatalog {
             accentLight = Color(0xFF3346B0),
         ),
         TitleMeta(
+            id = "th075",
+            code = "TH07.5",
+            year = "2009",
+            subtitle = "Immaterial and Missing Power",
+            posterRes = R.drawable.th07_poster,
+            accentDark = Color(0xFFC49AFF),
+            accentLight = Color(0xFF6B3FA0),
+        ),
+        TitleMeta(
             id = "th08",
             code = "TH08",
             year = "2004",
