@@ -105,6 +105,7 @@ class MainActivity : ComponentActivity() {
     private var th19Installed by mutableStateOf(false)
     private var th20Installed by mutableStateOf(false)
     private var th075Installed by mutableStateOf(false)
+    private var th075FontInstalled by mutableStateOf(false)
     /** Whether the font each engine draws its text with is in place. */
     private var th06FontInstalled by mutableStateOf(false)
     private var th07FontInstalled by mutableStateOf(false)
@@ -136,6 +137,7 @@ class MainActivity : ComponentActivity() {
     private var th18Patched by mutableStateOf(false)
     private var th19Patched by mutableStateOf(false)
     private var th20Patched by mutableStateOf(false)
+    private var th075Patched by mutableStateOf(false)
     /** Set while a translation is being downloaded and written. */
     private var translatingGame by mutableStateOf<String?>(null)
     /** Languages discovered on the thcrap server. Empty until discovery runs. */
@@ -287,6 +289,7 @@ class MainActivity : ComponentActivity() {
                 TouhouApp(
                     th06Installed = th06Installed,
                     th07Installed = th07Installed,
+                    th075Installed = th075Installed,
                     th08Installed = th08Installed,
                     th09Installed = th09Installed,
                     th10Installed = th10Installed,
@@ -302,6 +305,7 @@ class MainActivity : ComponentActivity() {
                     th20Installed = th20Installed,
                     th06FontInstalled = th06FontInstalled,
                     th07FontInstalled = th07FontInstalled,
+                    th075FontInstalled = th075FontInstalled,
                     th08FontInstalled = th08FontInstalled,
                     th09FontInstalled = th09FontInstalled,
                     th10FontInstalled = th10FontInstalled,
@@ -317,6 +321,7 @@ class MainActivity : ComponentActivity() {
                     th20FontInstalled = th20FontInstalled,
                     th06Patched = th06Patched,
                     th07Patched = th07Patched,
+                    th075Patched = th075Patched,
                     th08Patched = th08Patched,
                     th09Patched = th09Patched,
                     th10Patched = th10Patched,
@@ -1596,6 +1601,8 @@ class MainActivity : ComponentActivity() {
         th19Installed = registry.isImported("th19")
         th20Installed = registry.isImported("th20")
         th075Installed = registry.isImported("th075")
+        th075FontInstalled = registry.hasFont("th075")
+        th075Patched = registry.hasEnglishPatch("th075")
         // Reported separately from "installed": the font is what makes a launch
         // that would otherwise stop at startup succeed, so it gets its own state.
         th06FontInstalled = registry.hasFont("th06")

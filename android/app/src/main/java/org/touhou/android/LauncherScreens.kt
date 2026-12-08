@@ -244,6 +244,7 @@ private enum class LauncherRoute { Stage, Settings }
 internal fun TouhouApp(
     th06Installed: Boolean,
     th07Installed: Boolean,
+    th075Installed: Boolean,
     th08Installed: Boolean,
     th09Installed: Boolean,
     th10Installed: Boolean,
@@ -259,6 +260,7 @@ internal fun TouhouApp(
     th20Installed: Boolean = false,
     th06FontInstalled: Boolean,
     th07FontInstalled: Boolean,
+    th075FontInstalled: Boolean,
     th08FontInstalled: Boolean,
     th09FontInstalled: Boolean,
     th10FontInstalled: Boolean,
@@ -274,6 +276,7 @@ internal fun TouhouApp(
     th20FontInstalled: Boolean = false,
     th06Patched: Boolean,
     th07Patched: Boolean,
+    th075Patched: Boolean,
     th08Patched: Boolean,
     th09Patched: Boolean,
     th10Patched: Boolean,
@@ -384,12 +387,13 @@ internal fun TouhouApp(
         )
     }
     val fontMap = remember(
-        th06FontInstalled, th07FontInstalled, th08FontInstalled,
+        th06FontInstalled, th07FontInstalled, th075FontInstalled, th08FontInstalled,
         th09FontInstalled, th10FontInstalled, th11FontInstalled, th12FontInstalled, th13FontInstalled, th14FontInstalled, th15FontInstalled, th16FontInstalled, th17FontInstalled, th18FontInstalled, th19FontInstalled, th20FontInstalled,
     ) {
         mapOf(
             "th06" to th06FontInstalled,
             "th07" to th07FontInstalled,
+            "th075" to th075FontInstalled,
             "th08" to th08FontInstalled,
             "th09" to th09FontInstalled,
             "th10" to th10FontInstalled,
@@ -406,11 +410,12 @@ internal fun TouhouApp(
         )
     }
     val patchedMap = remember(
-        th06Patched, th07Patched, th08Patched, th09Patched, th10Patched, th11Patched, th12Patched, th13Patched, th14Patched, th15Patched, th16Patched, th17Patched, th18Patched, th19Patched, th20Patched,
+        th06Patched, th07Patched, th075Patched, th08Patched, th09Patched, th10Patched, th11Patched, th12Patched, th13Patched, th14Patched, th15Patched, th16Patched, th17Patched, th18Patched, th19Patched, th20Patched,
     ) {
         mapOf(
             "th06" to th06Patched,
             "th07" to th07Patched,
+            "th075" to th075Patched,
             "th08" to th08Patched,
             "th09" to th09Patched,
             "th10" to th10Patched,
