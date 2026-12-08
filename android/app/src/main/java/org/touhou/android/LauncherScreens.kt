@@ -2072,7 +2072,7 @@ private fun DeveloperSection(
                 }
                 Switch(
                     checked = monitorShown,
-                    onCheckedChange = { onToggleMonitor() },
+                    onCheckedChange = { _ -> onToggleMonitor() },
                     colors = SwitchDefaults.colors(
                         checkedColor = MaterialTheme.colorScheme.primary,
                         uncheckedColor = MaterialTheme.colorScheme.onSurfaceVariant,

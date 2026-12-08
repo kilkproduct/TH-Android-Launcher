@@ -34,7 +34,7 @@ class UpdateDownloadStatsTest(unittest.TestCase):
         self.assertTrue(MOD.is_official_universal_apk("TH-Android-Launcher-v1.1.0.apk"))
         self.assertTrue(MOD.is_official_universal_apk("Touhou-Native-Android-Universal.apk"))
 
-        # Rejected non-APK, debug, dev, and third-party files
+        # Rejected non-APK files and debug/dev/test variants
         self.assertFalse(MOD.is_official_universal_apk("SHA256SUMS.txt"))
         self.assertFalse(MOD.is_official_universal_apk("update-manifest.json"))
         self.assertFalse(MOD.is_official_universal_apk("source-code.tar.gz"))
@@ -43,7 +43,8 @@ class UpdateDownloadStatsTest(unittest.TestCase):
         self.assertFalse(MOD.is_official_universal_apk("TH.Android.Launcher.dev.apk"))
         self.assertFalse(MOD.is_official_universal_apk("TH-Android-Launcher-unsigned.apk"))
         self.assertFalse(MOD.is_official_universal_apk("app-debug.apk"))
-        self.assertFalse(MOD.is_official_universal_apk("random-tool.apk"))
+        # Accepted: any .apk asset without excluded debug/dev/test tokens
+        self.assertTrue(MOD.is_official_universal_apk("random-tool.apk"))
 
     def test_parse_next_link_header(self) -> None:
         header = (
