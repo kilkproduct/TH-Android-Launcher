@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Fetch and cache official universal APK download counts from GitHub Releases.
+"""Fetch and cache official APK download counts from GitHub Releases.
 
-Uses GitHub's public Releases API with full RFC 5988 pagination, counts only
-official universal APK assets from published non-draft, non-prerelease SemVer
+Uses GitHub's public Releases API with full RFC 5988 pagination, counts all
+official APK assets from published non-draft, non-prerelease SemVer
 releases, and updates:
   - stats/downloads.json        (detailed cached statistics)
   - stats/downloads-badge.json  (Shields.io endpoint badge payload)
@@ -36,19 +36,13 @@ EXCLUDED_APK_TOKENS_RE = re.compile(
     re.IGNORECASE,
 )
 
-OFFICIAL_APK_RE = re.compile(
-    r"^("
-    r"TH[ ._-]?Android[ ._-]?Launcher(?:[ ._-]?v?\d+\.\d+\.\d+)?"
-    r"|Touhou-Native-Android-Universal"
-    r")\.apk$",
-    re.IGNORECASE,
-)
+OFFICIAL_APK_RE = re.compile(r"^.*\.apk$", re.IGNORECASE)
 
 README_START_MARKER = "<!-- DOWNLOAD_STATS_START -->"
 README_END_MARKER = "<!-- DOWNLOAD_STATS_END -->"
 
 STAT_NOTE = (
-    "Total downloads of official universal APK assets across stable GitHub releases. "
+    "Total downloads of all official APK assets across stable GitHub releases. "
     "Measures APK asset downloads, not unique users or active installations."
 )
 
@@ -207,8 +201,8 @@ def format_readme_stats_line(stats: dict[str, Any]) -> str:
     release_word = "stable release" if releases == 1 else "stable releases"
     return (
         f"Cached release counter: **{total:,} APK downloads** across {releases} {release_word} "
-        f"([breakdown](stats/downloads.json)). Counts official universal APK asset downloads only, "
-        f"not unique users or installations."
+        f"([breakdown](stats/downloads.json)). Counts official APK asset downloads across all "
+        f"release APK variants, not unique users or installations."
     )
 
 
