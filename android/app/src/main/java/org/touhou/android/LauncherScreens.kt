@@ -32,8 +32,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -315,9 +317,16 @@ internal fun TouhouApp(
     onRequestInstallPermission: (UpdateRelease, String) -> Unit = { _, _ -> },
     onLaunchUpdateInstaller: (UpdateRelease, String) -> Unit = { _, _ -> },
     onDismissUpdateDialog: () -> Unit = {},
-    // Issue #16: translation language
+    // Issue #16: translation language (all thcrap languages, with download progress)
     translationLanguage: String = TouchPreferences.TRANSLATION_LANGUAGE_DEFAULT,
     onTranslationLanguageChanged: (String) -> Unit = {},
+    availableLanguages: List<String> = emptyList(),
+    isTranslationDiscoveryInProgress: Boolean = false,
+    onDiscoverLanguages: () -> Unit = {},
+    isTranslating: Boolean = false,
+    translationProgress: Float = 0f,
+    translationProgressMessage: String = "",
+    onInstallTranslation: (String) -> Unit = {},
     // Issue #17: GPU / power mode
     gpuMode: String = TouchPreferences.GPU_MODE_PERFORMANCE,
     onGpuModeChanged: (String) -> Unit = {},
@@ -494,6 +503,13 @@ internal fun TouhouApp(
                     onCheckForUpdates = onCheckForUpdates,
                     translationLanguage = translationLanguage,
                     onTranslationLanguageChanged = onTranslationLanguageChanged,
+                    availableLanguages = availableLanguages,
+                    isTranslationDiscoveryInProgress = isTranslationDiscoveryInProgress,
+                    onDiscoverLanguages = onDiscoverLanguages,
+                    isTranslating = isTranslating,
+                    translationProgress = translationProgress,
+                    translationProgressMessage = translationProgressMessage,
+                    onInstallTranslation = onInstallTranslation,
                     gpuMode = gpuMode,
                     onGpuModeChanged = onGpuModeChanged,
                     touchButtonSize = touchButtonSize,
@@ -1623,36 +1639,93 @@ private fun SettingsScreen(
                 }
             }
 
-            // 3c. Translation language (Issue #16)
+            // 3c. Translation language (Issue #16 — all thcrap languages)
             SettingsSection(title = "Translation language") {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                        SegmentedButton(
-                            selected = translationLanguage == TouchPreferences.TRANSLATION_LANGUAGE_DEFAULT,
-                            onClick = { onTranslationLanguageChanged(TouchPreferences.TRANSLATION_LANGUAGE_DEFAULT) },
-                            shape = SegmentedButtonDefaults.itemShape(index = 0, count = 3),
+                    // Language discovery + download progress
+                    if (isTranslationDiscoveryInProgress) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.fillMaxWidth(),
+                            strokeWidth = 4.dp
+                        )
+                        Text(
+                            text = "Discovering available languages…",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else if (availableLanguages.isEmpty()) {
+                        Button(
+                            onClick = onDiscoverLanguages,
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text("English")
+                            Text("Discover translation languages")
                         }
-                        SegmentedButton(
-                            selected = translationLanguage == "lang_es",
-                            onClick = { onTranslationLanguageChanged("lang_es") },
-                            shape = SegmentedButtonDefaults.itemShape(index = 1, count = 3),
+                        Text(
+                            text = "Ask Touhou Patch Center which language patches exist, then choose one below.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else {
+                        // Scrollable language list
+                        LazyColumn(
+                            modifier = Modifier.fillMaxWidth().height(availableLanguages.size.min(8) * 48.dp),
                         ) {
-                            Text("Spanish")
+                            items(availableLanguages) { langCode ->
+                                val isSelected = translationLanguage == langCode
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { onTranslationLanguageChanged(langCode) }
+                                        .padding(vertical = 4.dp)
+                                ) {
+                                    Text(
+                                        text = languageDisplayName(langCode),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    if (isSelected) {
+                                        Icon(
+                                            imageVector = Icons.Default.Check,
+                                            contentDescription = "Selected",
+                                            tint = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                }
+                                Divider(modifier = Modifier.fillMaxWidth())
+                            }
                         }
-                        SegmentedButton(
-                            selected = translationLanguage == "lang_fr",
-                            onClick = { onTranslationLanguageChanged("lang_fr") },
-                            shape = SegmentedButtonDefaults.itemShape(index = 2, count = 3),
+                        Text(
+                            text = languageDescription(translationLanguage),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+
+                    // Download progress during translation install
+                    if (isTranslating) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            LinearProgressIndicator(
+                                modifier = Modifier.fillMaxWidth(),
+                                progress = translationProgress.coerceIn(0f, 1f),
+                            )
+                            Text(
+                                text = translationProgressMessage.takeIf { it.isNotEmpty() } ?: "Downloading translation…",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    } else {
+                        Button(
+                            onClick = { onInstallTranslation(translationLanguage) },
+                            modifier = Modifier.fillMaxWidth(),
+                            enabled = availableLanguages.isNotEmpty()
                         ) {
-                            Text("French")
+                            Text("Install translation for ${languageDisplayName(translationLanguage)}")
                         }
                     }
-                    Text(
-                        text = "Choose which language patch to download from Touhou Patch Center when you install a translation. Not every title has every language.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                }
+            }
                     )
                 }
             }
@@ -2252,4 +2325,30 @@ private suspend fun delayMainThread(millis: Long) = suspendCancellableCoroutine<
     }
     handler.postDelayed(runnable, millis)
     cont.invokeOnCancellation { handler.removeCallbacks(runnable) }
+}
+
+/** Human-readable name for a thcrap language code (e.g. "lang_en" -> "English"). */
+private fun languageDisplayName(code: String): String = when (code) {
+    "lang_en" -> "English"
+    "lang_es" -> "Spanish"
+    "lang_fr" -> "French"
+    "lang_de" -> "German"
+    "lang_it" -> "Italian"
+    "lang_zh" -> "Chinese (Simplified)"
+    "lang_zt" -> "Chinese (Traditional)"
+    "lang_ru" -> "Russian"
+    "lang_ko" -> "Korean"
+    "lang_pl" -> "Polish"
+    "lang_pt" -> "Portuguese"
+    "lang_nl" -> "Dutch"
+    "lang_ja" -> "Japanese"
+    "lang_uk" -> "Ukrainian"
+    "lang_vi" -> "Vietnamese"
+    else -> code.removePrefix("lang_").uppercase()
+}
+
+/** Short description shown under the selected language. */
+private fun languageDescription(code: String): String = when (code) {
+    TouchPreferences.TRANSLATION_LANGUAGE_DEFAULT -> "Default language patch from Touhou Patch Center."
+    else -> "$code patch — downloaded from Touhou Patch Center when you install."
 }

@@ -129,6 +129,16 @@ class MainActivity : ComponentActivity() {
     private var th20Patched by mutableStateOf(false)
     /** Set while a translation is being downloaded and written. */
     private var translatingGame by mutableStateOf<String?>(null)
+    /** Languages discovered on the thcrap server. Empty until discovery runs. */
+    private var availableLanguages by mutableStateOf<List<String>>(emptyList())
+    /** True while the language list is being discovered from the server. */
+    private var isTranslationDiscoveryInProgress by mutableStateOf(false)
+    /** True while a translation download is showing progress in the UI. */
+    private var isTranslating by mutableStateOf(false)
+    /** Download progress 0.0–1.0 during translation install. */
+    private var translationProgress by mutableStateOf(0f)
+    /** Human-readable progress message during translation install. */
+    private var translationProgressMessage by mutableStateOf("")
     private var announcement by mutableStateOf(STARTER_ANNOUNCEMENT)
     private var darkTheme by mutableStateOf(true)
     /** Which side the in-game buttons go on. Read by Th06GameActivity. */
@@ -216,6 +226,7 @@ class MainActivity : ComponentActivity() {
         listener = WeakReference(this)
         refreshGameStates()
         backfillFonts()
+        discoverTranslationLanguages()
         // No first-launch gate any more. The app ships a font, so a game always has
         // one to draw with, and MS Gothic -- which cannot be redistributed -- is a
         // preference rather than a requirement. The screen is still reachable from
@@ -341,10 +352,30 @@ class MainActivity : ComponentActivity() {
                     onRequestInstallPermission = ::requestInstallUnknownAppsPermission,
                     onLaunchUpdateInstaller = ::launchVerifiedApkInstaller,
                     onDismissUpdateDialog = { updateState = UpdateUiState.Idle },
-                    // Issue #16: translation language
+                    // Issue #16: translation language (all thcrap languages, with download progress)
                     translationLanguage = TouchPreferences.translationLanguage(preferences),
                     onTranslationLanguageChanged = { lang ->
                         preferences.edit().putString(TouchPreferences.TRANSLATION_LANGUAGE, lang).apply()
+                    },
+                    availableLanguages = availableLanguages,
+                    isTranslationDiscoveryInProgress = isTranslationDiscoveryInProgress,
+                    onDiscoverLanguages = ::discoverTranslationLanguages,
+                    isTranslating = isTranslating,
+                    translationProgress = translationProgress,
+                    translationProgressMessage = translationProgressMessage,
+                    onInstallTranslation = { lang ->
+                        // Settings-level install: record the language preference.
+                        // Per-game install is triggered from each title's page.
+                        preferences.edit().putString(TouchPreferences.TRANSLATION_LANGUAGE, lang).apply()
+                        val name = when (lang) {
+                            "lang_en" -> "English", "lang_es" -> "Spanish", "lang_fr" -> "French",
+                            "lang_de" -> "German", "lang_it" -> "Italian", "lang_zh" -> "Chinese (Simplified)",
+                            "lang_zt" -> "Chinese (Traditional)", "lang_ru" -> "Russian", "lang_ko" -> "Korean",
+                            "lang_pl" -> "Polish", "lang_pt" -> "Portuguese", "lang_nl" -> "Dutch",
+                            "lang_ja" -> "Japanese", "lang_uk" -> "Ukrainian", "lang_vi" -> "Vietnamese",
+                            else -> lang.removePrefix("lang_").uppercase()
+                        }
+                        announcement = "Translation language set to $name. Install from a title's page."
                     },
                     // Issue #17: GPU / power mode
                     gpuMode = TouchPreferences.gpuMode(preferences),
@@ -1375,15 +1406,17 @@ class MainActivity : ComponentActivity() {
      * - TH06 and TH07 download translated textures, text diffs, and Music Room comments
      *   into `<filesDir>/games/<gameId>/thpatch/`.
      */
-    private fun installTranslation(gameId: String) {
+    private fun installTranslation(gameId: String, language: String = TouchPreferences.translationLanguage(preferences)) {
         if (translatingGame != null || importingGame != null) return
         if (!PatchInstallPlan.supportedFor(gameId)) {
-            announcement = "English patch installation is not available for ${titleName(gameId)}."
+            announcement = "Translation installation is not available for ${titleName(gameId)}."
             return
         }
         translatingGame = gameId
         messageGame = gameId
-        announcement = "Contacting Touhou Patch Center for the English patch…"
+        isTranslating = true
+        translationProgress = 0f
+        translationProgressMessage = "Contacting Touhou Patch Center for $language…"
         val storage = filesDir
         worker.submit {
             val result = runCatching {
@@ -1391,30 +1424,36 @@ class MainActivity : ComponentActivity() {
                     val outcome = Th08PatchNative.installEnglish(
                         dataDir = File(storage, Th08LaunchConfig.DATA_RELATIVE_DIR),
                         saveDir = File(storage, Th08LaunchConfig.SAVE_RELATIVE_DIR),
-                        onProgress = { line -> publish { announcement = line } }
+                        onProgress = { line -> publish { translationProgressMessage = line } }
                     )
                     val pct = outcome.coveragePercent?.let { " (${it.toInt()}% translated)" }.orEmpty()
-                    "English patch installed for TH08$pct."
+                    "$language patch installed for TH08$pct."
                 } else {
                     val installer = TranslationInstaller(
                         File(storage, "games"),
-                        language = TouchPreferences.translationLanguage(preferences)
+                        language = language
                     )
                     val offer = installer.offersFor(gameId).firstOrNull()
-                        ?: error("Touhou Patch Center lists no patch for ${titleName(gameId)} in ${TouchPreferences.translationLanguage(preferences)}")
+                        ?: error("Touhou Patch Center lists no patch for ${titleName(gameId)} in $language")
                     val patch = installer.patch(offer.repository, offer.patchId)
-                    val names = installer.install(gameId, patch) { message ->
-                        publish { announcement = "$message for ${titleName(gameId)}…" }
+                    val names = installer.install(gameId, patch) { message, transferred, total ->
+                        val pct = if (total > 0) transferred.toFloat() / total else 0f
+                        publish {
+                            translationProgress = pct
+                            translationProgressMessage = "$message for ${titleName(gameId)}"
+                        }
                     }
                     if (names.isEmpty()) {
                         "The translation changed no files."
                     } else {
-                        "English patch installed (${names.size} files from Touhou Patch Center)."
+                        "$language patch installed (${names.size} files from Touhou Patch Center)."
                     }
                 }
             }
             publish {
                 translatingGame = null
+                isTranslating = false
+                translationProgress = 0f
                 refreshGameStates()
                 result.fold(
                     onSuccess = { summary ->
@@ -1425,13 +1464,32 @@ class MainActivity : ComponentActivity() {
                         val detail = failure.message ?: failure.javaClass.simpleName
                         publishLaunchReport(
                             title = gameId.uppercase(),
-                            reason = "English patch failed: $detail",
+                            reason = "$language patch failed: $detail",
                             crashNote = failure.stackTraceToString()
                         )
                         messageGame = gameId
-                        announcement = "English patch failed. See Error logs in Settings for details."
+                        announcement = "$language patch failed. See Error logs in Settings for details."
                     }
                 )
+            }
+        }
+    }
+
+    /**
+     * Discovers which language patches exist on the thcrap server, then stores
+     * them in [availableLanguages]. Called once on startup and whenever the user
+     * taps "Discover translation languages".
+     */
+    private fun discoverTranslationLanguages() {
+        if (isTranslationDiscoveryInProgress) return
+        isTranslationDiscoveryInProgress = true
+        translationProgressMessage = "Discovering available languages…"
+        val installer = TranslationInstaller(File(filesDir, "games"))
+        installer.discoverAvailableLanguages { found ->
+            publish {
+                availableLanguages = found
+                isTranslationDiscoveryInProgress = false
+                translationProgressMessage = if (found.isEmpty()) "No languages found." else "${found.size} language(s) available."
             }
         }
     }
