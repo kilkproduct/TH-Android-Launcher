@@ -24,6 +24,7 @@ target_link_options(th06_validation PRIVATE -Wl,-z,max-page-size=16384)
 
 include(${CMAKE_CURRENT_SOURCE_DIR}/th07_engine.cmake)
 include(${CMAKE_CURRENT_SOURCE_DIR}/th06_engine.cmake)
+include(${CMAKE_CURRENT_SOURCE_DIR}/th075_engine.cmake)
 include(${CMAKE_CURRENT_SOURCE_DIR}/th09_engine.cmake)
 include(${CMAKE_CURRENT_SOURCE_DIR}/th10_engine.cmake)
 include(${CMAKE_CURRENT_SOURCE_DIR}/th11_engine.cmake)

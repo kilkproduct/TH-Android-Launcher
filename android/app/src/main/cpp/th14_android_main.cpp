@@ -66,6 +66,10 @@ std::atomic<int> g_in_gameplay{0};
 std::atomic<float> g_stick_x{0.0f};
 std::atomic<float> g_stick_y{0.0f};
 
+// Issue #17/#24: Frame pacing target (60 Hz) to prevent max-speed spin on high-refresh
+// displays that causes overheating, battery drain, and Mali GPU stutter.
+constexpr double kTargetFrameMs = 1000.0 / 60.0;
+
 bool file_exists(const std::string& path) {
     struct stat st {};
     return ::stat(path.c_str(), &st) == 0 && S_ISREG(st.st_mode) && st.st_size > 0;
@@ -349,7 +353,19 @@ int main(int argc, char** argv) {
         g_in_pause_menu.store(th14_android_is_in_pause_menu(), std::memory_order_relaxed);
         g_in_gameplay.store(th14_android_is_in_gameplay(), std::memory_order_relaxed);
 
-        SDL_Delay(1);
+        // Issue #17/#24: Frame pacing — cap at 60 Hz instead of spinning at max speed.
+        // SDL_Delay(1) previously caused the loop to run as fast as the display allows,
+        // which overheats Mali GPUs, drains battery, and can trigger timing-dependent
+        // crashes (e.g. Sakuya gameplay, exit-time memory corruption).
+        const double now_ms = static_cast<double>(SDL_GetTicksNS()) / 1000000.0;
+        static double previous_ms = 0.0;
+        double debt_ms = now_ms - previous_ms;
+        previous_ms = now_ms;
+        if (debt_ms < kTargetFrameMs * 0.5) {
+            SDL_Delay(1);
+            continue;
+        }
+        debt_ms = std::min(debt_ms - kTargetFrameMs, kTargetFrameMs);
     }
 
     th11_loop_stop();

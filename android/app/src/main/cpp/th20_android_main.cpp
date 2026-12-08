@@ -28,7 +28,10 @@ void wasm_free(std::uint32_t address) { if (address) w2c_th20_free(&module, addr
 bool host_keys[512]{};
 
 namespace {
-int density = 2;
+// Issue #23: Mali GPUs (e.g. G615 MC2) stutter at 2x render density. Default to 1x
+// so audio stays smooth; Balanced/Power Saver GPU modes keep it at 1x, Performance
+// can request 2x via nativeSetRenderDensity if the engine exposes it.
+int density = 1;
 int targets = 1;
 }
 int render_density() { return density; }
@@ -243,6 +246,13 @@ JNIEXPORT void JNICALL
 Java_org_touhou_android_Th20GameActivity_nativeSetTouchVector(JNIEnv*, jclass, jfloat x, jfloat y) {
     g_stick_x.store(x, std::memory_order_relaxed);
     g_stick_y.store(y, std::memory_order_relaxed);
+}
+
+// Issue #23: GPU-aware render density for Mali GPUs.
+// Performance=2x, Balanced=1x, Power Saver=1x.
+JNIEXPORT void JNICALL
+Java_org_touhou_android_Th20GameActivity_nativeSetRenderDensity(JNIEnv*, jclass, jint density_value) {
+    density = std::max(1, std::min(2, static_cast<int>(density_value)));
 }
 
 int SDL_main(int argc, char* argv[]) {

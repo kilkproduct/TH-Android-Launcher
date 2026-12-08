@@ -99,15 +99,6 @@ class Th08GameActivity : NativeActivity() {
         return if (leftHanded) TouchBoard.Handedness.LEFT else TouchBoard.Handedness.RIGHT
     }
 
-    /** Issue #17: read GPU mode from the launcher intent. */
-    private fun gpuMode(): Int {
-        return when (intent?.getStringExtra(EXTRA_GPU_MODE)) {
-            TouchPreferences.GPU_MODE_POWER_SAVER -> 2
-            TouchPreferences.GPU_MODE_BALANCED -> 1
-            else -> 0
-        }
-    }
-
     private fun ensureTouchBoardShown() {
         if (isFinishing || isDestroyed) return
         if (touchBoardPopup?.isShowing == true) return

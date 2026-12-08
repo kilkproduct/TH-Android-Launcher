@@ -306,7 +306,18 @@ int main(int argc, char** argv) {
         g_in_pause_menu.store(in_pause ? 1 : 0, std::memory_order_relaxed);
         g_in_gameplay.store(in_gameplay ? 1 : 0, std::memory_order_relaxed);
 
-        SDL_Delay(1);
+        // Issue #17: Frame pacing — cap at 60 Hz instead of spinning at max speed
+        // on high-refresh displays, preventing Mali GPU overheating and battery drain.
+        constexpr double kTargetFrameMs = 1000.0 / 60.0;
+        static double previous_ms = 0.0;
+        const double now_ms = static_cast<double>(SDL_GetTicksNS()) / 1000000.0;
+        double debt_ms = now_ms - previous_ms;
+        previous_ms = now_ms;
+        if (debt_ms < kTargetFrameMs * 0.5) {
+            SDL_Delay(1);
+            continue;
+        }
+        debt_ms = std::min(debt_ms - kTargetFrameMs, kTargetFrameMs);
     }
 
     app.reset();

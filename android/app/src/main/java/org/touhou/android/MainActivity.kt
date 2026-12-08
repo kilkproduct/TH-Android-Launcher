@@ -95,6 +95,7 @@ class MainActivity : ComponentActivity() {
     private var th18Installed by mutableStateOf(false)
     private var th19Installed by mutableStateOf(false)
     private var th20Installed by mutableStateOf(false)
+    private var th075Installed by mutableStateOf(false)
     /** Whether the font each engine draws its text with is in place. */
     private var th06FontInstalled by mutableStateOf(false)
     private var th07FontInstalled by mutableStateOf(false)
@@ -1025,6 +1026,20 @@ class MainActivity : ComponentActivity() {
             startActivity(Intent(this, Th20GameActivity::class.java))
             return
         }
+        if (gameId == "th075") {
+            val dataDir = File(filesDir, Th075LaunchConfig.DATA_RELATIVE_DIR)
+            val validation = Th075InstallValidation.inspect(dataDir)
+            if (validation is Th075InstallValidation.Outcome.Rejected) {
+                publishLaunchReport(
+                    title = "TH07.5",
+                    reason = validation.reason,
+                    crashNote = null
+                )
+                return
+            }
+            startActivity(Intent(this, Th075GameActivity::class.java))
+            return
+        }
         val target = if (gameId == "th06") Th06GameActivity::class.java else Th07GameActivity::class.java
         startActivity(Intent(this, target))
     }
@@ -1461,6 +1476,7 @@ class MainActivity : ComponentActivity() {
         th18Installed = registry.isImported("th18")
         th19Installed = registry.isImported("th19")
         th20Installed = registry.isImported("th20")
+        th075Installed = registry.isImported("th075")
         // Reported separately from "installed": the font is what makes a launch
         // that would otherwise stop at startup succeed, so it gets its own state.
         th06FontInstalled = registry.hasFont("th06")

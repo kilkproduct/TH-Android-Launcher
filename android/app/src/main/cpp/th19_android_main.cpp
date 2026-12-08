@@ -3,6 +3,7 @@
 #include <android/log.h>
 #include <jni.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cstdint>
 #include <cstdio>
@@ -171,7 +172,19 @@ int main(int argc, char* argv[]) {
             continue;
         }
         th19_android_step();
-        SDL_Delay(1);
+
+        // Issue #17: Frame pacing — cap at 60 Hz to prevent Mali GPU overheating
+        // and battery drain on high-refresh displays.
+        constexpr double kTargetFrameMs = 1000.0 / 60.0;
+        static double previous_ms = 0.0;
+        const double now_ms = static_cast<double>(SDL_GetTicksNS()) / 1000000.0;
+        double debt_ms = now_ms - previous_ms;
+        previous_ms = now_ms;
+        if (debt_ms < kTargetFrameMs * 0.5) {
+            SDL_Delay(1);
+            continue;
+        }
+        debt_ms = std::min(debt_ms - kTargetFrameMs, kTargetFrameMs);
     }
 
     th19_game_close();

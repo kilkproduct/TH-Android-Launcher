@@ -29,9 +29,11 @@ internal object TouchPreferences {
      * buttons on the left. Only a stored "right" moves them, so the setting still
      * works for anyone who flips it.
      */
+    @JvmStatic
     fun isLeftHanded(storedValue: String?): Boolean = storedValue != RIGHT
 
     /** What to store for a choice. */
+    @JvmStatic
     fun valueFor(leftHanded: Boolean): String = if (leftHanded) LEFT else RIGHT
 
     // ── Issue #20: touch control options ──────────────────────────────────
@@ -55,14 +57,17 @@ internal object TouchPreferences {
     const val JOYSTICK_DEAD_ZONE_DEFAULT = "0.06"
 
     /** Returns the stored button size, or the default when unset. */
+    @JvmStatic
     fun buttonSize(prefs: android.content.SharedPreferences): Float =
         prefs.getString(BUTTON_SIZE, BUTTON_SIZE_DEFAULT)?.toFloatOrNull()?.coerceIn(0.5f, 2.0f) ?: 1.0f
 
     /** Returns the stored button opacity, or the default when unset. */
+    @JvmStatic
     fun buttonOpacity(prefs: android.content.SharedPreferences): Float =
         prefs.getString(BUTTON_OPACITY, BUTTON_OPACITY_DEFAULT)?.toFloatOrNull()?.coerceIn(0.1f, 1.0f) ?: 0.85f
 
     /** Returns the stored joystick dead zone, or the default when unset. */
+    @JvmStatic
     fun joystickDeadZone(prefs: android.content.SharedPreferences): Float =
         prefs.getString(JOYSTICK_DEAD_ZONE, JOYSTICK_DEAD_ZONE_DEFAULT)?.toFloatOrNull()?.coerceIn(0.02f, 0.15f) ?: 0.06f
 
@@ -75,6 +80,7 @@ internal object TouchPreferences {
     const val TRANSLATION_LANGUAGE_DEFAULT = "lang_en"
 
     /** Returns the stored translation language, or English when unset. */
+    @JvmStatic
     fun translationLanguage(prefs: android.content.SharedPreferences): String =
         prefs.getString(TRANSLATION_LANGUAGE, TRANSLATION_LANGUAGE_DEFAULT) ?: TRANSLATION_LANGUAGE_DEFAULT
 
@@ -93,6 +99,7 @@ internal object TouchPreferences {
     const val GPU_MODE_POWER_SAVER = "power_saver"
 
     /** Returns the stored GPU mode, or performance when unset. */
+    @JvmStatic
     fun gpuMode(prefs: android.content.SharedPreferences): String =
         prefs.getString(GPU_MODE, GPU_MODE_PERFORMANCE)?.let { when (it) {
             GPU_MODE_BALANCED, GPU_MODE_POWER_SAVER -> it

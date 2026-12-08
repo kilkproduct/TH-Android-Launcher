@@ -38,9 +38,18 @@ public final class Th20GameActivity extends SDLActivity {
     private static native void nativeSetPaths(String dataDir, String saveDir);
     private static native void nativeSetAudioFocus(boolean focused);
     private static native void nativeSetTouchVector(float x, float y);
+    /** Issue #23: GPU-aware render density (1x or 2x). */
+    private static native void nativeSetRenderDensity(int density);
 
     static void setNativeTouchVector(float x, float y) {
         nativeSetTouchVector(x, y);
+    }
+
+    /** Issue #23: Apply render density from GPU mode. */
+    static void setNativeRenderDensity(int density) {
+        try {
+            nativeSetRenderDensity(density);
+        } catch (UnsatisfiedLinkError ignored) {}
     }
 
     @Override
@@ -69,6 +78,10 @@ public final class Th20GameActivity extends SDLActivity {
             System.loadLibrary("SDL2");
             System.loadLibrary("th20");
             nativeSetPaths(dataDir.getAbsolutePath(), saveDir.getAbsolutePath());
+            // Issue #23: Apply render density from GPU mode for Mali compatibility.
+            // Performance=2x, Balanced/Power Saver=1x.
+            int density = (gpuMode() == 0) ? 2 : 1;
+            setNativeRenderDensity(density);
         } catch (UnsatisfiedLinkError ignored) {
         }
 
