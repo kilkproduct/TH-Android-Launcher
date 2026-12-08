@@ -11,7 +11,7 @@ on:
         default: 'v1.1.0'
         type: string
       release_notes:
-        description: 'Release notes / changelog (manual override; auto-generated if left blank). Supports multiple lines and Markdown.'
+        description: 'Release notes / changelog (manual override; auto-generated if left blank). Line 1 is prefilled "## What's New?"; lines 2-7 are blank for you to fill. Blank lines are omitted.'
         required: false
         type: string
 permissions:
@@ -332,25 +332,28 @@ jobs:
       - name: Generate auto release notes
         if: ${{ github.event_name != 'workflow_dispatch' || github.event.inputs.release_notes == '' }}
         run: |
-          cat > release-notes.md <<'EOF'
-          ## What's Changed?
-
-          This release ships three signed APKs: `THAL ARM64-v8a.apk` (`arm64-v8a`), `THAL ARMv7.apk` (`armeabi-v7a`), and `THAL Universal.apk` (`arm64-v8a` + `armeabi-v7a`). All are signed consistently so in-place upgrades preserve all imported game files, saves, replays, fonts, and settings.
-
-          SHA-256 verification checksums are published in `SHA256SUMS.txt` and `update-manifest.json`.
-          Original Touhou game data is not included. Import game files you own through the app.
-
-          ### Game engines (TH06–TH20)
-          - TH06–TH17, TH19, TH20: native Android engines with 360-degree touch steering, pause/name-entry navigation, and isolated game processes.
-          - TH18: native clean-room Android C++17 / SDL3 / GLES3 engine reading user-imported TH18 THA1 archives (`th18.dat`) and streaming BGM (`thbgm.dat`).
-          EOF
+          # 7-line template: line 1 is "## What's New?", lines 2-7 blank.
+          # Blank lines are not added to the changelog.
+          printf '## What's New?\n' > release-notes.md
 
       - name: Apply manual release notes if provided
         if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.release_notes != '' }}
         env:
           MANUAL_NOTES: ${{ github.event.inputs.release_notes }}
         run: |
-          printf '%s\n' "$MANUAL_NOTES" > release-notes.md
+          python3 - <<'PY'
+          import os
+          notes = os.environ.get("MANUAL_NOTES", "")
+          # Split into lines, drop blank lines
+          lines = [l for l in notes.splitlines() if l.strip()]
+          # Remove any leading "## What's New?" to avoid duplication
+          if lines and lines[0].strip() == "## What's New?":
+              lines = lines[1:]
+          # Prepend the fixed header as line 1
+          lines.insert(0, "## What's New?")
+          with open("release-notes.md", "w", encoding="utf-8") as f:
+              f.write("\n".join(lines) + "\n")
+          PY
 
       # ── 14. Publish ──
       - name: Publish signed APK and SHA256SUMS.txt first
