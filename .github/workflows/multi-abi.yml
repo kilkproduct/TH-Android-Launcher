@@ -32,25 +32,21 @@ jobs:
         with:
           fetch-depth: 0
 
-      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+      # ── 1. Cache pinned submodule trees ──
+      - name: Cache pinned submodule trees
+        id: cache-submodules
+        uses: actions/cache@v4
         with:
-          distribution: temurin
-          java-version: '17.0.16+8'
+          path: android/app/src/main/cpp
+          key: submodules-${{ runner.os }}-${{ hashFiles('.gitmodules') }}-${{ hashFiles('.github/workflows/multi-abi.yml') }}
+          restore-keys: |
+            submodules-${{ runner.os }}-${{ hashFiles('.gitmodules') }}-
 
-      - name: Load signing keystore from GitHub Secrets
-        id: signing
-        env:
-          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-          ANDROID_DEBUG_KEYSTORE_BASE64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_BASE64 }}
-        run: python3 scripts/load-signing-keystore.py --required
-
-      - name: Initialize pinned engines (TH06-TH20) and native dependencies
+      - name: Initialize pinned native engine sources
+        if: steps.cache-submodules.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
-          git submodule update --init --depth 1 \
+          git submodule update --init --depth 1 --jobs 4 \
             android/app/src/main/cpp/sdl2 \
             android/app/src/main/cpp/sdl2_image \
             android/app/src/main/cpp/sdl2_ttf \
@@ -61,9 +57,47 @@ jobs:
             android/app/src/main/cpp/th11-upstream \
             android/app/src/main/cpp/th12-upstream \
             android/app/src/main/rust/th08-upstream
-          git -C android/app/src/main/cpp/th07-upstream submodule update --init --depth 1 vendored/SDL vendored/SDL_image vendored/SDL_ttf
+          git -C android/app/src/main/cpp/th07-upstream submodule update --init --depth 1 --jobs 4 vendored/SDL vendored/SDL_image vendored/SDL_ttf
           git -C android/app/src/main/cpp/th07-upstream/vendored/SDL_ttf submodule update --init --depth 1 external/freetype
           git -C android/app/src/main/cpp/sdl2_ttf submodule update --init --depth 1 external/freetype
+
+      # ── 2. Cache apt package archive ──
+      - name: Cache apt package archive
+        id: cache-apt
+        uses: actions/cache@v4
+        with:
+          path: /var/cache/apt/archives
+          key: apt-${{ runner.os }}-${{ hashFiles('.github/workflows/multi-abi.yml') }}
+
+      - name: Install pinned native build tools
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends \
+            clang-18 lld-18 llvm-18 wasi-libc libc++-18-dev-wasm32 \
+            libclang-rt-18-dev-wasm32 wabt ninja-build
+
+      # ── 3. Cache eagler / TH15 / TH17 / TH20 upstream fetches ──
+      - name: Cache eagler and TH15/TH17/TH20 upstream sources
+        id: cache-eagler
+        uses: actions/cache@v4
+        with:
+          path: |
+            android/app/src/main/cpp/eagler-upstream
+            android/app/src/main/cpp/th15-upstream
+            android/app/src/main/cpp/th17-upstream
+            android/app/src/main/cpp/th20-upstream
+          key: eagler-${{ runner.os }}-${{ hashFiles('scripts/fetch-eagler-upstream.sh') }}
+
+      - name: Fetch TH13-TH20 upstream sources
+        if: steps.cache-eagler.outputs.cache-hit != 'true'
+        run: |
+          REQUIRE_TH20_WASM=1 bash scripts/fetch-eagler-upstream.sh
+
+      # ── 4. Verify pinned engine SHAs ──
+      - name: Verify pinned engine SHAs
+        run: |
+          set -euo pipefail
           engine=android/app/src/main/cpp/th07-upstream
           test "$(git -C "$engine" rev-parse HEAD)" = 7f16bd47c81abb3d10865022dcb722cd3e2cfb08
           th06=android/app/src/main/cpp/th06-upstream
@@ -83,12 +117,24 @@ jobs:
           th12=android/app/src/main/cpp/th12-upstream
           test "$(git -C "$th12" rev-parse HEAD)" = c13dd01b66f561485b171219031f57148766d7c0
 
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends \
-            clang-18 lld-18 llvm-18 wasi-libc libc++-18-dev-wasm32 \
-            libclang-rt-18-dev-wasm32 wabt ninja-build
-          REQUIRE_TH20_WASM=1 bash scripts/fetch-eagler-upstream.sh
+      # ── 5. Java toolchain ──
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '17.0.16+8'
 
+      # ── 6. Signing keystore ──
+      - name: Load signing keystore from GitHub Secrets
+        id: signing
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_DEBUG_KEYSTORE_BASE64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_BASE64 }}
+        run: python3 scripts/load-signing-keystore.py --required
+
+      # ── 7. Rust toolchain ──
       - name: Cache Rust toolchain and registry (multi-abi)
         uses: actions/cache@v4
         with:
@@ -96,9 +142,10 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             ~/.rustup/toolchains
-          key: ${{ runner.os }}-cargo-multi-abi-${{ hashFiles('android/app/src/main/rust/th08-upstream/Cargo.lock', 'android/app/src/main/rust/th08-upstream/Cargo.toml') }}
+          key: cargo-multi-abi-${{ runner.os }}-${{ hashFiles('android/app/src/main/rust/th08-upstream/Cargo.lock', 'android/app/src/main/rust/th08-upstream/Cargo.toml') }}
           restore-keys: |
-            ${{ runner.os }}-cargo-multi-abi-
+            cargo-multi-abi-${{ runner.os }}-
+
       - name: Install pinned Rust toolchain for TH08 Android builds
         run: |
           set -euo pipefail
@@ -108,6 +155,7 @@ jobs:
           rustc --version
           cargo --version
 
+      # ── 8. Gradle ──
       - name: Cache Gradle (multi-abi)
         uses: actions/cache@v4
         with:
@@ -115,14 +163,16 @@ jobs:
             ~/.gradle/caches
             ~/.gradle/wrapper
             android/.gradle
-          key: ${{ runner.os }}-gradle-multi-abi-${{ hashFiles('android/**/*.gradle*', 'android/gradlew') }}
+          key: gradle-multi-abi-${{ runner.os }}-${{ hashFiles('android/**/*.gradle*', 'android/gradlew') }}
           restore-keys: |
-            ${{ runner.os }}-gradle-multi-abi-
+            gradle-multi-abi-${{ runner.os }}-
+
       - uses: gradle/actions/setup-gradle@0b6dd653ba04f4f93bf581ec31e66cbd7dcb644d # v4
         with:
           gradle-version: '8.13'
           validate-wrappers: false
 
+      # ── 9. Android SDK ──
       - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v3
       - name: Cache Android SDK (multi-abi)
         uses: actions/cache@v4
@@ -130,12 +180,14 @@ jobs:
           path: |
             ${{ env.ANDROID_HOME }}
             ${{ env.ANDROID_SDK_ROOT }}
-          key: ${{ runner.os }}-android-sdk-multi-abi-${{ hashFiles('android/app/build.gradle') }}
+          key: android-sdk-multi-abi-${{ runner.os }}-${{ hashFiles('android/app/build.gradle') }}
           restore-keys: |
-            ${{ runner.os }}-android-sdk-multi-abi-
+            android-sdk-multi-abi-${{ runner.os }}-
+
       - name: Install pinned Android toolchain
         run: sdkmanager 'platform-tools' 'platforms;android-36' 'build-tools;36.0.0' 'cmake;3.22.1' 'ndk;28.2.13676358'
 
+      # ── 10. Build ARMv7 and Universal APKs ──
       - name: Build signed ARMv7 APK
         env:
           ANDROID_KEYSTORE_FILE: ${{ steps.signing.outputs.mode == 'release' && steps.signing.outputs.keystore_path || '' }}
@@ -160,8 +212,6 @@ jobs:
             echo "::error title=ARMv7 APK missing::not in outputs after successful gradle exit; tree: ${listing:-<no files under outputs>}"
             exit 1
           }
-          # The Universal build step removes this file from outputs/apk/release, so
-          # capture it now and stage it outside the workspace.
           rm -rf /tmp/thal-v7
           mkdir -p /tmp/thal-v7
           cp 'app/build/outputs/apk/release/THAL ARMv7.apk' /tmp/thal-arm32.apk
@@ -206,20 +256,13 @@ jobs:
             gh release download v1.1.0 --repo "$GITHUB_REPOSITORY" \
               --pattern 'TH.Android.Launcher.apk' --pattern 'SHA256SUMS.txt' --dir dist --clobber
             ls -la dist
-            # Integrity check: the preserved ARM64 APK must match the release's published checksum.
-            # SHA256SUMS.txt lists both "TH Android Launcher.apk" (original release-time name) and
-            # "TH.Android.Launcher.apk" (GitHub's normalized asset name); verify only the dotted one,
-            # which is the file that was downloaded. Anchor the filename so both lines cannot match.
             grep -E '  TH\.Android\.Launcher\.apk$' dist/SHA256SUMS.txt > /tmp/th-android-launcher.sum
             grep -q . /tmp/th-android-launcher.sum || { echo 'SHA256SUMS.txt has no TH.Android.Launcher.apk entry' >&2; exit 1; }
             (cd dist && sha256sum -c /tmp/th-android-launcher.sum)
             cp dist/TH.Android.Launcher.apk 'dist/THAL ARM64-v8a.apk'
-            # /tmp/thal-arm32.apk was staged by the ARMv7 build step (the Universal build removes it from gradle outputs).
             cp 'android/app/build/outputs/apk/release/THAL Universal.apk' 'dist/THAL Universal.apk'
             (cd dist && sha256sum *.apk)
             ls -la /tmp/thal-arm32.apk
-            # Hard-assert the three publishable files exist with content; annotate with the
-            # directory listings if not, so a missing file is diagnosable in CI annotations.
             for f in 'THAL ARM64-v8a.apk' 'THAL Universal.apk'; do
               if [[ ! -s "dist/$f" ]]; then
                 echo '== dist ==' >&2; ls -la dist >&2 || true
@@ -267,7 +310,6 @@ jobs:
             sdk_root=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}
             test -n "$sdk_root"
             apksigner=$(find "$sdk_root/build-tools" -type f -name apksigner | sort -V | tail -1)
-            # build-tools may ship aapt or only aapt2; prefer aapt, fall back to aapt2.
             aapt=$(find "$sdk_root/build-tools" -type f -name aapt | sort -V | tail -1)
             if [[ -z "$aapt" ]]; then
               aapt=$(find "$sdk_root/build-tools" -type f -name aapt2 | sort -V | tail -1)

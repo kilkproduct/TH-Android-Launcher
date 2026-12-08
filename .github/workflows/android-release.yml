@@ -11,7 +11,7 @@ on:
         default: 'v1.1.0'
         type: string
       release_notes:
-        description: 'Release notes / changelog (manual override; auto-generated if left blank)'
+        description: 'Release notes / changelog (manual override; auto-generated if left blank). Supports multiple lines and Markdown.'
         required: false
         type: string
 permissions:
@@ -24,6 +24,109 @@ jobs:
         with:
           fetch-depth: 0
 
+      # ── 1. Cache pinned submodule trees (TH06-TH20 + SDL2 + native deps) ──
+      - name: Cache pinned submodule trees
+        id: cache-submodules
+        uses: actions/cache@v4
+        with:
+          path: android/app/src/main/cpp
+          key: submodules-${{ runner.os }}-${{ hashFiles('.gitmodules') }}-${{ hashFiles('.github/workflows/android-release.yml') }}
+          restore-keys: |
+            submodules-${{ runner.os }}-${{ hashFiles('.gitmodules') }}-
+
+      - name: Initialize pinned native engine sources
+        if: steps.cache-submodules.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          git submodule update --init --depth 1 --jobs 4 \
+            android/app/src/main/cpp/sdl2 \
+            android/app/src/main/cpp/sdl2_image \
+            android/app/src/main/cpp/sdl2_ttf \
+            android/app/src/main/cpp/th06-upstream \
+            android/app/src/main/cpp/th07-upstream \
+            android/app/src/main/cpp/th09-upstream \
+            android/app/src/main/cpp/th10-upstream \
+            android/app/src/main/cpp/th11-upstream \
+            android/app/src/main/cpp/th12-upstream \
+            android/app/src/main/rust/th08-upstream
+          git -C android/app/src/main/cpp/th07-upstream submodule update --init --depth 1 --jobs 4 vendored/SDL vendored/SDL_image vendored/SDL_ttf
+          git -C android/app/src/main/cpp/th07-upstream/vendored/SDL_ttf submodule update --init --depth 1 external/freetype
+          git -C android/app/src/main/cpp/sdl2_ttf submodule update --init --depth 1 external/freetype
+
+      # ── 2. Cache apt package archive ──
+      - name: Cache apt package archive
+        id: cache-apt
+        uses: actions/cache@v4
+        with:
+          path: /var/cache/apt/archives
+          key: apt-${{ runner.os }}-${{ hashFiles('.github/workflows/android-release.yml') }}
+
+      - name: Install pinned native build tools
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends \
+            clang-18 lld-18 llvm-18 wasi-libc libc++-18-dev-wasm32 \
+            libclang-rt-18-dev-wasm32 wabt ninja-build
+
+      # ── 3. Cache eagler / TH15 / TH17 / TH20 upstream fetches ──
+      - name: Cache eagler and TH15/TH17/TH20 upstream sources
+        id: cache-eagler
+        uses: actions/cache@v4
+        with:
+          path: |
+            android/app/src/main/cpp/eagler-upstream
+            android/app/src/main/cpp/th15-upstream
+            android/app/src/main/cpp/th17-upstream
+            android/app/src/main/cpp/th20-upstream
+          key: eagler-${{ runner.os }}-${{ hashFiles('scripts/fetch-eagler-upstream.sh') }}
+
+      - name: Fetch TH13-TH20 upstream sources
+        if: steps.cache-eagler.outputs.cache-hit != 'true'
+        run: |
+          REQUIRE_TH20_WASM=1 bash scripts/fetch-eagler-upstream.sh
+
+      # ── 4. Verify pinned engine SHAs ──
+      - name: Verify pinned engine SHAs
+        run: |
+          set -euo pipefail
+          engine=android/app/src/main/cpp/th07-upstream
+          test "$(git -C "$engine" rev-parse HEAD)" = 7f16bd47c81abb3d10865022dcb722cd3e2cfb08
+          th06=android/app/src/main/cpp/th06-upstream
+          test "$(git -C "$th06" rev-parse HEAD)" = 1c8ad17d8169ad955c56ee4fb52f86b6f0152e08
+          test "$(git -C android/app/src/main/cpp/sdl2 rev-parse HEAD)" = c98c4fbff6d8f3016a3ce6685bf8f43433c3efcc
+          test "$(git -C android/app/src/main/cpp/sdl2_image rev-parse HEAD)" = abcf63aa71b4e3ac32120fa9870a6500ddcdcc89
+          test "$(git -C android/app/src/main/cpp/sdl2_ttf rev-parse HEAD)" = 4a318f8dfaa1bb6f10e0c5e54052e25d3c7f3440
+          test "$(git -C android/app/src/main/cpp/sdl2_ttf/external/freetype rev-parse HEAD)" = 12c5e620858bd503731091e9371d06c0a3e7c967
+          th08=android/app/src/main/rust/th08-upstream
+          test "$(git -C "$th08" rev-parse HEAD)" = 7eb235211e71de8d48906908195bfd66ca75068d
+          th09=android/app/src/main/cpp/th09-upstream
+          test "$(git -C "$th09" rev-parse HEAD)" = e1d44cf4a7eb13eecfacfed5120f112b058d8e7c
+          th10=android/app/src/main/cpp/th10-upstream
+          test "$(git -C "$th10" rev-parse HEAD)" = a75770404838c71a59c36e1d6d933107f345a72c
+          th11=android/app/src/main/cpp/th11-upstream
+          test "$(git -C "$th11" rev-parse HEAD)" = 085668b174145a96849532f87dc3b6d0f2eb4acf
+          th12=android/app/src/main/cpp/th12-upstream
+          test "$(git -C "$th12" rev-parse HEAD)" = c13dd01b66f561485b171219031f57148766d7c0
+
+      # ── 5. Java toolchain ──
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '17.0.16+8'
+
+      # ── 6. Signing keystore ──
+      - name: Load signing keystore from GitHub Secrets
+        id: signing
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_DEBUG_KEYSTORE_BASE64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_BASE64 }}
+        run: python3 scripts/load-signing-keystore.py --required
+
+      # ── 7. Resolve SemVer versionName and monotonic versionCode from tag ──
       - name: Resolve SemVer versionName and monotonic versionCode from tag
         id: version
         env:
@@ -71,63 +174,7 @@ jobs:
           } >> "$GITHUB_OUTPUT"
           echo "Resolved release tag=${tag} versionName=${version_name} versionCode=${version_code} prerelease=${is_prerelease}"
 
-      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
-        with:
-          distribution: temurin
-          java-version: '17.0.16+8'
-
-      - name: Load signing keystore from GitHub Secrets
-        id: signing
-        env:
-          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-          ANDROID_DEBUG_KEYSTORE_BASE64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_BASE64 }}
-        run: python3 scripts/load-signing-keystore.py --required
-
-      - name: Initialize pinned engines (TH06-TH20) and native dependencies
-        run: |
-          set -euo pipefail
-          git submodule update --init --depth 1 \
-            android/app/src/main/cpp/sdl2 \
-            android/app/src/main/cpp/sdl2_image \
-            android/app/src/main/cpp/sdl2_ttf \
-            android/app/src/main/cpp/th06-upstream \
-            android/app/src/main/cpp/th07-upstream \
-            android/app/src/main/cpp/th09-upstream \
-            android/app/src/main/cpp/th10-upstream \
-            android/app/src/main/cpp/th11-upstream \
-            android/app/src/main/cpp/th12-upstream \
-            android/app/src/main/rust/th08-upstream
-          git -C android/app/src/main/cpp/th07-upstream submodule update --init --depth 1 vendored/SDL vendored/SDL_image vendored/SDL_ttf
-          git -C android/app/src/main/cpp/th07-upstream/vendored/SDL_ttf submodule update --init --depth 1 external/freetype
-          git -C android/app/src/main/cpp/sdl2_ttf submodule update --init --depth 1 external/freetype
-          engine=android/app/src/main/cpp/th07-upstream
-          test "$(git -C "$engine" rev-parse HEAD)" = 7f16bd47c81abb3d10865022dcb722cd3e2cfb08
-          th06=android/app/src/main/cpp/th06-upstream
-          test "$(git -C "$th06" rev-parse HEAD)" = 1c8ad17d8169ad955c56ee4fb52f86b6f0152e08
-          test "$(git -C android/app/src/main/cpp/sdl2 rev-parse HEAD)" = c98c4fbff6d8f3016a3ce6685bf8f43433c3efcc
-          test "$(git -C android/app/src/main/cpp/sdl2_image rev-parse HEAD)" = abcf63aa71b4e3ac32120fa9870a6500ddcdcc89
-          test "$(git -C android/app/src/main/cpp/sdl2_ttf rev-parse HEAD)" = 4a318f8dfaa1bb6f10e0c5e54052e25d3c7f3440
-          test "$(git -C android/app/src/main/cpp/sdl2_ttf/external/freetype rev-parse HEAD)" = 12c5e620858bd503731091e9371d06c0a3e7c967
-          th08=android/app/src/main/rust/th08-upstream
-          test "$(git -C "$th08" rev-parse HEAD)" = 7eb235211e71de8d48906908195bfd66ca75068d
-          th09=android/app/src/main/cpp/th09-upstream
-          test "$(git -C "$th09" rev-parse HEAD)" = e1d44cf4a7eb13eecfacfed5120f112b058d8e7c
-          th10=android/app/src/main/cpp/th10-upstream
-          test "$(git -C "$th10" rev-parse HEAD)" = a75770404838c71a59c36e1d6d933107f345a72c
-          th11=android/app/src/main/cpp/th11-upstream
-          test "$(git -C "$th11" rev-parse HEAD)" = 085668b174145a96849532f87dc3b6d0f2eb4acf
-          th12=android/app/src/main/cpp/th12-upstream
-          test "$(git -C "$th12" rev-parse HEAD)" = c13dd01b66f561485b171219031f57148766d7c0
-
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends \
-            clang-18 lld-18 llvm-18 wasi-libc libc++-18-dev-wasm32 \
-            libclang-rt-18-dev-wasm32 wabt ninja-build
-          REQUIRE_TH20_WASM=1 bash scripts/fetch-eagler-upstream.sh
-
+      # ── 8. Rust toolchain ──
       - name: Cache Rust toolchain and registry (release)
         uses: actions/cache@v4
         with:
@@ -135,9 +182,10 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             ~/.rustup/toolchains
-          key: ${{ runner.os }}-cargo-release-${{ hashFiles('android/app/src/main/rust/th08-upstream/Cargo.lock', 'android/app/src/main/rust/th08-upstream/Cargo.toml') }}
+          key: cargo-release-${{ runner.os }}-${{ hashFiles('android/app/src/main/rust/th08-upstream/Cargo.lock', 'android/app/src/main/rust/th08-upstream/Cargo.toml') }}
           restore-keys: |
-            ${{ runner.os }}-cargo-release-
+            cargo-release-${{ runner.os }}-
+
       - name: Install pinned Rust toolchain for TH08 Android builds
         run: |
           set -euo pipefail
@@ -146,6 +194,7 @@ jobs:
           rustc --version
           cargo --version
 
+      # ── 9. Gradle ──
       - name: Cache Gradle (release)
         uses: actions/cache@v4
         with:
@@ -153,14 +202,16 @@ jobs:
             ~/.gradle/caches
             ~/.gradle/wrapper
             android/.gradle
-          key: ${{ runner.os }}-gradle-release-${{ hashFiles('android/**/*.gradle*', 'android/gradlew') }}
+          key: gradle-release-${{ runner.os }}-${{ hashFiles('android/**/*.gradle*', 'android/gradlew') }}
           restore-keys: |
-            ${{ runner.os }}-gradle-release-
+            gradle-release-${{ runner.os }}-
+
       - uses: gradle/actions/setup-gradle@0b6dd653ba04f4f93bf581ec31e66cbd7dcb644d # v4
         with:
           gradle-version: '8.13'
           validate-wrappers: false
 
+      # ── 10. Android SDK ──
       - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v3
       - name: Cache Android SDK (release)
         uses: actions/cache@v4
@@ -168,12 +219,14 @@ jobs:
           path: |
             ${{ env.ANDROID_HOME }}
             ${{ env.ANDROID_SDK_ROOT }}
-          key: ${{ runner.os }}-android-sdk-release-${{ hashFiles('android/app/build.gradle') }}
+          key: android-sdk-release-${{ runner.os }}-${{ hashFiles('android/app/build.gradle') }}
           restore-keys: |
-            ${{ runner.os }}-android-sdk-release-
+            android-sdk-release-${{ runner.os }}-
+
       - name: Install pinned Android toolchain
         run: sdkmanager 'platform-tools' 'platforms;android-36' 'build-tools;36.0.0' 'cmake;3.22.1' 'ndk;28.2.13676358'
 
+      # ── 11. Build all APK variants (ARM64-v8a, ARMv7, Universal) ──
       - name: Run unit tests, lint, and build signed ARM64 APK
         env:
           APP_VERSION_NAME: ${{ steps.version.outputs.version_name }}
@@ -246,6 +299,7 @@ jobs:
           mkdir -p ../dist
           cp "$out_dir/THAL Universal.apk" "../dist/THAL Universal.apk"
 
+      # ── 12. Verify all three APKs ──
       - name: Verify APKs, signatures, ABI contents, and 16 KiB alignment
         env:
           SIGNING_MODE: ${{ steps.signing.outputs.mode }}
@@ -254,9 +308,6 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist
-          # All three variants were staged into dist/ by their respective build
-          # steps immediately after each gradle assemble, so the shared gradle
-          # outputs directory cannot remove an earlier variant's APK.
           for apk in "dist/THAL ARM64-v8a.apk" "dist/THAL ARMv7.apk" "dist/THAL Universal.apk"; do
             test -f "$apk" || { echo "Missing staged APK: $apk" >&2; exit 1; }
           done
@@ -277,8 +328,12 @@ jobs:
           done
           (cd dist && sha256sum "THAL ARM64-v8a.apk" "THAL ARMv7.apk" "THAL Universal.apk" > SHA256SUMS.txt)
 
+      # ── 13. Release notes ──
+      - name: Generate auto release notes
+        if: ${{ github.event_name != 'workflow_dispatch' || github.event.inputs.release_notes == '' }}
+        run: |
           cat > release-notes.md <<'EOF'
-          ## TH Android Launcher
+          ## What's Changed?
 
           This release ships three signed APKs: `THAL ARM64-v8a.apk` (`arm64-v8a`), `THAL ARMv7.apk` (`armeabi-v7a`), and `THAL Universal.apk` (`arm64-v8a` + `armeabi-v7a`). All are signed consistently so in-place upgrades preserve all imported game files, saves, replays, fonts, and settings.
 
@@ -297,6 +352,7 @@ jobs:
         run: |
           printf '%s\n' "$MANUAL_NOTES" > release-notes.md
 
+      # ── 14. Publish ──
       - name: Publish signed APK and SHA256SUMS.txt first
         env:
           GH_TOKEN: ${{ github.token }}
@@ -349,7 +405,6 @@ jobs:
           if not apk_assets:
               raise SystemExit("ERROR: Published release has no live .apk asset")
 
-          # Build per-ABI manifest entries using live asset URLs from the release.
           apks = {}
           for abi, (name, local_path) in abi_map.items():
               if name not in apk_assets:
@@ -363,7 +418,6 @@ jobs:
                   "sizeBytes": local_path.stat().st_size,
               }
 
-          # Keep SHA256SUMS.txt matching all three APK assets.
           sums_lines = []
           for abi, (name, _) in abi_map.items():
               sha = hashlib.sha256(Path(f"dist/{name}").read_bytes()).hexdigest()
