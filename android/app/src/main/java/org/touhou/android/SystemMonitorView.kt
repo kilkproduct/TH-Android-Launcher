@@ -73,7 +73,7 @@ class SystemMonitorView @JvmOverloads constructor(
     private var totalRamMB = 0L
     private var gpuInfo = "GPU: n/a"
     private var tempC: Float? = null
-    private var fps: Float = 0f
+    internal var fps: Float = 0f
     private var frameCount = 0
     private var lastFrameTime = System.currentTimeMillis()
 
@@ -221,22 +221,22 @@ class SystemMonitorView @JvmOverloads constructor(
             return Pair(appRamMb, totalRamMb)
         }
 
-    @RequiresApi(Build.VERSION_CODES.JELLY_BEAN_MR2)
-    fun readGpuInfo(context: Context): String {
-        return try {
-            val props = java.lang.Class.forName("android.os.SystemProperties")
-            val get = props.getMethod("get", String::class.java)
-            val renderer = get.invoke(null, "ro.hardware.renderer") as? String
-            val vendor = get.invoke(null, "ro.board.platform") as? String
-            when {
-                renderer != null -> "GPU: $renderer"
-                vendor != null -> "GPU: $vendor"
-                else -> "GPU: n/a"
+        @RequiresApi(Build.VERSION_CODES.JELLY_BEAN_MR2)
+        fun readGpuInfo(context: Context): String {
+            return try {
+                val props = java.lang.Class.forName("android.os.SystemProperties")
+                val get = props.getMethod("get", String::class.java)
+                val renderer = get.invoke(null, "ro.hardware.renderer") as? String
+                val vendor = get.invoke(null, "ro.board.platform") as? String
+                when {
+                    renderer != null -> "GPU: $renderer"
+                    vendor != null -> "GPU: $vendor"
+                    else -> "GPU: n/a"
+                }
+            } catch (_: Exception) {
+                "GPU: n/a"
             }
-        } catch (_: Exception) {
-            "GPU: n/a"
         }
-    }
 
         fun readTemperatureCelsius(): Float? {
             return try {
