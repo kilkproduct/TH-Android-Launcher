@@ -10,8 +10,33 @@ on:
         required: true
         default: 'v1.1.0'
         type: string
-      release_notes:
-        description: "Release notes / changelog (manual override; auto-generated if left blank). Line 1 is prefilled \"## What's New?\"; lines 2-7 are blank for you to fill. Blank lines are omitted."
+      changelog_line_1:
+        description: 'Line 1 (prefilled header)'
+        required: false
+        default: "## What's New?"
+        type: string
+      changelog_line_2:
+        description: 'Line 2 (leave blank to omit)'
+        required: false
+        type: string
+      changelog_line_3:
+        description: 'Line 3 (leave blank to omit)'
+        required: false
+        type: string
+      changelog_line_4:
+        description: 'Line 4 (leave blank to omit)'
+        required: false
+        type: string
+      changelog_line_5:
+        description: 'Line 5 (leave blank to omit)'
+        required: false
+        type: string
+      changelog_line_6:
+        description: 'Line 6 (leave blank to omit)'
+        required: false
+        type: string
+      changelog_line_7:
+        description: 'Line 7 (leave blank to omit)'
         required: false
         type: string
 permissions:
@@ -330,27 +355,36 @@ jobs:
 
       # ── 13. Release notes ──
       - name: Generate auto release notes
-        if: ${{ github.event_name != 'workflow_dispatch' || github.event.inputs.release_notes == '' }}
+        if: ${{ github.event_name != 'workflow_dispatch' || (github.event.inputs.changelog_line_1 == '' && github.event.inputs.changelog_line_2 == '' && github.event.inputs.changelog_line_3 == '' && github.event.inputs.changelog_line_4 == '' && github.event.inputs.changelog_line_5 == '' && github.event.inputs.changelog_line_6 == '' && github.event.inputs.changelog_line_7 == '') }}
         run: |
           # 7-line template: line 1 is "## What's New?", lines 2-7 blank.
           # Blank lines are not added to the changelog.
           printf '## What's New?\n' > release-notes.md
 
       - name: Apply manual release notes if provided
-        if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.release_notes != '' }}
+        if: ${{ github.event_name == 'workflow_dispatch' }}
         env:
-          MANUAL_NOTES: ${{ github.event.inputs.release_notes }}
+          LINE_1: ${{ github.event.inputs.changelog_line_1 }}
+          LINE_2: ${{ github.event.inputs.changelog_line_2 }}
+          LINE_3: ${{ github.event.inputs.changelog_line_3 }}
+          LINE_4: ${{ github.event.inputs.changelog_line_4 }}
+          LINE_5: ${{ github.event.inputs.changelog_line_5 }}
+          LINE_6: ${{ github.event.inputs.changelog_line_6 }}
+          LINE_7: ${{ github.event.inputs.changelog_line_7 }}
         run: |
           python3 - <<'PY'
           import os
-          notes = os.environ.get("MANUAL_NOTES", "")
-          # Split into lines, drop blank lines
-          lines = [l for l in notes.splitlines() if l.strip()]
-          # Remove any leading "## What's New?" to avoid duplication
-          if lines and lines[0].strip() == "## What's New?":
-              lines = lines[1:]
-          # Prepend the fixed header as line 1
-          lines.insert(0, "## What's New?")
+          lines = [
+              os.environ.get("LINE_1", ""),
+              os.environ.get("LINE_2", ""),
+              os.environ.get("LINE_3", ""),
+              os.environ.get("LINE_4", ""),
+              os.environ.get("LINE_5", ""),
+              os.environ.get("LINE_6", ""),
+              os.environ.get("LINE_7", ""),
+          ]
+          # Drop blank lines
+          lines = [l for l in lines if l.strip()]
           with open("release-notes.md", "w", encoding="utf-8") as f:
               f.write("\n".join(lines) + "\n")
           PY
