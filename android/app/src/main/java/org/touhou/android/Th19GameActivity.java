@@ -44,6 +44,13 @@ public class Th19GameActivity extends SDLActivity {
     private static native void nativeSetTouchVector(float x, float y);
     private static native boolean nativeIsInPauseMenu();
     private static native boolean nativeIsInGameplay();
+    /** Issue #17/#18: apply GPU / power mode to the native engine. */
+    private static native void nativeSetGpuMode(int mode);
+    /** Issue #18: request a fixed render resolution compatible with Mali GPUs. */
+    private static native void nativeSetRenderResolution(int width, int height);
+
+    /** Extra key for GPU mode passed from the launcher. */
+    static final String EXTRA_GPU_MODE = "gpu_mode";
 
     static void setNativeTouchVector(float x, float y) {
         nativeSetTouchVector(x, y);
@@ -86,6 +93,19 @@ public class Th19GameActivity extends SDLActivity {
             System.loadLibrary("SDL3");
             System.loadLibrary("th19");
             nativeSetPaths(dataDir.getAbsolutePath(), saveDir.getAbsolutePath());
+            // Issue #17/#18: apply GPU mode and a Mali-friendly render resolution.
+            String gpuModeStr = getIntent().getStringExtra(EXTRA_GPU_MODE);
+            int gpuMode;
+            if (TouchPreferences.GPU_MODE_POWER_SAVER.equals(gpuModeStr)) {
+                gpuMode = 2;
+            } else if (TouchPreferences.GPU_MODE_BALANCED.equals(gpuModeStr)) {
+                gpuMode = 1;
+            } else {
+                gpuMode = 0;
+            }
+            nativeSetGpuMode(gpuMode);
+            // Mali G615 MC2 renders reliably at 960x720 (4:3, matching the games' native aspect ratio).
+            nativeSetRenderResolution(960, 720);
         } catch (UnsatisfiedLinkError ignored) {
         }
 
@@ -139,7 +159,15 @@ public class Th19GameActivity extends SDLActivity {
     private void attachTouchBoard() {
         ViewGroup root = SDLActivity.mLayout;
         if (root == null) return;
-        touchBoard = new Th19TouchBoard(this, readHandedness());
+        android.content.SharedPreferences prefs =
+                getSharedPreferences(TouchPreferences.FILE, android.content.Context.MODE_PRIVATE);
+        float buttonSize = Float.parseFloat(
+                prefs.getString(TouchPreferences.BUTTON_SIZE, TouchPreferences.BUTTON_SIZE_DEFAULT));
+        float buttonOpacity = Float.parseFloat(
+                prefs.getString(TouchPreferences.BUTTON_OPACITY, TouchPreferences.BUTTON_OPACITY_DEFAULT));
+        float joystickDeadZone = Float.parseFloat(
+                prefs.getString(TouchPreferences.JOYSTICK_DEAD_ZONE, TouchPreferences.JOYSTICK_DEAD_ZONE_DEFAULT));
+        touchBoard = new Th19TouchBoard(this, readHandedness(), buttonSize, buttonOpacity, joystickDeadZone);
         touchBoard.setId(View.generateViewId());
         root.addView(
                 touchBoard,

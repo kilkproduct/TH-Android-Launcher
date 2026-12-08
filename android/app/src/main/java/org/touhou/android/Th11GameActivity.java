@@ -132,7 +132,12 @@ public final class Th11GameActivity extends SDLActivity {
     private void attachTouchBoard() {
         ViewGroup root = SDLActivity.mLayout;
         if (root == null) return;
-        Th11TouchBoard board = new Th11TouchBoard(this, handedness());
+        android.content.SharedPreferences prefs =
+                getSharedPreferences(TouchPreferences.FILE, android.content.Context.MODE_PRIVATE);
+        Th11TouchBoard board = new Th11TouchBoard(this, handedness(),
+                TouchPreferences.buttonSize(prefs),
+                TouchPreferences.buttonOpacity(prefs),
+                TouchPreferences.joystickDeadZone(prefs));
         board.setId(View.generateViewId());
         root.addView(board, new RelativeLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -144,6 +149,16 @@ public final class Th11GameActivity extends SDLActivity {
         return TouchPreferences.INSTANCE.isLeftHanded(stored)
                 ? TouchBoard.Handedness.LEFT
                 : TouchBoard.Handedness.RIGHT;
+    }
+
+    /** Issue #17: GPU / power mode from launcher settings. 0=performance, 1=balanced, 2=power saver. */
+    private int gpuMode() {
+        android.content.SharedPreferences prefs =
+                getSharedPreferences(TouchPreferences.FILE, android.content.Context.MODE_PRIVATE);
+        String mode = TouchPreferences.gpuMode(prefs);
+        if (TouchPreferences.GPU_MODE_POWER_SAVER.equals(mode)) return 2;
+        if (TouchPreferences.GPU_MODE_BALANCED.equals(mode)) return 1;
+        return 0;
     }
 
     @Override

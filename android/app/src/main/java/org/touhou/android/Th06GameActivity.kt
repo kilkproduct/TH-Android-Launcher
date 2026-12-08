@@ -77,7 +77,14 @@ class Th06GameActivity : SDLActivity() {
      */
     private fun attachTouchBoard() {
         val root = SDLActivity.mLayout ?: return
-        val board = Th06TouchBoard(this, handedness())
+        val prefs = getSharedPreferences(TouchPreferences.FILE, MODE_PRIVATE)
+        val board = Th06TouchBoard(
+            this,
+            handedness(),
+            buttonSize = TouchPreferences.buttonSize(prefs),
+            buttonOpacity = TouchPreferences.buttonOpacity(prefs),
+            joystickDeadZone = TouchPreferences.joystickDeadZone(prefs),
+        )
         board.id = View.generateViewId()
         root.addView(
             board,
@@ -102,6 +109,16 @@ class Th06GameActivity : SDLActivity() {
             TouchBoard.Handedness.LEFT
         } else {
             TouchBoard.Handedness.RIGHT
+        }
+    }
+
+    /** Issue #17: GPU / power mode from launcher settings. 0=performance, 1=balanced, 2=power saver. */
+    private fun gpuMode(): Int {
+        val prefs = getSharedPreferences(TouchPreferences.FILE, MODE_PRIVATE)
+        return when (TouchPreferences.gpuMode(prefs)) {
+            TouchPreferences.GPU_MODE_POWER_SAVER -> 2
+            TouchPreferences.GPU_MODE_BALANCED -> 1
+            else -> 0
         }
     }
 

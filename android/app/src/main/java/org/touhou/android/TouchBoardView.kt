@@ -30,7 +30,55 @@ import android.view.View
 internal abstract class TouchBoardView(
     context: Context,
     var handedness: TouchBoard.Handedness = TouchBoard.defaultHandedness,
+    // Issue #20: touch control options
+    buttonSize: Float = 1.0f,
+    buttonOpacity: Float = 0.85f,
+    joystickDeadZone: Float = 0.06f,
 ) : View(context) {
+
+    /** Cached opacity-adjusted paints, recreated only when [buttonOpacity] changes. */
+    private var cachedOpacity: Float = -1f
+    private var cachedFill: Paint? = null
+    private var cachedHeldFill: Paint? = null
+    private var cachedLatchedFill: Paint? = null
+    private var cachedStroke: Paint? = null
+    private var cachedLabel: Paint? = null
+
+    private fun ensurePaints(opacity: Float) {
+        if (cachedOpacity == opacity && cachedFill != null) return
+        val alpha = (0xFF * opacity.coerceIn(0.1f, 1.0f)).toInt()
+        cachedFill = Paint(fill).apply { color = Color.argb(alpha, 0xFF, 0xFF, 0xFF) }
+        cachedHeldFill = Paint(heldFill).apply { color = Color.argb(alpha, 0xFF, 0xD0, 0x60) }
+        cachedLatchedFill = Paint(latchedFill).apply { color = Color.argb(alpha, 0x80, 0xD0, 0xFF) }
+        cachedStroke = Paint(stroke).apply { color = Color.argb(alpha, 0xFF, 0xFF, 0xFF) }
+        cachedLabel = Paint(label).apply { color = Color.argb(alpha, 0xFF, 0xFF, 0xFF) }
+        cachedOpacity = opacity
+    }
+
+    /** Button size as a fraction of the default; changing invalidates the board. */
+    var buttonSize: Float = buttonSize.coerceIn(0.5f, 2.0f)
+        private set
+
+    /** Button opacity as a fraction; changing rebuilds the paint cache. */
+    var buttonOpacity: Float = buttonOpacity.coerceIn(0.1f, 1.0f)
+        private set
+
+    /** Joystick dead zone as a fraction of screen height; changing affects steering. */
+    var joystickDeadZone: Float = joystickDeadZone.coerceIn(0.02f, 0.15f)
+        private set
+
+    /** Set touch control options and refresh the board. */
+    internal fun setTouchOptions(
+        buttonSize: Float,
+        buttonOpacity: Float,
+        joystickDeadZone: Float,
+    ) {
+        this.buttonSize = buttonSize.coerceIn(0.5f, 2.0f)
+        this.buttonOpacity = buttonOpacity.coerceIn(0.1f, 1.0f)
+        this.joystickDeadZone = joystickDeadZone.coerceIn(0.02f, 0.15f)
+        cachedOpacity = -1f // force paint cache rebuild
+        invalidate()
+    }
 
     /** Sends one synthetic key press to whichever SDL this engine was built with. */
     abstract fun keyDown(androidKeyCode: Int)
@@ -298,26 +346,36 @@ internal abstract class TouchBoardView(
 
         val held = presses.held()
         val items = ensureCachedLayout(width, height)
+        // Issue #20: apply button size and opacity at draw time.
+        val radiusScale = buttonSize.coerceIn(0.5f, 2.0f)
+        ensurePaints(buttonOpacity)
+        val fillOpaque = cachedFill ?: fill
+        val heldFillOpaque = cachedHeldFill ?: heldFill
+        val latchedFillOpaque = cachedLatchedFill ?: latchedFill
+        val strokeOpaque = cachedStroke ?: stroke
+        val labelOpaque = cachedLabel ?: label
+
         for (item in items) {
             val control = item.control
+            val scaledRadius = item.radius * radiusScale
             if (control.isCornerButton) {
                 roundRect.set(item.left, item.top, item.right, item.bottom)
-                canvas.drawRoundRect(roundRect, item.corner, item.corner, fill)
-                canvas.drawRoundRect(roundRect, item.corner, item.corner, stroke)
-                label.textSize = item.textSize
-                canvas.drawText(control.label, item.cx, item.cy + item.baselineOffset, label)
+                canvas.drawRoundRect(roundRect, item.corner * radiusScale, item.corner * radiusScale, fillOpaque)
+                canvas.drawRoundRect(roundRect, item.corner * radiusScale, item.corner * radiusScale, strokeOpaque)
+                labelOpaque.textSize = item.textSize * radiusScale
+                canvas.drawText(control.label, item.cx, item.cy + item.baselineOffset, labelOpaque)
                 continue
             }
             val paint = when {
-                control.name == "FOCUS" -> if (focusLatch.engaged) latchedFill else fill
-                control in held -> heldFill
-                control.name == "AUTO" && autoShoot.engaged -> latchedFill
-                else -> fill
+                control.name == "FOCUS" -> if (focusLatch.engaged) latchedFillOpaque else fillOpaque
+                control in held -> heldFillOpaque
+                control.name == "AUTO" && autoShoot.engaged -> latchedFillOpaque
+                else -> fillOpaque
             }
-            canvas.drawCircle(item.cx, item.cy, item.radius, paint)
-            canvas.drawCircle(item.cx, item.cy, item.radius, stroke)
-            label.textSize = item.textSize
-            canvas.drawText(control.label, item.cx, item.cy + item.baselineOffset, label)
+            canvas.drawCircle(item.cx, item.cy, scaledRadius, paint)
+            canvas.drawCircle(item.cx, item.cy, scaledRadius, strokeOpaque)
+            labelOpaque.textSize = item.textSize * radiusScale
+            canvas.drawText(control.label, item.cx, item.cy + item.baselineOffset, labelOpaque)
         }
 
         val specialLabel = specialActionLabel()
@@ -325,18 +383,18 @@ internal abstract class TouchBoardView(
         if (specialLabel != null && sr != null) {
             val cx = (sr[0] + sr[2]) / 2f
             val cy = (sr[1] + sr[3]) / 2f
-            val radius = minOf(sr[2] - sr[0], sr[3] - sr[1]) / 2f
-            val paint = if (specialPointers.isNotEmpty()) heldFill else fill
-            canvas.drawCircle(cx, cy, radius, paint)
-            canvas.drawCircle(cx, cy, radius, stroke)
+            val radius = minOf(sr[2] - sr[0], sr[3] - sr[1]) / 2f * radiusScale
+            val specialPaint = if (specialPointers.isNotEmpty()) heldFillOpaque else fillOpaque
+            canvas.drawCircle(cx, cy, radius, specialPaint)
+            canvas.drawCircle(cx, cy, radius, strokeOpaque)
             val baseSize = (radius * 0.52f).coerceIn(12f, 38f)
-            label.textSize = baseSize
-            val measured = label.measureText(specialLabel)
+            labelOpaque.textSize = baseSize
+            val measured = labelOpaque.measureText(specialLabel)
             val maxW = radius * 1.65f
             val ts = if (measured > maxW && measured > 0f) (baseSize * (maxW / measured)).coerceAtLeast(10f) else baseSize
-            label.textSize = ts
-            val fm = label.fontMetrics
-            canvas.drawText(specialLabel, cx, cy - (fm.ascent + fm.descent) / 2f, label)
+            labelOpaque.textSize = ts
+            val fm = labelOpaque.fontMetrics
+            canvas.drawText(specialLabel, cx, cy - (fm.ascent + fm.descent) / 2f, labelOpaque)
         }
     }
 
@@ -450,7 +508,9 @@ internal abstract class TouchBoardView(
                 }
             } else {
                 presses.move(id, x, y, boardWidth, boardHeight, handedness, includeAutoShoot)
-                presses.direction(id, x, y, boardWidth)
+                // Issue #20: apply the configured joystick dead zone.
+                val deadZoneDp = joystickDeadZone * 100f
+                presses.direction(id, x, y, boardWidth, deadZoneDp)
             }
         }
         syncKeys(nowMs)

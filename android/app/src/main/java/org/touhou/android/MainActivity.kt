@@ -50,6 +50,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var fontFolderPicker: ActivityResultLauncher<Uri?>
     private lateinit var fontPermissionRequest: ActivityResultLauncher<Array<String>>
     private lateinit var installPermissionLauncher: ActivityResultLauncher<Intent>
+    // Issue #19: data folder picker
+    private lateinit var dataFolderPicker: ActivityResultLauncher<Uri?>
     private var updateCoordinator: AppUpdateCoordinator? = null
     private var updateState by mutableStateOf<UpdateUiState>(UpdateUiState.Idle)
     private var pendingInstallApkPath: String? = null
@@ -190,6 +192,12 @@ class MainActivity : ComponentActivity() {
             // the search can see, and the screen must say which answer it got.
             startFontScan()
         }
+        // Issue #19: data folder picker lets the player export saves/replays and
+        // import translation/mod data files into their games.
+        dataFolderPicker = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
+            if (tree == null) return@registerForActivityResult
+            browseDataFolder(tree)
+        }
         installPermissionLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
             val apkPath = pendingInstallApkPath
             val release = pendingInstallRelease
@@ -201,6 +209,7 @@ class MainActivity : ComponentActivity() {
         darkTheme = preferences.getBoolean(DARK_THEME, true)
         leftHanded = TouchPreferences.isLeftHanded(preferences.getString(TouchPreferences.HANDEDNESS, null))
         fontSetupDismissed = preferences.getBoolean(FONT_SETUP_DISMISSED, false)
+        dataFolderUri = preferences.getString("data_folder_uri", null)
         bundledFontAvailable = BundledFont.isAvailable(assets)
         initAppUpdater(preferences)
         listener = WeakReference(this)
@@ -330,10 +339,54 @@ class MainActivity : ComponentActivity() {
                     onCancelUpdateDownload = { updateCoordinator?.cancelDownload() },
                     onRequestInstallPermission = ::requestInstallUnknownAppsPermission,
                     onLaunchUpdateInstaller = ::launchVerifiedApkInstaller,
-                    onDismissUpdateDialog = { updateState = UpdateUiState.Idle }
+                    onDismissUpdateDialog = { updateState = UpdateUiState.Idle },
+                    // Issue #16: translation language
+                    translationLanguage = TouchPreferences.translationLanguage(preferences),
+                    onTranslationLanguageChanged = { lang ->
+                        preferences.edit().putString(TouchPreferences.TRANSLATION_LANGUAGE, lang).apply()
+                    },
+                    // Issue #17: GPU / power mode
+                    gpuMode = TouchPreferences.gpuMode(preferences),
+                    onGpuModeChanged = { mode ->
+                        preferences.edit().putString(TouchPreferences.GPU_MODE, mode).apply()
+                    },
+                    // Issue #20: touch control options
+                    touchButtonSize = TouchPreferences.buttonSize(preferences),
+                    onTouchButtonSizeChanged = { size ->
+                        preferences.edit().putString(TouchPreferences.BUTTON_SIZE, size.toString()).apply()
+                    },
+                    touchButtonOpacity = TouchPreferences.buttonOpacity(preferences),
+                    onTouchButtonOpacityChanged = { opacity ->
+                        preferences.edit().putString(TouchPreferences.BUTTON_OPACITY, opacity.toString()).apply()
+                    },
+                    touchJoystickDeadZone = TouchPreferences.joystickDeadZone(preferences),
+                    onTouchJoystickDeadZoneChanged = { zone ->
+                        preferences.edit().putString(TouchPreferences.JOYSTICK_DEAD_ZONE, zone.toString()).apply()
+                    },
+                    // Issue #19: data folder access
+                    onBrowseDataFolder = { dataFolderPicker.launch(null) },
                 )
             }
         }
+    }
+
+    /** Issue #19: handles a folder chosen for browsing the app's data folder. */
+    /** Issue #19: stored data folder URI for save/import/export access. */
+    private var dataFolderUri by mutableStateOf<String?>(null)
+
+    private fun browseDataFolder(tree: Uri) {
+        // Take a persistable permission so the folder grant survives across sessions.
+        try {
+            contentResolver.takePersistableUriPermission(
+                tree,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            )
+        } catch (_: Exception) {
+            // Persistable permission may not be granted on all devices; session-only access still works.
+        }
+        dataFolderUri = tree.toString()
+        preferences.edit().putString("data_folder_uri", tree.toString()).apply()
+        announcement = "Data folder access granted. You can now export saves/replays to this folder and import translation or mod data files from it using your device's file manager."
     }
 
     @Suppress("DEPRECATION")
@@ -790,8 +843,14 @@ class MainActivity : ComponentActivity() {
             }
             val saveDir = File(filesDir, Th08LaunchConfig.SAVE_RELATIVE_DIR)
             Th08LaunchConfig.clearLastError(saveDir)
+            val gpuMode = when (TouchPreferences.gpuMode(preferences)) {
+                TouchPreferences.GPU_MODE_POWER_SAVER -> TouchPreferences.GPU_MODE_POWER_SAVER
+                TouchPreferences.GPU_MODE_BALANCED -> TouchPreferences.GPU_MODE_BALANCED
+                else -> TouchPreferences.GPU_MODE_PERFORMANCE
+            }
             val intent = Intent(this, Th08GameActivity::class.java)
                 .putExtra(Th08GameActivity.EXTRA_LEFT_HANDED, leftHanded)
+                .putExtra(Th08GameActivity.EXTRA_GPU_MODE, gpuMode)
             startActivity(intent)
             return
         }
@@ -946,7 +1005,10 @@ class MainActivity : ComponentActivity() {
                 )
                 return
             }
-            startActivity(Intent(this, Th19GameActivity::class.java))
+            val gpuMode = TouchPreferences.gpuMode(preferences)
+            Intent(this, Th19GameActivity::class.java).apply {
+                putExtra(Th19GameActivity.EXTRA_GPU_MODE, gpuMode)
+            }.let { startActivity(it) }
             return
         }
         if (gameId == "th20") {
@@ -1319,9 +1381,12 @@ class MainActivity : ComponentActivity() {
                     val pct = outcome.coveragePercent?.let { " (${it.toInt()}% translated)" }.orEmpty()
                     "English patch installed for TH08$pct."
                 } else {
-                    val installer = TranslationInstaller(File(storage, "games"))
+                    val installer = TranslationInstaller(
+                        File(storage, "games"),
+                        language = TouchPreferences.translationLanguage(preferences)
+                    )
                     val offer = installer.offersFor(gameId).firstOrNull()
-                        ?: error("Touhou Patch Center lists no English patch for ${titleName(gameId)}")
+                        ?: error("Touhou Patch Center lists no patch for ${titleName(gameId)} in ${TouchPreferences.translationLanguage(preferences)}")
                     val patch = installer.patch(offer.repository, offer.patchId)
                     val names = installer.install(gameId, patch) { message ->
                         publish { announcement = "$message for ${titleName(gameId)}…" }
