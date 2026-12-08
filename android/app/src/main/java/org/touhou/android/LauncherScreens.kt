@@ -83,6 +83,8 @@ import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -339,6 +341,12 @@ internal fun TouhouApp(
     onTouchJoystickDeadZoneChanged: (Float) -> Unit = {},
     // Issue #19: data folder access
     onBrowseDataFolder: () -> Unit = {},
+    // Developer mode
+    developerMode: Boolean = false,
+    developerTapCount: Int = 0,
+    developerMonitorShown: Boolean = false,
+    onVersionTap: () -> Unit = {},
+    onToggleDeveloperMonitor: () -> Unit = {},
 ) {
     if (fontSetup?.visible == true) {
         FontSetupScreen(
@@ -519,6 +527,11 @@ internal fun TouhouApp(
                     touchJoystickDeadZone = touchJoystickDeadZone,
                     onTouchJoystickDeadZoneChanged = onTouchJoystickDeadZoneChanged,
                     onBrowseDataFolder = onBrowseDataFolder,
+                    developerMode = developerMode,
+                    developerTapCount = developerTapCount,
+                    developerMonitorShown = developerMonitorShown,
+                    onVersionTap = onVersionTap,
+                    onToggleDeveloperMonitor = onToggleDeveloperMonitor,
                 )
             }
         }
@@ -1416,6 +1429,12 @@ private fun SettingsScreen(
     onTouchJoystickDeadZoneChanged: (Float) -> Unit = {},
     // Issue #19: data folder access
     onBrowseDataFolder: () -> Unit = {},
+    // Developer mode
+    developerMode: Boolean = false,
+    developerTapCount: Int = 0,
+    developerMonitorShown: Boolean = false,
+    onVersionTap: () -> Unit = {},
+    onToggleDeveloperMonitor: () -> Unit = {},
 ) {
     val palette = LocalTouhouPalette.current
     val uriHandler = LocalUriHandler.current
@@ -1956,24 +1975,33 @@ private fun SettingsScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
+                // Version text: tap 7 times to unlock developer mode.
+                val versionText = "${CreditsCatalog.PROJECT_NAME} v$installedVersionName" +
+                    (if (developerMode) "  🔧" else "") +
+                    (if (!developerMode && developerTapCount > 0) "  (${developerTapCount}/7)" else "")
                 Text(
-                    text = "${CreditsCatalog.PROJECT_NAME} v$installedVersionName",
+                    text = versionText,
                     style = MaterialTheme.typography.labelLarge.copy(
                         fontFeatureSettings = "tnum",
                     ),
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = if (developerMode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                 )
                 Row(
                     modifier = Modifier
                         .clip(RoundedCornerShape(6.dp))
                         .clickable {
+                            onVersionTap()
                             runCatching { uriHandler.openUri(CreditsCatalog.PROJECT_REPO_URL) }
                         }
                         .heightIn(min = 48.dp)
                         .padding(horizontal = 12.dp, vertical = 10.dp)
                         .clearAndSetSemantics {
                             role = Role.Button
-                            contentDescription = "Open ${CreditsCatalog.PROJECT_NAME} repository on GitHub"
+                            contentDescription = if (developerMode) {
+                                "Developer mode unlocked. Tap version text again to dismiss, or tap repository link to open GitHub."
+                            } else {
+                                "Tap version text ${7 - developerTapCount} more time(s) to unlock developer mode. Opens ${CreditsCatalog.PROJECT_NAME} repository on GitHub."
+                            }
                         },
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -1991,6 +2019,83 @@ private fun SettingsScreen(
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(15.dp),
                     )
+                }
+
+                // Developer mode section (only visible when unlocked).
+                if (developerMode) {
+                    DeveloperSection(
+                        monitorShown = developerMonitorShown,
+                        onToggleMonitor = onToggleDeveloperMonitor,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Developer mode section shown in Settings after unlocking.
+ * Contains a toggle for the floating system monitor overlay.
+ */
+@Composable
+private fun DeveloperSection(
+    monitorShown: Boolean,
+    onToggleMonitor: () -> Unit,
+) {
+    val palette = LocalTouhouPalette.current
+    SettingsSection(title = "Developer") {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = "Floating system monitor",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = "Overlay showing CPU, RAM, GPU, temperature and FPS.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(
+                    checked = monitorShown,
+                    onCheckedChange = { onToggleMonitor() },
+                    colors = SwitchDefaults.colors(
+                        checkedColor = MaterialTheme.colorScheme.primary,
+                        uncheckedColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    ),
+                )
+            }
+            if (monitorShown) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.4f)),
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = "System monitor overlay is active.",
+                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        )
+                        Text(
+                            text = "Grant 'Display over other apps' permission if prompted. The floating window shows live CPU, RAM, GPU, temperature and FPS.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 3,
+                        )
+                    }
                 }
             }
         }

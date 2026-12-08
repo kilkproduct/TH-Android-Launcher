@@ -1,5 +1,6 @@
 package org.touhou.android
 
+import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
@@ -52,11 +53,19 @@ class MainActivity : ComponentActivity() {
     private lateinit var installPermissionLauncher: ActivityResultLauncher<Intent>
     // Issue #19: data folder picker
     private lateinit var dataFolderPicker: ActivityResultLauncher<Uri?>
+    // Developer mode overlay permission
+    private lateinit var overlayPermissionLauncher: ActivityResultLauncher<Intent>
     private var updateCoordinator: AppUpdateCoordinator? = null
     private var updateState by mutableStateOf<UpdateUiState>(UpdateUiState.Idle)
     private var pendingInstallApkPath: String? = null
     private var pendingInstallRelease: UpdateRelease? = null
     private var installedVersionName: String = "1.1.0"
+    private var installedVersionCode: Long = 10100L
+
+    // ── Developer mode ──────────────────────────────────────────────
+    private var developerMode by mutableStateOf(false)
+    private var developerTapCount by mutableStateOf(0)
+    private var developerMonitorShown by mutableStateOf(false)
 
     /** Whether the app-level font is in place; the first-launch screen depends on it. */
     private var appFontInstalled by mutableStateOf(false)
@@ -216,12 +225,21 @@ class MainActivity : ComponentActivity() {
                 launchVerifiedApkInstaller(release, apkPath)
             }
         }
+        overlayPermissionLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            // Overlay permission result: if granted and monitor was requested, start it.
+            if (result.resultCode == Activity.RESULT_OK && developerMonitorShown) {
+                startSystemMonitor()
+            }
+        }
         val preferences = getSharedPreferences(PREFERENCES, MODE_PRIVATE)
         darkTheme = preferences.getBoolean(DARK_THEME, true)
         leftHanded = TouchPreferences.isLeftHanded(preferences.getString(TouchPreferences.HANDEDNESS, null))
         fontSetupDismissed = preferences.getBoolean(FONT_SETUP_DISMISSED, false)
         dataFolderUri = preferences.getString("data_folder_uri", null)
         bundledFontAvailable = BundledFont.isAvailable(assets)
+        developerMode = TouchPreferences.isDeveloperMode(preferences)
+        developerTapCount = TouchPreferences.developerTapCount(preferences)
+        developerMonitorShown = TouchPreferences.developerMonitorShown(preferences)
         initAppUpdater(preferences)
         listener = WeakReference(this)
         refreshGameStates()
@@ -397,6 +415,14 @@ class MainActivity : ComponentActivity() {
                     },
                     // Issue #19: data folder access
                     onBrowseDataFolder = { dataFolderPicker.launch(null) },
+                    // Developer mode
+                    developerMode = developerMode,
+                    developerTapCount = developerTapCount,
+                    developerMonitorShown = developerMonitorShown,
+                    onVersionTap = ::handleVersionTap,
+                    onToggleDeveloperMonitor = {
+                        if (developerMonitorShown) stopSystemMonitor() else startSystemMonitor()
+                    },
                 )
             }
         }
@@ -419,6 +445,41 @@ class MainActivity : ComponentActivity() {
         dataFolderUri = tree.toString()
         preferences.edit().putString("data_folder_uri", tree.toString()).apply()
         announcement = "Data folder access granted. You can now export saves/replays to this folder and import translation or mod data files from it using your device's file manager."
+    }
+
+    /** Called when the version text in Settings is tapped. Unlocks developer mode at 7 taps. */
+    private fun handleVersionTap() {
+        if (developerMode) return
+        developerTapCount = (developerTapCount + 1).coerceAtMost(TouchPreferences.DEVELOPER_MODE_TAPS_REQUIRED)
+        val prefs = getSharedPreferences(PREFERENCES, MODE_PRIVATE)
+        prefs.edit().putInt(TouchPreferences.DEVELOPER_TAP_COUNT, developerTapCount).apply()
+        if (developerTapCount >= TouchPreferences.DEVELOPER_MODE_TAPS_REQUIRED && !developerMode) {
+            developerMode = true
+            prefs.edit().putBoolean(TouchPreferences.DEVELOPER_MODE, true).apply()
+            announcement = "Developer mode unlocked."
+        }
+    }
+
+    /** Starts the floating system monitor overlay, requesting overlay permission if needed. */
+    private fun startSystemMonitor() {
+        if (!developerMode) return
+        developerMonitorShown = true
+        val prefs = getSharedPreferences(PREFERENCES, MODE_PRIVATE)
+        prefs.edit().putBoolean(TouchPreferences.DEVELOPER_MONITOR_SHOWN, true).apply()
+        if (SystemMonitorManager.hasOverlayPermission(this)) {
+            val manager = SystemMonitorManager.init(this)
+            manager.show()
+        } else {
+            SystemMonitorManager.requestOverlayPermission(this, overlayPermissionLauncher)
+        }
+    }
+
+    /** Stops and hides the floating system monitor overlay. */
+    private fun stopSystemMonitor() {
+        developerMonitorShown = false
+        val prefs = getSharedPreferences(PREFERENCES, MODE_PRIVATE)
+        prefs.edit().putBoolean(TouchPreferences.DEVELOPER_MONITOR_SHOWN, false).apply()
+        SystemMonitorManager.getInstance()?.hide()
     }
 
     @Suppress("DEPRECATION")

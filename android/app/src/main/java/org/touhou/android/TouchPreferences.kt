@@ -105,4 +105,33 @@ internal object TouchPreferences {
             GPU_MODE_BALANCED, GPU_MODE_POWER_SAVER -> it
             else -> GPU_MODE_PERFORMANCE
         } } ?: GPU_MODE_PERFORMANCE
+
+    // ── Developer mode ──────────────────────────────────────────────────
+
+    /** Whether developer mode has been unlocked (tap version text 7 times). */
+    const val DEVELOPER_MODE = "developer_mode"
+
+    /** Number of times the version text has been tapped toward unlocking. */
+    const val DEVELOPER_TAP_COUNT = "developer_tap_count"
+
+    /** Number of taps required to unlock developer mode. */
+    const val DEVELOPER_MODE_TAPS_REQUIRED = 7
+
+    /** Whether the floating system monitor overlay is currently shown. */
+    const val DEVELOPER_MONITOR_SHOWN = "developer_monitor_shown"
+
+    /** Returns true when developer mode is unlocked. */
+    @JvmStatic
+    fun isDeveloperMode(prefs: android.content.SharedPreferences): Boolean =
+        prefs.getBoolean(DEVELOPER_MODE, false)
+
+    /** Returns the current tap count. */
+    @JvmStatic
+    fun developerTapCount(prefs: android.content.SharedPreferences): Int =
+        prefs.getInt(DEVELOPER_TAP_COUNT, 0)
+
+    /** Returns true when the floating monitor is set to be shown. */
+    @JvmStatic
+    fun developerMonitorShown(prefs: android.content.SharedPreferences): Boolean =
+        prefs.getBoolean(DEVELOPER_MONITOR_SHOWN, false)
 }
