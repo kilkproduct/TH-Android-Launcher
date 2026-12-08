@@ -140,7 +140,12 @@ public class Th18GameActivity extends SDLActivity {
     private void attachTouchBoard() {
         ViewGroup root = SDLActivity.mLayout;
         if (root == null) return;
-        touchBoard = new Th18TouchBoard(this, readHandedness());
+        android.content.SharedPreferences prefs =
+                getSharedPreferences(TouchPreferences.FILE, android.content.Context.MODE_PRIVATE);
+        touchBoard = new Th18TouchBoard(this, readHandedness(),
+                TouchPreferences.buttonSize(prefs),
+                TouchPreferences.buttonOpacity(prefs),
+                TouchPreferences.joystickDeadZone(prefs));
         touchBoard.setId(View.generateViewId());
         root.addView(
                 touchBoard,
@@ -156,6 +161,16 @@ public class Th18GameActivity extends SDLActivity {
         return TouchPreferences.INSTANCE.isLeftHanded(stored)
                 ? TouchBoard.Handedness.LEFT
                 : TouchBoard.Handedness.RIGHT;
+    }
+
+    /** Issue #17: GPU / power mode from launcher settings. 0=performance, 1=balanced, 2=power saver. */
+    private int gpuMode() {
+        android.content.SharedPreferences prefs =
+                getSharedPreferences(TouchPreferences.FILE, android.content.Context.MODE_PRIVATE);
+        String mode = TouchPreferences.gpuMode(prefs);
+        if (TouchPreferences.GPU_MODE_POWER_SAVER.equals(mode)) return 2;
+        if (TouchPreferences.GPU_MODE_BALANCED.equals(mode)) return 1;
+        return 0;
     }
 
     private void requestAudioFocus() {

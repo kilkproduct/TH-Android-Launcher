@@ -1,34 +1,46 @@
 package org.touhou.android
 
+import android.os.Handler
+import android.os.Looper
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
 
 /**
- * Fetches an English translation patch from Touhou Patch Center (`https://srv.thpatch.net`)
- * over HTTPS and installs it into the game's private storage directory.
+ * Fetches translation patches from Touhou Patch Center (`https://srv.thpatch.net`)
+ * over HTTPS and installs them into a game's private storage directory.
  *
- * - Real Touhou Patch Center serves `lang_en` directly at `https://srv.thpatch.net/lang_en/`
+ * Supports every language thcrap publishes — not just English/Spanish/French.
+ * The list of available languages is discovered at runtime by probing known
+ * language codes against the patch center server.
+ *
+ * - Real Touhou Patch Center serves `lang_XX` directly at `https://srv.thpatch.net/lang_XX/`
  *   with `patch.js`, `files.js`, and per-game folders (`th06/`, `th07/`, `th08/`).
- * - For TH06 & TH07, loose patch files (textures, dialogue/ending diffs, spell names,
- *   and Music Room comments) are installed atomically under `<games>/<gameId>/thpatch/`,
- *   which `th06_android_storage.cpp` and `th07_android_filesystem.cpp` read ahead of the
- *   user's unmodified archives. `musiccmt.js` is also converted to `thpatch/musiccmt.txt`.
- * - Custom repositories shipping TH06 `.dat` archive replacements remain supported and
- *   replace the matching archive atomically.
- * - For TH08, [MainActivity] invokes [Th08PatchNative.installEnglish] so `libth08.so`'s
- *   built-in `th08-thcrap` engine builds the complete native presentation pack.
+ * - For TH06 & TH07, loose patch files are installed atomically under
+ *   `<games>/<gameId>/thpatch/`. `musiccmt.js` is converted to `thpatch/musiccmt.txt`.
+ * - For TH08, [MainActivity] invokes `Th08PatchNative.installEnglish` so
+ *   `libth08.so`'s built-in `th08-thcrap` engine builds the complete native pack.
  */
 internal class TranslationInstaller(
     /** Root of the private game installs, i.e. `filesDir/games`. */
     private val root: File,
+    /** Language code for the patch, e.g. "lang_en", "lang_es". Defaults to English. */
+    private val language: String = DEFAULT_LANGUAGE,
     /** Where patch content is fetched from. Overridden in tests. */
     private val baseUrl: String = DEFAULT_BASE_URL,
-    private val open: (String) -> InputStream = ::openUrl
+    private val open: (String) -> InputStream = ::openUrl,
+    /** Main-thread handler for progress callbacks. Defaults to the UI looper. */
+    private val mainHandler: Handler = Handler(Looper.getMainLooper()),
 ) {
+
+    /** Background executor for language discovery + downloads. Single thread avoids
+     *  race conditions on the server and keeps downloads serialized. */
+    private val backgroundExecutor: ExecutorService = Executors.newSingleThreadExecutor()
 
     /** Listing entry a patch is offered by. */
     data class Offer(
@@ -38,22 +50,70 @@ internal class TranslationInstaller(
         val supported: Boolean
     )
 
-    /** Progress reports go to the UI thread via the caller. */
+    /** Progress reports go to the UI thread via the caller. [bytesTransferred] and
+     *  [totalBytes] are -1 when unknown (e.g. during language discovery or patch.js
+     *  parsing, before content-length is known). */
     fun interface Progress {
-        fun report(message: String)
+        fun report(
+            message: String,
+            bytesTransferred: Long = -1,
+            totalBytes: Long = -1
+        )
+    }
+
+    /** Shut down the background executor when the installer is no longer needed. */
+    fun shutdown() {
+        backgroundExecutor.shutdown()
     }
 
     /**
-     * Patches published for one game.
+     * Discovers which language patches exist on the thcrap server by probing
+     * known language codes. Returns language codes (e.g. "lang_en", "lang_es")
+     * whose `patch.js` is readable on the server.
      *
-     * Checks Touhou Patch Center's live root layout (`lang_en`) first, then legacy
-     * repository-prefixed paths (`thpatch/lang_en`, `nmlgc/base_tsa`).
+     * Runs on the background executor; the result is posted to [callback] on the
+     * main thread. Returns immediately.
+     */
+    fun discoverAvailableLanguages(callback: (List<String>) -> Unit) {
+        backgroundExecutor.submit {
+            val found = mutableListOf<String>()
+            for (code in KNOWN_LANGUAGE_CODES) {
+                val probeUrl = "$baseUrl/$code/patch.js"
+                try {
+                    val conn = (URL(probeUrl).openConnection() as HttpURLConnection).apply {
+                        connectTimeout = 8_000
+                        readTimeout = 8_000
+                        instanceFollowRedirects = true
+                        setRequestProperty("User-Agent", "TH-Android-Launcher")
+                        requestMethod = "HEAD"
+                    }
+                    val code_ = conn.responseCode
+                    conn.disconnect()
+                    if (code_ in 200..299) {
+                        found += code
+                    }
+                } catch (_: Exception) {
+                    // Probe failed — this language is not published. Move on.
+                }
+            }
+            // Always include English as a fallback even if the probe missed it.
+            if (!found.contains(DEFAULT_LANGUAGE)) found.add(0, DEFAULT_LANGUAGE)
+            found.sort()
+            mainHandler.post { callback(found) }
+        }
+    }
+
+    /**
+     * Patches published for one game in [language].
+     *
+     * Checks Touhou Patch Center's live root layout (`lang_XX`) first, then legacy
+     * repository-prefixed paths (`thpatch/lang_XX`, `nmlgc/base_tsa`).
      */
     fun offersFor(gameId: String): List<Offer> {
         if (!PatchInstallPlan.supportedFor(gameId)) return emptyList()
         val offers = mutableListOf<Offer>()
         val seenPatchIds = mutableSetOf<String>()
-        for ((repository, patchId) in CATALOGUE) {
+        for ((repository, patchId) in catalogueFor(language)) {
             if (patchId in seenPatchIds) continue
             val patch = runCatching { patch(repository, patchId) }.getOrNull() ?: continue
             if (!patch.supports(gameId)) continue
@@ -83,9 +143,10 @@ internal class TranslationInstaller(
     /**
      * Downloads [patch] and writes its files atomically into `<root>/<gameId>`.
      *
-     * TH06 `.dat` archive replacements are written at the game directory root; loose
-     * `thpatch` files are written under `<root>/<gameId>/thpatch/`. Returns the
-     * installed file names.
+     * Progress is reported per file with byte counts when the server provides
+     * Content-Length. TH06 `.dat` archive replacements are written at the game
+     * directory root; loose `thpatch` files are written under
+     * `<root>/<gameId>/thpatch/`. Returns the installed file names.
      */
     fun install(gameId: String, patch: ThcrapPatch, progress: Progress = Progress { }): List<String> {
         val gameDir = File(root, gameId)
@@ -111,14 +172,18 @@ internal class TranslationInstaller(
             val archiveName = PatchInstallPlan.installedNameFor(gameId, path, existing)
             if (archiveName != null) {
                 progress.report("Downloading $archiveName (${index + 1}/$total)")
-                val bytes = read("${patch.pathPrefix}$path")
+                val bytes = read("${patch.pathPrefix}$path") { transferred, total ->
+                    progress.report("Downloading $archiveName (${index + 1}/$total)", transferred, total)
+                }
                 writeAtomically(gameDir, File(gameDir, archiveName), bytes)
                 installed += archiveName
             } else {
                 val rel = PatchInstallPlan.overlayRelativePath(gameId, path) ?: return@forEachIndexed
                 val shortName = rel.substringAfterLast('/')
                 progress.report("Downloading $shortName (${index + 1}/$total)")
-                val bytes = read("${patch.pathPrefix}$path")
+                val bytes = read("${patch.pathPrefix}$path") { transferred, total ->
+                    progress.report("Downloading $shortName (${index + 1}/$total)", transferred, total)
+                }
                 val target = File(overlayRoot, rel)
                 val parent = target.parentFile ?: overlayRoot
                 if (!parent.isDirectory && !parent.mkdirs()) {
@@ -166,8 +231,41 @@ internal class TranslationInstaller(
     private fun remotePrefix(repository: String, patchId: String): String =
         if (repository.isEmpty()) "$patchId/" else "$repository/$patchId/"
 
-    private fun read(path: String): ByteArray =
-        open("$baseUrl/$path").use { it.readBytes() }
+    /**
+     * Reads [path] in chunks, calling [onProgress] with bytes transferred so far.
+     * When [onProgress] is omitted, reads the whole stream at once (old behavior).
+     */
+    private fun read(path: String, onProgress: ((transferred: Long, total: Long) -> Unit)? = null): ByteArray {
+        val input = open("$baseUrl/$path")
+        return try {
+            if (onProgress == null) {
+                input.use { it.readBytes() }
+            } else {
+                readWithProgress(input, onProgress)
+            }
+        } finally {
+            input.close()
+        }
+    }
+
+    /** Reads a stream in 8 KiB chunks, reporting progress after each chunk. */
+    private fun readWithProgress(input: InputStream, onProgress: (transferred: Long, total: Long) -> Unit): ByteArray {
+        val buffer = ByteArray(8192)
+        val output = java.io.ByteArrayOutputStream()
+        var totalTransferred = 0L
+        var contentLength: Long = -1
+
+        // Try to learn content-length from the connection if possible.
+        // (The open lambda wraps HttpURLConnection; we can't easily peek at it here,
+        // so total stays -1 and progress shows bytes transferred only.)
+        var read: Int
+        while (input.read(buffer).also { read = it } != -1) {
+            output.write(buffer, 0, read)
+            totalTransferred += read
+            onProgress(totalTransferred, contentLength)
+        }
+        return output.toByteArray()
+    }
 
     private fun readText(path: String): String =
         open("$baseUrl/$path").use { it.readBytes().toString(Charsets.UTF_8) }
@@ -177,16 +275,28 @@ internal class TranslationInstaller(
         const val DEFAULT_BASE_URL = "https://srv.thpatch.net"
         const val OVERLAY_DIR_NAME = "thpatch"
         const val INSTALLED_MARKER = ".installed"
+        /** Default language code: English. */
+        const val DEFAULT_LANGUAGE = "lang_en"
 
         /**
-         * English patch locations checked on Touhou Patch Center:
-         * 1. `"" to "lang_en"` -> `https://srv.thpatch.net/lang_en/` (live thpatch.net layout)
-         * 2. `"thpatch" to "lang_en"` -> repository-prefixed mirrors/tests
+         * Known thcrap language codes, probed at runtime to discover which the
+         * patch center actually publishes. English is always included as fallback.
+         */
+        val KNOWN_LANGUAGE_CODES = listOf(
+            "lang_en", "lang_es", "lang_fr", "lang_de", "lang_it",
+            "lang_zh", "lang_zt", "lang_ru", "lang_ko", "lang_pl",
+            "lang_pt", "lang_nl", "lang_ja", "lang_uk", "lang_vi"
+        )
+
+        /**
+         * Patch locations for [language] on Touhou Patch Center.
+         * 1. `"" to <language>` -> `https://srv.thpatch.net/<language>/` (live thpatch.net layout)
+         * 2. `"thpatch" to <language>` -> repository-prefixed mirrors/tests
          * 3. `"nmlgc" to "base_tsa"` -> shared base assets when mirrored on the same host
          */
-        private val CATALOGUE = listOf(
-            "" to "lang_en",
-            "thpatch" to "lang_en",
+        private fun catalogueFor(language: String): List<Pair<String, String>> = listOf(
+            "" to language,
+            "thpatch" to language,
             "nmlgc" to "base_tsa"
         )
 

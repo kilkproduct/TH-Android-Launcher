@@ -1,7 +1,7 @@
 package org.touhou.android
 
 /**
- * The on-screen control preferences, and the names they are stored under.
+ * The on-screen control and runtime preferences, and the names they are stored under.
  *
  * Kept in one place because two activities and one Compose screen read them: the
  * launcher writes the setting, and the game activity reads it when it builds the
@@ -29,8 +29,109 @@ internal object TouchPreferences {
      * buttons on the left. Only a stored "right" moves them, so the setting still
      * works for anyone who flips it.
      */
+    @JvmStatic
     fun isLeftHanded(storedValue: String?): Boolean = storedValue != RIGHT
 
     /** What to store for a choice. */
+    @JvmStatic
     fun valueFor(leftHanded: Boolean): String = if (leftHanded) LEFT else RIGHT
+
+    // ── Issue #20: touch control options ──────────────────────────────────
+
+    /** Button size as a fraction of the default (1.0 = default, larger = bigger buttons). */
+    const val BUTTON_SIZE = "touch_button_size"
+
+    /** Button opacity as a fraction (0.1 = faint, 1.0 = solid). */
+    const val BUTTON_OPACITY = "touch_button_opacity"
+
+    /** Joystick dead zone as a fraction of screen height (smaller = more sensitive). */
+    const val JOYSTICK_DEAD_ZONE = "touch_joystick_dead_zone"
+
+    /** Default button size fraction. */
+    const val BUTTON_SIZE_DEFAULT = "1.0"
+
+    /** Default button opacity fraction. */
+    const val BUTTON_OPACITY_DEFAULT = "0.85"
+
+    /** Default joystick dead zone fraction of height. */
+    const val JOYSTICK_DEAD_ZONE_DEFAULT = "0.06"
+
+    /** Returns the stored button size, or the default when unset. */
+    @JvmStatic
+    fun buttonSize(prefs: android.content.SharedPreferences): Float =
+        prefs.getString(BUTTON_SIZE, BUTTON_SIZE_DEFAULT)?.toFloatOrNull()?.coerceIn(0.5f, 2.0f) ?: 1.0f
+
+    /** Returns the stored button opacity, or the default when unset. */
+    @JvmStatic
+    fun buttonOpacity(prefs: android.content.SharedPreferences): Float =
+        prefs.getString(BUTTON_OPACITY, BUTTON_OPACITY_DEFAULT)?.toFloatOrNull()?.coerceIn(0.1f, 1.0f) ?: 0.85f
+
+    /** Returns the stored joystick dead zone, or the default when unset. */
+    @JvmStatic
+    fun joystickDeadZone(prefs: android.content.SharedPreferences): Float =
+        prefs.getString(JOYSTICK_DEAD_ZONE, JOYSTICK_DEAD_ZONE_DEFAULT)?.toFloatOrNull()?.coerceIn(0.02f, 0.15f) ?: 0.06f
+
+    // ── Issue #16: translation language ───────────────────────────────────
+
+    /** Which language patch to install from Touhou Patch Center (e.g. "lang_en", "lang_es"). */
+    const val TRANSLATION_LANGUAGE = "translation_language"
+
+    /** The default (English) language code. */
+    const val TRANSLATION_LANGUAGE_DEFAULT = "lang_en"
+
+    /** Returns the stored translation language, or English when unset. */
+    @JvmStatic
+    fun translationLanguage(prefs: android.content.SharedPreferences): String =
+        prefs.getString(TRANSLATION_LANGUAGE, TRANSLATION_LANGUAGE_DEFAULT) ?: TRANSLATION_LANGUAGE_DEFAULT
+
+    // ── Issue #17: GPU / power mode ───────────────────────────────────────
+
+    /** GPU rendering mode: "performance", "balanced", or "power_saver". */
+    const val GPU_MODE = "gpu_mode"
+
+    /** Full performance: no frame-rate or resolution limits. */
+    const val GPU_MODE_PERFORMANCE = "performance"
+
+    /** Balanced: modest limits to reduce heat and battery use. */
+    const val GPU_MODE_BALANCED = "balanced"
+
+    /** Power saver: aggressive limits to reduce overheating and battery drain. */
+    const val GPU_MODE_POWER_SAVER = "power_saver"
+
+    /** Returns the stored GPU mode, or performance when unset. */
+    @JvmStatic
+    fun gpuMode(prefs: android.content.SharedPreferences): String =
+        prefs.getString(GPU_MODE, GPU_MODE_PERFORMANCE)?.let { when (it) {
+            GPU_MODE_BALANCED, GPU_MODE_POWER_SAVER -> it
+            else -> GPU_MODE_PERFORMANCE
+        } } ?: GPU_MODE_PERFORMANCE
+
+    // ── Developer mode ──────────────────────────────────────────────────
+
+    /** Whether developer mode has been unlocked (tap version text 7 times). */
+    const val DEVELOPER_MODE = "developer_mode"
+
+    /** Number of times the version text has been tapped toward unlocking. */
+    const val DEVELOPER_TAP_COUNT = "developer_tap_count"
+
+    /** Number of taps required to unlock developer mode. */
+    const val DEVELOPER_MODE_TAPS_REQUIRED = 7
+
+    /** Whether the floating system monitor overlay is currently shown. */
+    const val DEVELOPER_MONITOR_SHOWN = "developer_monitor_shown"
+
+    /** Returns true when developer mode is unlocked. */
+    @JvmStatic
+    fun isDeveloperMode(prefs: android.content.SharedPreferences): Boolean =
+        prefs.getBoolean(DEVELOPER_MODE, false)
+
+    /** Returns the current tap count. */
+    @JvmStatic
+    fun developerTapCount(prefs: android.content.SharedPreferences): Int =
+        prefs.getInt(DEVELOPER_TAP_COUNT, 0)
+
+    /** Returns true when the floating monitor is set to be shown. */
+    @JvmStatic
+    fun developerMonitorShown(prefs: android.content.SharedPreferences): Boolean =
+        prefs.getBoolean(DEVELOPER_MONITOR_SHOWN, false)
 }

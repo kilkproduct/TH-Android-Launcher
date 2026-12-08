@@ -38,9 +38,18 @@ public final class Th20GameActivity extends SDLActivity {
     private static native void nativeSetPaths(String dataDir, String saveDir);
     private static native void nativeSetAudioFocus(boolean focused);
     private static native void nativeSetTouchVector(float x, float y);
+    /** Issue #23: GPU-aware render density (1x or 2x). */
+    private static native void nativeSetRenderDensity(int density);
 
     static void setNativeTouchVector(float x, float y) {
         nativeSetTouchVector(x, y);
+    }
+
+    /** Issue #23: Apply render density from GPU mode. */
+    static void setNativeRenderDensity(int density) {
+        try {
+            nativeSetRenderDensity(density);
+        } catch (UnsatisfiedLinkError ignored) {}
     }
 
     @Override
@@ -69,6 +78,10 @@ public final class Th20GameActivity extends SDLActivity {
             System.loadLibrary("SDL2");
             System.loadLibrary("th20");
             nativeSetPaths(dataDir.getAbsolutePath(), saveDir.getAbsolutePath());
+            // Issue #23: Apply render density from GPU mode for Mali compatibility.
+            // Performance=2x, Balanced/Power Saver=1x.
+            int density = (gpuMode() == 0) ? 2 : 1;
+            setNativeRenderDensity(density);
         } catch (UnsatisfiedLinkError ignored) {
         }
 
@@ -126,7 +139,12 @@ public final class Th20GameActivity extends SDLActivity {
     private void attachTouchBoard() {
         ViewGroup root = SDLActivity.mLayout;
         if (root == null) return;
-        touchBoard = new Th20TouchBoard(this, readHandedness());
+        android.content.SharedPreferences prefs =
+                getSharedPreferences(TouchPreferences.FILE, android.content.Context.MODE_PRIVATE);
+        touchBoard = new Th20TouchBoard(this, readHandedness(),
+                TouchPreferences.buttonSize(prefs),
+                TouchPreferences.buttonOpacity(prefs),
+                TouchPreferences.joystickDeadZone(prefs));
         touchBoard.setId(View.generateViewId());
         root.addView(
                 touchBoard,
@@ -142,6 +160,16 @@ public final class Th20GameActivity extends SDLActivity {
         return TouchPreferences.INSTANCE.isLeftHanded(stored)
                 ? TouchBoard.Handedness.LEFT
                 : TouchBoard.Handedness.RIGHT;
+    }
+
+    /** Issue #17: GPU / power mode from launcher settings. 0=performance, 1=balanced, 2=power saver. */
+    private int gpuMode() {
+        android.content.SharedPreferences prefs =
+                getSharedPreferences(TouchPreferences.FILE, android.content.Context.MODE_PRIVATE);
+        String mode = TouchPreferences.gpuMode(prefs);
+        if (TouchPreferences.GPU_MODE_POWER_SAVER.equals(mode)) return 2;
+        if (TouchPreferences.GPU_MODE_BALANCED.equals(mode)) return 1;
+        return 0;
     }
 
     private void requestAudioFocus() {

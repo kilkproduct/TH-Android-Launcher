@@ -85,6 +85,7 @@ internal object FolderImport {
         val base = when (gameId) {
             "th06" -> th06Plan(names)
             "th07" -> th07Plan(names)
+            "th075" -> th075Plan(names)
             else -> return Result.Rejection("$gameId is not an importable title.")
         }
         if (base !is Result.Ready) return base
@@ -232,6 +233,18 @@ internal object FolderImport {
             // readiness gate reads this flag.
             if (font != null) add(Plan(ImportSteps.STEP_FONT, font, font, required = false))
         }
+        return Result.Ready(plans)
+    }
+
+    /** TH07.5 takes any .dat archives found at the top level of the chosen folder. */
+    private fun th075Plan(names: List<String>): Result {
+        val archives = names.filter { it.endsWith(".dat", ignoreCase = true) }
+        if (archives.isEmpty()) {
+            return Result.Rejection(
+                "This folder has no .dat archive. Pick the folder that contains your TH07.5 game files."
+            )
+        }
+        val plans = archives.map { Plan("game", it, it) }
         return Result.Ready(plans)
     }
 }

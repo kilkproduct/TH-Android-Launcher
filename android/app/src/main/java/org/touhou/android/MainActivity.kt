@@ -1,5 +1,6 @@
 package org.touhou.android
 
+import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
@@ -50,11 +51,21 @@ class MainActivity : ComponentActivity() {
     private lateinit var fontFolderPicker: ActivityResultLauncher<Uri?>
     private lateinit var fontPermissionRequest: ActivityResultLauncher<Array<String>>
     private lateinit var installPermissionLauncher: ActivityResultLauncher<Intent>
+    // Issue #19: data folder picker
+    private lateinit var dataFolderPicker: ActivityResultLauncher<Uri?>
+    // Developer mode overlay permission
+    private lateinit var overlayPermissionLauncher: ActivityResultLauncher<Intent>
     private var updateCoordinator: AppUpdateCoordinator? = null
     private var updateState by mutableStateOf<UpdateUiState>(UpdateUiState.Idle)
     private var pendingInstallApkPath: String? = null
     private var pendingInstallRelease: UpdateRelease? = null
     private var installedVersionName: String = "1.1.0"
+    private var installedVersionCode: Long = 10100L
+
+    // ── Developer mode ──────────────────────────────────────────────
+    private var developerMode by mutableStateOf(false)
+    private var developerTapCount by mutableStateOf(0)
+    private var developerMonitorShown by mutableStateOf(false)
 
     /** Whether the app-level font is in place; the first-launch screen depends on it. */
     private var appFontInstalled by mutableStateOf(false)
@@ -93,6 +104,7 @@ class MainActivity : ComponentActivity() {
     private var th18Installed by mutableStateOf(false)
     private var th19Installed by mutableStateOf(false)
     private var th20Installed by mutableStateOf(false)
+    private var th075Installed by mutableStateOf(false)
     /** Whether the font each engine draws its text with is in place. */
     private var th06FontInstalled by mutableStateOf(false)
     private var th07FontInstalled by mutableStateOf(false)
@@ -126,6 +138,16 @@ class MainActivity : ComponentActivity() {
     private var th20Patched by mutableStateOf(false)
     /** Set while a translation is being downloaded and written. */
     private var translatingGame by mutableStateOf<String?>(null)
+    /** Languages discovered on the thcrap server. Empty until discovery runs. */
+    private var availableLanguages by mutableStateOf<List<String>>(emptyList())
+    /** True while the language list is being discovered from the server. */
+    private var isTranslationDiscoveryInProgress by mutableStateOf(false)
+    /** True while a translation download is showing progress in the UI. */
+    private var isTranslating by mutableStateOf(false)
+    /** Download progress 0.0–1.0 during translation install. */
+    private var translationProgress by mutableStateOf(0f)
+    /** Human-readable progress message during translation install. */
+    private var translationProgressMessage by mutableStateOf("")
     private var announcement by mutableStateOf(STARTER_ANNOUNCEMENT)
     private var darkTheme by mutableStateOf(true)
     /** Which side the in-game buttons go on. Read by Th06GameActivity. */
@@ -190,6 +212,12 @@ class MainActivity : ComponentActivity() {
             // the search can see, and the screen must say which answer it got.
             startFontScan()
         }
+        // Issue #19: data folder picker lets the player export saves/replays and
+        // import translation/mod data files into their games.
+        dataFolderPicker = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
+            if (tree == null) return@registerForActivityResult
+            browseDataFolder(tree)
+        }
         installPermissionLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
             val apkPath = pendingInstallApkPath
             val release = pendingInstallRelease
@@ -197,15 +225,26 @@ class MainActivity : ComponentActivity() {
                 launchVerifiedApkInstaller(release, apkPath)
             }
         }
+        overlayPermissionLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            // Overlay permission result: if granted and monitor was requested, start it.
+            if (result.resultCode == Activity.RESULT_OK && developerMonitorShown) {
+                startSystemMonitor()
+            }
+        }
         val preferences = getSharedPreferences(PREFERENCES, MODE_PRIVATE)
         darkTheme = preferences.getBoolean(DARK_THEME, true)
         leftHanded = TouchPreferences.isLeftHanded(preferences.getString(TouchPreferences.HANDEDNESS, null))
         fontSetupDismissed = preferences.getBoolean(FONT_SETUP_DISMISSED, false)
+        dataFolderUri = preferences.getString("data_folder_uri", null)
         bundledFontAvailable = BundledFont.isAvailable(assets)
+        developerMode = TouchPreferences.isDeveloperMode(preferences)
+        developerTapCount = TouchPreferences.developerTapCount(preferences)
+        developerMonitorShown = TouchPreferences.developerMonitorShown(preferences)
         initAppUpdater(preferences)
         listener = WeakReference(this)
         refreshGameStates()
         backfillFonts()
+        discoverTranslationLanguages()
         // No first-launch gate any more. The app ships a font, so a game always has
         // one to draw with, and MS Gothic -- which cannot be redistributed -- is a
         // preference rather than a requirement. The screen is still reachable from
@@ -330,10 +369,117 @@ class MainActivity : ComponentActivity() {
                     onCancelUpdateDownload = { updateCoordinator?.cancelDownload() },
                     onRequestInstallPermission = ::requestInstallUnknownAppsPermission,
                     onLaunchUpdateInstaller = ::launchVerifiedApkInstaller,
-                    onDismissUpdateDialog = { updateState = UpdateUiState.Idle }
+                    onDismissUpdateDialog = { updateState = UpdateUiState.Idle },
+                    // Issue #16: translation language (all thcrap languages, with download progress)
+                    translationLanguage = TouchPreferences.translationLanguage(preferences),
+                    onTranslationLanguageChanged = { lang ->
+                        preferences.edit().putString(TouchPreferences.TRANSLATION_LANGUAGE, lang).apply()
+                    },
+                    availableLanguages = availableLanguages,
+                    isTranslationDiscoveryInProgress = isTranslationDiscoveryInProgress,
+                    onDiscoverLanguages = ::discoverTranslationLanguages,
+                    isTranslating = isTranslating,
+                    translationProgress = translationProgress,
+                    translationProgressMessage = translationProgressMessage,
+                    onInstallTranslation = { lang ->
+                        // Settings-level install: record the language preference.
+                        // Per-game install is triggered from each title's page.
+                        preferences.edit().putString(TouchPreferences.TRANSLATION_LANGUAGE, lang).apply()
+                        val name = when (lang) {
+                            "lang_en" -> "English", "lang_es" -> "Spanish", "lang_fr" -> "French",
+                            "lang_de" -> "German", "lang_it" -> "Italian", "lang_zh" -> "Chinese (Simplified)",
+                            "lang_zt" -> "Chinese (Traditional)", "lang_ru" -> "Russian", "lang_ko" -> "Korean",
+                            "lang_pl" -> "Polish", "lang_pt" -> "Portuguese", "lang_nl" -> "Dutch",
+                            "lang_ja" -> "Japanese", "lang_uk" -> "Ukrainian", "lang_vi" -> "Vietnamese",
+                            else -> lang.removePrefix("lang_").uppercase()
+                        }
+                        announcement = "Translation language set to $name. Install from a title's page."
+                    },
+                    // Issue #17: GPU / power mode
+                    gpuMode = TouchPreferences.gpuMode(preferences),
+                    onGpuModeChanged = { mode ->
+                        preferences.edit().putString(TouchPreferences.GPU_MODE, mode).apply()
+                    },
+                    // Issue #20: touch control options
+                    touchButtonSize = TouchPreferences.buttonSize(preferences),
+                    onTouchButtonSizeChanged = { size ->
+                        preferences.edit().putString(TouchPreferences.BUTTON_SIZE, size.toString()).apply()
+                    },
+                    touchButtonOpacity = TouchPreferences.buttonOpacity(preferences),
+                    onTouchButtonOpacityChanged = { opacity ->
+                        preferences.edit().putString(TouchPreferences.BUTTON_OPACITY, opacity.toString()).apply()
+                    },
+                    touchJoystickDeadZone = TouchPreferences.joystickDeadZone(preferences),
+                    onTouchJoystickDeadZoneChanged = { zone ->
+                        preferences.edit().putString(TouchPreferences.JOYSTICK_DEAD_ZONE, zone.toString()).apply()
+                    },
+                    // Issue #19: data folder access
+                    onBrowseDataFolder = { dataFolderPicker.launch(null) },
+                    // Developer mode
+                    developerMode = developerMode,
+                    developerTapCount = developerTapCount,
+                    developerMonitorShown = developerMonitorShown,
+                    onVersionTap = ::handleVersionTap,
+                    onToggleDeveloperMonitor = {
+                        if (developerMonitorShown) stopSystemMonitor() else startSystemMonitor()
+                    },
                 )
             }
         }
+    }
+
+    /** Issue #19: handles a folder chosen for browsing the app's data folder. */
+    /** Issue #19: stored data folder URI for save/import/export access. */
+    private var dataFolderUri by mutableStateOf<String?>(null)
+
+    private fun browseDataFolder(tree: Uri) {
+        // Take a persistable permission so the folder grant survives across sessions.
+        try {
+            contentResolver.takePersistableUriPermission(
+                tree,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            )
+        } catch (_: Exception) {
+            // Persistable permission may not be granted on all devices; session-only access still works.
+        }
+        dataFolderUri = tree.toString()
+        preferences.edit().putString("data_folder_uri", tree.toString()).apply()
+        announcement = "Data folder access granted. You can now export saves/replays to this folder and import translation or mod data files from it using your device's file manager."
+    }
+
+    /** Called when the version text in Settings is tapped. Unlocks developer mode at 7 taps. */
+    private fun handleVersionTap() {
+        if (developerMode) return
+        developerTapCount = (developerTapCount + 1).coerceAtMost(TouchPreferences.DEVELOPER_MODE_TAPS_REQUIRED)
+        val prefs = getSharedPreferences(PREFERENCES, MODE_PRIVATE)
+        prefs.edit().putInt(TouchPreferences.DEVELOPER_TAP_COUNT, developerTapCount).apply()
+        if (developerTapCount >= TouchPreferences.DEVELOPER_MODE_TAPS_REQUIRED && !developerMode) {
+            developerMode = true
+            prefs.edit().putBoolean(TouchPreferences.DEVELOPER_MODE, true).apply()
+            announcement = "Developer mode unlocked."
+        }
+    }
+
+    /** Starts the floating system monitor overlay, requesting overlay permission if needed. */
+    private fun startSystemMonitor() {
+        if (!developerMode) return
+        developerMonitorShown = true
+        val prefs = getSharedPreferences(PREFERENCES, MODE_PRIVATE)
+        prefs.edit().putBoolean(TouchPreferences.DEVELOPER_MONITOR_SHOWN, true).apply()
+        if (SystemMonitorManager.hasOverlayPermission(this)) {
+            val manager = SystemMonitorManager.init(this)
+            manager.show()
+        } else {
+            SystemMonitorManager.requestOverlayPermission(this, overlayPermissionLauncher)
+        }
+    }
+
+    /** Stops and hides the floating system monitor overlay. */
+    private fun stopSystemMonitor() {
+        developerMonitorShown = false
+        val prefs = getSharedPreferences(PREFERENCES, MODE_PRIVATE)
+        prefs.edit().putBoolean(TouchPreferences.DEVELOPER_MONITOR_SHOWN, false).apply()
+        SystemMonitorManager.getInstance()?.hide()
     }
 
     @Suppress("DEPRECATION")
@@ -790,8 +936,14 @@ class MainActivity : ComponentActivity() {
             }
             val saveDir = File(filesDir, Th08LaunchConfig.SAVE_RELATIVE_DIR)
             Th08LaunchConfig.clearLastError(saveDir)
+            val gpuMode = when (TouchPreferences.gpuMode(preferences)) {
+                TouchPreferences.GPU_MODE_POWER_SAVER -> TouchPreferences.GPU_MODE_POWER_SAVER
+                TouchPreferences.GPU_MODE_BALANCED -> TouchPreferences.GPU_MODE_BALANCED
+                else -> TouchPreferences.GPU_MODE_PERFORMANCE
+            }
             val intent = Intent(this, Th08GameActivity::class.java)
                 .putExtra(Th08GameActivity.EXTRA_LEFT_HANDED, leftHanded)
+                .putExtra(Th08GameActivity.EXTRA_GPU_MODE, gpuMode)
             startActivity(intent)
             return
         }
@@ -946,7 +1098,10 @@ class MainActivity : ComponentActivity() {
                 )
                 return
             }
-            startActivity(Intent(this, Th19GameActivity::class.java))
+            val gpuMode = TouchPreferences.gpuMode(preferences)
+            Intent(this, Th19GameActivity::class.java).apply {
+                putExtra(Th19GameActivity.EXTRA_GPU_MODE, gpuMode)
+            }.let { startActivity(it) }
             return
         }
         if (gameId == "th20") {
@@ -961,6 +1116,20 @@ class MainActivity : ComponentActivity() {
                 return
             }
             startActivity(Intent(this, Th20GameActivity::class.java))
+            return
+        }
+        if (gameId == "th075") {
+            val dataDir = File(filesDir, Th075LaunchConfig.DATA_RELATIVE_DIR)
+            val validation = Th075InstallValidation.inspect(dataDir)
+            if (validation is Th075InstallValidation.Outcome.Rejected) {
+                publishLaunchReport(
+                    title = "TH07.5",
+                    reason = validation.reason,
+                    crashNote = null
+                )
+                return
+            }
+            startActivity(Intent(this, Th075GameActivity::class.java))
             return
         }
         val target = if (gameId == "th06") Th06GameActivity::class.java else Th07GameActivity::class.java
@@ -1093,7 +1262,7 @@ class MainActivity : ComponentActivity() {
             }.getOrNull()
             // The titles that already have game data get the file straight away;
             // the app-level copy covers every import that comes later.
-            val targets = listOf("th06", "th07", "th08", "th09", "th10", "th11", "th12", "th13", "th14", "th15", "th16", "th17", "th18", "th19", "th20").filter { GameRegistry(this).isImported(it) }
+            val targets = listOf("th06", "th07", "th075", "th08", "th09", "th10", "th11", "th12", "th13", "th14", "th15", "th16", "th17", "th18", "th19", "th20").filter { GameRegistry(this).isImported(it) }
             val outcome = FontInstaller(contentResolver).install(uri, displayName, targets, filesDir)
             publish {
                 scanningForFont = false
@@ -1298,15 +1467,17 @@ class MainActivity : ComponentActivity() {
      * - TH06 and TH07 download translated textures, text diffs, and Music Room comments
      *   into `<filesDir>/games/<gameId>/thpatch/`.
      */
-    private fun installTranslation(gameId: String) {
+    private fun installTranslation(gameId: String, language: String = TouchPreferences.translationLanguage(preferences)) {
         if (translatingGame != null || importingGame != null) return
         if (!PatchInstallPlan.supportedFor(gameId)) {
-            announcement = "English patch installation is not available for ${titleName(gameId)}."
+            announcement = "Translation installation is not available for ${titleName(gameId)}."
             return
         }
         translatingGame = gameId
         messageGame = gameId
-        announcement = "Contacting Touhou Patch Center for the English patch…"
+        isTranslating = true
+        translationProgress = 0f
+        translationProgressMessage = "Contacting Touhou Patch Center for $language…"
         val storage = filesDir
         worker.submit {
             val result = runCatching {
@@ -1314,27 +1485,36 @@ class MainActivity : ComponentActivity() {
                     val outcome = Th08PatchNative.installEnglish(
                         dataDir = File(storage, Th08LaunchConfig.DATA_RELATIVE_DIR),
                         saveDir = File(storage, Th08LaunchConfig.SAVE_RELATIVE_DIR),
-                        onProgress = { line -> publish { announcement = line } }
+                        onProgress = { line -> publish { translationProgressMessage = line } }
                     )
                     val pct = outcome.coveragePercent?.let { " (${it.toInt()}% translated)" }.orEmpty()
-                    "English patch installed for TH08$pct."
+                    "$language patch installed for TH08$pct."
                 } else {
-                    val installer = TranslationInstaller(File(storage, "games"))
+                    val installer = TranslationInstaller(
+                        File(storage, "games"),
+                        language = language
+                    )
                     val offer = installer.offersFor(gameId).firstOrNull()
-                        ?: error("Touhou Patch Center lists no English patch for ${titleName(gameId)}")
+                        ?: error("Touhou Patch Center lists no patch for ${titleName(gameId)} in $language")
                     val patch = installer.patch(offer.repository, offer.patchId)
-                    val names = installer.install(gameId, patch) { message ->
-                        publish { announcement = "$message for ${titleName(gameId)}…" }
+                    val names = installer.install(gameId, patch) { message, transferred, total ->
+                        val pct = if (total > 0) transferred.toFloat() / total else 0f
+                        publish {
+                            translationProgress = pct
+                            translationProgressMessage = "$message for ${titleName(gameId)}"
+                        }
                     }
                     if (names.isEmpty()) {
                         "The translation changed no files."
                     } else {
-                        "English patch installed (${names.size} files from Touhou Patch Center)."
+                        "$language patch installed (${names.size} files from Touhou Patch Center)."
                     }
                 }
             }
             publish {
                 translatingGame = null
+                isTranslating = false
+                translationProgress = 0f
                 refreshGameStates()
                 result.fold(
                     onSuccess = { summary ->
@@ -1345,13 +1525,32 @@ class MainActivity : ComponentActivity() {
                         val detail = failure.message ?: failure.javaClass.simpleName
                         publishLaunchReport(
                             title = gameId.uppercase(),
-                            reason = "English patch failed: $detail",
+                            reason = "$language patch failed: $detail",
                             crashNote = failure.stackTraceToString()
                         )
                         messageGame = gameId
-                        announcement = "English patch failed. See Error logs in Settings for details."
+                        announcement = "$language patch failed. See Error logs in Settings for details."
                     }
                 )
+            }
+        }
+    }
+
+    /**
+     * Discovers which language patches exist on the thcrap server, then stores
+     * them in [availableLanguages]. Called once on startup and whenever the user
+     * taps "Discover translation languages".
+     */
+    private fun discoverTranslationLanguages() {
+        if (isTranslationDiscoveryInProgress) return
+        isTranslationDiscoveryInProgress = true
+        translationProgressMessage = "Discovering available languages…"
+        val installer = TranslationInstaller(File(filesDir, "games"))
+        installer.discoverAvailableLanguages { found ->
+            publish {
+                availableLanguages = found
+                isTranslationDiscoveryInProgress = false
+                translationProgressMessage = if (found.isEmpty()) "No languages found." else "${found.size} language(s) available."
             }
         }
     }
@@ -1396,6 +1595,7 @@ class MainActivity : ComponentActivity() {
         th18Installed = registry.isImported("th18")
         th19Installed = registry.isImported("th19")
         th20Installed = registry.isImported("th20")
+        th075Installed = registry.isImported("th075")
         // Reported separately from "installed": the font is what makes a launch
         // that would otherwise stop at startup succeed, so it gets its own state.
         th06FontInstalled = registry.hasFont("th06")
@@ -1456,7 +1656,7 @@ class MainActivity : ComponentActivity() {
         val assetManager = assets
         val storage = filesDir
         worker.submit {
-            val allGames = listOf("th06", "th07", "th08", "th09", "th10", "th11", "th12", "th13", "th14", "th15", "th16", "th17", "th18", "th19", "th20")
+            val allGames = listOf("th06", "th07", "th075", "th08", "th09", "th10", "th11", "th12", "th13", "th14", "th15", "th16", "th17", "th18", "th19", "th20")
             val before = allGames.associateWith { GameRegistry(this).hasFont(it) }
             runCatching {
                 if (appCopy) FontStore.installIntoAll(storage)

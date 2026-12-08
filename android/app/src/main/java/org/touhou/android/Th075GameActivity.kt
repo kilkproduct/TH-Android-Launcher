@@ -1,0 +1,157 @@
+package org.touhou.android
+
+import android.content.Intent
+import android.view.View
+import android.view.ViewGroup
+import android.widget.RelativeLayout
+import java.io.File
+import org.libsdl.app.sdl2.SDLActivity
+
+/**
+ * Launches Touhou 07.5: Immaterial and Missing Power (Issue #22).
+ *
+ * The engine is the Goan114/th075 C++ port built for Android ARM64-v8a (and
+ * armeabi-v7a) with SDL2 + OpenGL ES 3, driven by [th075_android_main.cpp].
+ * The user must import their own TH07.5 game data via the launcher's folder
+ * picker; the APK ships no Touhou copyrighted assets.
+ *
+ * Wires Issue #17 GPU/power mode, Issue #20 touch control options, and the
+ * debt-based 60 Hz frame pacing in th075_android_main.cpp.
+ */
+class Th075GameActivity : SDLActivity() {
+
+    private val saveRoot: File by lazy { File(filesDir, "saves/th075") }
+
+    override fun onCreate(savedInstanceState: android.os.Bundle?) {
+        val failure = prepare()
+        super.onCreate(savedInstanceState)
+        if (failure != null) {
+            SDLActivity.mBrokenLibraries = true
+            reportLaunchFailure(failure)
+            return
+        }
+        goFullscreen()
+        attachTouchBoard()
+    }
+
+    private fun goFullscreen() {
+        runCatching { SDLActivity.setWindowStyle(true) }
+    }
+
+    private fun attachTouchBoard() {
+        val root = SDLActivity.mLayout ?: return
+        val prefs = getSharedPreferences(TouchPreferences.FILE, MODE_PRIVATE)
+        val board = Th075TouchBoard(
+            this,
+            handedness(),
+            buttonSize = TouchPreferences.buttonSize(prefs),
+            buttonOpacity = TouchPreferences.buttonOpacity(prefs),
+            joystickDeadZone = TouchPreferences.joystickDeadZone(prefs),
+        )
+        board.id = View.generateViewId()
+        root.addView(
+            board,
+            RelativeLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
+    }
+
+    private fun handedness(): TouchBoard.Handedness {
+        val stored = getSharedPreferences(TouchPreferences.FILE, MODE_PRIVATE)
+            .getString(TouchPreferences.HANDEDNESS, null)
+        return if (TouchPreferences.isLeftHanded(stored)) {
+            TouchBoard.Handedness.LEFT
+        } else {
+            TouchBoard.Handedness.RIGHT
+        }
+    }
+
+    /** Issue #17: GPU / power mode from launcher settings. 0=performance, 1=balanced, 2=power saver. */
+    private fun gpuMode(): Int {
+        val prefs = getSharedPreferences(TouchPreferences.FILE, MODE_PRIVATE)
+        return when (TouchPreferences.gpuMode(prefs)) {
+            TouchPreferences.GPU_MODE_POWER_SAVER -> 2
+            TouchPreferences.GPU_MODE_BALANCED -> 1
+            else -> 0
+        }
+    }
+
+    private fun prepare(): String? {
+        val loadFailure = runCatching { Th075Native.load() }.exceptionOrNull()
+        if (loadFailure != null) {
+            return describe("Its native libraries could not be loaded", loadFailure)
+        }
+        runCatching { saveRoot.mkdirs() }
+
+        // Storage roots must be known before the engine opens any file.
+        val storageFailure = runCatching {
+            Th075Native.setStoragePaths(
+                File(filesDir, "games/th075").absolutePath,
+                saveRoot.absolutePath
+            )
+        }.exceptionOrNull()
+        if (storageFailure != null) {
+            return describe("The engine's storage could not be prepared", storageFailure)
+        }
+
+        // Issue #17: Apply GPU / power mode before the engine starts.
+        runCatching { Th075Native.setGpuMode(gpuMode()) }
+
+        runCatching { Th075Native.beginSession() }
+        return null
+    }
+
+    private fun describe(what: String, failure: Throwable): String =
+        "$what: ${failure.message ?: failure.javaClass.name}"
+
+    override fun getLibraries(): Array<String> = arrayOf("SDL2", "th075")
+
+    private fun reportLaunchFailure(reason: String) {
+        startActivity(
+            Intent(this, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                .putExtra(MainActivity.EXTRA_LAUNCH_FAILURE_TITLE, "TH07.5")
+                .putExtra(MainActivity.EXTRA_LAUNCH_FAILURE_REASON, reason)
+        )
+        finish()
+    }
+
+    private var failureReported = false
+
+    override fun onPause() {
+        releaseTouchKeys()
+        super.onPause()
+    }
+
+    private fun releaseTouchKeys() {
+        val root = SDLActivity.mLayout ?: return
+        for (index in 0 until root.childCount) {
+            (root.getChildAt(index) as? TouchBoardView)?.releaseAll()
+        }
+    }
+
+    override fun onDestroy() {
+        if (failureReported) {
+            super.onDestroy()
+            return
+        }
+        runCatching { Th075Native.endSession() }
+        super.onDestroy()
+        val missing = runCatching { Th075Native.lastLaunchFailure() }.getOrDefault("")
+        val fatal = runCatching { Th075Native.lastFatalMessage() }.getOrDefault("")
+        if (missing.isEmpty() && fatal.isEmpty()) return
+        failureReported = true
+        val reason = when {
+            missing.isNotEmpty() -> "The engine needed $missing but could not open it. Re-import that file."
+            else -> "The engine could not start. It reported: $fatal"
+        }
+        startActivity(
+            Intent(this, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                .putExtra(MainActivity.EXTRA_LAUNCH_FAILURE_TITLE, "TH07.5")
+                .putExtra(MainActivity.EXTRA_LAUNCH_FAILURE_REASON, reason)
+        )
+    }
+}

@@ -105,7 +105,14 @@ class Th08GameActivity : NativeActivity() {
         val decor = window?.decorView ?: return
         if (!decor.isAttachedToWindow) return
 
-        val board = Th08TouchBoard(this, handedness())
+        val prefs = getSharedPreferences(TouchPreferences.FILE, MODE_PRIVATE)
+        val board = Th08TouchBoard(
+            this,
+            handedness(),
+            buttonSize = TouchPreferences.buttonSize(prefs),
+            buttonOpacity = TouchPreferences.buttonOpacity(prefs),
+            joystickDeadZone = TouchPreferences.joystickDeadZone(prefs),
+        )
         val popup = PopupWindow(
             board,
             WindowManager.LayoutParams.MATCH_PARENT,
@@ -181,5 +188,7 @@ class Th08GameActivity : NativeActivity() {
 
     companion object {
         const val EXTRA_LEFT_HANDED = "th08_left_handed"
+        /** Issue #17: extra key for GPU mode passed from the launcher. */
+        const val EXTRA_GPU_MODE = "gpu_mode"
     }
 }
