@@ -1,0 +1,72 @@
+/*
+ * th075_stub.cpp — Minimal stub for libth075.so when upstream sources are absent.
+ *
+ * Exports JNI_OnLoad and the JNI entry points that Th075Native.kt declares,
+ * so the library loads and links. All gameplay functions are no-ops that
+ * report "no data available" — TH07.5 becomes playable only when
+ * Goan114/th075 is fetched into th075-upstream/ and th075_engine.cmake
+ * builds the real engine.
+ *
+ * MIT License (same as th075_android_main.cpp).
+ */
+
+#include <jni.h>
+#include <string>
+#include <android/log.h>
+
+static const char* kLogTag = "TH075AndroidStub";
+
+#define LOGI(...) __android_log_print(ANDROID_LOG_INFO, kLogTag, __VA_ARGS__)
+#define LOGW(...) __android_log_print(ANDROID_LOG_WARN, kLogTag, __VA_ARGS__)
+
+extern "C" {
+
+JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm, void* reserved) {
+    LOGI("TH07.5 stub library loaded; upstream engine sources not present.");
+    return JNI_VERSION_1_6;
+}
+
+JNIEXPORT void JNICALL
+Java_org_touhou_android_Th075Native_setStoragePaths(JNIEnv* env, jobject,
+                                                    jstring dataRoot, jstring saveRoot) {
+    LOGW("setStoragePaths called on stub; TH07.5 engine data is not imported.");
+}
+
+JNIEXPORT jstring JNICALL
+Java_org_touhou_android_Th075Native_lastLaunchFailure(JNIEnv* env, jobject) {
+    return env->NewStringUTF(
+        "TH07.5 engine sources are not bundled. Import Goan114/th075 into "
+        "th075-upstream/ and rebuild.");
+}
+
+JNIEXPORT jstring JNICALL
+Java_org_touhou_android_Th075Native_lastFatalMessage(JNIEnv* env, jobject) {
+    return env->NewStringUTF("");
+}
+
+JNIEXPORT void JNICALL
+Java_org_touhou_android_Th075Native_setTouchVector(JNIEnv* env, jobject, jfloat x, jfloat y) {
+    // No-op on stub.
+}
+
+JNIEXPORT void JNICALL
+Java_org_touhou_android_Th075Native_setGpuMode(JNIEnv* env, jobject, jint mode) {
+    // No-op on stub.
+}
+
+JNIEXPORT jboolean JNICALL
+Java_org_touhou_android_Th075Native_isInPauseMenu(JNIEnv* env, jobject) {
+    return JNI_FALSE;
+}
+
+JNIEXPORT void JNICALL
+Java_org_touhou_android_Th075Native_beginSession(JNIEnv* env, jobject) {
+    // No-op on stub.
+}
+
+JNIEXPORT void JNICALL
+Java_org_touhou_android_Th075Native_endSession(JNIEnv* env, jobject) {
+    // No-op on stub.
+}
+
+} // extern "C"
