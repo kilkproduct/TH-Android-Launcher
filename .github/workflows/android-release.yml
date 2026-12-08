@@ -11,7 +11,7 @@ on:
         default: 'v1.1.0'
         type: string
       release_notes:
-        description: 'Release notes / changelog (manual override; auto-generated if left blank). Line 1 is prefilled "## What's New?"; lines 2-7 are blank for you to fill. Blank lines are omitted.'
+        description: "Release notes / changelog (manual override; auto-generated if left blank). Line 1 is prefilled \"## What's New?\"; lines 2-7 are blank for you to fill. Blank lines are omitted."
         required: false
         type: string
 permissions:
