@@ -56,8 +56,8 @@ internal class TranslationInstaller(
     fun interface Progress {
         fun report(
             message: String,
-            bytesTransferred: Long = -1,
-            totalBytes: Long = -1
+            bytesTransferred: Long,
+            totalBytes: Long
         )
     }
 
@@ -148,7 +148,7 @@ internal class TranslationInstaller(
      * directory root; loose `thpatch` files are written under
      * `<root>/<gameId>/thpatch/`. Returns the installed file names.
      */
-    fun install(gameId: String, patch: ThcrapPatch, progress: Progress = Progress { }): List<String> {
+    fun install(gameId: String, patch: ThcrapPatch, progress: Progress = Progress { _, _, _ -> }): List<String> {
         val gameDir = File(root, gameId)
         if (!gameDir.isDirectory) throw IOException("Import $gameId before installing a translation")
         val existing = gameDir.listFiles()?.map { it.name } ?: emptyList()
@@ -171,7 +171,7 @@ internal class TranslationInstaller(
         installable.forEachIndexed { index, path ->
             val archiveName = PatchInstallPlan.installedNameFor(gameId, path, existing)
             if (archiveName != null) {
-                progress.report("Downloading $archiveName (${index + 1}/$total)")
+                progress.report("Downloading $archiveName (${index + 1}/$total)", -1L, -1L)
                 val bytes = read("${patch.pathPrefix}$path") { transferred, total ->
                     progress.report("Downloading $archiveName (${index + 1}/$total)", transferred, total)
                 }
@@ -180,7 +180,7 @@ internal class TranslationInstaller(
             } else {
                 val rel = PatchInstallPlan.overlayRelativePath(gameId, path) ?: return@forEachIndexed
                 val shortName = rel.substringAfterLast('/')
-                progress.report("Downloading $shortName (${index + 1}/$total)")
+                progress.report("Downloading $shortName (${index + 1}/$total)", -1L, -1L)
                 val bytes = read("${patch.pathPrefix}$path") { transferred, total ->
                     progress.report("Downloading $shortName (${index + 1}/$total)", transferred, total)
                 }
