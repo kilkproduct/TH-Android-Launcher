@@ -268,9 +268,9 @@ jobs:
         run: |
           set -euo pipefail
           if [[ "${{ steps.signing.outputs.mode }}" == "release" ]]; then
-            gradle --no-daemon testReleaseUnitTest lintRelease assembleRelease -PthalAbi=arm64-v8a
+            gradle --no-daemon --stacktrace --info --console=plain testReleaseUnitTest lintRelease assembleRelease -PthalAbi=arm64-v8a
           else
-            gradle --no-daemon testDebugUnitTest lintDebug assembleDebug -PthalAbi=arm64-v8a
+            gradle --no-daemon --stacktrace --info --console=plain testDebugUnitTest lintDebug assembleDebug -PthalAbi=arm64-v8a
           fi
           out_dir="app/build/outputs/apk/${{ steps.signing.outputs.mode }}"
           mkdir -p ../dist
