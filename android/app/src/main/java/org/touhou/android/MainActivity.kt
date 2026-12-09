@@ -386,20 +386,6 @@ class MainActivity : ComponentActivity() {
                     isTranslating = isTranslating,
                     translationProgress = translationProgress,
                     translationProgressMessage = translationProgressMessage,
-                    onInstallTranslation = { lang ->
-                        // Settings-level install: record the language preference.
-                        // Per-game install is triggered from each title's page.
-                        preferences.edit().putString(TouchPreferences.TRANSLATION_LANGUAGE, lang).apply()
-                        val name = when (lang) {
-                            "lang_en" -> "English", "lang_es" -> "Spanish", "lang_fr" -> "French",
-                            "lang_de" -> "German", "lang_it" -> "Italian", "lang_zh" -> "Chinese (Simplified)",
-                            "lang_zt" -> "Chinese (Traditional)", "lang_ru" -> "Russian", "lang_ko" -> "Korean",
-                            "lang_pl" -> "Polish", "lang_pt" -> "Portuguese", "lang_nl" -> "Dutch",
-                            "lang_ja" -> "Japanese", "lang_uk" -> "Ukrainian", "lang_vi" -> "Vietnamese",
-                            else -> lang.removePrefix("lang_").uppercase()
-                        }
-                        announcement = "Translation language set to $name. Install from a title's page."
-                    },
                     // Issue #17: GPU / power mode
                     gpuMode = TouchPreferences.gpuMode(preferences),
                     onGpuModeChanged = { mode ->
@@ -930,6 +916,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun launchGame(gameId: String) {
+        val preferences = getSharedPreferences(PREFERENCES, MODE_PRIVATE)
         // Clear any previous error log when starting a new session.
         launchReport = null
         runCatching { File(filesDir, LaunchReport.FILE_NAME).delete() }
@@ -1477,7 +1464,7 @@ class MainActivity : ComponentActivity() {
      * - TH06 and TH07 download translated textures, text diffs, and Music Room comments
      *   into `<filesDir>/games/<gameId>/thpatch/`.
      */
-    private fun installTranslation(gameId: String, language: String = TouchPreferences.translationLanguage(preferences)) {
+    private fun installTranslation(gameId: String, language: String = TouchPreferences.translationLanguage(getSharedPreferences(PREFERENCES, MODE_PRIVATE))) {
         if (translatingGame != null || importingGame != null) return
         if (!PatchInstallPlan.supportedFor(gameId)) {
             announcement = "Translation installation is not available for ${titleName(gameId)}."

@@ -525,7 +525,7 @@ internal fun TouhouApp(
                     isTranslating = isTranslating,
                     translationProgress = translationProgress,
                     translationProgressMessage = translationProgressMessage,
-                    onInstallTranslation = onInstallTranslation,
+                    onInstallTranslation = onTranslate,
                     gpuMode = gpuMode,
                     onGpuModeChanged = onGpuModeChanged,
                     touchButtonSize = touchButtonSize,
@@ -1427,6 +1427,13 @@ private fun SettingsScreen(
     // Issue #16: translation language
     translationLanguage: String = TouchPreferences.TRANSLATION_LANGUAGE_DEFAULT,
     onTranslationLanguageChanged: (String) -> Unit = {},
+    availableLanguages: List<String> = emptyList(),
+    isTranslationDiscoveryInProgress: Boolean = false,
+    onDiscoverLanguages: () -> Unit = {},
+    isTranslating: Boolean = false,
+    translationProgress: Float = 0f,
+    translationProgressMessage: String = "",
+    onInstallTranslation: (String) -> Unit = {},
     // Issue #17: GPU / power mode
     gpuMode: String = TouchPreferences.GPU_MODE_PERFORMANCE,
     onGpuModeChanged: (String) -> Unit = {},
@@ -1739,7 +1746,7 @@ private fun SettingsScreen(
                                     )
                                     if (isSelected) {
                                         Icon(
-                                            imageVector = Icons.Default.Check,
+                                            imageVector = Icons.Rounded.Check,
                                             contentDescription = "Selected",
                                             tint = MaterialTheme.colorScheme.primary
                                         )
@@ -2096,10 +2103,6 @@ private fun DeveloperSection(
                 Switch(
                     checked = monitorShown,
                     onCheckedChange = { _ -> onToggleMonitor() },
-                    colors = SwitchDefaults.colors(
-                        checkedColor = MaterialTheme.colorScheme.primary,
-                        uncheckedColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    ),
                 )
             }
             if (monitorShown) {

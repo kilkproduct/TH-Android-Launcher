@@ -71,6 +71,7 @@ internal class FolderGameImporter(private val resolver: ContentResolver) {
         val plan = when (val result = FolderImport.planForFolder(gameId, candidates)) {
             is FolderImport.Result.Rejection -> return Outcome.Rejected(result.reason)
             is FolderImport.Result.Ready -> result.plan
+            else -> throw IllegalStateException("Unexpected import result: $result")
         }
 
         val target = File(File(gamesRoot, "games"), gameId)
