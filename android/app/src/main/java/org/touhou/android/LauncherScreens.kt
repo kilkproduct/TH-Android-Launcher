@@ -1576,9 +1576,8 @@ private fun SettingsScreen(
                                 modifier = Modifier.size(18.dp),
                             )
                         },
-                    ) {
-                        Text("Dark")
-                    }
+                        label = { Text("Dark") },
+                    )
                     SegmentedButton(
                         selected = !darkTheme,
                         onClick = { onDarkThemeChanged(false) },
@@ -1590,9 +1589,8 @@ private fun SettingsScreen(
                                 modifier = Modifier.size(18.dp),
                             )
                         },
-                    ) {
-                        Text("Light")
-                    }
+                        label = { Text("Light") },
+                    )
                 }
             }
 
@@ -1604,16 +1602,14 @@ private fun SettingsScreen(
                             selected = !leftHanded,
                             onClick = { onLeftHandedChanged(false) },
                             shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
-                        ) {
-                            Text("Buttons on right")
-                        }
+                            label = { Text("Buttons on right") },
+                        )
                         SegmentedButton(
                             selected = leftHanded,
                             onClick = { onLeftHandedChanged(true) },
                             shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
-                        ) {
-                            Text("Buttons on left")
-                        }
+                            label = { Text("Buttons on left") },
+                        )
                     }
                     ControlsDiagram(leftHanded = leftHanded)
                     Text(
@@ -1632,16 +1628,14 @@ private fun SettingsScreen(
                             selected = touchControlMethod == TouchPreferences.CONTROL_METHOD_REGULAR,
                             onClick = { onTouchControlMethodChanged(TouchPreferences.CONTROL_METHOD_REGULAR) },
                             shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
-                        ) {
-                            Text("Analog stick")
-                        }
+                            label = { Text("Analog stick") },
+                        )
                         SegmentedButton(
                             selected = touchControlMethod == TouchPreferences.CONTROL_METHOD_ARROW_KEYS,
                             onClick = { onTouchControlMethodChanged(TouchPreferences.CONTROL_METHOD_ARROW_KEYS) },
                             shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
-                        ) {
-                            Text("Arrow keys")
-                        }
+                            label = { Text("Arrow keys") },
+                        )
                     }
                     Text(
                         text = "Analog stick: drag anywhere to steer in 360 degrees. Arrow keys: four directional buttons for forward, left, right, and backward movement.",
@@ -1751,7 +1745,7 @@ private fun SettingsScreen(
                                         )
                                     }
                                 }
-                                Divider(modifier = Modifier.fillMaxWidth())
+                                HorizontalDivider(modifier = Modifier.fillMaxWidth())
                             }
                         }
                         Text(
@@ -1794,23 +1788,20 @@ private fun SettingsScreen(
                             selected = gpuMode == TouchPreferences.GPU_MODE_PERFORMANCE,
                             onClick = { onGpuModeChanged(TouchPreferences.GPU_MODE_PERFORMANCE) },
                             shape = SegmentedButtonDefaults.itemShape(index = 0, count = 3),
-                        ) {
-                            Text("Performance")
-                        }
+                            label = { Text("Performance") },
+                        )
                         SegmentedButton(
                             selected = gpuMode == TouchPreferences.GPU_MODE_BALANCED,
                             onClick = { onGpuModeChanged(TouchPreferences.GPU_MODE_BALANCED) },
                             shape = SegmentedButtonDefaults.itemShape(index = 1, count = 3),
-                        ) {
-                            Text("Balanced")
-                        }
+                            label = { Text("Balanced") },
+                        )
                         SegmentedButton(
                             selected = gpuMode == TouchPreferences.GPU_MODE_POWER_SAVER,
                             onClick = { onGpuModeChanged(TouchPreferences.GPU_MODE_POWER_SAVER) },
                             shape = SegmentedButtonDefaults.itemShape(index = 2, count = 3),
-                        ) {
-                            Text("Power saver")
-                        }
+                            label = { Text("Power saver") },
+                        )
                     }
                     Text(
                         text = "Performance: no limits. Balanced: modest frame-rate and resolution limits to reduce heat. Power saver: aggressive limits to reduce overheating and battery drain on Mali GPUs.",
