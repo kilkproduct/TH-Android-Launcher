@@ -41,6 +41,12 @@ internal object CreditsCatalog {
             url = "https://github.com/some100/th07",
         ),
         CreditEntry(
+            title = "TH07.5: Goan114/th075",
+            detail = "Portable C++ / SDL2 + OpenGL ES 3 engine (Immaterial and Missing Power)",
+            license = "zlib",
+            url = "https://github.com/Goan114/th075",
+        ),
+        CreditEntry(
             title = "TH08: kauri-off/th08-rs",
             detail = "Clean-room Rust / wgpu engine (Imperishable Night)",
             license = "GPL-3.0-or-later",
