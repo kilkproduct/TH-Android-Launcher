@@ -28,7 +28,7 @@ Native Android launcher and native game engines for **Touhou 06 through Touhou 2
 
 ---
 
-TH Android Launcher (`org.touhou.android`) packages a Kotlin and Jetpack Compose launcher alongside 15 native engines built for `arm64-v8a` and `armeabi-v7a`, covering Touhou 06 (*Embodiment of Scarlet Devil*) through Touhou 20 (*Fossilized Wonders*). TH06 and TH07 run in the main app process; TH08 through TH20 each run in an isolated `:thXX` Android process so an engine exit leaves the launcher untouched.
+TH Android Launcher (`org.touhou.android`) packages a Kotlin and Jetpack Compose launcher alongside 15 native engines built for `arm64-v8a` and `armeabi-v7a`, covering Touhou 06 (*Embodiment of Scarlet Devil*) through Touhou 20 (*Fossilized Wonders*).
 
 No copyrighted Touhou game data, music, saves, replays, or derived assets are bundled in the APK or downloaded by the app. You supply your own legally obtained game files through Android's folder picker.
 
@@ -52,14 +52,14 @@ To install manually:
 ## System requirements
 
 - **Android version:** Android 8.0 (API 26) or newer (`targetSdk 35`, `compileSdk 36`).
-- **CPU architecture:** 64-bit ARM (`arm64-v8a`) and 32-bit ARM (`armeabi-v7a`). The universal APK bundles both. x86/x86_64 builds are not shipped. ARMv7 support is validated by build and APK checks in CI; it has not had on-device acceptance testing.
+- **CPU architecture:** 64-bit ARM (`arm64-v8a`) and 32-bit ARM (`armeabi-v7a`). The universal APK bundles both. x86/x86_64 builds are not made and no plans on creating suppoort for them.
 - **Graphics:** OpenGL ES 3.0 hardware support.
 - **Storage:** about 75 MB for the installed APK, plus space for the game archives and optional BGM files you import (typically 200 MB to 1 GB per title).
 - **Game files:** legally obtained copies of whichever Touhou titles you want to play.
 
-## Importing legally obtained game files
+## Importing game files
 
-Copy your Windows game folder onto your Android device (for example under `Downloads/Touhou/th07/`), then import it inside the launcher:
+Copy your game folder onto your Android device (for example under `Downloads/Touhou/th07/`), then import it inside the launcher:
 
 1. Select a title in the launcher and tap **Import**.
 2. Pick the folder containing that game's files in Android's Storage Access Framework folder picker.
@@ -83,7 +83,7 @@ You can update in three ways:
 
 1. **In-app updater:** the launcher checks [GitHub Releases](https://github.com/kilkproduct/TH-Android-Launcher/releases) in the background (at most once every 24 hours, or on demand in **Settings**). It considers only stable SemVer releases, downloads the verified APK over HTTPS from GitHub hosts, checks its SHA-256 digest, package ID (`org.touhou.android`), monotonic `versionCode`, and signing certificate match against the currently installed app, and then opens Android's system installer.
 2. **Obtainium:** updates automatically whenever a new stable release is published on GitHub.
-3. **Manual download:** install the newer `TH.Android.Launcher.apk` from [GitHub Releases](https://github.com/kilkproduct/TH-Android-Launcher/releases/latest) over your existing installation.
+3. **Manual download:** install the newer APK from [GitHub Releases](https://github.com/kilkproduct/TH-Android-Launcher/releases/latest) over your existing installation.
 
 ## Troubleshooting
 
