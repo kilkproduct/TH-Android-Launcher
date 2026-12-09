@@ -352,7 +352,7 @@ class MainActivity : ComponentActivity() {
                     },
                     onImport = ::requestImport,
                     onPlay = ::launchGame,
-                    onTranslate = ::installTranslation,
+                    onTranslate = { gameId -> installTranslation(gameId) },
                     onInstallFont = ::requestFont,
                     showMessageOverTitle = showMessageOverTitle,
                     messageGame = messageGame,
