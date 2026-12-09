@@ -31,13 +31,6 @@ MAX_PAGES = 50
 
 STABLE_SEMVER_RE = re.compile(r"^v?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$")
 
-EXCLUDED_APK_TOKENS_RE = re.compile(
-    r"(^|[._-])(debug|dev|devel|development|test|nightly|alpha|beta|rc\d*|unsigned|unaligned|snapshot)([._-]|$)",
-    re.IGNORECASE,
-)
-
-OFFICIAL_APK_RE = re.compile(r"^.*\.apk$", re.IGNORECASE)
-
 README_START_MARKER = "<!-- DOWNLOAD_STATS_START -->"
 README_END_MARKER = "<!-- DOWNLOAD_STATS_END -->"
 
@@ -57,15 +50,10 @@ def is_stable_release(release: dict[str, Any]) -> bool:
     return bool(STABLE_SEMVER_RE.match(tag))
 
 
-def is_official_universal_apk(asset_name: str) -> bool:
-    """Return True only for official universal release APK filenames."""
+def is_official_apk(asset_name: str) -> bool:
+    """Return True for any official APK asset filename; only .apk files are counted."""
     name = (asset_name or "").strip()
-    if not name.lower().endswith(".apk"):
-        return False
-    stem = name[:-4]
-    if EXCLUDED_APK_TOKENS_RE.search(stem):
-        return False
-    return bool(OFFICIAL_APK_RE.match(name))
+    return bool(name) and name.lower().endswith(".apk")
 
 
 def parse_next_link(link_header: str | None) -> str | None:
@@ -130,7 +118,11 @@ def compute_download_stats(
     releases: list[dict[str, Any]],
     repo: str = DEFAULT_REPO,
 ) -> dict[str, Any]:
-    """Aggregate official universal APK downloads across stable releases only."""
+    """Aggregate official APK downloads across stable releases only.
+
+    Every asset whose filename ends in ``.apk`` is counted, across all stable
+    releases (old and future). Drafts, prereleases, and non-APK assets are excluded.
+    """
     counted_releases: list[dict[str, Any]] = []
     total_downloads = 0
 
@@ -150,7 +142,7 @@ def compute_download_stats(
             if not isinstance(asset, dict):
                 continue
             name = str(asset.get("name") or "").strip()
-            if not is_official_universal_apk(name):
+            if not is_official_apk(name):
                 continue
             raw_count = asset.get("download_count", 0)
             count = int(raw_count) if isinstance(raw_count, int) and raw_count >= 0 else 0
