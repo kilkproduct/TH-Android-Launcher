@@ -16,7 +16,8 @@ internal class Th075TouchBoard(
     buttonSize: Float = 1.0f,
     buttonOpacity: Float = 0.85f,
     joystickDeadZone: Float = 0.06f,
-) : TouchBoardView(context, handedness, buttonSize, buttonOpacity, joystickDeadZone) {
+    controlMethod: String = TouchBoard.CONTROL_METHOD_REGULAR,
+) : TouchBoardView(context, handedness, buttonSize, buttonOpacity, joystickDeadZone, controlMethod) {
 
     override fun keyDown(androidKeyCode: Int) = SDLActivity.onNativeKeyDown(androidKeyCode)
 
@@ -27,6 +28,9 @@ internal class Th075TouchBoard(
     }
 
     override fun onStick(x: Float, y: Float) {
+        // In arrow-keys mode there is no analog stick; the directional buttons send
+        // DPAD keys via syncKeys instead. Ignore stick vectors in that mode.
+        if (controlMethod == TouchBoard.CONTROL_METHOD_ARROW_KEYS) return
         runCatching { Th075Native.setTouchVector(x, y) }
     }
 

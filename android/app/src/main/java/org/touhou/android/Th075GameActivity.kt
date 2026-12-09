@@ -47,6 +47,7 @@ class Th075GameActivity : SDLActivity() {
             buttonSize = TouchPreferences.buttonSize(prefs),
             buttonOpacity = TouchPreferences.buttonOpacity(prefs),
             joystickDeadZone = TouchPreferences.joystickDeadZone(prefs),
+            controlMethod = TouchPreferences.controlMethod(prefs),
         )
         board.id = View.generateViewId()
         root.addView(

@@ -342,6 +342,9 @@ internal fun TouhouApp(
     onTouchButtonOpacityChanged: (Float) -> Unit = {},
     touchJoystickDeadZone: Float = 0.06f,
     onTouchJoystickDeadZoneChanged: (Float) -> Unit = {},
+    // Issue #22: TH07.5 control method
+    touchControlMethod: String = TouchPreferences.CONTROL_METHOD_DEFAULT,
+    onTouchControlMethodChanged: (String) -> Unit = {},
     // Issue #19: data folder access
     onBrowseDataFolder: () -> Unit = {},
     // Developer mode
@@ -531,6 +534,8 @@ internal fun TouhouApp(
                     onTouchButtonOpacityChanged = onTouchButtonOpacityChanged,
                     touchJoystickDeadZone = touchJoystickDeadZone,
                     onTouchJoystickDeadZoneChanged = onTouchJoystickDeadZoneChanged,
+                    touchControlMethod = touchControlMethod,
+                    onTouchControlMethodChanged = onTouchControlMethodChanged,
                     onBrowseDataFolder = onBrowseDataFolder,
                     developerMode = developerMode,
                     developerTapCount = developerTapCount,
@@ -1432,6 +1437,9 @@ private fun SettingsScreen(
     onTouchButtonOpacityChanged: (Float) -> Unit = {},
     touchJoystickDeadZone: Float = 0.06f,
     onTouchJoystickDeadZoneChanged: (Float) -> Unit = {},
+    // Issue #22: TH07.5 control method
+    touchControlMethod: String = TouchPreferences.CONTROL_METHOD_DEFAULT,
+    onTouchControlMethodChanged: (String) -> Unit = {},
     // Issue #19: data folder access
     onBrowseDataFolder: () -> Unit = {},
     // Developer mode
@@ -1610,6 +1618,33 @@ private fun SettingsScreen(
                     ControlsDiagram(leftHanded = leftHanded)
                     Text(
                         text = "Drag anywhere outside the buttons to steer in 360 degrees. In pause menus and high-score or replay name-entry screens, swipe up, down, left, or right to navigate.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
+            // 3a. TH07.5 control method (Issue #22)
+            SettingsSection(title = "Control method") {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                        SegmentedButton(
+                            selected = touchControlMethod == TouchPreferences.CONTROL_METHOD_REGULAR,
+                            onClick = { onTouchControlMethodChanged(TouchPreferences.CONTROL_METHOD_REGULAR) },
+                            shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+                        ) {
+                            Text("Analog stick")
+                        }
+                        SegmentedButton(
+                            selected = touchControlMethod == TouchPreferences.CONTROL_METHOD_ARROW_KEYS,
+                            onClick = { onTouchControlMethodChanged(TouchPreferences.CONTROL_METHOD_ARROW_KEYS) },
+                            shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+                        ) {
+                            Text("Arrow keys")
+                        }
+                    }
+                    Text(
+                        text = "Analog stick: drag anywhere to steer in 360 degrees. Arrow keys: four directional buttons for forward, left, right, and backward movement.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

@@ -42,6 +42,9 @@ internal object BundledFont {
     /** The only name TH07 opens. */
     const val TH07_NAME = "msgothic.ttc"
 
+    /** Saekaze font for TH07.5, sourced from GitHub (saekaze/th075-switch). */
+    const val TH075_NAME = "msgothic.ttc"
+
     /** The font path passed to TH08 via launch.cfg when no player font is present. */
     const val TH08_NAME = "msgothic.ttc"
 
@@ -92,6 +95,7 @@ internal object BundledFont {
         listOf(
             "th06" to TH06_NAME,
             "th07" to TH07_NAME,
+            "th075" to TH07_NAME,
             "th08" to TH08_NAME,
             "th09" to TH09_NAME,
             "th10" to TH10_NAME,
