@@ -418,6 +418,11 @@ class MainActivity : ComponentActivity() {
                     onTouchJoystickDeadZoneChanged = { zone ->
                         preferences.edit().putString(TouchPreferences.JOYSTICK_DEAD_ZONE, zone.toString()).apply()
                     },
+                    // Issue #22: TH07.5 control method
+                    touchControlMethod = TouchPreferences.controlMethod(preferences),
+                    onTouchControlMethodChanged = { method ->
+                        preferences.edit().putString(TouchPreferences.CONTROL_METHOD, method).apply()
+                    },
                     // Issue #19: data folder access
                     onBrowseDataFolder = { dataFolderPicker.launch(null) },
                     // Developer mode

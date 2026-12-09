@@ -106,6 +106,28 @@ internal object TouchPreferences {
             else -> GPU_MODE_PERFORMANCE
         } } ?: GPU_MODE_PERFORMANCE
 
+    // ── Issue #22: TH07.5 control method ───────────────────────────────
+
+    /** Which movement scheme the on-screen board uses for TH07.5. */
+    const val CONTROL_METHOD = "touch_control_method"
+
+    /** Regular analog-stick movement: drag anywhere to steer in 360 degrees. */
+    const val CONTROL_METHOD_REGULAR = "regular"
+
+    /** Arrow-key movement: four directional buttons move forward/left/right/backward. */
+    const val CONTROL_METHOD_ARROW_KEYS = "arrow_keys"
+
+    /** Default control method. */
+    const val CONTROL_METHOD_DEFAULT = CONTROL_METHOD_REGULAR
+
+    /** Returns the stored control method, or regular when unset. */
+    @JvmStatic
+    fun controlMethod(prefs: android.content.SharedPreferences): String =
+        prefs.getString(CONTROL_METHOD, CONTROL_METHOD_DEFAULT)?.let { when (it) {
+            CONTROL_METHOD_ARROW_KEYS -> it
+            else -> CONTROL_METHOD_REGULAR
+        } } ?: CONTROL_METHOD_REGULAR
+
     // ── Developer mode ──────────────────────────────────────────────────
 
     /** Whether developer mode has been unlocked (tap version text 7 times). */

@@ -53,5 +53,17 @@ internal enum class SdlKey(val androidKeyCode: Int) {
     // because they are pinned by test and a controller path would need them.
     KEYCODE_BUTTON_A(96),
     KEYCODE_BUTTON_B(97),
+    KEYCODE_BUTTON_C(98),
+    KEYCODE_BUTTON_X(99),
+    KEYCODE_BUTTON_Y(100),
+    KEYCODE_BUTTON_Z(101),
     KEYCODE_BUTTON_L1(102),
+    KEYCODE_BUTTON_R1(103),
+    KEYCODE_BUTTON_L2(104),
+    KEYCODE_BUTTON_R2(105),
+    KEYCODE_BUTTON_THUMBL(106),
+    KEYCODE_BUTTON_THUMBR(107),
+    KEYCODE_BUTTON_START(108),
+    KEYCODE_BUTTON_SELECT(109),
+    KEYCODE_BUTTON_MODE(110),
 }

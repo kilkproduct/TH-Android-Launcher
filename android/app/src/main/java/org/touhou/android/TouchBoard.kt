@@ -98,6 +98,10 @@ internal object TouchBoard {
     /** Which side the buttons are on. The joystick covers the screen either way. */
     internal enum class Handedness { RIGHT, LEFT }
 
+    /** Control method values, mirroring TouchPreferences. */
+    internal const val CONTROL_METHOD_REGULAR = "regular"
+    internal const val CONTROL_METHOD_ARROW_KEYS = "arrow_keys"
+
     /** A direction the joystick can report. Diagonals are their two component bits. */
     internal enum class Direction(val keys: List<SdlKey>) {
         NONE(emptyList()),
@@ -111,6 +115,9 @@ internal object TouchBoard {
         DOWN_RIGHT(listOf(SdlKey.KEYCODE_DPAD_DOWN, SdlKey.KEYCODE_DPAD_RIGHT)),
     }
 
+    /** Which screen edge an edge button sits on, or none for cluster-placed buttons. */
+    internal enum class Edge { NONE, TOP, BOTTOM, LEFT, RIGHT }
+
     /** One on-screen button: a circle, positioned by the layout below. */
     internal class Control(
         val name: String,
@@ -123,6 +130,8 @@ internal object TouchBoard {
         val rowSpan: Int = 1,
         /** True for the small pause button, which is positioned on its own. */
         val isCornerButton: Boolean = false,
+        /** Which screen edge this button sits on (NONE = in the cluster). */
+        val edge: Edge = Edge.NONE,
     )
 
     /**
@@ -178,13 +187,32 @@ internal object TouchBoard {
         // Sits in the top corner, out of both thumbs' way.
         Control("PAUSE", "II", listOf(SdlKey.KEYCODE_ESCAPE),
             column = 0, row = 0, isCornerButton = true),
+        // Arrow-key movement buttons (Issue #22). Shown only when the control method
+        // is arrow_keys; each one holds its DPAD key while the finger is down.
+        Control("DPAD_UP", "↑", listOf(SdlKey.KEYCODE_DPAD_UP),
+            column = 0, row = 0, edge = Edge.TOP),
+        Control("DPAD_DOWN", "↓", listOf(SdlKey.KEYCODE_DPAD_DOWN),
+            column = 0, row = 0, edge = Edge.BOTTOM),
+        Control("DPAD_LEFT", "←", listOf(SdlKey.KEYCODE_DPAD_LEFT),
+            column = 0, row = 0, edge = Edge.LEFT),
+        Control("DPAD_RIGHT", "→", listOf(SdlKey.KEYCODE_DPAD_RIGHT),
+            column = 0, row = 0, edge = Edge.RIGHT),
     )
 
     internal fun control(name: String): Control = controls.first { it.name == name }
 
-    /** Controls shown and hit-tested on a board (TH09 omits AUTO so charges cannot be bypassed). */
-    internal fun activeControls(includeAutoShoot: Boolean = true): List<Control> =
-        if (includeAutoShoot) controls else controls.filter { it.name != "AUTO" }
+    /** Controls shown and hit-tested on a board. In arrow_keys mode the directional
+     *  buttons are included; in regular mode they are hidden. */
+    internal fun activeControls(
+        includeAutoShoot: Boolean = true,
+        controlMethod: String = CONTROL_METHOD_REGULAR,
+    ): List<Control> {
+        val base = if (includeAutoShoot) controls else controls.filter { it.name != "AUTO" }
+        return when (controlMethod) {
+            CONTROL_METHOD_ARROW_KEYS -> base
+            else -> base.filter { it.edge == Edge.NONE }
+        }
+    }
 
     /** The key presses one control makes. */
     internal fun keysFor(control: Control): List<SdlKey> = control.keys
@@ -290,6 +318,19 @@ internal object TouchBoard {
             // Top of the screen, in the coordinate space the view uses (y down).
             return floatArrayOf(left, margin, left + size, margin + size)
         }
+        if (control.edge != Edge.NONE) {
+            // Edge buttons for arrow-key movement: sit at screen edges, outside the
+            // cluster and dead zone, so they never interfere with the joystick.
+            val size = height * 0.08f
+            val margin = height * 0.02f
+            return when (control.edge) {
+                Edge.TOP -> floatArrayOf(width / 2f - size / 2f, margin, width / 2f + size / 2f, margin + size)
+                Edge.BOTTOM -> floatArrayOf(width / 2f - size / 2f, height - margin - size, width / 2f + size / 2f, height - margin)
+                Edge.LEFT -> floatArrayOf(margin, height / 2f - size / 2f, margin + size, height / 2f + size / 2f)
+                Edge.RIGHT -> floatArrayOf(width - margin - size, height / 2f - size / 2f, width - margin, height / 2f + size / 2f)
+                Edge.NONE -> floatArrayOf() // unreachable
+            }
+        }
 
         val box = cluster(width, height, handedness)
         val clusterLeft = box[0]
@@ -389,9 +430,10 @@ internal object TouchBoard {
         width: Float,
         height: Float,
         handedness: Handedness,
+        controlMethod: String = CONTROL_METHOD_REGULAR,
         includeAutoShoot: Boolean = true,
     ): Control? =
-        activeControls(includeAutoShoot).firstOrNull { hitTest(it, x, y, width, height, handedness) }
+        activeControls(includeAutoShoot, controlMethod).firstOrNull { hitTest(it, x, y, width, height, handedness) }
 
     /**
      * True when a touch at this point should steer the player.
@@ -399,6 +441,7 @@ internal object TouchBoard {
      * Not on a button, and not within the dead zone around the cluster. [alreadySteering]
      * is the finger that already owns the joystick: it keeps steering even over a
      * button, so a thumb that dodges along the edge of the pad does not start shooting.
+     * In arrow_keys mode there is no stick, so nothing steers.
      */
     internal fun steersAt(
         x: Float,
@@ -407,11 +450,13 @@ internal object TouchBoard {
         height: Float,
         handedness: Handedness,
         held: Set<Control>,
+        controlMethod: String = CONTROL_METHOD_REGULAR,
         alreadySteering: Boolean = false,
         includeAutoShoot: Boolean = true,
     ): Boolean {
+        if (controlMethod == CONTROL_METHOD_ARROW_KEYS) return false
         if (alreadySteering) return true
-        if (buttonAt(x, y, width, height, handedness, includeAutoShoot) != null) return false
+        if (buttonAt(x, y, width, height, handedness, controlMethod, includeAutoShoot) != null) return false
         return !inDeadZone(x, y, width, height, handedness)
     }
 
@@ -571,12 +616,13 @@ internal object TouchBoard {
             width: Float,
             height: Float,
             handedness: Handedness,
+            controlMethod: String = CONTROL_METHOD_REGULAR,
             suppressedPointerId: Int? = null,
             includeAutoShoot: Boolean = true,
         ): List<SdlKey> {
             if (pointerId == suppressedPointerId) return emptyList()
             if (activePointerId == null) {
-                if (buttonAt(x, y, width, height, handedness, includeAutoShoot) != null) return emptyList()
+                if (buttonAt(x, y, width, height, handedness, controlMethod, includeAutoShoot) != null) return emptyList()
                 activePointerId = pointerId
                 anchorX = x
                 anchorY = y
@@ -771,6 +817,7 @@ internal object TouchBoard {
             width: Float,
             height: Float,
             handedness: Handedness,
+            controlMethod: String = CONTROL_METHOD_REGULAR,
             includeAutoShoot: Boolean = true,
         ): List<Control> {
             // Only a finger that finds the joystick empty (and wasn't suppressed when
@@ -780,6 +827,7 @@ internal object TouchBoard {
                 steersAt(
                     x, y, width, height, handedness,
                     byPointer[pointerId].orEmpty().toSet(),
+                    controlMethod = controlMethod,
                     includeAutoShoot = includeAutoShoot,
                 )
             ) {
@@ -797,7 +845,7 @@ internal object TouchBoard {
             val hits = if (stick?.pointerId == pointerId) {
                 emptyList()
             } else {
-                activeControls(includeAutoShoot).filter { hitTest(it, x, y, width, height, handedness) }
+                activeControls(includeAutoShoot, controlMethod).filter { hitTest(it, x, y, width, height, handedness) }
             }
             if (hits.isEmpty()) {
                 byPointer.remove(pointerId)
@@ -819,9 +867,10 @@ internal object TouchBoard {
             width: Float,
             height: Float,
             handedness: Handedness,
+            controlMethod: String = CONTROL_METHOD_REGULAR,
             includeAutoShoot: Boolean = true,
         ): List<Control> {
-            val hits = activeControls(includeAutoShoot).filter { hitTest(it, x, y, width, height, handedness) }
+            val hits = activeControls(includeAutoShoot, controlMethod).filter { hitTest(it, x, y, width, height, handedness) }
             if (hits.isEmpty()) {
                 byPointer.remove(pointerId)
             } else {

@@ -34,6 +34,8 @@ internal abstract class TouchBoardView(
     buttonSize: Float = 1.0f,
     buttonOpacity: Float = 0.85f,
     joystickDeadZone: Float = 0.06f,
+    // Issue #22: TH07.5 control method
+    controlMethod: String = TouchBoard.CONTROL_METHOD_REGULAR,
 ) : View(context) {
 
     /** Cached opacity-adjusted paints, recreated only when [buttonOpacity] changes. */
@@ -67,6 +69,10 @@ internal abstract class TouchBoardView(
     var joystickDeadZone: Float = joystickDeadZone.coerceIn(0.02f, 0.15f)
         private set
 
+    /** Which movement scheme the board uses: regular analog stick or arrow-key buttons. */
+    var controlMethod: String = controlMethod
+        private set
+
     /** Set touch control options and refresh the board. */
     internal fun setTouchOptions(
         buttonSize: Float,
@@ -77,6 +83,12 @@ internal abstract class TouchBoardView(
         this.buttonOpacity = buttonOpacity.coerceIn(0.1f, 1.0f)
         this.joystickDeadZone = joystickDeadZone.coerceIn(0.02f, 0.15f)
         cachedOpacity = -1f // force paint cache rebuild
+        invalidate()
+    }
+
+    /** Set the control method and refresh the board. */
+    internal fun setControlMethod(method: String) {
+        controlMethod = method
         invalidate()
     }
 
@@ -209,19 +221,21 @@ internal abstract class TouchBoardView(
     private var cachedLayoutWidth: Int = -1
     private var cachedLayoutHeight: Int = -1
     private var cachedLayoutHandedness: TouchBoard.Handedness? = null
+    private var cachedLayoutControlMethod: String? = null
     private var cachedLayout: List<CachedControlLayout> = emptyList()
 
     private fun ensureCachedLayout(boardWidth: Int, boardHeight: Int): List<CachedControlLayout> {
         if (boardWidth == cachedLayoutWidth &&
             boardHeight == cachedLayoutHeight &&
             handedness == cachedLayoutHandedness &&
+            controlMethod == cachedLayoutControlMethod &&
             cachedLayout.isNotEmpty()
         ) {
             return cachedLayout
         }
         val w = boardWidth.toFloat()
         val h = boardHeight.toFloat()
-        val controls = TouchBoard.activeControls(hasAutoShootButton())
+        val controls = TouchBoard.activeControls(hasAutoShootButton(), controlMethod)
         val built = ArrayList<CachedControlLayout>(controls.size)
         for (control in controls) {
             val r = TouchBoard.rect(control, w, h, handedness)
@@ -267,6 +281,7 @@ internal abstract class TouchBoardView(
         cachedLayoutWidth = boardWidth
         cachedLayoutHeight = boardHeight
         cachedLayoutHandedness = handedness
+        cachedLayoutControlMethod = controlMethod
         cachedLayout = built
         return built
     }
@@ -274,7 +289,7 @@ internal abstract class TouchBoardView(
     private fun computeVisualMask(): Long {
         var mask = 0L
         val held = presses.held()
-        val controls = TouchBoard.activeControls(hasAutoShootButton())
+        val controls = TouchBoard.activeControls(hasAutoShootButton(), controlMethod)
         for (i in controls.indices) {
             if (controls[i] in held) {
                 mask = mask or (1L shl i)
@@ -492,7 +507,7 @@ internal abstract class TouchBoardView(
                 continue
             }
             if (inPauseMenu) {
-                presses.moveButtonsOnly(id, x, y, boardWidth, boardHeight, handedness, includeAutoShoot)
+                presses.moveButtonsOnly(id, x, y, boardWidth, boardHeight, handedness, controlMethod, includeAutoShoot)
                 val steps = menuScroller.onMove(
                     pointerId = id,
                     x = x,
@@ -500,6 +515,7 @@ internal abstract class TouchBoardView(
                     width = boardWidth,
                     height = boardHeight,
                     handedness = handedness,
+                    controlMethod = controlMethod,
                     suppressedPointerId = presses.suppressedPointer(),
                     includeAutoShoot = includeAutoShoot,
                 )
@@ -507,7 +523,7 @@ internal abstract class TouchBoardView(
                     pulseQueue.enqueue(step, nowMs)
                 }
             } else {
-                presses.move(id, x, y, boardWidth, boardHeight, handedness, includeAutoShoot)
+                presses.move(id, x, y, boardWidth, boardHeight, handedness, controlMethod, includeAutoShoot)
                 // Issue #20: apply the configured joystick dead zone.
                 val deadZoneDp = joystickDeadZone * 100f
                 presses.direction(id, x, y, boardWidth, deadZoneDp)
