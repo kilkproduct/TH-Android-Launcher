@@ -210,10 +210,9 @@ class SystemMonitorView @JvmOverloads constructor(
 
             // App-specific RAM via process memory info
             val appRamMb = try {
-                val pmi = Array(1) { android.os.Debug.MemoryInfo() }
-                am.getProcessMemoryInfo(intArrayOf(Process.myPid()), pmi)
+                val pmi = am.getProcessMemoryInfo(intArrayOf(Process.myPid()))
                 // dalvikPrivateDirty is in KB; convert to MB.
-                pmi[0].dalvikPrivateDirty / 1024
+                pmi[0].dalvikPrivateDirty.toLong() / 1024
             } catch (_: Exception) {
                 0L
             }
