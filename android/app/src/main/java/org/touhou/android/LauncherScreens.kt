@@ -1785,9 +1785,6 @@ private fun SettingsScreen(
                     }
                 }
             }
-                    )
-                }
-            }
 
             // 3d. GPU / power mode (Issue #17)
             SettingsSection(title = "GPU / power mode") {
