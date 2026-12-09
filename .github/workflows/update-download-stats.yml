@@ -25,7 +25,7 @@ jobs:
       - name: Run download stats unit tests
         run: python3 -m unittest -v scripts/test_update_download_stats.py
 
-      - name: Fetch official universal APK download counts from GitHub Releases API
+      - name: Fetch official APK download counts from GitHub Releases API
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: python3 scripts/update-download-stats.py

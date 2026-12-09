@@ -26,25 +26,24 @@ class UpdateDownloadStatsTest(unittest.TestCase):
         self.assertFalse(MOD.is_stable_release({"tag_name": "v1.2.0-rc.1", "draft": False, "prerelease": False}))
         self.assertFalse(MOD.is_stable_release({"tag_name": "nightly", "draft": False, "prerelease": False}))
 
-    def test_filters_only_official_universal_apk_assets(self) -> None:
-        # Accepted official universal APK names
-        self.assertTrue(MOD.is_official_universal_apk("TH Android Launcher.apk"))
-        self.assertTrue(MOD.is_official_universal_apk("TH.Android.Launcher.apk"))
-        self.assertTrue(MOD.is_official_universal_apk("TH-Android-Launcher.apk"))
-        self.assertTrue(MOD.is_official_universal_apk("TH-Android-Launcher-v1.1.0.apk"))
-        self.assertTrue(MOD.is_official_universal_apk("Touhou-Native-Android-Universal.apk"))
+    def test_filters_only_official_apk_assets(self) -> None:
+        # Accepted: every .apk asset, including debug/dev/test/unsigned variants
+        self.assertTrue(MOD.is_official_apk("TH Android Launcher.apk"))
+        self.assertTrue(MOD.is_official_apk("TH.Android.Launcher.apk"))
+        self.assertTrue(MOD.is_official_apk("TH-Android-Launcher.apk"))
+        self.assertTrue(MOD.is_official_apk("TH-Android-Launcher-v1.1.0.apk"))
+        self.assertTrue(MOD.is_official_apk("Touhou-Native-Android-Universal.apk"))
+        self.assertTrue(MOD.is_official_apk("TH-Android-Launcher-debug.apk"))
+        self.assertTrue(MOD.is_official_apk("TH.Android.Launcher.dev.apk"))
+        self.assertTrue(MOD.is_official_apk("TH-Android-Launcher-unsigned.apk"))
+        self.assertTrue(MOD.is_official_apk("app-debug.apk"))
+        self.assertTrue(MOD.is_official_apk("random-tool.apk"))
 
-        # Rejected non-APK files and debug/dev/test variants
-        self.assertFalse(MOD.is_official_universal_apk("SHA256SUMS.txt"))
-        self.assertFalse(MOD.is_official_universal_apk("update-manifest.json"))
-        self.assertFalse(MOD.is_official_universal_apk("source-code.tar.gz"))
-        self.assertFalse(MOD.is_official_universal_apk("source-code.zip"))
-        self.assertFalse(MOD.is_official_universal_apk("TH-Android-Launcher-debug.apk"))
-        self.assertFalse(MOD.is_official_universal_apk("TH.Android.Launcher.dev.apk"))
-        self.assertFalse(MOD.is_official_universal_apk("TH-Android-Launcher-unsigned.apk"))
-        self.assertFalse(MOD.is_official_universal_apk("app-debug.apk"))
-        # Accepted: any .apk asset without excluded debug/dev/test tokens
-        self.assertTrue(MOD.is_official_universal_apk("random-tool.apk"))
+        # Rejected: non-APK files only
+        self.assertFalse(MOD.is_official_apk("SHA256SUMS.txt"))
+        self.assertFalse(MOD.is_official_apk("update-manifest.json"))
+        self.assertFalse(MOD.is_official_apk("source-code.tar.gz"))
+        self.assertFalse(MOD.is_official_apk("source-code.zip"))
 
     def test_parse_next_link_header(self) -> None:
         header = (
@@ -102,11 +101,11 @@ class UpdateDownloadStatsTest(unittest.TestCase):
         ]
 
         stats = MOD.compute_download_stats(releases)
-        self.assertEqual(stats["total_apk_downloads"], 17)
+        self.assertEqual(stats["total_apk_downloads"], 24)
         self.assertEqual(stats["stable_releases_counted"], 2)
         self.assertEqual(stats["latest_stable_release"], "v1.1.0")
         self.assertEqual([r["tag"] for r in stats["releases"]], ["v1.1.0", "v1.0.0"])
-        self.assertEqual(stats["releases"][0]["apk_downloads"], 12)
+        self.assertEqual(stats["releases"][0]["apk_downloads"], 19)
         self.assertEqual(stats["releases"][1]["apk_downloads"], 5)
 
     def test_fetch_all_releases_handles_pagination(self) -> None:
