@@ -12,6 +12,7 @@ class LauncherUiLogicTest {
         val noneInstalled = mapOf(
             "th06" to false,
             "th07" to false,
+            "th075" to false,
             "th08" to false,
             "th09" to false,
             "th10" to false,
@@ -26,19 +27,21 @@ class LauncherUiLogicTest {
             "th19" to false,
             "th20" to false,
         )
-        assertEquals(15, TitleCatalog.all.size)
+        assertEquals(16, TitleCatalog.all.size)
         assertEquals("th06", LauncherUiLogic.pickFeaturedTitle(TitleCatalog.all, noneInstalled).id)
         assertEquals(0, LauncherUiLogic.pickInitialPageIndex(TitleCatalog.all, noneInstalled))
         assertEquals(0, LauncherUiLogic.installedCount(TitleCatalog.all, noneInstalled))
 
         val th12Installed = noneInstalled + ("th12" to true)
         assertEquals("th12", LauncherUiLogic.pickFeaturedTitle(TitleCatalog.all, th12Installed).id)
-        assertEquals(6, LauncherUiLogic.pickInitialPageIndex(TitleCatalog.all, th12Installed))
+        // TH07.5 sits between TH07 and TH08, so it shifts every index after it:
+        // TH12 is the eighth title and TH08 the fourth.
+        assertEquals(7, LauncherUiLogic.pickInitialPageIndex(TitleCatalog.all, th12Installed))
         assertEquals(1, LauncherUiLogic.installedCount(TitleCatalog.all, th12Installed))
 
         val th08AndTh12 = th12Installed + ("th08" to true)
         assertEquals("th08", LauncherUiLogic.pickFeaturedTitle(TitleCatalog.all, th08AndTh12).id)
-        assertEquals(2, LauncherUiLogic.pickInitialPageIndex(TitleCatalog.all, th08AndTh12))
+        assertEquals(3, LauncherUiLogic.pickInitialPageIndex(TitleCatalog.all, th08AndTh12))
         assertEquals(2, LauncherUiLogic.installedCount(TitleCatalog.all, th08AndTh12))
     }
 
