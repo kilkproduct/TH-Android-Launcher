@@ -47,9 +47,10 @@ TRANSIENT_MARKERS = (
     "timed out",
     "connection reset",
     "connection refused",
-    "unexpected eof",
+    "eof",  # an upload cut short reports a bare "EOF", not "unexpected EOF"
     "i/o timeout",
     "tls handshake",
+    "deadline exceeded",
 )
 
 # Words for "a release with this tag is already there".

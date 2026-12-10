@@ -180,6 +180,28 @@ class PublishReleaseTest(unittest.TestCase):
         self.assertIn("different build", result.stderr)
         self.assertNotIn("release upload", self.calls())
 
+    def test_an_upload_cut_short_by_a_bare_eof_is_retried(self) -> None:
+        # Seen against the real API: a dropped upload connection surfaces as
+        # "Post https://uploads.github.com/...: EOF", with no "unexpected" and
+        # no HTTP status, so a status-only classifier leaves it unretried.
+        live = json.loads(self.live())
+        live["assets"] = [a for a in live["assets"] if a["name"] != "THAL.ARMv7.apk"]
+        self.plan(
+            {"cmd": "create", "exit": 1, "stderr": "a release with the same tag name already exists: v1.3.0"},
+            {"cmd": "view", "exit": 0, "stdout": json.dumps(live)},
+            {
+                "cmd": "upload",
+                "exit": 1,
+                "stderr": 'Post "https://uploads.github.com/repos/owner/repo/releases/1/assets?name=THAL.ARMv7.apk": EOF',
+            },
+            {"cmd": "upload", "exit": 0},
+            {"cmd": "view", "exit": 0, "stdout": self.live()},
+        )
+        result = self.run_script()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.calls().count("release upload"), 2)
+        self.assertIn("Completed the partial release", result.stdout)
+
     def test_a_permanent_error_is_not_retried(self) -> None:
         self.plan({"cmd": "create", "exit": 1, "stderr": "HTTP 401: Bad credentials"})
         result = self.run_script()
