@@ -73,6 +73,11 @@ jobs:
       ARM64_ASSET_NAME: 'THAL.ARM64-v8a.apk'
       ARM7_ASSET_NAME: 'THAL.ARMv7.apk'
       UNIVERSAL_ASSET_NAME: 'THAL.Universal.apk'
+      # A dispatch can ask for a build-only run; so can a tag whose name says
+      # `-dryrun`, which is the only way to exercise this pipeline from a branch
+      # when the caller cannot dispatch workflows. Neither path creates a
+      # release or a tag of its own.
+      DRY_RUN: ${{ inputs.dry_run || contains(github.ref_name, '-dryrun') }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -473,7 +478,7 @@ jobs:
 
       # ── 12. Verify all three APKs ──
       - name: Upload the verified APKs (dry run only)
-        if: ${{ inputs.dry_run }}
+        if: ${{ env.DRY_RUN == 'true' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: release-dry-run-apks
@@ -547,7 +552,7 @@ jobs:
 
       # ── 14. Publish ──
       - name: Publish signed APK and SHA256SUMS.txt first
-        if: ${{ !inputs.dry_run }}
+        if: ${{ env.DRY_RUN != 'true' }}
         env:
           GH_TOKEN: ${{ github.token }}
           EVENT_NAME: ${{ github.event_name }}
@@ -572,7 +577,7 @@ jobs:
             "${extra_flags[@]}"
 
       - name: Verify live APK asset and publish update-manifest.json
-        if: ${{ steps.version.outputs.is_prerelease == 'false' && !inputs.dry_run }}
+        if: ${{ steps.version.outputs.is_prerelease == 'false' && env.DRY_RUN != 'true' }}
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION_NAME: ${{ steps.version.outputs.version_name }}
