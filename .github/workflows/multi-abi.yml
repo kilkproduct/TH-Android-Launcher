@@ -14,7 +14,9 @@ name: Multi-ABI APK build
 # pipeline, so all three APKs share one signing identity.
 #
 # Manual only (workflow_dispatch). This is a spot-check tool, not the release path:
-# android-release.yml is what publishes a tagged release.
+# android-release.yml is what publishes a tagged release. The spaced names below
+# are GitHub Actions artifact names, which keep spaces; release assets must not,
+# because GitHub rewrites a space to a dot when the file is uploaded.
 
 on:
   workflow_dispatch:
