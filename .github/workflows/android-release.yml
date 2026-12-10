@@ -339,8 +339,13 @@ jobs:
               # log with the note: noise removed. A C++ "note: ..." line contains
               # "e: ", so naive error matching picks those up instead of the error.
               local first tail_lines
-              first="$(grep -E '(^|[^a-z])error:|^e: |FAILURE:|What went wrong|Execution failed|Caused by|> Task .*FAILED|Lint found' "$log" \
-                | head -n 10 | cut -c1-320 | paste -sd'|' - | cut -c1-3900)"
+              # Failing test identifiers first (Gradle prints "Class > test FAILED"),
+              # then the assertion detail, then build-level errors.
+              first="$( {
+                grep -E '^[A-Za-z_][A-Za-z0-9_.$]* > .* FAILED|^\s*[A-Za-z_][A-Za-z0-9_.$]* > .* FAILED' "$log" | head -n 15
+                grep -E '^\s+(java\.|kotlin\.|org\.junit|org\.opentest4j|junit\.)' "$log" | head -n 8
+                grep -E '(^|[^a-z])error:|^e: |FAILURE:|What went wrong|Execution failed|> Task .*FAILED|Lint found' "$log" | head -n 8
+              } | cut -c1-320 | paste -sd'|' - | cut -c1-3900)"
               tail_lines="$(grep -v 'note:' "$log" | tail -n 25 | cut -c1-320 | paste -sd'|' - | cut -c1-3900)"
               echo "::error title=ARM64 Gradle step failed (exit $rc)::${first:-no matching error line}"
               echo "::error title=ARM64 Gradle step failed log tail::${tail_lines:-empty log}"
@@ -385,8 +390,13 @@ jobs:
               # log with the note: noise removed. A C++ "note: ..." line contains
               # "e: ", so naive error matching picks those up instead of the error.
               local first tail_lines
-              first="$(grep -E '(^|[^a-z])error:|^e: |FAILURE:|What went wrong|Execution failed|Caused by|> Task .*FAILED|Lint found' "$log" \
-                | head -n 10 | cut -c1-320 | paste -sd'|' - | cut -c1-3900)"
+              # Failing test identifiers first (Gradle prints "Class > test FAILED"),
+              # then the assertion detail, then build-level errors.
+              first="$( {
+                grep -E '^[A-Za-z_][A-Za-z0-9_.$]* > .* FAILED|^\s*[A-Za-z_][A-Za-z0-9_.$]* > .* FAILED' "$log" | head -n 15
+                grep -E '^\s+(java\.|kotlin\.|org\.junit|org\.opentest4j|junit\.)' "$log" | head -n 8
+                grep -E '(^|[^a-z])error:|^e: |FAILURE:|What went wrong|Execution failed|> Task .*FAILED|Lint found' "$log" | head -n 8
+              } | cut -c1-320 | paste -sd'|' - | cut -c1-3900)"
               tail_lines="$(grep -v 'note:' "$log" | tail -n 25 | cut -c1-320 | paste -sd'|' - | cut -c1-3900)"
               echo "::error title=ARMv7 Gradle step failed (exit $rc)::${first:-no matching error line}"
               echo "::error title=ARMv7 Gradle step failed log tail::${tail_lines:-empty log}"
@@ -431,8 +441,13 @@ jobs:
               # log with the note: noise removed. A C++ "note: ..." line contains
               # "e: ", so naive error matching picks those up instead of the error.
               local first tail_lines
-              first="$(grep -E '(^|[^a-z])error:|^e: |FAILURE:|What went wrong|Execution failed|Caused by|> Task .*FAILED|Lint found' "$log" \
-                | head -n 10 | cut -c1-320 | paste -sd'|' - | cut -c1-3900)"
+              # Failing test identifiers first (Gradle prints "Class > test FAILED"),
+              # then the assertion detail, then build-level errors.
+              first="$( {
+                grep -E '^[A-Za-z_][A-Za-z0-9_.$]* > .* FAILED|^\s*[A-Za-z_][A-Za-z0-9_.$]* > .* FAILED' "$log" | head -n 15
+                grep -E '^\s+(java\.|kotlin\.|org\.junit|org\.opentest4j|junit\.)' "$log" | head -n 8
+                grep -E '(^|[^a-z])error:|^e: |FAILURE:|What went wrong|Execution failed|> Task .*FAILED|Lint found' "$log" | head -n 8
+              } | cut -c1-320 | paste -sd'|' - | cut -c1-3900)"
               tail_lines="$(grep -v 'note:' "$log" | tail -n 25 | cut -c1-320 | paste -sd'|' - | cut -c1-3900)"
               echo "::error title=Universal Gradle step failed (exit $rc)::${first:-no matching error line}"
               echo "::error title=Universal Gradle step failed log tail::${tail_lines:-empty log}"
