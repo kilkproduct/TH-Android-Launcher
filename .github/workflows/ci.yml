@@ -35,6 +35,7 @@ jobs:
             scripts/test_release_asset_names.py \
             scripts/test_kotlin_java_constructors.py \
             scripts/test_publish_release.py \
+            scripts/test_build_update_manifest.py \
             scripts/test_update_download_stats.py
 
       - name: Kotlin static precheck

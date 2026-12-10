@@ -25,6 +25,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 WORKFLOW = REPO_ROOT / ".github" / "workflows" / "android-release.yml"
 UPDATER = REPO_ROOT / "android" / "app" / "src" / "main" / "java" / "org" / "touhou" / "android" / "AppUpdater.kt"
 PUBLISHER = REPO_ROOT / "scripts" / "publish_release.py"
+MANIFEST = REPO_ROOT / "scripts" / "build_update_manifest.py"
 README = REPO_ROOT / "README.md"
 
 ASSET_ENV_VARS = ("ARM64_ASSET_NAME", "ARM7_ASSET_NAME", "UNIVERSAL_ASSET_NAME")
@@ -83,13 +84,28 @@ class ReleaseAssetNamesTest(unittest.TestCase):
             self.assertIn(f'"dist/${env_var}"', text, f"verification must check ${env_var}")
 
     def test_manifest_uses_the_declared_names_and_their_abi_keys(self) -> None:
-        text = workflow_text()
+        builder = MANIFEST.read_text(encoding="utf-8")
         for env_var in ASSET_ENV_VARS:
-            self.assertIn(f'os.environ["{env_var}"]', text, f"update-manifest.json must use ${env_var}")
+            self.assertIn(f'"{env_var}"', builder, f"update-manifest.json must use ${env_var}")
         updater = UPDATER.read_text(encoding="utf-8")
         for abi_key in ('"arm64-v8a"', '"armeabi-v7a"', '"universal"'):
-            self.assertIn(abi_key, text, f"manifest must key {abi_key}")
+            self.assertIn(abi_key, builder, f"manifest must key {abi_key}")
             self.assertIn(abi_key, updater, f"the updater must read the {abi_key} manifest entry")
+
+    def test_manifest_step_reads_the_rest_release_not_gh_release_view(self) -> None:
+        # `gh release view --json assets` reports `url`/`apiUrl` and no
+        # `browser_download_url`, which is what shipped v1.3.0 with three APKs
+        # and no manifest. The manifest has to come from the REST release JSON.
+        text = workflow_text()
+        start = text.index("- name: Verify live APK asset and publish update-manifest.json")
+        step = text[start:]
+        next_step = step.find("\n      - name:", 1)
+        if next_step != -1:
+            step = step[:next_step]
+        self.assertIn("scripts/build_update_manifest.py", step)
+        self.assertIn("gh api", step)
+        self.assertNotIn("gh release view", step, "gh's release JSON has no browser_download_url")
+        self.assertIn("--verify", step, "the uploaded manifest must be re-read and checked")
 
     def test_release_upload_does_not_relabel_assets(self) -> None:
         # A `file#label` label shows a name GitHub will not serve; the asset name
