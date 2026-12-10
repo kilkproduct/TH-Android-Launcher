@@ -341,8 +341,8 @@ jobs:
               first="$(grep -E '(^|[^a-z])error:|^e: |FAILURE:|What went wrong|Execution failed|Caused by|> Task .*FAILED|Lint found' "$log" \
                 | head -n 10 | cut -c1-320 | paste -sd'|' - | cut -c1-3900)"
               tail_lines="$(grep -v 'note:' "$log" | tail -n 25 | cut -c1-320 | paste -sd'|' - | cut -c1-3900)"
-              echo "::error title=ARM64 Gradle step failed (exit $rc)::$\{first:-no matching error line\}"
-              echo "::error title=ARM64 Gradle step failed log tail::$\{tail_lines:-empty log\}"
+              echo "::error title=ARM64 Gradle step failed (exit $rc)::${first:-no matching error line}"
+              echo "::error title=ARM64 Gradle step failed log tail::${tail_lines:-empty log}"
             fi
             return $rc
           }
@@ -387,8 +387,8 @@ jobs:
               first="$(grep -E '(^|[^a-z])error:|^e: |FAILURE:|What went wrong|Execution failed|Caused by|> Task .*FAILED|Lint found' "$log" \
                 | head -n 10 | cut -c1-320 | paste -sd'|' - | cut -c1-3900)"
               tail_lines="$(grep -v 'note:' "$log" | tail -n 25 | cut -c1-320 | paste -sd'|' - | cut -c1-3900)"
-              echo "::error title=ARMv7 Gradle step failed (exit $rc)::$\{first:-no matching error line\}"
-              echo "::error title=ARMv7 Gradle step failed log tail::$\{tail_lines:-empty log\}"
+              echo "::error title=ARMv7 Gradle step failed (exit $rc)::${first:-no matching error line}"
+              echo "::error title=ARMv7 Gradle step failed log tail::${tail_lines:-empty log}"
             fi
             return $rc
           }
@@ -433,8 +433,8 @@ jobs:
               first="$(grep -E '(^|[^a-z])error:|^e: |FAILURE:|What went wrong|Execution failed|Caused by|> Task .*FAILED|Lint found' "$log" \
                 | head -n 10 | cut -c1-320 | paste -sd'|' - | cut -c1-3900)"
               tail_lines="$(grep -v 'note:' "$log" | tail -n 25 | cut -c1-320 | paste -sd'|' - | cut -c1-3900)"
-              echo "::error title=Universal Gradle step failed (exit $rc)::$\{first:-no matching error line\}"
-              echo "::error title=Universal Gradle step failed log tail::$\{tail_lines:-empty log\}"
+              echo "::error title=Universal Gradle step failed (exit $rc)::${first:-no matching error line}"
+              echo "::error title=Universal Gradle step failed log tail::${tail_lines:-empty log}"
             fi
             return $rc
           }
