@@ -334,9 +334,15 @@ jobs:
           report_failure() {
             local rc=$?
             if [[ $rc -ne 0 ]]; then
-              local summary
-              summary="$(grep -E 'error:|e: |FAILURE:|Execution failed|What went wrong|Caused by|FAILED|Lint found|\b[0-9]+ error' "$log" | tail -n 80 | cut -c1-300 | paste -sd'|' - | cut -c1-6000)"
-              echo "::error title=ARM64 Gradle step failed (exit $rc)::${summary:-See step log.}"
+              # Two annotations: the first real diagnostics, then the tail of the
+              # log with the note: noise removed. A C++ "note: ..." line contains
+              # "e: ", so naive error matching picks those up instead of the error.
+              local first tail_lines
+              first="$(grep -E '(^|[^a-z])error:|^e: |FAILURE:|What went wrong|Execution failed|Caused by|> Task .*FAILED|Lint found' "$log" \
+                | head -n 10 | cut -c1-320 | paste -sd'|' - | cut -c1-3900)"
+              tail_lines="$(grep -v 'note:' "$log" | tail -n 25 | cut -c1-320 | paste -sd'|' - | cut -c1-3900)"
+              echo "::error title=ARM64 Gradle step failed (exit $rc)::$\{first:-no matching error line\}"
+              echo "::error title=ARM64 Gradle step failed log tail::$\{tail_lines:-empty log\}"
             fi
             return $rc
           }
@@ -374,9 +380,15 @@ jobs:
           report_failure() {
             local rc=$?
             if [[ $rc -ne 0 ]]; then
-              local summary
-              summary="$(grep -E 'error:|e: |FAILURE:|Execution failed|What went wrong|Caused by|FAILED|Lint found|\b[0-9]+ error' "$log" | tail -n 80 | cut -c1-300 | paste -sd'|' - | cut -c1-6000)"
-              echo "::error title=ARMv7 Gradle step failed (exit $rc)::${summary:-See step log.}"
+              # Two annotations: the first real diagnostics, then the tail of the
+              # log with the note: noise removed. A C++ "note: ..." line contains
+              # "e: ", so naive error matching picks those up instead of the error.
+              local first tail_lines
+              first="$(grep -E '(^|[^a-z])error:|^e: |FAILURE:|What went wrong|Execution failed|Caused by|> Task .*FAILED|Lint found' "$log" \
+                | head -n 10 | cut -c1-320 | paste -sd'|' - | cut -c1-3900)"
+              tail_lines="$(grep -v 'note:' "$log" | tail -n 25 | cut -c1-320 | paste -sd'|' - | cut -c1-3900)"
+              echo "::error title=ARMv7 Gradle step failed (exit $rc)::$\{first:-no matching error line\}"
+              echo "::error title=ARMv7 Gradle step failed log tail::$\{tail_lines:-empty log\}"
             fi
             return $rc
           }
@@ -414,9 +426,15 @@ jobs:
           report_failure() {
             local rc=$?
             if [[ $rc -ne 0 ]]; then
-              local summary
-              summary="$(grep -E 'error:|e: |FAILURE:|Execution failed|What went wrong|Caused by|FAILED|Lint found|\b[0-9]+ error' "$log" | tail -n 80 | cut -c1-300 | paste -sd'|' - | cut -c1-6000)"
-              echo "::error title=Universal Gradle step failed (exit $rc)::${summary:-See step log.}"
+              # Two annotations: the first real diagnostics, then the tail of the
+              # log with the note: noise removed. A C++ "note: ..." line contains
+              # "e: ", so naive error matching picks those up instead of the error.
+              local first tail_lines
+              first="$(grep -E '(^|[^a-z])error:|^e: |FAILURE:|What went wrong|Execution failed|Caused by|> Task .*FAILED|Lint found' "$log" \
+                | head -n 10 | cut -c1-320 | paste -sd'|' - | cut -c1-3900)"
+              tail_lines="$(grep -v 'note:' "$log" | tail -n 25 | cut -c1-320 | paste -sd'|' - | cut -c1-3900)"
+              echo "::error title=Universal Gradle step failed (exit $rc)::$\{first:-no matching error line\}"
+              echo "::error title=Universal Gradle step failed log tail::$\{tail_lines:-empty log\}"
             fi
             return $rc
           }
