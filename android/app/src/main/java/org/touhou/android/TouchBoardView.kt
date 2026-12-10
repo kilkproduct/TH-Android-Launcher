@@ -88,7 +88,11 @@ internal abstract class TouchBoardView(
 
     /** Set the control method and refresh the board. */
     internal fun setControlMethod(method: String) {
+        if (method == controlMethod) return
         controlMethod = method
+        // Switching to arrow keys stops the analog stick; without this the last
+        // vector sent would keep the player walking until the finger moves again.
+        if (method == TouchBoard.CONTROL_METHOD_ARROW_KEYS) onStick(0f, 0f)
         invalidate()
     }
 
@@ -564,6 +568,11 @@ internal abstract class TouchBoardView(
      * player -- and that must go out even on the event that released the finger.
      */
     private fun syncStick(boardHeight: Float, event: MotionEvent) {
+        // Arrow-key mode steers with the four direction buttons, which send DPAD
+        // keys through syncKeys. Sending an analog vector as well would move the
+        // player twice, so the stick stays silent in that mode: one guard, every
+        // title, instead of each board remembering to check.
+        if (controlMethod == TouchBoard.CONTROL_METHOD_ARROW_KEYS) return
         val stick = presses.steering()
         if (stick == null) {
             onStick(0f, 0f)

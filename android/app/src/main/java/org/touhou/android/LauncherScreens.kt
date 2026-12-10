@@ -32,15 +32,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -58,6 +57,7 @@ import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.FontDownload
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
@@ -86,7 +86,6 @@ import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -122,6 +121,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -129,6 +129,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.coroutines.resume
+import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 
@@ -176,7 +177,7 @@ internal object LauncherUiLogic {
     ): String {
         if (!installed) return "Import game files to play"
         val parts = mutableListOf<String>()
-        if (patched) parts += "English patch"
+        if (patched) parts += "Translation patch"
         parts += if (fontInstalled) "Japanese font ready" else "Bundled M+ 1p font"
         parts += "Touch & gamepad"
         return parts.joinToString(" · ")
@@ -301,7 +302,7 @@ internal fun TouhouApp(
     onLeftHandedChanged: (Boolean) -> Unit,
     onImport: (String) -> Unit,
     onPlay: (String) -> Unit,
-    onTranslate: (String) -> Unit,
+    onTranslate: (gameId: String, language: String) -> Unit,
     onInstallFont: (String) -> Unit,
     showMessageOverTitle: Boolean = false,
     messageGame: String? = null,
@@ -333,7 +334,6 @@ internal fun TouhouApp(
     isTranslating: Boolean = false,
     translationProgress: Float = 0f,
     translationProgressMessage: String = "",
-    onInstallTranslation: (String) -> Unit = {},
     // Issue #17: GPU / power mode
     gpuMode: String = TouchPreferences.GPU_MODE_PERFORMANCE,
     onGpuModeChanged: (String) -> Unit = {},
@@ -440,15 +440,6 @@ internal fun TouhouApp(
     var route by rememberSaveable { mutableStateOf(LauncherRoute.Stage) }
     var setupSheetGameId by rememberSaveable { mutableStateOf<String?>(null) }
 
-    // Issue #16: translation language state
-    var translationLanguage by rememberSaveable { mutableStateOf(translationLanguage) }
-    // Issue #17: GPU / power mode state
-    var gpuMode by rememberSaveable { mutableStateOf(gpuMode) }
-    // Issue #20: touch control options state
-    var touchButtonSize by rememberSaveable { mutableStateOf(touchButtonSize) }
-    var touchButtonOpacity by rememberSaveable { mutableStateOf(touchButtonOpacity) }
-    var touchJoystickDeadZone by rememberSaveable { mutableStateOf(touchJoystickDeadZone) }
-
     val initialPage = remember { LauncherUiLogic.pickInitialPageIndex(titles, installedMap) }
     val pagerState = rememberPagerState(initialPage = initialPage, pageCount = { titles.size })
     val scope = rememberCoroutineScope()
@@ -528,6 +519,7 @@ internal fun TouhouApp(
                     translationProgress = translationProgress,
                     translationProgressMessage = translationProgressMessage,
                     onInstallTranslation = onTranslate,
+                    translatingGame = translatingGame,
                     gpuMode = gpuMode,
                     onGpuModeChanged = onGpuModeChanged,
                     touchButtonSize = touchButtonSize,
@@ -581,7 +573,8 @@ internal fun TouhouApp(
                 announcement = announcement.takeIf { messageGame == null || messageGame == sheetGame.id }.orEmpty(),
                 onImport = { onImport(sheetGame.id) },
                 onInstallFont = { onInstallFont(sheetGame.id) },
-                onTranslate = { onTranslate(sheetGame.id) },
+                translationLanguage = translationLanguage,
+                onTranslate = { onTranslate(sheetGame.id, translationLanguage) },
                 onOpenSettings = {
                     setupSheetGameId = null
                     route = LauncherRoute.Settings
@@ -954,7 +947,7 @@ private fun StageActionDeck(
                     )
                     Text(
                         text = notice.ifBlank {
-                            if (busyImporting) "Importing ${title.code} game files..." else "Installing English patch..."
+                            if (busyImporting) "Importing ${title.code} game files..." else "Installing translation..."
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = DeckInkPrimary,
@@ -1177,7 +1170,7 @@ private fun CoverSelectorStrip(
 
 /**
  * In-context Material 3 ModalBottomSheet for per-title data import, font choice,
- * English patch management, and controls summary.
+ * translation patch management, and controls summary.
  */
 @Composable
 private fun TitleSetupSheetContent(
@@ -1185,6 +1178,7 @@ private fun TitleSetupSheetContent(
     installed: Boolean,
     fontInstalled: Boolean,
     patched: Boolean,
+    translationLanguage: String,
     busyImporting: Boolean,
     busyTranslating: Boolean,
     anyBusy: Boolean,
@@ -1313,20 +1307,37 @@ private fun TitleSetupSheetContent(
 
         HorizontalDivider(color = palette.hairline)
 
-        // 3. Translation Row
+        // 3. Translation Rows
+        //
+        // The language is a launcher-wide choice, and this sheet used to pretend
+        // English was the only one that existed: one row, hardcoded, even when the
+        // player had picked Spanish in Settings. The install row now names the
+        // chosen language, and the row under it goes where the list lives.
         if (supportsPatch) {
+            val languageName = TranslationLanguages.displayName(translationLanguage)
             SetupActionRow(
                 icon = Icons.Rounded.Translate,
-                title = "English patch",
-                detail = if (patched) {
-                    "Touhou Patch Center English overlay installed."
-                } else {
-                    "Optional download from Touhou Patch Center (thpatch.net)."
+                title = "$languageName patch",
+                detail = when {
+                    !installed -> "Import this title's game files first."
+                    patched -> "$languageName overlay installed from Touhou Patch Center."
+                    else -> "Optional download of the $languageName patch from Touhou Patch Center (thpatch.net)."
                 },
                 actionLabel = if (patched) "Update" else "Install",
                 busy = busyTranslating,
                 enabled = installed && !anyBusy,
                 onAction = onTranslate,
+            )
+            HorizontalDivider(color = palette.hairline)
+
+            SetupActionRow(
+                icon = Icons.Rounded.Language,
+                title = "Translation languages",
+                detail = "Pick a different language, or install it for your other imported titles.",
+                actionLabel = "Open settings",
+                busy = false,
+                enabled = true,
+                onAction = onOpenSettings,
             )
             HorizontalDivider(color = palette.hairline)
         }
@@ -1433,9 +1444,10 @@ private fun SettingsScreen(
     isTranslationDiscoveryInProgress: Boolean = false,
     onDiscoverLanguages: () -> Unit = {},
     isTranslating: Boolean = false,
+    translatingGame: String? = null,
     translationProgress: Float = 0f,
     translationProgressMessage: String = "",
-    onInstallTranslation: (String) -> Unit = {},
+    onInstallTranslation: (gameId: String, language: String) -> Unit = { _, _ -> },
     // Issue #17: GPU / power mode
     gpuMode: String = TouchPreferences.GPU_MODE_PERFORMANCE,
     onGpuModeChanged: (String) -> Unit = {},
@@ -1578,6 +1590,7 @@ private fun SettingsScreen(
                         selected = darkTheme,
                         onClick = { onDarkThemeChanged(true) },
                         shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+                        modifier = Modifier.weight(1f),
                         icon = {
                             Icon(
                                 imageVector = Icons.Rounded.DarkMode,
@@ -1591,6 +1604,7 @@ private fun SettingsScreen(
                         selected = !darkTheme,
                         onClick = { onDarkThemeChanged(false) },
                         shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+                        modifier = Modifier.weight(1f),
                         icon = {
                             Icon(
                                 imageVector = Icons.Rounded.LightMode,
@@ -1603,7 +1617,44 @@ private fun SettingsScreen(
                 }
             }
 
-            // 3. On-Screen Controls
+            // 3. Performance
+            SettingsSection(title = "GPU / power mode") {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                        // One third each. Sized by content, "Performance" took roughly
+                        // twice the room of "Balanced" and the row read as two
+                        // unrelated buttons next to a label.
+                        SegmentedButton(
+                            selected = gpuMode == TouchPreferences.GPU_MODE_PERFORMANCE,
+                            onClick = { onGpuModeChanged(TouchPreferences.GPU_MODE_PERFORMANCE) },
+                            shape = SegmentedButtonDefaults.itemShape(index = 0, count = 3),
+                            modifier = Modifier.weight(1f),
+                            label = { Text("Performance", maxLines = 1) },
+                        )
+                        SegmentedButton(
+                            selected = gpuMode == TouchPreferences.GPU_MODE_BALANCED,
+                            onClick = { onGpuModeChanged(TouchPreferences.GPU_MODE_BALANCED) },
+                            shape = SegmentedButtonDefaults.itemShape(index = 1, count = 3),
+                            modifier = Modifier.weight(1f),
+                            label = { Text("Balanced", maxLines = 1) },
+                        )
+                        SegmentedButton(
+                            selected = gpuMode == TouchPreferences.GPU_MODE_POWER_SAVER,
+                            onClick = { onGpuModeChanged(TouchPreferences.GPU_MODE_POWER_SAVER) },
+                            shape = SegmentedButtonDefaults.itemShape(index = 2, count = 3),
+                            modifier = Modifier.weight(1f),
+                            label = { Text("Power saver", maxLines = 1) },
+                        )
+                    }
+                    Text(
+                        text = "Performance: no limits. Balanced: modest frame-rate and resolution limits to reduce heat. Power saver: aggressive limits to reduce overheating and battery drain on Mali GPUs.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
+            // 4. On-screen controls
             SettingsSection(title = "On-screen controls") {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
@@ -1611,13 +1662,15 @@ private fun SettingsScreen(
                             selected = !leftHanded,
                             onClick = { onLeftHandedChanged(false) },
                             shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
-                            label = { Text("Buttons on right") },
+                            modifier = Modifier.weight(1f),
+                            label = { Text("Buttons on right", maxLines = 1) },
                         )
                         SegmentedButton(
                             selected = leftHanded,
                             onClick = { onLeftHandedChanged(true) },
                             shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
-                            label = { Text("Buttons on left") },
+                            modifier = Modifier.weight(1f),
+                            label = { Text("Buttons on left", maxLines = 1) },
                         )
                     }
                     ControlsDiagram(leftHanded = leftHanded)
@@ -1629,198 +1682,267 @@ private fun SettingsScreen(
                 }
             }
 
-            // 3a. TH07.5 control method (Issue #22)
+            // 4a. Control method
             SettingsSection(title = "Control method") {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                        // weight(1f) on each cell: left to their own content the two
+                        // cells were sized by their labels, so "Arrow keys" and
+                        // "Analog stick" came out different widths in one control.
                         SegmentedButton(
                             selected = touchControlMethod == TouchPreferences.CONTROL_METHOD_REGULAR,
                             onClick = { onTouchControlMethodChanged(TouchPreferences.CONTROL_METHOD_REGULAR) },
                             shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
-                            label = { Text("Analog stick") },
+                            modifier = Modifier.weight(1f),
+                            label = { Text("Analog stick", maxLines = 1) },
                         )
                         SegmentedButton(
                             selected = touchControlMethod == TouchPreferences.CONTROL_METHOD_ARROW_KEYS,
                             onClick = { onTouchControlMethodChanged(TouchPreferences.CONTROL_METHOD_ARROW_KEYS) },
                             shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
-                            label = { Text("Arrow keys") },
+                            modifier = Modifier.weight(1f),
+                            label = { Text("Arrow keys", maxLines = 1) },
                         )
                     }
                     Text(
-                        text = "Analog stick: drag anywhere to steer in 360 degrees. Arrow keys: four directional buttons for forward, left, right, and backward movement.",
+                        text = "Analog stick: drag anywhere to steer in 360 degrees. Arrow keys: four direction buttons for forward, left, right and backward.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
 
-            // 3b. Touch control options (Issue #20)
+            // 4b. Touch control options
             SettingsSection(title = "Touch control options") {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(
-                        text = "Button size",
-                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Slider(
+                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    // Every slider shows its value and its own scale, and the three
+                    // share one shape instead of three slightly different ones.
+                    SettingsSlider(
+                        label = "Button size",
+                        valueLabel = touchButtonSize.toStringAsMultiple(),
                         value = touchButtonSize,
-                        onValueChange = { onTouchButtonSizeChanged(it) },
+                        onValueChange = onTouchButtonSizeChanged,
                         valueRange = 0.5f..2.0f,
                         steps = 3,
-                        modifier = Modifier.fillMaxWidth(),
                     )
-                    Text(
-                        text = "Button opacity",
-                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Slider(
+                    SettingsSlider(
+                        label = "Button opacity",
+                        valueLabel = touchButtonOpacity.toStringAsPercent(),
                         value = touchButtonOpacity,
-                        onValueChange = { onTouchButtonOpacityChanged(it) },
+                        onValueChange = onTouchButtonOpacityChanged,
                         valueRange = 0.1f..1.0f,
                         steps = 9,
-                        modifier = Modifier.fillMaxWidth(),
                     )
-                    Text(
-                        text = "Joystick dead zone",
-                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Slider(
+                    SettingsSlider(
+                        label = "Joystick dead zone",
+                        valueLabel = touchJoystickDeadZone.toStringAsPercent(),
                         value = touchJoystickDeadZone,
-                        onValueChange = { onTouchJoystickDeadZoneChanged(it) },
+                        onValueChange = onTouchJoystickDeadZoneChanged,
                         valueRange = 0.02f..0.15f,
                         steps = 7,
-                        modifier = Modifier.fillMaxWidth(),
                     )
                     Text(
-                        text = "Larger buttons are easier to tap; a smaller dead zone makes the stick more sensitive.",
+                        text = "Bigger buttons are easier to hit. A smaller dead zone makes the stick react to smaller movements. These apply the next time a game starts.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
 
-            // 3c. Translation language (Issue #16 — all thcrap languages)
+            // 5. Translations: the language, then a row per imported title
+            // The built-in names come first so the list is usable before the server
+            // answers; discovery only adds languages this build has not heard of.
+            val languages = (availableLanguages + TranslationLanguages.catalogue).distinct()
             SettingsSection(title = "Translation language") {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    // Language discovery + download progress
-                    if (isTranslationDiscoveryInProgress) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.fillMaxWidth(),
-                            strokeWidth = 4.dp
-                        )
-                        Text(
-                            text = "Discovering available languages…",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    } else if (availableLanguages.isEmpty()) {
-                        Button(
-                            onClick = onDiscoverLanguages,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text("Discover translation languages")
-                        }
-                        Text(
-                            text = "Ask Touhou Patch Center which language patches exist, then choose one below.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    } else {
-                        // Scrollable language list
-                        LazyColumn(
-                            modifier = Modifier.fillMaxWidth().height((availableLanguages.size.coerceAtMost(8) * 48).dp),
-                        ) {
-                            items(availableLanguages) { langCode ->
-                                val isSelected = translationLanguage == langCode
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable { onTranslationLanguageChanged(langCode) }
-                                        .padding(vertical = 4.dp)
-                                ) {
-                                    Text(
-                                        text = languageDisplayName(langCode),
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    if (isSelected) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Check,
-                                            contentDescription = "Selected",
-                                            tint = MaterialTheme.colorScheme.primary
-                                        )
-                                    }
-                                }
-                                HorizontalDivider(modifier = Modifier.fillMaxWidth())
+                    when {
+                        isTranslationDiscoveryInProgress -> {
+                            // A progress spinner is a status glyph, not a section. Left to
+                            // fill the width it drew an arc the size of the screen and
+                            // pushed everything below it out of place.
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(20.dp),
+                                    strokeWidth = 2.dp,
+                                )
+                                Text(
+                                    text = "Asking Touhou Patch Center which languages exist…",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
                             }
                         }
-                        Text(
-                            text = languageDescription(translationLanguage),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
 
-                    // Download progress during translation install
-                    if (isTranslating) {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            LinearProgressIndicator(
-                                modifier = Modifier.fillMaxWidth(),
-                                progress = translationProgress.coerceIn(0f, 1f),
-                            )
+                        else -> {
+                            // A plain column, not a scrolling list inside a scrolling
+                            // screen: two vertical scrollers fighting over the same
+                            // gesture is why the list dragged the whole page with it.
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = palette.cardElevated,
+                                border = BorderStroke(1.dp, palette.hairline),
+                            ) {
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    languages.forEachIndexed { index, langCode ->
+                                        val selected = translationLanguage == langCode
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .heightIn(min = 48.dp)
+                                                .selectable(
+                                                    selected = selected,
+                                                    role = Role.RadioButton,
+                                                    onClick = { onTranslationLanguageChanged(langCode) },
+                                                )
+                                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                        ) {
+                                            Text(
+                                                text = TranslationLanguages.displayName(langCode),
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = if (selected) {
+                                                    MaterialTheme.colorScheme.primary
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSurface
+                                                },
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                            if (selected) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Check,
+                                                    contentDescription = null,
+                                                    tint = MaterialTheme.colorScheme.primary,
+                                                    modifier = Modifier.size(18.dp),
+                                                )
+                                            }
+                                        }
+                                        if (index < languages.lastIndex) {
+                                            HorizontalDivider(
+                                                color = palette.hairline,
+                                                modifier = Modifier.padding(horizontal = 16.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                             Text(
-                                text = translationProgressMessage.takeIf { it.isNotEmpty() } ?: "Downloading translation…",
+                                text = TranslationLanguages.description(translationLanguage),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
+                            TextButton(
+                                onClick = onDiscoverLanguages,
+                                enabled = !isTranslationDiscoveryInProgress,
+                            ) {
+                                Text("Refresh the list from Touhou Patch Center")
+                            }
                         }
-                    } else {
-                        Button(
-                            onClick = { onInstallTranslation(translationLanguage) },
+                    }
+
+                    if (isTranslating) {
+                        LinearProgressIndicator(
                             modifier = Modifier.fillMaxWidth(),
-                            enabled = availableLanguages.isNotEmpty()
-                        ) {
-                            Text("Install translation for ${languageDisplayName(translationLanguage)}")
-                        }
+                            progress = { translationProgress.coerceIn(0f, 1f) },
+                        )
+                        Text(
+                            text = translationProgressMessage.takeIf { it.isNotEmpty() }
+                                ?: "Downloading the ${TranslationLanguages.displayName(translationLanguage)} patch…",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 }
             }
 
-            // 3d. GPU / power mode (Issue #17)
-            SettingsSection(title = "GPU / power mode") {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                        SegmentedButton(
-                            selected = gpuMode == TouchPreferences.GPU_MODE_PERFORMANCE,
-                            onClick = { onGpuModeChanged(TouchPreferences.GPU_MODE_PERFORMANCE) },
-                            shape = SegmentedButtonDefaults.itemShape(index = 0, count = 3),
-                            label = { Text("Performance") },
-                        )
-                        SegmentedButton(
-                            selected = gpuMode == TouchPreferences.GPU_MODE_BALANCED,
-                            onClick = { onGpuModeChanged(TouchPreferences.GPU_MODE_BALANCED) },
-                            shape = SegmentedButtonDefaults.itemShape(index = 1, count = 3),
-                            label = { Text("Balanced") },
-                        )
-                        SegmentedButton(
-                            selected = gpuMode == TouchPreferences.GPU_MODE_POWER_SAVER,
-                            onClick = { onGpuModeChanged(TouchPreferences.GPU_MODE_POWER_SAVER) },
-                            shape = SegmentedButtonDefaults.itemShape(index = 2, count = 3),
-                            label = { Text("Power saver") },
-                        )
-                    }
+            // 5a. Install the chosen language, per imported title.
+            //
+            // A patch overlays one game, so installing needs a game: the old single
+            // button passed the language code to the install path where a game id
+            // belonged, and every press was refused as an unsupported title.
+            val patchableTitles = TranslationLanguages.installableGames(titles, installedMap, translationLanguage)
+            SettingsSection(title = "Install ${TranslationLanguages.displayName(translationLanguage)} patch") {
+                if (patchableTitles.isEmpty()) {
                     Text(
-                        text = "Performance: no limits. Balanced: modest frame-rate and resolution limits to reduce heat. Power saver: aggressive limits to reduce overheating and battery drain on Mali GPUs.",
+                        text = if (TranslationLanguages.installableGames(titles, installedMap).isEmpty()) {
+                            "No imported title can take a language patch yet. Import a game first."
+                        } else {
+                            "No imported title can show ${TranslationLanguages.displayName(translationLanguage)}. " +
+                                "TH08 only takes the built-in English pack; pick English to include it."
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                } else {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = palette.cardElevated,
+                        border = BorderStroke(1.dp, palette.hairline),
+                    ) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            patchableTitles.forEachIndexed { index, title ->
+                                val patched = patchedMap[title.id] == true
+                                val busy = translatingGame == title.id
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                                    ) {
+                                        Text(
+                                            text = "${title.code}  ${title.subtitle}",
+                                            style = MaterialTheme.typography.bodyMedium.copy(
+                                                fontWeight = FontWeight.Medium,
+                                            ),
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            text = if (patched) "Patch installed" else "No patch installed",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = if (patched) {
+                                                palette.readyContent
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                            },
+                                        )
+                                    }
+                                    FilledTonalButton(
+                                        onClick = { onInstallTranslation(title.id, translationLanguage) },
+                                        enabled = !isTranslating,
+                                        shape = RoundedCornerShape(10.dp),
+                                    ) {
+                                        Text(
+                                            when {
+                                                busy -> "Installing…"
+                                                patched -> "Update"
+                                                else -> "Install"
+                                            }
+                                        )
+                                    }
+                                }
+                                if (index < patchableTitles.lastIndex) {
+                                    HorizontalDivider(
+                                        color = palette.hairline,
+                                        modifier = Modifier.padding(horizontal = 16.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
 
-            // 4. Library Overview (All Titles TH06-TH20)
+            // 6. Library
             SettingsSection(title = "Library (${LauncherUiLogic.installedCount(titles, installedMap)} of ${titles.size} ready)") {
                 Surface(
                     shape = RoundedCornerShape(14.dp),
@@ -1860,7 +1982,7 @@ private fun SettingsScreen(
                                     Text(
                                         text = when {
                                             !ready -> "Not imported"
-                                            patched -> "Ready · English patch"
+                                            patched -> "Ready · ${TranslationLanguages.displayName(translationLanguage)} patch"
                                             hasFont -> "Ready · Japanese font"
                                             else -> "Ready · Bundled font"
                                         },
@@ -1886,7 +2008,7 @@ private fun SettingsScreen(
                 }
             }
 
-            // 5. App Updates
+            // 7. App updates
             SettingsSection(title = "App updates") {
                 Surface(
                     shape = RoundedCornerShape(14.dp),
@@ -1935,7 +2057,7 @@ private fun SettingsScreen(
                 }
             }
 
-            // 6. Storage & game files (Issue #19: data folder access)
+            // 8. Storage & game files
             SettingsSection(title = "Storage & game files") {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Row(
@@ -1979,7 +2101,7 @@ private fun SettingsScreen(
                 }
             }
 
-            // 7. Credits: This App
+            // 9. Credits: this app
             SettingsSection(title = "Credits: this app") {
                 CreditListCard(
                     entries = CreditsCatalog.appCredits,
@@ -1987,7 +2109,7 @@ private fun SettingsScreen(
                 )
             }
 
-            // 8. Credits & Open-Source Engines
+            // 10. Credits: game engines
             SettingsSection(title = "Credits: game engines (TH06-TH20)") {
                 CreditListCard(
                     entries = CreditsCatalog.engineCredits,
@@ -1995,7 +2117,7 @@ private fun SettingsScreen(
                 )
             }
 
-            // 9. Libraries, Fonts & Translations
+            // 11. Credits: libraries, fonts & translations
             SettingsSection(title = "Credits: libraries, fonts & translations") {
                 CreditListCard(
                     entries = CreditsCatalog.libraryCredits,
@@ -2003,7 +2125,7 @@ private fun SettingsScreen(
                 )
             }
 
-            // 10. Version & Project Repository Footer
+            // 12. Version and repository
             HorizontalDivider(color = palette.hairline)
             Column(
                 modifier = Modifier
@@ -2123,10 +2245,9 @@ private fun DeveloperSection(
                             color = MaterialTheme.colorScheme.onSecondaryContainer,
                         )
                         Text(
-                            text = "Grant 'Display over other apps' permission if prompted. The floating window shows live CPU, RAM, GPU, temperature and FPS.",
+                            text = "Grant 'Display over other apps' permission if prompted. Drag the window to move it, pinch it with two fingers to resize it, and it reopens where you left it.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 3,
                         )
                     }
                 }
@@ -2456,6 +2577,62 @@ private fun FontSetupScreen(
     }
 }
 
+/** A slider value shown the way a person reads it, e.g. `1.25×` or `85%`. */
+private fun Float.toStringAsMultiple(): String {
+    val rounded = (this * 100f).roundToInt() / 100f
+    val text = if (rounded == rounded.toInt().toFloat()) rounded.toInt().toString() else rounded.toString()
+    return "$text×"
+}
+
+private fun Float.toStringAsPercent(): String = "${(this * 100f).roundToInt()}%"
+
+/**
+ * One slider row: label on the left, current value on the right, track below.
+ *
+ * The screen had three sliders with three slightly different label treatments and
+ * no value shown at all, so a half-way thumb meant nothing and a drag that did
+ * register looked exactly like one that did not. The value doubles as the
+ * slider's state description, so TalkBack announces it instead of a percentage
+ * of the track.
+ */
+@Composable
+private fun SettingsSlider(
+    label: String,
+    valueLabel: String,
+    value: Float,
+    onValueChange: (Float) -> Unit,
+    valueRange: ClosedFloatingPointRange<Float>,
+    steps: Int,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                text = valueLabel,
+                style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Slider(
+            value = value,
+            onValueChange = onValueChange,
+            valueRange = valueRange,
+            steps = steps,
+            modifier = Modifier
+                .fillMaxWidth()
+                .semantics { stateDescription = valueLabel },
+        )
+    }
+}
+
 private suspend fun delayMainThread(millis: Long) = suspendCancellableCoroutine<Unit> { cont ->
     val handler = Handler(Looper.getMainLooper())
     val runnable = Runnable {
@@ -2463,30 +2640,4 @@ private suspend fun delayMainThread(millis: Long) = suspendCancellableCoroutine<
     }
     handler.postDelayed(runnable, millis)
     cont.invokeOnCancellation { handler.removeCallbacks(runnable) }
-}
-
-/** Human-readable name for a thcrap language code (e.g. "lang_en" -> "English"). */
-private fun languageDisplayName(code: String): String = when (code) {
-    "lang_en" -> "English"
-    "lang_es" -> "Spanish"
-    "lang_fr" -> "French"
-    "lang_de" -> "German"
-    "lang_it" -> "Italian"
-    "lang_zh" -> "Chinese (Simplified)"
-    "lang_zt" -> "Chinese (Traditional)"
-    "lang_ru" -> "Russian"
-    "lang_ko" -> "Korean"
-    "lang_pl" -> "Polish"
-    "lang_pt" -> "Portuguese"
-    "lang_nl" -> "Dutch"
-    "lang_ja" -> "Japanese"
-    "lang_uk" -> "Ukrainian"
-    "lang_vi" -> "Vietnamese"
-    else -> code.removePrefix("lang_").uppercase()
-}
-
-/** Short description shown under the selected language. */
-private fun languageDescription(code: String): String = when (code) {
-    TouchPreferences.TRANSLATION_LANGUAGE_DEFAULT -> "Default language patch from Touhou Patch Center."
-    else -> "$code patch — downloaded from Touhou Patch Center when you install."
 }

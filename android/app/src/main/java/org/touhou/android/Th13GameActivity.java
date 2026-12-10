@@ -145,7 +145,8 @@ public class Th13GameActivity extends SDLActivity {
         touchBoard = new Th13TouchBoard(this, readHandedness(),
                 TouchPreferences.buttonSize(prefs),
                 TouchPreferences.buttonOpacity(prefs),
-                TouchPreferences.joystickDeadZone(prefs));
+                TouchPreferences.joystickDeadZone(prefs),
+                TouchPreferences.controlMethod(prefs));
         touchBoard.setId(View.generateViewId());
         root.addView(
                 touchBoard,

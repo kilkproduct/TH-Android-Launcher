@@ -10,6 +10,8 @@ import android.graphics.Typeface
 import android.os.Build
 import android.os.Process
 import android.util.AttributeSet
+import android.view.Choreographer
+import android.view.MotionEvent
 import android.view.View
 import androidx.annotation.RequiresApi
 import java.io.RandomAccessFile
@@ -77,8 +79,38 @@ class SystemMonitorView @JvmOverloads constructor(
     private var frameCount = 0
     private var lastFrameTime = System.currentTimeMillis()
 
-    private val lineHeight = 20f
-    private val padding = 10f
+    /** Text sizes before scaling, so a pinch can resize without re-creating paints. */
+    private val baseHeaderSize = headerPaint.textSize
+    private val baseLabelSize = labelPaint.textSize
+    private val baseValueSize = valuePaint.textSize
+
+    /** 0.7×–2.0×. Changing it re-measures, so the window grows with the text. */
+    private var scale = SystemMonitorLayout.DEFAULT_SCALE
+
+    /** Called while the user drags the overlay, with the movement since the last call. */
+    var onDrag: ((dx: Float, dy: Float) -> Unit)? = null
+
+    /** Called when a drag or a pinch finishes, so the host can store the result. */
+    var onGestureFinished: (() -> Unit)? = null
+
+    /** Called while the user pinches, with the size that should be applied. */
+    var onScaleChanged: ((Float) -> Unit)? = null
+
+    private var dragging = false
+    private var lastTouchX = 0f
+    private var lastTouchY = 0f
+    private var pinchStartSpan = 0f
+    private var pinchStartScale = SystemMonitorLayout.DEFAULT_SCALE
+
+    private val choreographer: Choreographer? =
+        if (isInEditMode) null else runCatching { Choreographer.getInstance() }.getOrNull()
+    private val frameCallback = object : Choreographer.FrameCallback {
+        override fun doFrame(frameTimeNanos: Long) {
+            if (!isAttachedToWindow) return
+            tickFrame()
+            choreographer?.postFrameCallback(this)
+        }
+    }
 
     fun updateMetrics(
         cpu: Double,
@@ -97,6 +129,20 @@ class SystemMonitorView @JvmOverloads constructor(
         postInvalidate()
     }
 
+    /** Resizes the overlay; the host keeps the window in step via [onScaleChanged]. */
+    fun setScale(newScale: Float) {
+        val clamped = SystemMonitorLayout.clampScale(newScale)
+        if (clamped == scale) return
+        scale = clamped
+        headerPaint.textSize = baseHeaderSize * clamped
+        labelPaint.textSize = baseLabelSize * clamped
+        valuePaint.textSize = baseValueSize * clamped
+        requestLayout()
+        invalidate()
+    }
+
+    fun currentScale(): Float = scale
+
     fun tickFrame() {
         val now = System.currentTimeMillis()
         frameCount++
@@ -109,13 +155,91 @@ class SystemMonitorView @JvmOverloads constructor(
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        // Fixed size: compact overlay
-        val desiredWidth = (padding * 2 + 220).toInt()
-        val desiredHeight = (padding * 2 + lineHeight * 7 + 8).toInt()
+        // The size follows the scale, so a pinch actually changes how much room the
+        // overlay takes instead of only enlarging the text inside a fixed box.
+        val density = resources.displayMetrics.density
+        val desiredWidth = (SystemMonitorLayout.scaledWidthDp(scale) * density).toInt()
+        val desiredHeight = (SystemMonitorLayout.scaledHeightDp(scale) * density).toInt()
         setMeasuredDimension(
             View.MeasureSpec.makeMeasureSpec(desiredWidth, View.MeasureSpec.EXACTLY),
             View.MeasureSpec.makeMeasureSpec(desiredHeight, View.MeasureSpec.EXACTLY),
         )
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        // Nothing was counting frames, so the FPS row sat at 0.0 forever and the
+        // overlay looked frozen even while the numbers beside it moved.
+        lastFrameTime = System.currentTimeMillis()
+        frameCount = 0
+        choreographer?.postFrameCallback(frameCallback)
+    }
+
+    override fun onDetachedFromWindow() {
+        choreographer?.removeFrameCallback(frameCallback)
+        super.onDetachedFromWindow()
+    }
+
+    /**
+     * Drag with one finger, resize with two.
+     *
+     * The window itself is moved by the host (it owns the WindowManager), so this
+     * only reports the gesture. Returning true keeps the events here; the overlay is
+     * a separate window, so the game underneath never sees these touches.
+     */
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                dragging = true
+                lastTouchX = event.rawX
+                lastTouchY = event.rawY
+            }
+
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                if (event.pointerCount == 2) {
+                    dragging = false
+                    pinchStartSpan = spanOf(event)
+                    pinchStartScale = scale
+                }
+            }
+
+            MotionEvent.ACTION_MOVE -> {
+                if (event.pointerCount >= 2) {
+                    val next = SystemMonitorLayout.pinchedScale(
+                        pinchStartScale,
+                        pinchStartSpan,
+                        spanOf(event),
+                    )
+                    if (next != scale) {
+                        setScale(next)
+                        onScaleChanged?.invoke(next)
+                    }
+                } else if (dragging) {
+                    val dx = event.rawX - lastTouchX
+                    val dy = event.rawY - lastTouchY
+                    lastTouchX = event.rawX
+                    lastTouchY = event.rawY
+                    if (dx != 0f || dy != 0f) onDrag?.invoke(dx, dy)
+                }
+            }
+
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                dragging = false
+                onGestureFinished?.invoke()
+            }
+
+            MotionEvent.ACTION_POINTER_UP -> {
+                if (event.pointerCount <= 2) onGestureFinished?.invoke()
+            }
+        }
+        return true
+    }
+
+    private fun spanOf(event: MotionEvent): Float {
+        if (event.pointerCount < 2) return 0f
+        val dx = event.getX(0) - event.getX(1)
+        val dy = event.getY(0) - event.getY(1)
+        return kotlin.math.hypot(dx, dy)
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -126,6 +250,8 @@ class SystemMonitorView @JvmOverloads constructor(
         canvas.drawRoundRect(0f, 0f, w, h, 8f, 8f, bgPaint)
         canvas.drawRoundRect(0f, 0f, w, h, 8f, 8f, borderPaint)
 
+        val padding = 10f * scale
+        val lineHeight = 20f * scale
         var y = padding + headerPaint.textSize
 
         // Header

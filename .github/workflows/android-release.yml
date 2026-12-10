@@ -97,6 +97,7 @@ jobs:
             scripts/test_workflow_policy.py \
             scripts/test_publish_release.py \
             scripts/test_build_update_manifest.py \
+            scripts/test_settings_plumbing.py \
             scripts/test_kotlin_java_constructors.py
 
       # ── 1. Cache pinned submodule trees (TH06-TH20 + SDL2 + native deps) ──

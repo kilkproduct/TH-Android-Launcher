@@ -156,4 +156,25 @@ internal object TouchPreferences {
     @JvmStatic
     fun developerMonitorShown(prefs: android.content.SharedPreferences): Boolean =
         prefs.getBoolean(DEVELOPER_MONITOR_SHOWN, false)
+
+    /** Window offset of the floating monitor, and how big it was left. */
+    const val DEVELOPER_MONITOR_X = "developer_monitor_x"
+    const val DEVELOPER_MONITOR_Y = "developer_monitor_y"
+    const val DEVELOPER_MONITOR_SCALE = "developer_monitor_scale"
+
+    /** Where the monitor was dragged to, or the default corner. */
+    @JvmStatic
+    fun developerMonitorX(prefs: android.content.SharedPreferences): Int =
+        prefs.getInt(DEVELOPER_MONITOR_X, SystemMonitorLayout.DEFAULT_X)
+
+    @JvmStatic
+    fun developerMonitorY(prefs: android.content.SharedPreferences): Int =
+        prefs.getInt(DEVELOPER_MONITOR_Y, SystemMonitorLayout.DEFAULT_Y)
+
+    /** The size the monitor was last pinched to, clamped to the usable range. */
+    @JvmStatic
+    fun developerMonitorScale(prefs: android.content.SharedPreferences): Float =
+        SystemMonitorLayout.clampScale(
+            prefs.getFloat(DEVELOPER_MONITOR_SCALE, SystemMonitorLayout.DEFAULT_SCALE),
+        )
 }

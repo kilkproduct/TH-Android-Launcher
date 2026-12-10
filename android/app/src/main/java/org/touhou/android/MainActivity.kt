@@ -152,8 +152,31 @@ class MainActivity : ComponentActivity() {
     private var translationProgressMessage by mutableStateOf("")
     private var announcement by mutableStateOf(STARTER_ANNOUNCEMENT)
     private var darkTheme by mutableStateOf(true)
-    /** Which side the in-game buttons go on. Read by Th06GameActivity. */
-    private var leftHanded by mutableStateOf(false)
+    /**
+     * Which side the in-game buttons go on. Read by Th06GameActivity.
+     *
+     * Seeded from [TouchPreferences.isLeftHanded] rather than a literal, because
+     * left is what the app ships with and the default belongs in one place.
+     */
+    private var leftHanded by mutableStateOf(TouchPreferences.isLeftHanded(null))
+
+    // The settings below used to be read straight out of SharedPreferences while
+    // composing. A preferences read is not observable state, so tapping a choice
+    // stored the value and drew nothing: the row only looked selected after the
+    // screen was rebuilt from scratch. Each one is state here, written and stored
+    // by the same setter, the way [darkTheme] and [leftHanded] already were.
+    /** GPU/power mode: "performance", "balanced" or "power_saver". */
+    private var gpuMode by mutableStateOf(TouchPreferences.GPU_MODE_PERFORMANCE)
+    /** Movement scheme for the on-screen board. */
+    private var touchControlMethod by mutableStateOf(TouchPreferences.CONTROL_METHOD_DEFAULT)
+    /** On-screen button cluster size multiplier. */
+    private var touchButtonSize by mutableStateOf(1f)
+    /** On-screen button opacity, 0.1–1.0. */
+    private var touchButtonOpacity by mutableStateOf(0.85f)
+    /** Analog stick dead zone, as a fraction of the board height. */
+    private var touchJoystickDeadZone by mutableStateOf(0.06f)
+    /** Language patch to install from Touhou Patch Center. */
+    private var translationLanguage by mutableStateOf(TouchPreferences.TRANSLATION_LANGUAGE_DEFAULT)
     /**
      * Set once a launch failed, so the message can be copied.
      *
@@ -236,12 +259,31 @@ class MainActivity : ComponentActivity() {
         val preferences = getSharedPreferences(PREFERENCES, MODE_PRIVATE)
         darkTheme = preferences.getBoolean(DARK_THEME, true)
         leftHanded = TouchPreferences.isLeftHanded(preferences.getString(TouchPreferences.HANDEDNESS, null))
+        gpuMode = TouchPreferences.gpuMode(preferences)
+        touchControlMethod = TouchPreferences.controlMethod(preferences)
+        touchButtonSize = TouchPreferences.buttonSize(preferences)
+        touchButtonOpacity = TouchPreferences.buttonOpacity(preferences)
+        touchJoystickDeadZone = TouchPreferences.joystickDeadZone(preferences)
+        translationLanguage = TouchPreferences.translationLanguage(preferences)
         fontSetupDismissed = preferences.getBoolean(FONT_SETUP_DISMISSED, false)
         dataFolderUri = preferences.getString("data_folder_uri", null)
         bundledFontAvailable = BundledFont.isAvailable(assets)
         developerMode = TouchPreferences.isDeveloperMode(preferences)
         developerTapCount = TouchPreferences.developerTapCount(preferences)
         developerMonitorShown = TouchPreferences.developerMonitorShown(preferences)
+        // A monitor left switched on comes back with the launcher. Without overlay
+        // permission there is no window to bring back, so the switch is cleared
+        // instead of sitting on over nothing and needing two taps to work again.
+        if (developerMonitorShown) {
+            if (SystemMonitorManager.hasOverlayPermission(this)) {
+                SystemMonitorManager.init(this).show()
+            } else {
+                developerMonitorShown = false
+                preferences.edit()
+                    .putBoolean(TouchPreferences.DEVELOPER_MONITOR_SHOWN, false)
+                    .apply()
+            }
+        }
         initAppUpdater(preferences)
         listener = WeakReference(this)
         refreshGameStates()
@@ -352,7 +394,9 @@ class MainActivity : ComponentActivity() {
                     },
                     onImport = ::requestImport,
                     onPlay = ::launchGame,
-                    onTranslate = { gameId -> installTranslation(gameId) },
+                    // The settings screen installs a chosen language for a chosen game;
+                    // a title's sheet installs the stored language for that title.
+                    onTranslate = { gameId, language -> installTranslation(gameId, language) },
                     onInstallFont = ::requestFont,
                     showMessageOverTitle = showMessageOverTitle,
                     messageGame = messageGame,
@@ -376,8 +420,9 @@ class MainActivity : ComponentActivity() {
                     onLaunchUpdateInstaller = ::launchVerifiedApkInstaller,
                     onDismissUpdateDialog = { updateState = UpdateUiState.Idle },
                     // Issue #16: translation language (all thcrap languages, with download progress)
-                    translationLanguage = TouchPreferences.translationLanguage(preferences),
+                    translationLanguage = translationLanguage,
                     onTranslationLanguageChanged = { lang ->
+                        translationLanguage = lang
                         preferences.edit().putString(TouchPreferences.TRANSLATION_LANGUAGE, lang).apply()
                     },
                     availableLanguages = availableLanguages,
@@ -387,26 +432,37 @@ class MainActivity : ComponentActivity() {
                     translationProgress = translationProgress,
                     translationProgressMessage = translationProgressMessage,
                     // Issue #17: GPU / power mode
-                    gpuMode = TouchPreferences.gpuMode(preferences),
+                    gpuMode = gpuMode,
                     onGpuModeChanged = { mode ->
+                        gpuMode = mode
                         preferences.edit().putString(TouchPreferences.GPU_MODE, mode).apply()
                     },
                     // Issue #20: touch control options
-                    touchButtonSize = TouchPreferences.buttonSize(preferences),
+                    touchButtonSize = touchButtonSize,
                     onTouchButtonSizeChanged = { size ->
-                        preferences.edit().putString(TouchPreferences.BUTTON_SIZE, size.toString()).apply()
+                        touchButtonSize = size.coerceIn(0.5f, 2.0f)
+                        preferences.edit()
+                            .putString(TouchPreferences.BUTTON_SIZE, touchButtonSize.toString())
+                            .apply()
                     },
-                    touchButtonOpacity = TouchPreferences.buttonOpacity(preferences),
+                    touchButtonOpacity = touchButtonOpacity,
                     onTouchButtonOpacityChanged = { opacity ->
-                        preferences.edit().putString(TouchPreferences.BUTTON_OPACITY, opacity.toString()).apply()
+                        touchButtonOpacity = opacity.coerceIn(0.1f, 1.0f)
+                        preferences.edit()
+                            .putString(TouchPreferences.BUTTON_OPACITY, touchButtonOpacity.toString())
+                            .apply()
                     },
-                    touchJoystickDeadZone = TouchPreferences.joystickDeadZone(preferences),
+                    touchJoystickDeadZone = touchJoystickDeadZone,
                     onTouchJoystickDeadZoneChanged = { zone ->
-                        preferences.edit().putString(TouchPreferences.JOYSTICK_DEAD_ZONE, zone.toString()).apply()
+                        touchJoystickDeadZone = zone.coerceIn(0.02f, 0.15f)
+                        preferences.edit()
+                            .putString(TouchPreferences.JOYSTICK_DEAD_ZONE, touchJoystickDeadZone.toString())
+                            .apply()
                     },
-                    // Issue #22: TH07.5 control method
-                    touchControlMethod = TouchPreferences.controlMethod(preferences),
+                    // Issue #22: control method
+                    touchControlMethod = touchControlMethod,
                     onTouchControlMethodChanged = { method ->
+                        touchControlMethod = method
                         preferences.edit().putString(TouchPreferences.CONTROL_METHOD, method).apply()
                     },
                     // Issue #19: data folder access
@@ -1458,42 +1514,53 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * Fetches the English patch for [gameId] from Touhou Patch Center (`srv.thpatch.net`).
+     * Installs the [language] patch for [gameId] from Touhou Patch Center (`srv.thpatch.net`).
      *
-     * - TH08 runs `libth08.so`'s built-in `th08-thcrap` compiler via [Th08PatchNative]
-     *   and enables `game_text = en` in `saves/th08/port.cfg`.
-     * - TH06 and TH07 download translated textures, text diffs, and Music Room comments
+     * - TH08 with English runs `libth08.so`'s built-in `th08-thcrap` compiler via
+     *   [Th08PatchNative] and enables `game_text = en` in `saves/th08/port.cfg`. Every
+     *   other language, TH08 included, downloads the patch files.
+     * - The rest download translated textures, text diffs, and Music Room comments
      *   into `<filesDir>/games/<gameId>/thpatch/`.
+     *
+     * [language] is explicit on purpose. It used to default to whatever was stored in
+     * preferences, and the settings screen called this with a *language code* where a
+     * game id belonged, so every install from settings was rejected as an unsupported
+     * title and nothing was ever downloaded.
      */
-    private fun installTranslation(gameId: String, language: String = TouchPreferences.translationLanguage(getSharedPreferences(PREFERENCES, MODE_PRIVATE))) {
+    private fun installTranslation(gameId: String, language: String) {
         if (translatingGame != null || importingGame != null) return
-        if (!PatchInstallPlan.supportedFor(gameId)) {
-            announcement = "Translation installation is not available for ${titleName(gameId)}."
+        if (!TranslationLanguages.supportsLanguage(gameId, language)) {
+            announcement = if (PatchInstallPlan.supportedFor(gameId)) {
+                "${titleName(gameId)} can only use the ${TranslationLanguages.displayName(TranslationLanguages.DEFAULT)} patch."
+            } else {
+                "Translation installation is not available for ${titleName(gameId)}."
+            }
             return
         }
         translatingGame = gameId
         messageGame = gameId
         isTranslating = true
         translationProgress = 0f
-        translationProgressMessage = "Contacting Touhou Patch Center for $language…"
+        val languageName = TranslationLanguages.displayName(language)
+        translationProgressMessage = "Contacting Touhou Patch Center for $languageName…"
         val storage = filesDir
         worker.submit {
             val result = runCatching {
-                if (gameId == "th08") {
+                if (gameId == "th08" && language == TranslationLanguages.DEFAULT) {
                     val outcome = Th08PatchNative.installEnglish(
                         dataDir = File(storage, Th08LaunchConfig.DATA_RELATIVE_DIR),
                         saveDir = File(storage, Th08LaunchConfig.SAVE_RELATIVE_DIR),
                         onProgress = { line -> publish { translationProgressMessage = line } }
                     )
                     val pct = outcome.coveragePercent?.let { " (${it.toInt()}% translated)" }.orEmpty()
-                    "$language patch installed for TH08$pct."
+                    "$languageName patch installed for TH08$pct."
                 } else {
                     val installer = TranslationInstaller(
                         File(storage, "games"),
                         language = language
                     )
                     val offer = installer.offersFor(gameId).firstOrNull()
-                        ?: error("Touhou Patch Center lists no patch for ${titleName(gameId)} in $language")
+                        ?: error("Touhou Patch Center lists no $languageName patch for ${titleName(gameId)}")
                     val patch = installer.patch(offer.repository, offer.patchId)
                     val names = installer.install(gameId, patch) { message, transferred, total ->
                         val pct = if (total > 0) transferred.toFloat() / total else 0f
@@ -1505,7 +1572,7 @@ class MainActivity : ComponentActivity() {
                     if (names.isEmpty()) {
                         "The translation changed no files."
                     } else {
-                        "$language patch installed (${names.size} files from Touhou Patch Center)."
+                        "$languageName patch installed for ${titleName(gameId)} (${names.size} files from Touhou Patch Center)."
                     }
                 }
             }
