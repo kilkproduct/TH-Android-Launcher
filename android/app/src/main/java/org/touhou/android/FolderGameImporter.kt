@@ -664,6 +664,13 @@ internal class FolderGameImporter(private val resolver: ContentResolver) {
          * folder itself, "BGM" for its music folder). A file's role depends on
          * this, because `bgm/th06.wav` is background music while `th06.wav` in
          * the root is not.
+         *
+         * The wrapper-folder descent in [listFolder] deliberately reports "."
+         * for the files it finds one level down: the plan treats them as the
+         * game's top level so a folder that extracted into `Touhou 10 - .../`
+         * still imports, and the price is only that an error message names the
+         * file without its wrapper. Do not "correct" it to the wrapper's name,
+         * which would make those files look like a music folder and drop them.
          */
         val directory: String
     )
