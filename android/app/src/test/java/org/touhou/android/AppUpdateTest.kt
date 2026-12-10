@@ -2,6 +2,7 @@ package org.touhou.android
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -508,6 +509,239 @@ class AppUpdateTest {
         val result = ApkIntegrityVerifier.verifyDownloadedApk(apk, sha256Of(bytes), inspector)
         assertTrue(result is VerificationResult.Rejected)
         assertTrue((result as VerificationResult.Rejected).reason.contains("versionCode", ignoreCase = true))
+    }
+
+    // --- 6. Published asset names (GitHub rewrites spaces in filenames to dots) ---
+
+    @Test
+    fun normalizingAssetNamesFoldsSpaceAndDotSpellings() {
+        assertEquals(
+            AppUpdateConfig.normalizeAssetName(AppUpdateConfig.ARM64_APK_NAME),
+            AppUpdateConfig.normalizeAssetName("THAL ARM64-v8a.apk"),
+        )
+        assertEquals(
+            AppUpdateConfig.normalizeAssetName(AppUpdateConfig.UNIVERSAL_APK_NAME),
+            AppUpdateConfig.normalizeAssetName("THAL Universal.apk"),
+        )
+        assertNotEquals(
+            AppUpdateConfig.normalizeAssetName(AppUpdateConfig.ARM64_APK_NAME),
+            AppUpdateConfig.normalizeAssetName(AppUpdateConfig.ARM7_APK_NAME),
+        )
+    }
+
+    @Test
+    fun parserFindsUpdateWhoseAssetsUseTheSanitizedNameGitHubPublishes() {
+        // The regression this replaces: the release was published as
+        // "THAL.ARM64-v8a.apk" (GitHub rewrote the space), the app looked for
+        // "THAL ARM64-v8a.apk", so no release newer than the installed one was
+        // ever offered and Settings reported "Up to date".
+        val sha = "a1".repeat(32)
+        val base = "https://github.com/kilkproduct/TH-Android-Launcher/releases/download/v1.3.0"
+        val releasesJson = """
+            [
+              {
+                "tag_name": "v1.3.0",
+                "draft": false,
+                "prerelease": false,
+                "body": "Native TH18 engine.",
+                "html_url": "https://github.com/kilkproduct/TH-Android-Launcher/releases/tag/v1.3.0",
+                "assets": [
+                  { "name": "THAL.ARM64-v8a.apk", "browser_download_url": "$base/THAL.ARM64-v8a.apk", "size": 72401151 },
+                  { "name": "SHA256SUMS.txt", "browser_download_url": "$base/SHA256SUMS.txt", "size": 251 }
+                ]
+              }
+            ]
+        """.trimIndent()
+
+        val result = GitHubReleaseParser.findLatestStableUpdate(
+            releasesArrayJson = releasesJson,
+            installedVersion = SemVer(1, 2, 0),
+            installedVersionCode = 10200L,
+            installedAbi = "arm64-v8a",
+            fetcher = { "$sha  THAL.ARM64-v8a.apk\n" },
+        )
+        assertNotNull(result)
+        assertEquals(SemVer(1, 3, 0), result!!.version)
+        assertEquals("THAL.ARM64-v8a.apk", result.apkName)
+        assertEquals(sha, result.sha256)
+        assertEquals(72401151L, result.sizeBytes)
+    }
+
+    @Test
+    fun parserMatchesChecksumEntryThatKeepsThePreSanitisationSpelling() {
+        val sha = "b2".repeat(32)
+        val base = "https://github.com/kilkproduct/TH-Android-Launcher/releases/download/v1.3.0"
+        val releasesJson = """
+            [
+              {
+                "tag_name": "v1.3.0",
+                "draft": false,
+                "prerelease": false,
+                "assets": [
+                  { "name": "THAL.ARM64-v8a.apk", "browser_download_url": "$base/THAL.ARM64-v8a.apk", "size": 72401151 },
+                  { "name": "SHA256SUMS.txt", "browser_download_url": "$base/SHA256SUMS.txt", "size": 251 }
+                ]
+              }
+            ]
+        """.trimIndent()
+
+        val result = GitHubReleaseParser.findLatestStableUpdate(
+            releasesArrayJson = releasesJson,
+            installedVersion = SemVer(1, 2, 0),
+            installedVersionCode = 10200L,
+            installedAbi = "arm64-v8a",
+            fetcher = { "$sha  THAL ARM64-v8a.apk\n" },
+        )
+        assertNotNull(result)
+        assertEquals(sha, result!!.sha256)
+    }
+
+    @Test
+    fun parserPrefersTheArm64VariantOverUniversalWhateverOrderTheApiLists() {
+        val arm64Sha = "c3".repeat(32)
+        val universalSha = "d4".repeat(32)
+        val base = "https://github.com/kilkproduct/TH-Android-Launcher/releases/download/v1.3.0"
+        val releasesJson = """
+            [
+              {
+                "tag_name": "v1.3.0",
+                "draft": false,
+                "prerelease": false,
+                "assets": [
+                  { "name": "THAL.Universal.apk", "browser_download_url": "$base/THAL.Universal.apk", "size": 114878358 },
+                  { "name": "THAL.ARM64-v8a.apk", "browser_download_url": "$base/THAL.ARM64-v8a.apk", "size": 72401151 },
+                  { "name": "THAL.ARMv7.apk", "browser_download_url": "$base/THAL.ARMv7.apk", "size": 57072063 },
+                  { "name": "SHA256SUMS.txt", "browser_download_url": "$base/SHA256SUMS.txt", "size": 251 }
+                ]
+              }
+            ]
+        """.trimIndent()
+
+        val result = GitHubReleaseParser.findLatestStableUpdate(
+            releasesArrayJson = releasesJson,
+            installedVersion = SemVer(1, 2, 0),
+            installedVersionCode = 10200L,
+            installedAbi = "arm64-v8a",
+            fetcher = {
+                "$arm64Sha  THAL.ARM64-v8a.apk\n" +
+                    "$universalSha  THAL.Universal.apk\n"
+            },
+        )
+        assertNotNull(result)
+        assertEquals("THAL.ARM64-v8a.apk", result!!.apkName)
+        assertEquals(arm64Sha, result.sha256)
+        assertEquals(72401151L, result.sizeBytes)
+    }
+
+    @Test
+    fun parserAcceptsTheArmeabiVariantForAThirtyTwoBitDevice() {
+        val arm7Sha = "e5".repeat(32)
+        val universalSha = "f6".repeat(32)
+        val base = "https://github.com/kilkproduct/TH-Android-Launcher/releases/download/v1.3.0"
+        val releasesJson = """
+            [
+              {
+                "tag_name": "v1.3.0",
+                "draft": false,
+                "prerelease": false,
+                "assets": [
+                  { "name": "THAL.Universal.apk", "browser_download_url": "$base/THAL.Universal.apk", "size": 114878358 },
+                  { "name": "THAL.ARMv7.apk", "browser_download_url": "$base/THAL.ARMv7.apk", "size": 57072063 },
+                  { "name": "SHA256SUMS.txt", "browser_download_url": "$base/SHA256SUMS.txt", "size": 251 }
+                ]
+              }
+            ]
+        """.trimIndent()
+
+        val result = GitHubReleaseParser.findLatestStableUpdate(
+            releasesArrayJson = releasesJson,
+            installedVersion = SemVer(1, 2, 0),
+            installedVersionCode = 10200L,
+            installedAbi = "armeabi-v7a",
+            fetcher = {
+                "$arm7Sha  THAL.ARMv7.apk\n" +
+                    "$universalSha  THAL.Universal.apk\n"
+            },
+        )
+        assertNotNull(result)
+        assertEquals("THAL.ARMv7.apk", result!!.apkName)
+        assertEquals(arm7Sha, result.sha256)
+    }
+
+    @Test
+    fun parserAcceptsTheArm64AssetNameOneEarlierReleaseShipped() {
+        val sha = "a7".repeat(32)
+        val base = "https://github.com/kilkproduct/TH-Android-Launcher/releases/download/v1.1.1"
+        val releasesJson = """
+            [
+              {
+                "tag_name": "v1.1.1",
+                "draft": false,
+                "prerelease": false,
+                "assets": [
+                  { "name": "THAL.ARM64.apk", "browser_download_url": "$base/THAL.ARM64.apk", "size": 72384757 },
+                  { "name": "SHA256SUMS.txt", "browser_download_url": "$base/SHA256SUMS.txt", "size": 180 }
+                ]
+              }
+            ]
+        """.trimIndent()
+
+        val result = GitHubReleaseParser.findLatestStableUpdate(
+            releasesArrayJson = releasesJson,
+            installedVersion = SemVer(1, 1, 0),
+            installedVersionCode = 10100L,
+            installedAbi = "arm64-v8a",
+            fetcher = { "$sha  THAL.ARM64.apk\n" },
+        )
+        assertNotNull(result)
+        assertEquals(SemVer(1, 1, 1), result!!.version)
+        assertEquals("THAL.ARM64.apk", result.apkName)
+    }
+
+    @Test
+    fun parserMatchesManifestThatCarriesThePublishedName() {
+        val sha = "b8".repeat(32)
+        val base = "https://github.com/kilkproduct/TH-Android-Launcher/releases/download/v1.3.0"
+        val manifestJson = """
+            {
+              "schemaVersion": 1,
+              "versionName": "1.3.0",
+              "versionCode": 10300,
+              "apks": {
+                "arm64-v8a": {
+                  "name": "THAL.ARM64-v8a.apk",
+                  "url": "$base/THAL.ARM64-v8a.apk",
+                  "sha256": "$sha",
+                  "sizeBytes": 72401151
+                }
+              },
+              "releaseNotes": "Native TH18 engine."
+            }
+        """.trimIndent()
+        val releasesJson = """
+            [
+              {
+                "tag_name": "v1.3.0",
+                "draft": false,
+                "prerelease": false,
+                "assets": [
+                  { "name": "THAL.ARM64-v8a.apk", "browser_download_url": "$base/THAL.ARM64-v8a.apk", "size": 72401151 },
+                  { "name": "update-manifest.json", "browser_download_url": "$base/update-manifest.json", "size": 566 }
+                ]
+              }
+            ]
+        """.trimIndent()
+
+        val result = GitHubReleaseParser.findLatestStableUpdate(
+            releasesArrayJson = releasesJson,
+            installedVersion = SemVer(1, 2, 0),
+            installedVersionCode = 10200L,
+            installedAbi = "arm64-v8a",
+            fetcher = { manifestJson },
+        )
+        assertNotNull(result)
+        assertEquals(sha, result!!.sha256)
+        assertEquals(10300L, result.versionCode)
     }
 
     @Test

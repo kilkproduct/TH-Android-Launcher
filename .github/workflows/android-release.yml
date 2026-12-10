@@ -44,10 +44,29 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-24.04
+    env:
+      # Names the three APK variants are published under.
+      #
+      # GitHub rewrites spaces in an uploaded asset's filename to dots, so staging
+      # the released files under the dotted spellings keeps four things identical:
+      # the asset names the Releases API reports, the names in SHA256SUMS.txt, the
+      # names in update-manifest.json, and the names the in-app updater looks for.
+      # The gradle outputs keep their historical spaced names; only `dist/` (what
+      # is published) uses these.
+      ARM64_ASSET_NAME: 'THAL.ARM64-v8a.apk'
+      ARM7_ASSET_NAME: 'THAL.ARMv7.apk'
+      UNIVERSAL_ASSET_NAME: 'THAL.Universal.apk'
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
+
+      # ── 0. Release contract ──────────────────────────────────────────────
+      # The release asset names, SHA256SUMS.txt, update-manifest.json, the
+      # updater's constants and the README have to agree, or the published
+      # release is invisible to the in-app updater. Cheap and JDK-free.
+      - name: Check release asset name contract
+        run: python3 -m unittest -v scripts/test_release_asset_names.py
 
       # ── 1. Cache pinned submodule trees (TH06-TH20 + SDL2 + native deps) ──
       - name: Cache pinned submodule trees
@@ -274,7 +293,7 @@ jobs:
           fi
           out_dir="app/build/outputs/apk/${{ steps.signing.outputs.mode }}"
           mkdir -p ../dist
-          cp "$out_dir/THAL ARM64-v8a.apk" "../dist/THAL ARM64-v8a.apk"
+          cp "$out_dir/THAL ARM64-v8a.apk" "../dist/$ARM64_ASSET_NAME"
 
       - name: Build signed ARMv7 APK
         env:
@@ -298,7 +317,7 @@ jobs:
           fi
           out_dir="app/build/outputs/apk/${{ steps.signing.outputs.mode }}"
           mkdir -p ../dist
-          cp "$out_dir/THAL ARMv7.apk" "../dist/THAL ARMv7.apk"
+          cp "$out_dir/THAL ARMv7.apk" "../dist/$ARM7_ASSET_NAME"
 
       - name: Build signed Universal APK (arm64-v8a + armeabi-v7a)
         env:
@@ -322,7 +341,7 @@ jobs:
           fi
           out_dir="app/build/outputs/apk/${{ steps.signing.outputs.mode }}"
           mkdir -p ../dist
-          cp "$out_dir/THAL Universal.apk" "../dist/THAL Universal.apk"
+          cp "$out_dir/THAL Universal.apk" "../dist/$UNIVERSAL_ASSET_NAME"
 
       # ── 12. Verify all three APKs ──
       - name: Verify APKs, signatures, ABI contents, and 16 KiB alignment
@@ -333,17 +352,17 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist
-          for apk in "dist/THAL ARM64-v8a.apk" "dist/THAL ARMv7.apk" "dist/THAL Universal.apk"; do
+          for apk in "dist/$ARM64_ASSET_NAME" "dist/$ARM7_ASSET_NAME" "dist/$UNIVERSAL_ASSET_NAME"; do
             test -f "$apk" || { echo "Missing staged APK: $apk" >&2; exit 1; }
           done
-          bash scripts/check-apk.sh "dist/THAL ARM64-v8a.apk" arm64-v8a
-          bash scripts/check-apk.sh "dist/THAL ARMv7.apk" armeabi-v7a
-          bash scripts/check-apk.sh "dist/THAL Universal.apk" arm64-v8a,armeabi-v7a
+          bash scripts/check-apk.sh "dist/$ARM64_ASSET_NAME" arm64-v8a
+          bash scripts/check-apk.sh "dist/$ARM7_ASSET_NAME" armeabi-v7a
+          bash scripts/check-apk.sh "dist/$UNIVERSAL_ASSET_NAME" arm64-v8a,armeabi-v7a
           sdk_root=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}
           test -n "$sdk_root"
           apksigner=$(find "$sdk_root/build-tools" -type f -name apksigner | sort -V | tail -1)
           test -x "$apksigner"
-          for apk in "dist/THAL ARM64-v8a.apk" "dist/THAL ARMv7.apk" "dist/THAL Universal.apk"; do
+          for apk in "dist/$ARM64_ASSET_NAME" "dist/$ARM7_ASSET_NAME" "dist/$UNIVERSAL_ASSET_NAME"; do
             cert_info=$("$apksigner" verify --verbose --print-certs "$apk")
             printf '%s\n' "$cert_info"
             "$apksigner" verify "$apk"
@@ -351,7 +370,7 @@ jobs:
             actual_cert=$(printf '%s\n' "$cert_info" | awk '/certificate SHA-256 digest:/ {print $NF; exit}' | tr -d ':' | tr '[:lower:]' '[:upper:]')
             [[ -n "$actual_cert" && "$actual_cert" == "$expected_cert" ]] || { echo "APK signer certificate mismatch for $apk (expected=${expected_cert:-empty}, actual=${actual_cert:-empty})" >&2; exit 1; }
           done
-          (cd dist && sha256sum "THAL ARM64-v8a.apk" "THAL ARMv7.apk" "THAL Universal.apk" > SHA256SUMS.txt)
+          (cd dist && sha256sum "$ARM64_ASSET_NAME" "$ARM7_ASSET_NAME" "$UNIVERSAL_ASSET_NAME" > SHA256SUMS.txt)
 
       # ── 13. Release notes ──
       - name: Generate auto release notes
@@ -406,9 +425,9 @@ jobs:
             extra_flags+=(--target "$GITHUB_SHA")
           fi
           gh release create "$RELEASE_TAG" \
-            "dist/THAL ARM64-v8a.apk#THAL ARM64-v8a.apk" \
-            "dist/THAL ARMv7.apk#THAL ARMv7.apk" \
-            "dist/THAL Universal.apk#THAL Universal.apk" \
+            "dist/$ARM64_ASSET_NAME" \
+            "dist/$ARM7_ASSET_NAME" \
+            "dist/$UNIVERSAL_ASSET_NAME" \
             dist/SHA256SUMS.txt \
             --title "$RELEASE_TAG" \
             --notes-file release-notes.md \
@@ -429,35 +448,52 @@ jobs:
           from pathlib import Path
 
           abi_map = {
-              "arm64-v8a": ("THAL ARM64-v8a.apk", Path("dist/THAL ARM64-v8a.apk")),
-              "armeabi-v7a": ("THAL ARMv7.apk", Path("dist/THAL ARMv7.apk")),
-              "universal": ("THAL Universal.apk", Path("dist/THAL Universal.apk")),
+              "arm64-v8a": os.environ["ARM64_ASSET_NAME"],
+              "armeabi-v7a": os.environ["ARM7_ASSET_NAME"],
+              "universal": os.environ["UNIVERSAL_ASSET_NAME"],
           }
           tag = os.environ["RELEASE_TAG"]
           repo = os.environ["GITHUB_REPOSITORY"]
           notes = Path("release-notes.md").read_text(encoding="utf-8").strip()
 
+          def file_sha256(path):
+              digest = hashlib.sha256()
+              with open(path, "rb") as handle:
+                  for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+                      digest.update(chunk)
+              return digest.hexdigest()
+
           assets = json.loads(Path(os.environ["RUNNER_TEMP"], "release-assets.json").read_text(encoding="utf-8"))["assets"]
           apk_assets = {a["name"]: a for a in assets if a.get("name", "").lower().endswith(".apk")}
           if not apk_assets:
               raise SystemExit("ERROR: Published release has no live .apk asset")
+          print("Live APK assets:", sorted(apk_assets))
 
           apks = {}
-          for abi, (name, local_path) in abi_map.items():
+          sums_lines = []
+          for abi, name in abi_map.items():
               if name not in apk_assets:
-                  raise SystemExit(f"ERROR: Published release missing asset '{name}'")
+                  raise SystemExit(
+                      f"ERROR: Published release missing asset '{name}'. "
+                      f"Live names: {sorted(apk_assets)}"
+                  )
+              local_path = Path("dist") / name
               live_asset = apk_assets[name]
-              sha = hashlib.sha256(local_path.read_bytes()).hexdigest()
+              sha = file_sha256(local_path)
+              size = local_path.stat().st_size
+              # The manifest is what the in-app updater trusts, so the asset that
+              # is live must be byte-identical in size to the one just built.
+              if int(live_asset.get("size", -1)) != size:
+                  raise SystemExit(
+                      f"ERROR: Live asset '{name}' is {live_asset.get('size')} bytes "
+                      f"but the built file is {size} bytes"
+                  )
               apks[abi] = {
                   "name": name,
                   "url": live_asset["browser_download_url"],
                   "sha256": sha,
-                  "sizeBytes": local_path.stat().st_size,
+                  "sizeBytes": size,
               }
-
-          sums_lines = []
-          for abi, (name, _) in abi_map.items():
-              sha = hashlib.sha256(Path(f"dist/{name}").read_bytes()).hexdigest()
               sums_lines.append(f"{sha}  {name}")
           Path("dist/SHA256SUMS.txt").write_text("\n".join(sums_lines) + "\n", encoding="utf-8")
 

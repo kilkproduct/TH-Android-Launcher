@@ -13,7 +13,7 @@ Do not use it for a copy-only correction, native game rendering, SDL surface/inp
 
 ## Authority and constraints
 
-Read `docs/android-native-architecture.md` and the affected Kotlin/resources before designing. Project-specific requirements override generic design advice.
+Read `LauncherTheme.kt`, `LauncherScreens.kt` and the affected Kotlin/resources before designing; that code is the design system. Project-specific requirements override generic design advice.
 
 - Compose owns launcher/library/settings, import status, readiness, and Android coordination. It must not own a game loop.
 - Native title engines keep simulation, rendering, frame timing, engine input, and game audio.

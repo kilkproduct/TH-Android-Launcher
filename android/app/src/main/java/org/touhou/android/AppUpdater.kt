@@ -47,18 +47,65 @@ object AppUpdateConfig {
         "https://api.github.com/repos/$GITHUB_OWNER/$GITHUB_REPO/releases?per_page=10"
     const val MANIFEST_ASSET_NAME = "update-manifest.json"
     const val CHECKSUMS_ASSET_NAME = "SHA256SUMS.txt"
-    const val ARM64_APK_NAME = "THAL ARM64-v8a.apk"
-    const val ARM7_APK_NAME = "THAL ARMv7.apk"
-    const val UNIVERSAL_APK_NAME = "THAL Universal.apk"
-    val PREFERRED_APK_NAMES: Set<String> = setOf(
-        ARM64_APK_NAME,
-        ARM7_APK_NAME,
-        UNIVERSAL_APK_NAME,
+    /**
+     * Names the three APK variants are published under.
+     *
+     * GitHub rewrites spaces in an uploaded asset's filename to dots, so the APK
+     * the release job stages as `THAL ARM64-v8a.apk` is served from
+     * `THAL.ARM64-v8a.apk` and appears under that name in the Releases API. The
+     * constants are the published spellings; [apkNamesForAbi] also accepts the
+     * pre-sanitisation spellings and the names older releases used, because a
+     * cached release record or an older release may carry any of them.
+     */
+    const val ARM64_APK_NAME = "THAL.ARM64-v8a.apk"
+    const val ARM7_APK_NAME = "THAL.ARMv7.apk"
+    const val UNIVERSAL_APK_NAME = "THAL.Universal.apk"
+
+    /**
+     * APK asset names released before the three variants were split. They are one
+     * loosely named APK, so any of them can stand in for any ABI.
+     */
+    private val LEGACY_APK_NAMES = listOf(
         "TH Android Launcher.apk",
         "TH.Android.Launcher.apk",
         "TH-Android-Launcher.apk",
         "Touhou-Native-Android-Universal.apk",
     )
+
+    /**
+     * Folds the spelling differences an asset name can arrive with.
+     *
+     * The API and the checksum file disagree about spaces and dots for the same
+     * file (`THAL ARM64-v8a.apk` versus `THAL.ARM64-v8a.apk`), so comparisons
+     * normalise both sides instead of assuming one spelling.
+     */
+    fun normalizeAssetName(raw: String): String =
+        raw.trim().lowercase(Locale.US).replace(Regex("[\\s.]+"), ".")
+
+    /**
+     * Asset names that can satisfy an update for [installedAbi], most specific
+     * first. The device's own variant always outranks the universal build, which
+     * outranks the names releases shipped before the variants were split.
+     */
+    fun apkNamesForAbi(installedAbi: String): List<String> = when {
+        installedAbi.startsWith("arm64") -> listOf(
+            ARM64_APK_NAME,
+            "THAL ARM64-v8a.apk",
+            "THAL.ARM64.apk",
+            UNIVERSAL_APK_NAME,
+            "THAL Universal.apk",
+        ) + LEGACY_APK_NAMES
+        installedAbi.startsWith("armeabi") -> listOf(
+            ARM7_APK_NAME,
+            "THAL ARMv7.apk",
+            UNIVERSAL_APK_NAME,
+            "THAL Universal.apk",
+        ) + LEGACY_APK_NAMES
+        else -> listOf(
+            UNIVERSAL_APK_NAME,
+            "THAL Universal.apk",
+        ) + LEGACY_APK_NAMES
+    }
 
     /** Maps the device's primary supported ABI to the APK variant name for updates. */
     fun apkNameForInstalledAbi(): String {
@@ -385,7 +432,9 @@ object GitHubReleaseParser {
      * - Ignores drafts (`draft == true`) and prereleases (`prerelease == true`).
      * - Ignores tags that are not strict stable SemVer (`MAJOR.MINOR.PATCH`).
      * - Prefers `update-manifest.json` (which is uploaded ONLY after the APK is live),
-     *   and falls back to `SHA256SUMS.txt` + universal APK asset when present.
+     *   and falls back to `SHA256SUMS.txt` plus the release's APK asset when present.
+     * - Matches asset names across the space/dot spellings GitHub stores filenames
+     *   under, and prefers the device's own ABI variant over the universal build.
      * - Rejects releases without a valid 64-hex SHA-256 checksum or trusted HTTPS APK URL.
      * - Returns the highest stable release strictly newer than `(installedVersion, installedVersionCode)`,
      *   or null if already up to date.
@@ -397,12 +446,6 @@ object GitHubReleaseParser {
         installedAbi: String,
         fetcher: TextHttpFetcher,
     ): UpdateRelease? {
-        val targetApkName = when {
-            installedAbi.startsWith("arm64") -> AppUpdateConfig.ARM64_APK_NAME
-            installedAbi.startsWith("armeabi") -> AppUpdateConfig.ARM7_APK_NAME
-            else -> AppUpdateConfig.UNIVERSAL_APK_NAME
-        }
-
         val array = runCatching { JSONArray(releasesArrayJson) }.getOrNull() ?: return null
         var best: UpdateRelease? = null
 
@@ -421,9 +464,7 @@ object GitHubReleaseParser {
 
             var manifestUrl: String? = null
             var checksumsUrl: String? = null
-            var apkName: String? = null
-            var apkUrl: String? = null
-            var apkSize: Long = -1L
+            val apkAssets = ArrayList<ApkAsset>()
 
             for (j in 0 until assets.length()) {
                 val asset = assets.optJSONObject(j) ?: continue
@@ -431,35 +472,36 @@ object GitHubReleaseParser {
                 val url = asset.optString("browser_download_url", "").trim()
                 val size = asset.optLong("size", -1L)
                 if (!isTrustedHttpsUrl(url)) continue
-                when {
-                    name == AppUpdateConfig.MANIFEST_ASSET_NAME -> manifestUrl = url
-                    name == AppUpdateConfig.CHECKSUMS_ASSET_NAME -> checksumsUrl = url
-                    name == targetApkName -> {
-                        apkName = name
-                        apkUrl = url
-                        apkSize = size
-                    }
-                    // Backward-compatible fallback for legacy APK asset names on older releases.
-                    apkUrl == null && name in AppUpdateConfig.PREFERRED_APK_NAMES -> {
-                        apkName = name
-                        apkUrl = url
-                        apkSize = size
+                when (name) {
+                    AppUpdateConfig.MANIFEST_ASSET_NAME -> manifestUrl = url
+                    AppUpdateConfig.CHECKSUMS_ASSET_NAME -> checksumsUrl = url
+                    else -> if (name.endsWith(".apk", ignoreCase = true)) {
+                        apkAssets += ApkAsset(name, url, size)
                     }
                 }
             }
 
-            // Require an actual APK asset on the release so partial/unfinished releases are never offered.
-            if (apkUrl == null || apkName == null || apkSize <= 0L || apkSize > AppUpdateConfig.MAX_APK_BYTES) {
-                continue
-            }
+            // Require an APK asset this device can install, so partial or unfinished
+            // releases are never offered. Matching folds the space/dot spelling
+            // difference GitHub introduces when it stores an uploaded filename.
+            val apk = selectApkAsset(apkAssets, installedAbi) ?: continue
+            val apkName = apk.name
+            val apkUrl = apk.url
+            val apkSize = apk.size
+            if (apkSize <= 0L || apkSize > AppUpdateConfig.MAX_APK_BYTES) continue
 
             var candidate: UpdateRelease? = null
             if (manifestUrl != null) {
                 val manifestBody = runCatching { fetcher.fetchText(manifestUrl) }.getOrNull()
                 if (manifestBody != null) {
                     val parsed = parseManifestJson(manifestBody, installedAbi, releaseNotes, htmlUrl)
-                    // Cross-check manifest version matches the release tag to prevent stale/mismatched metadata.
-                    if (parsed != null && parsed.version == tagVersion && parsed.apkName == apkName) {
+                    // Cross-check manifest version and APK name against the release tag and
+                    // the live asset, so stale or mismatched metadata cannot be offered.
+                    if (parsed != null &&
+                        parsed.version == tagVersion &&
+                        AppUpdateConfig.normalizeAssetName(parsed.apkName) ==
+                        AppUpdateConfig.normalizeAssetName(apkName)
+                    ) {
                         candidate = parsed
                     }
                 }
@@ -467,7 +509,7 @@ object GitHubReleaseParser {
 
             if (candidate == null && checksumsUrl != null) {
                 val sumsBody = runCatching { fetcher.fetchText(checksumsUrl) }.getOrNull()
-                val expectedSha = sumsBody?.let { parseSha256Sums(it)[apkName] }
+                val expectedSha = sumsBody?.let { lookupChecksum(parseSha256Sums(it), apkName) }
                 if (expectedSha != null) {
                     candidate = UpdateRelease(
                         version = tagVersion,
@@ -490,6 +532,42 @@ object GitHubReleaseParser {
         }
         return best
     }
+
+    /** One `.apk` asset of a release, as the API describes it. */
+    private class ApkAsset(val name: String, val url: String, val size: Long)
+
+    /**
+     * Index of the asset to offer a device whose primary ABI is [installedAbi], or
+     * null when the release has no installable APK.
+     *
+     * Matching goes name by name in preference order rather than by whichever
+     * asset the API happens to list first, so an ARM64 device is never handed the
+     * universal build while its own variant is available.
+     */
+    private fun preferredApkIndex(assetNames: List<String>, installedAbi: String): Int? {
+        val wanted = AppUpdateConfig.apkNamesForAbi(installedAbi).map(AppUpdateConfig::normalizeAssetName)
+        for (target in wanted) {
+            val index = assetNames.indexOfFirst {
+                AppUpdateConfig.normalizeAssetName(it) == target
+            }
+            if (index >= 0) return index
+        }
+        return null
+    }
+
+    private fun selectApkAsset(assets: List<ApkAsset>, installedAbi: String): ApkAsset? =
+        preferredApkIndex(assets.map { it.name }, installedAbi)?.let { assets[it] }
+
+    /**
+     * The checksum recorded for [apkName], accepting the space/dot spellings the
+     * same file can be published under.
+     */
+    private fun lookupChecksum(sums: Map<String, String>, apkName: String): String? =
+        sums[apkName] ?: sums.entries
+            .firstOrNull {
+                AppUpdateConfig.normalizeAssetName(it.key) == AppUpdateConfig.normalizeAssetName(apkName)
+            }
+            ?.value
 }
 
 /** Package metadata extracted from an APK archive or installed package. */

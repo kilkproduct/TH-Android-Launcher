@@ -13,12 +13,10 @@ name: Multi-ABI APK build
 # android/app/build.gradle). Both use the same signing secrets as the release
 # pipeline, so all three APKs share one signing identity.
 #
-# Triggered on pushes to this branch and manually via workflow_dispatch.
+# Manual only (workflow_dispatch). This is a spot-check tool, not the release path:
+# android-release.yml is what publishes a tagged release.
 
 on:
-  push:
-    branches:
-      - arena/35347037-th-android-launcher
   workflow_dispatch:
 
 permissions:

@@ -71,7 +71,8 @@ and license). SDL2's Java glue is repackaged in the build tree as
 - **Touhou Patch Center** ([`https://www.thpatch.net`](https://www.thpatch.net))
   English translation patches: **CC BY-SA 4.0**. Fetched over HTTPS only when
   the user taps *Install English patch* and stored in private app storage.
-  See [`../docs/translations.md`](../docs/translations.md).
+  See `../android/app/src/main/java/org/touhou/android/TranslationInstaller.kt` and
+  `ThcrapPatch.kt` for the download, validation and storage rules.
 
 ## Repository artwork
 

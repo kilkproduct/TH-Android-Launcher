@@ -12,7 +12,7 @@ The skill library is canonical at `.agents/skills/<name>/SKILL.md`. Automatic di
 2. Read each selected canonical `.agents/skills/<name>/SKILL.md` completely, then read the supporting resources it marks applicable.
 3. Inspect repository status and the relevant tree. Do not assume the stack or commands.
 4. Read `README.md`, the affected manifests/configuration, and relevant documents under `docs/`.
-5. For engine/import/release work, check current status and evidence boundaries; historical recommendations in `docs/architecture-audit.md` are not current authorization.
+5. For engine/import/release work, check current status and evidence boundaries; this file, `README.md`, and the code are the only current authorization for a change.
 6. If automatic discovery is unavailable, continue with these explicit repository reads; the workflow does not depend on a plugin.
 
 ## Skill use
@@ -31,7 +31,7 @@ The skill library is canonical at `.agents/skills/<name>/SKILL.md`. Automatic di
 - Do not bundle, download, log, or commit original game data, fonts, audio, saves, translations, replays, or derived assets. Use bounded synthetic fixtures in tests.
 - Preserve title isolation, private-storage staging/validation/atomic swap behavior, explicit limits, and truthful readiness/playability/release claims.
 - The packaged ABIs are `arm64-v8a` and `armeabi-v7a`, plus a universal APK containing both (built and APK-verified in CI since the multi-ABI work). There is no on-device acceptance evidence for 32-bit ARM yet; do not claim armeabi-v7a runtime/playability support without it. x86/x86_64 must never be produced.
-- Preserve the existing Compose design system described in `docs/android-native-architecture.md` unless the task explicitly changes it.
+- Preserve the existing Compose design system (`LauncherTheme.kt`, `LauncherScreens.kt`) unless the task explicitly changes it.
 - Follow local naming/style and surrounding patterns. Do not rewrite copied SDL glue or pinned upstream source when an adapter/overlay is the correct ownership point.
 
 ## Security and repository integrity
