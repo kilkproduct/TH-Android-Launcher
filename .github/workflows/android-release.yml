@@ -325,10 +325,26 @@ jobs:
         working-directory: android
         run: |
           set -euo pipefail
+          # When this step fails, Gradle's output is the only thing that says
+          # why, and raw job logs are not always reachable from tooling. Mirror
+          # the interesting lines into a check-run annotation (the same pattern
+          # multi-abi.yml uses) so the failing task and its compiler errors can
+          # be read back from the API and the run summary.
+          log="$(mktemp)"
+          report_failure() {
+            local rc=$?
+            if [[ $rc -ne 0 ]]; then
+              local summary
+              summary="$(grep -E 'error:|e: |FAILURE:|Execution failed|What went wrong|Caused by|FAILED|Lint found|\b[0-9]+ error' "$log" | tail -n 80 | cut -c1-300 | paste -sd'|' - | cut -c1-6000)"
+              echo "::error title=ARM64 Gradle step failed (exit $rc)::${summary:-See step log.}"
+            fi
+            return $rc
+          }
+          trap report_failure EXIT
           if [[ "${{ steps.signing.outputs.mode }}" == "release" ]]; then
-            gradle --no-daemon --stacktrace --info --console=plain testReleaseUnitTest lintRelease assembleRelease -PthalAbi=arm64-v8a
+            gradle --no-daemon --stacktrace --info --console=plain testReleaseUnitTest lintRelease assembleRelease -PthalAbi=arm64-v8a 2>&1 | tee "$log"
           else
-            gradle --no-daemon --stacktrace --info --console=plain testDebugUnitTest lintDebug assembleDebug -PthalAbi=arm64-v8a
+            gradle --no-daemon --stacktrace --info --console=plain testDebugUnitTest lintDebug assembleDebug -PthalAbi=arm64-v8a 2>&1 | tee "$log"
           fi
           out_dir="app/build/outputs/apk/${{ steps.signing.outputs.mode }}"
           mkdir -p ../dist
@@ -349,10 +365,26 @@ jobs:
         working-directory: android
         run: |
           set -euo pipefail
+          # When this step fails, Gradle's output is the only thing that says
+          # why, and raw job logs are not always reachable from tooling. Mirror
+          # the interesting lines into a check-run annotation (the same pattern
+          # multi-abi.yml uses) so the failing task and its compiler errors can
+          # be read back from the API and the run summary.
+          log="$(mktemp)"
+          report_failure() {
+            local rc=$?
+            if [[ $rc -ne 0 ]]; then
+              local summary
+              summary="$(grep -E 'error:|e: |FAILURE:|Execution failed|What went wrong|Caused by|FAILED|Lint found|\b[0-9]+ error' "$log" | tail -n 80 | cut -c1-300 | paste -sd'|' - | cut -c1-6000)"
+              echo "::error title=ARMv7 Gradle step failed (exit $rc)::${summary:-See step log.}"
+            fi
+            return $rc
+          }
+          trap report_failure EXIT
           if [[ "${{ steps.signing.outputs.mode }}" == "release" ]]; then
-            gradle --no-daemon --stacktrace --console=plain assembleRelease -PthalAbi=armeabi-v7a
+            gradle --no-daemon --stacktrace --console=plain assembleRelease -PthalAbi=armeabi-v7a 2>&1 | tee "$log"
           else
-            gradle --no-daemon --stacktrace --console=plain assembleDebug -PthalAbi=armeabi-v7a
+            gradle --no-daemon --stacktrace --console=plain assembleDebug -PthalAbi=armeabi-v7a 2>&1 | tee "$log"
           fi
           out_dir="app/build/outputs/apk/${{ steps.signing.outputs.mode }}"
           mkdir -p ../dist
@@ -373,10 +405,26 @@ jobs:
         working-directory: android
         run: |
           set -euo pipefail
+          # When this step fails, Gradle's output is the only thing that says
+          # why, and raw job logs are not always reachable from tooling. Mirror
+          # the interesting lines into a check-run annotation (the same pattern
+          # multi-abi.yml uses) so the failing task and its compiler errors can
+          # be read back from the API and the run summary.
+          log="$(mktemp)"
+          report_failure() {
+            local rc=$?
+            if [[ $rc -ne 0 ]]; then
+              local summary
+              summary="$(grep -E 'error:|e: |FAILURE:|Execution failed|What went wrong|Caused by|FAILED|Lint found|\b[0-9]+ error' "$log" | tail -n 80 | cut -c1-300 | paste -sd'|' - | cut -c1-6000)"
+              echo "::error title=Universal Gradle step failed (exit $rc)::${summary:-See step log.}"
+            fi
+            return $rc
+          }
+          trap report_failure EXIT
           if [[ "${{ steps.signing.outputs.mode }}" == "release" ]]; then
-            gradle --no-daemon --stacktrace --console=plain assembleRelease -PthalAbi=universal
+            gradle --no-daemon --stacktrace --console=plain assembleRelease -PthalAbi=universal 2>&1 | tee "$log"
           else
-            gradle --no-daemon --stacktrace --console=plain assembleDebug -PthalAbi=universal
+            gradle --no-daemon --stacktrace --console=plain assembleDebug -PthalAbi=universal 2>&1 | tee "$log"
           fi
           out_dir="app/build/outputs/apk/${{ steps.signing.outputs.mode }}"
           mkdir -p ../dist
