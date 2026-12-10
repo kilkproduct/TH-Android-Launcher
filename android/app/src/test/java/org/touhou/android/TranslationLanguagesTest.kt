@@ -32,8 +32,10 @@ class TranslationLanguagesTest {
     @Test
     fun `an unknown code degrades to something readable`() {
         // The server can publish a language this build has never heard of, and the
-        // screen still has to show it rather than an empty row.
-        assertEquals("Klingon", TranslationLanguages.displayName("lang_klingon"))
+        // screen still has to show it rather than an empty row. The fallback is the
+        // code with its prefix stripped, in capitals, so it never reads as a name
+        // this build claims to know.
+        assertEquals("KLINGON", TranslationLanguages.displayName("lang_klingon"))
         assertEquals("XX", TranslationLanguages.displayName("xx"))
     }
 
