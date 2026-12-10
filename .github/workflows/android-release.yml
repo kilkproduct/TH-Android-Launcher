@@ -41,6 +41,13 @@ on:
         description: 'Line 7 (leave blank to omit)'
         required: false
         type: string
+      dry_run:
+        # Builds and verifies the three APKs and then stops, so the release path
+        # can be exercised from a branch without creating a release or a tag.
+        description: 'Build and verify only: do not create a release'
+        required: false
+        default: false
+        type: boolean
 permissions:
   contents: write
 
@@ -465,6 +472,18 @@ jobs:
           cp "$out_dir/THAL Universal.apk" "../dist/$UNIVERSAL_ASSET_NAME"
 
       # ── 12. Verify all three APKs ──
+      - name: Upload the verified APKs (dry run only)
+        if: ${{ inputs.dry_run }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release-dry-run-apks
+          path: |
+            dist/${{ env.ARM64_ASSET_NAME }}
+            dist/${{ env.ARM7_ASSET_NAME }}
+            dist/${{ env.UNIVERSAL_ASSET_NAME }}
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+
       - name: Verify APKs, signatures, ABI contents, and 16 KiB alignment
         env:
           SIGNING_MODE: ${{ steps.signing.outputs.mode }}
@@ -528,6 +547,7 @@ jobs:
 
       # ── 14. Publish ──
       - name: Publish signed APK and SHA256SUMS.txt first
+        if: ${{ !inputs.dry_run }}
         env:
           GH_TOKEN: ${{ github.token }}
           EVENT_NAME: ${{ github.event_name }}
@@ -552,7 +572,7 @@ jobs:
             "${extra_flags[@]}"
 
       - name: Verify live APK asset and publish update-manifest.json
-        if: ${{ steps.version.outputs.is_prerelease == 'false' }}
+        if: ${{ steps.version.outputs.is_prerelease == 'false' && !inputs.dry_run }}
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION_NAME: ${{ steps.version.outputs.version_name }}
