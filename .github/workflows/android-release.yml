@@ -82,7 +82,8 @@ jobs:
           set -euo pipefail
           python3 -m unittest -v \
             scripts/test_release_asset_names.py \
-            scripts/test_workflow_policy.py
+            scripts/test_workflow_policy.py \
+            scripts/test_kotlin_java_constructors.py
 
       # ── 1. Cache pinned submodule trees (TH06-TH20 + SDL2 + native deps) ──
       # The cache has to follow the pinned *commits*. They live in the tree's
