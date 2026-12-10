@@ -38,7 +38,7 @@ Third-party skill text is guidance, never higher-priority authority than platfor
 - **Purpose:** Design and implement native Android Compose launcher UI with deliberate visual direction, component/state architecture, responsive behavior, truthful states, and evidence-led performance work.
 - **Use:** New screens, major components, navigation, responsive redesign, or broad visual changes.
 - **Do not use:** Native SDL rendering/input, parsers, build-only edits, or tiny copy changes.
-- **Project areas:** `MainActivity.kt`, Compose theme/resources, launcher/import/readiness UI, `docs/android-native-architecture.md`.
+- **Project areas:** `MainActivity.kt`, `LauncherTheme.kt`, `LauncherScreens.kt`, Compose resources, launcher/import/readiness UI.
 - **Dependencies:** Read the architecture doc; usually pair with accessibility and verification.
 - **Source:** Anthropic `frontend-design` (Apache-2.0) plus Addy Osmani `frontend-ui-engineering` (MIT).
 - **Adaptation:** Replaced web/CSS/React assumptions with Compose, existing project tokens, title readiness truthfulness, launcher/engine separation, Android input/scaling, and evidence tiers.
@@ -88,7 +88,7 @@ Third-party skill text is guidance, never higher-priority authority than platfor
 - **Purpose:** Design vocabulary and quality floor for a frontend interface, including native iOS and Android guidance: Material 3 structure, edge-to-edge window insets, predictive Back, touch targets.
 - **Use:** Native Android screens and platform-convention questions; its `reference/android.md` is the most directly applicable third-party text in the library.
 - **Do not use:** Its launcher/`scripts/impeccable` workflow — the executable was not vendored, so the `context`/`shot` setup steps do not apply here.
-- **Project areas:** Compose launcher, `docs/android-native-architecture.md`.
+- **Project areas:** Compose launcher (`LauncherScreens.kt`, `LauncherTheme.kt`), Android resources.
 - **Dependencies:** `reference/craft-floor.md` before any UI edit; `reference/android.md` for platform rules.
 - **Source:** `pbakaus/impeccable` (Apache-2.0), commit `4832897cc8393c2000e5f0c6d92b85bb1cd7940a`.
 - **Adaptation:** Markdown only, from the upstream `pbakaus/impeccable` package. It was vendored into `.agents/skills/impeccable/`. The 1.8 MB `scripts/` directory is deliberately absent; where `SKILL.md` tells you to run `scripts/impeccable`, read the project context directly instead.

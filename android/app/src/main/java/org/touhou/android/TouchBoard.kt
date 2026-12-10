@@ -160,6 +160,9 @@ internal object TouchBoard {
     /** Cells across the cluster. Three: F and A are one cell, S and B span two. */
     private const val COLUMNS = 3
 
+    /** One cell of the arrow-key d-pad's plus, as a fraction of the height. */
+    private const val DPAD_SIZE_FRACTION = 0.08f
+
     /** The pause button: a small square in the top corner, clear of the cluster. */
     private const val PAUSE_SIZE_FRACTION = 0.11f
     private const val PAUSE_MARGIN_FRACTION = 0.02f
@@ -319,17 +322,35 @@ internal object TouchBoard {
             return floatArrayOf(left, margin, left + size, margin + size)
         }
         if (control.edge != Edge.NONE) {
-            // Edge buttons for arrow-key movement: sit at screen edges, outside the
-            // cluster and dead zone, so they never interfere with the joystick.
-            val size = height * 0.08f
-            val margin = height * 0.02f
-            return when (control.edge) {
-                Edge.TOP -> floatArrayOf(width / 2f - size / 2f, margin, width / 2f + size / 2f, margin + size)
-                Edge.BOTTOM -> floatArrayOf(width / 2f - size / 2f, height - margin - size, width / 2f + size / 2f, height - margin)
-                Edge.LEFT -> floatArrayOf(margin, height / 2f - size / 2f, margin + size, height / 2f + size / 2f)
-                Edge.RIGHT -> floatArrayOf(width - margin - size, height / 2f - size / 2f, width - margin, height / 2f + size / 2f)
+            // The arrow-key d-pad: a plus in the top band, in the corner the pause
+            // button does not use. It used to sit on the screen edges, where on a
+            // narrow board it collided with the cluster (the cluster hugs the edge
+            // too, and in portrait it spans nearly the full width). The top band is
+            // the one region the cluster never reaches, so the pad goes there and
+            // stays clear of it on every shape.
+            //
+            // The pad is authored for one hand and mirrored for the other, exactly
+            // like the cluster: the whole plus moves to the other corner, so each
+            // arrow keeps its distance from the edge it is anchored to.
+            val size = height * DPAD_SIZE_FRACTION
+            val margin = height * CLUSTER_MARGIN_FRACTION
+            val padLeft = margin
+            val padTop = margin
+            val centre = padLeft + 1.5f * size
+            val box = when (control.edge) {
+                // ↑ on top, ↓ on the bottom, ← and → either side of the middle row:
+                // the shape a thumb expects from a d-pad.
+                Edge.TOP -> floatArrayOf(centre - size / 2f, padTop, centre + size / 2f, padTop + size)
+                Edge.BOTTOM -> floatArrayOf(centre - size / 2f, padTop + 2f * size, centre + size / 2f, padTop + 3f * size)
+                Edge.LEFT -> floatArrayOf(padLeft, padTop + size, padLeft + size, padTop + 2f * size)
+                Edge.RIGHT -> floatArrayOf(padLeft + 2f * size, padTop + size, padLeft + 3f * size, padTop + 2f * size)
                 Edge.NONE -> floatArrayOf() // unreachable
             }
+            if (handedness == Handedness.LEFT) {
+                val mirroredLeft = width - box[2]
+                return floatArrayOf(mirroredLeft, box[1], mirroredLeft + (box[2] - box[0]), box[3])
+            }
+            return box
         }
 
         val box = cluster(width, height, handedness)

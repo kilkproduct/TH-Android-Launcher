@@ -202,4 +202,38 @@ class TranslationInstallerTest {
         assertTrue("volume = 80" in lines)
         assertEquals(1, lines.count { it.startsWith("game_text") })
     }
+
+    @Test
+    fun `a patch file past the size cap is refused instead of buffered whole`() {
+        // A server that never stops sending would otherwise be buffered until the
+        // process died, so the cap has to fail the read rather than the device.
+        val endless = object : InputStream() {
+            override fun read(): Int = 0x41
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                java.util.Arrays.fill(b, off, off + len, 0x41.toByte())
+                return len
+            }
+        }
+        val installer = TranslationInstaller(temporary.newFolder("games_oversized"), open = {
+            throw IOException("unused")
+        })
+
+        val failure = runCatching { installer.readBounded(endless, 16L) }
+
+        assertTrue(failure.isFailure)
+        val reason = failure.exceptionOrNull()
+        assertTrue(reason is IOException)
+        assertTrue(reason!!.message!!.contains("16"))
+    }
+
+    @Test
+    fun `a patch file exactly at the size cap is accepted`() {
+        val installer = TranslationInstaller(temporary.newFolder("games_at_cap"), open = {
+            throw IOException("unused")
+        })
+
+        val bytes = installer.readBounded("1234567890abcdef".byteInputStream(), 16L)
+
+        assertEquals(16, bytes.size)
+    }
 }

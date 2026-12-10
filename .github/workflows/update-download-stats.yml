@@ -18,8 +18,13 @@ jobs:
   update-stats:
     runs-on: ubuntu-24.04
     steps:
+      # The `release` trigger runs against the *tag* ref, which checks out a
+      # detached HEAD, and a detached HEAD cannot be pushed back. Pin the
+      # checkout to the default branch so a release event updates the same
+      # branch the schedule and dispatch runs do.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          ref: ${{ github.event.repository.default_branch }}
           fetch-depth: 1
 
       - name: Run download stats unit tests
@@ -31,6 +36,8 @@ jobs:
         run: python3 scripts/update-download-stats.py
 
       - name: Commit updated stats if changed
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           set -euo pipefail
           if git diff --quiet -- stats/downloads.json stats/downloads-badge.json README.md; then
@@ -41,4 +48,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add stats/downloads.json stats/downloads-badge.json README.md
           git commit -m "Update cached APK download statistics"
-          git push origin HEAD
+          # Push to the branch by name: `git push origin HEAD` needs HEAD to be a
+          # branch, and a release-triggered run is detached unless the checkout
+          # above pinned it. Naming the destination makes both cases work.
+          git push origin "HEAD:${DEFAULT_BRANCH}"

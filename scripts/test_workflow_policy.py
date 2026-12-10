@@ -1,0 +1,195 @@
+#!/usr/bin/env python3
+"""Static checks on `.github/workflows/*.yml`.
+
+These guard properties that no other test can reach: they are about how the
+workflows are wired, not about what the app does. Each assertion below exists
+because the workflow broke in that exact way before.
+
+Nothing here imports PyYAML or runs GitHub Actions, so it executes anywhere
+python3 does (the release job runs it before the toolchain is set up).
+"""
+
+from __future__ import annotations
+
+import re
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+WORKFLOWS = ROOT / ".github" / "workflows"
+
+RELEASE = WORKFLOWS / "android-release.yml"
+STATS = WORKFLOWS / "update-download-stats.yml"
+MULTI_ABI = WORKFLOWS / "multi-abi.yml"
+
+# A full commit SHA, which is what an immutable action pin looks like.
+PINNED = re.compile(r"uses:\s*[\w.-]+/[\w.-]+@([0-9a-f]{40})\b")
+
+
+def text(path: Path) -> str:
+    return path.read_text(encoding="utf-8")
+
+
+def uses_lines(body: str) -> list[str]:
+    return [line.strip() for line in body.splitlines() if line.strip().startswith("uses:")]
+
+
+class ActionPinningTest(unittest.TestCase):
+    """Every third-party action has to be pinned to a commit.
+
+    A floating tag such as `actions/cache@v4` can start running different code
+    between two runs of the same commit, which defeats reproducible release
+    builds and hands a supply-chain foothold to whoever can move the tag.
+    """
+
+    def test_every_action_is_pinned_to_a_commit_sha(self) -> None:
+        for path in sorted(WORKFLOWS.glob("*.yml")):
+            for line in uses_lines(text(path)):
+                with self.subTest(workflow=path.name, line=line):
+                    self.assertRegex(
+                        line,
+                        PINNED,
+                        f"{path.name} uses an action without a 40-hex commit pin: {line}",
+                    )
+
+    def test_no_action_pin_is_a_branch_or_tag(self) -> None:
+        for path in sorted(WORKFLOWS.glob("*.yml")):
+            for line in uses_lines(text(path)):
+                if "@" not in line:
+                    continue
+                ref = line.split("@", 1)[1].split()[0]
+                with self.subTest(workflow=path.name, ref=ref):
+                    self.assertNotIn(
+                        ref,
+                        {"v1", "v2", "v3", "v4", "v5", "main", "master"},
+                        f"{path.name} pins an action to the moving ref {ref}",
+                    )
+
+
+class DownloadStatsWorkflowTest(unittest.TestCase):
+    """The stats commit has to work for every event the workflow subscribes to.
+
+    `release` events run against the tag ref, so `actions/checkout` leaves a
+    detached HEAD there. `git push origin HEAD` fails on a detached HEAD, which
+    means the release-triggered run could never publish the counts it fetched.
+    """
+
+    def setUp(self) -> None:
+        self.body = text(STATS)
+
+    def test_subscribes_to_release_events(self) -> None:
+        self.assertIn("release:", self.body)
+        self.assertIn("types: [published, edited, deleted]", self.body)
+
+    def test_checks_out_the_default_branch(self) -> None:
+        # Without this the checkout follows the tag on a release event.
+        self.assertIn("ref: ${{ github.event.repository.default_branch }}", self.body)
+
+    def test_push_names_the_destination_branch(self) -> None:
+        self.assertIn('git push origin "HEAD:${DEFAULT_BRANCH}"', self.body)
+        self.assertNotRegex(
+            self.body,
+            r"git push origin HEAD\s*$",
+            "a bare `git push origin HEAD` cannot work on a detached HEAD",
+        )
+
+    def test_runs_the_stats_unit_tests_before_writing(self) -> None:
+        tests = self.body.index("scripts/test_update_download_stats.py")
+        writer = self.body.index("scripts/update-download-stats.py")
+        self.assertLess(tests, writer, "the unit tests must run before the update")
+
+
+class SubmoduleCacheTest(unittest.TestCase):
+    """The submodule cache has to follow the pinned commits.
+
+    Pins live in the tree's gitlinks, so a key built from `.gitmodules` stays
+    put across a submodule bump: the stale tree comes back from cache, the init
+    step is skipped, and "Verify pinned engine SHAs" fails with no explanation.
+    """
+
+    def setUp(self) -> None:
+        self.body = text(RELEASE)
+
+    def test_key_is_derived_from_the_pinned_gitlinks(self) -> None:
+        self.assertIn("git ls-tree -r HEAD", self.body)
+        self.assertIn("steps.submodule-pins.outputs.key", self.body)
+
+    def test_cache_path_covers_both_submodule_roots(self) -> None:
+        # A cache hit skips the init step, so everything that step would have
+        # fetched has to be inside the cached paths.
+        self.assertIn("android/app/src/main/cpp\n", self.body)
+        self.assertIn("android/app/src/main/rust\n", self.body)
+
+    def test_no_partial_restore_of_submodule_trees(self) -> None:
+        # A restored working tree points into .git/modules, which is not cached,
+        # so it cannot be updated in place. Partial restores of *these* trees
+        # must stay off; the apt/Gradle/Rust caches may still use them.
+        start = self.body.index("- name: Cache pinned submodule trees")
+        step = self.body[start:self.body.index("      - name:", start)]
+        self.assertEqual(step.count("restore-keys"), 0)
+
+
+class ReleaseNotesTest(unittest.TestCase):
+    """One step owns `release-notes.md`.
+
+    Two steps used to: the first wrote the default header when a dispatch left
+    every changelog field blank, the second then ran on any dispatch and
+    replaced it with a file containing a single newline.
+    """
+
+    def setUp(self) -> None:
+        self.body = text(RELEASE)
+
+    def test_exactly_one_step_writes_the_notes_file(self) -> None:
+        self.assertEqual(
+            self.body.count('open("release-notes.md"'),
+            1,
+            "release notes must be written in exactly one place",
+        )
+        self.assertEqual(self.body.count("printf '## What's New?"), 0,
+                         "the default header must come from the same step as the notes")
+
+    def test_notes_step_falls_back_to_a_header(self) -> None:
+        step = self.body[self.body.index("- name: Write release notes"):]
+        step = step[: step.index("# ── 14. Publish ──")]
+        self.assertIn('lines = ["## What\'s New?"]', step)
+        self.assertIn("if not lines:", step)
+
+
+class ReleaseGuardTest(unittest.TestCase):
+    def test_dispatch_does_not_prefill_an_existing_tag(self) -> None:
+        body = text(RELEASE)
+        tag_block = body[body.index("      tag:"):body.index("      changelog_line_1:")]
+        code = "\n".join(
+            line for line in tag_block.splitlines() if not line.lstrip().startswith("#")
+        )
+        self.assertIn("required: true", code)
+        self.assertNotIn("default:", code,
+                         "a prefilled tag names an existing release and always fails the guard")
+
+    def test_release_runs_are_serialised_per_tag(self) -> None:
+        body = text(RELEASE)
+        self.assertIn("concurrency:", body)
+        self.assertIn("cancel-in-progress: false", body)
+
+
+class TriggerTest(unittest.TestCase):
+    def test_multi_abi_is_manual_only(self) -> None:
+        body = text(MULTI_ABI)
+        self.assertIn("workflow_dispatch:", body)
+        self.assertNotIn("push:", body,
+                         "the spot-check workflow must not run on every push")
+
+    def test_a_pull_request_workflow_runs_the_tests(self) -> None:
+        # Regressions used to be discovered only when a release tag was pushed.
+        ci = WORKFLOWS / "ci.yml"
+        self.assertTrue(ci.exists(), "no CI workflow runs the test suites on pull requests")
+        body = text(ci)
+        self.assertIn("pull_request:", body)
+        self.assertIn("test_update_download_stats.py", body)
+        self.assertIn("test_release_asset_names.py", body)
+        self.assertIn("testDebugUnitTest", body)
+
+
+if __name__ == "__main__":
+    unittest.main()

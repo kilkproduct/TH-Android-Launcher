@@ -38,7 +38,7 @@ Signed APKs are built from this repository for `arm64-v8a` and `armeabi-v7a`, pl
 
 To install manually:
 
-1. Open the [latest stable release](https://github.com/kilkproduct/TH-Android-Launcher/releases/latest) and download the APK for your architecture (`THAL ARM64-v8a.apk`, `THAL ARMv7.apk`, or `THAL Universal.apk`).
+1. Open the [latest stable release](https://github.com/kilkproduct/TH-Android-Launcher/releases/latest) and download the APK for your architecture (`THAL.ARM64-v8a.apk`, `THAL.ARMv7.apk`, or `THAL.Universal.apk`). Release assets use dots, not spaces, because GitHub rewrites spaces in uploaded filenames.
 2. Optional: compare the file's SHA-256 digest against the `SHA256SUMS.txt` file attached to the same release.
 3. Open the APK on your Android device and allow installing unknown apps for your browser or file manager if Android prompts you.
 

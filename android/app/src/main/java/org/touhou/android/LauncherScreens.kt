@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -48,6 +49,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DarkMode
@@ -1728,7 +1730,7 @@ private fun SettingsScreen(
                     } else {
                         // Scrollable language list
                         LazyColumn(
-                            modifier = Modifier.fillMaxWidth().height(availableLanguages.size.min(8) * 48.dp),
+                            modifier = Modifier.fillMaxWidth().height((availableLanguages.size.coerceAtMost(8) * 48).dp),
                         ) {
                             items(availableLanguages) { langCode ->
                                 val isSelected = translationLanguage == langCode

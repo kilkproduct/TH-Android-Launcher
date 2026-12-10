@@ -232,43 +232,48 @@ internal class TranslationInstaller(
         if (repository.isEmpty()) "$patchId/" else "$repository/$patchId/"
 
     /**
-     * Reads [path] in chunks, calling [onProgress] with bytes transferred so far.
-     * When [onProgress] is omitted, reads the whole stream at once (old behavior).
+     * Reads [path], refusing anything longer than [maxBytes].
+     *
+     * The body is buffered because a patch file is written in one atomic step, so
+     * the cap has to be enforced while reading rather than from a header the
+     * server chooses. Without it a runaway or hostile stream would be buffered
+     * until the process ran out of memory.
      */
-    private fun read(path: String, onProgress: ((transferred: Long, total: Long) -> Unit)? = null): ByteArray {
-        val input = open("$baseUrl/$path")
-        return try {
-            if (onProgress == null) {
-                input.use { it.readBytes() }
-            } else {
-                readWithProgress(input, onProgress)
-            }
-        } finally {
-            input.close()
-        }
+    private fun read(
+        path: String,
+        maxBytes: Long = MAX_ASSET_BYTES,
+        onProgress: ((transferred: Long, total: Long) -> Unit)? = null
+    ): ByteArray = open("$baseUrl/$path").use { input ->
+        readBounded(input, maxBytes, onProgress)
     }
 
-    /** Reads a stream in 8 KiB chunks, reporting progress after each chunk. */
-    private fun readWithProgress(input: InputStream, onProgress: (transferred: Long, total: Long) -> Unit): ByteArray {
+    /** Reads [input] in 8 KiB chunks, reporting progress, up to [maxBytes]. */
+    internal fun readBounded(
+        input: InputStream,
+        maxBytes: Long,
+        onProgress: ((transferred: Long, total: Long) -> Unit)? = null
+    ): ByteArray {
         val buffer = ByteArray(8192)
         val output = java.io.ByteArrayOutputStream()
-        var totalTransferred = 0L
-        var contentLength: Long = -1
-
-        // Try to learn content-length from the connection if possible.
-        // (The open lambda wraps HttpURLConnection; we can't easily peek at it here,
-        // so total stays -1 and progress shows bytes transferred only.)
-        var read: Int
-        while (input.read(buffer).also { read = it } != -1) {
-            output.write(buffer, 0, read)
-            totalTransferred += read
-            onProgress(totalTransferred, contentLength)
+        var transferred = 0L
+        while (true) {
+            val count = input.read(buffer)
+            if (count < 0) break
+            if (count == 0) continue
+            transferred += count
+            if (transferred > maxBytes) {
+                throw IOException("Patch file is larger than the $maxBytes byte limit")
+            }
+            output.write(buffer, 0, count)
+            // Content-Length is not visible through the open lambda, so only the
+            // number of bytes transferred so far is reported; -1 means "unknown".
+            onProgress?.invoke(transferred, -1L)
         }
         return output.toByteArray()
     }
 
     private fun readText(path: String): String =
-        open("$baseUrl/$path").use { it.readBytes().toString(Charsets.UTF_8) }
+        read(path, MAX_METADATA_BYTES).toString(Charsets.UTF_8)
 
     companion object {
         /** Touhou Patch Center's content server. */
@@ -277,6 +282,16 @@ internal class TranslationInstaller(
         const val INSTALLED_MARKER = ".installed"
         /** Default language code: English. */
         const val DEFAULT_LANGUAGE = "lang_en"
+
+        /** `patch.js` and `files.js` are small listings; 1 MiB is generous for them. */
+        const val MAX_METADATA_BYTES = 1024L * 1024L
+
+        /**
+         * One downloaded patch file. The largest legitimate file is a TH06 archive
+         * replacement of a few MiB, so this cap leaves ample room while still
+         * failing a stream that never ends.
+         */
+        const val MAX_ASSET_BYTES = 64L * 1024L * 1024L
 
         /**
          * Known thcrap language codes, probed at runtime to discover which the

@@ -189,7 +189,11 @@ class TouchBoardTest {
         // the thumb instead of ending up at arm's length.
         val w = 2412f
         val h = 1080f
-        for (control in TouchBoard.controls) {
+        // Arrow-key mode shows the cluster and the d-pad, so it is every control that
+        // can be on a board; regular mode is a subset of it.
+        val boardControls = TouchBoard.activeControls(controlMethod = TouchBoard.CONTROL_METHOD_ARROW_KEYS)
+        assertEquals(TouchBoard.controls.size, boardControls.size)
+        for (control in boardControls) {
             val right = TouchBoard.rect(control, w, h, TouchBoard.Handedness.RIGHT)
             val left = TouchBoard.rect(control, w, h, TouchBoard.Handedness.LEFT)
             assertEquals(control.name, (w - right[2]).toDouble(), left[0].toDouble(), 1.0)
@@ -223,9 +227,13 @@ class TouchBoardTest {
 
     @Test
     fun `no two buttons overlap on any screen shape, either hand`() {
+        // The d-pad and the cluster are both on screen in arrow-key mode, which is
+        // where they used to collide on a narrow board, so the superset is what has
+        // to stay clear of itself.
+        val boardControls = TouchBoard.activeControls(controlMethod = TouchBoard.CONTROL_METHOD_ARROW_KEYS)
         for ((width, height) in shapes) {
             for (hand in TouchBoard.Handedness.values()) {
-                val rects = TouchBoard.controls.map { it.name to TouchBoard.rect(it, width, height, hand) }
+                val rects = boardControls.map { it.name to TouchBoard.rect(it, width, height, hand) }
                 for (i in rects.indices) {
                     for (j in i + 1 until rects.size) {
                         val (nameA, a) = rects[i]
@@ -329,7 +337,11 @@ class TouchBoardTest {
     fun `buttons win over the joystick where they are`() {
         val w = 2412f
         val h = 1080f
-        for (control in TouchBoard.controls) {
+        // Only the controls this mode actually draws: a button that is not on the
+        // board must not reserve a dead patch of joystick, so the d-pad is not in
+        // this list. In arrow-key mode nothing steers at all, which the joystick
+        // test covers.
+        for (control in TouchBoard.activeControls()) {
             val (x, y) = centre(control, w, h, TouchBoard.Handedness.RIGHT)
             assertFalse(
                 "${control.name} must not also steer",
