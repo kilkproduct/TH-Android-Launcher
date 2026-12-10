@@ -94,9 +94,13 @@ class ReleaseAssetNamesTest(unittest.TestCase):
         # A `file#label` label shows a name GitHub will not serve; the asset name
         # must be the only name a player and the updater can see.
         text = workflow_text()
-        upload_block = text[text.index("gh release create"):]
-        upload_block = upload_block[: upload_block.index("--title")]
+        # Anchor on the step, not on the words "gh release create": those also
+        # appear in comments, and matching one of those would slice the whole
+        # file and make this assertion fail for the wrong reason.
+        step = text[text.index("- name: Publish signed APK and SHA256SUMS.txt first"):]
+        upload_block = step[: step.index("--title")]
         self.assertNotIn("#", upload_block)
+        self.assertIn("gh release create", upload_block)
 
     def test_readme_download_names_match_the_published_assets(self) -> None:
         declared = declared_asset_names(workflow_text())

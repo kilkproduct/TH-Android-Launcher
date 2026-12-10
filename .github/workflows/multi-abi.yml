@@ -35,7 +35,7 @@ jobs:
       # ── 1. Cache pinned submodule trees ──
       - name: Cache pinned submodule trees
         id: cache-submodules
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: android/app/src/main/cpp
           key: submodules-${{ runner.os }}-${{ hashFiles('.gitmodules') }}-${{ hashFiles('.github/workflows/multi-abi.yml') }}
@@ -64,7 +64,7 @@ jobs:
       # ── 2. Cache apt package archive ──
       - name: Cache apt package archive
         id: cache-apt
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: /var/cache/apt/archives
           key: apt-${{ runner.os }}-${{ hashFiles('.github/workflows/multi-abi.yml') }}
@@ -80,7 +80,7 @@ jobs:
       # ── 3. Cache eagler / TH15 / TH17 / TH20 upstream fetches ──
       - name: Cache eagler and TH15/TH17/TH20 upstream sources
         id: cache-eagler
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: |
             android/app/src/main/cpp/eagler-upstream
@@ -136,7 +136,7 @@ jobs:
 
       # ── 7. Rust toolchain ──
       - name: Cache Rust toolchain and registry (multi-abi)
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: |
             ~/.cargo/registry
@@ -157,7 +157,7 @@ jobs:
 
       # ── 8. Gradle ──
       - name: Cache Gradle (multi-abi)
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: |
             ~/.gradle/caches
@@ -175,7 +175,7 @@ jobs:
       # ── 9. Android SDK ──
       - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v3
       - name: Cache Android SDK (multi-abi)
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: |
             ${{ env.ANDROID_HOME }}

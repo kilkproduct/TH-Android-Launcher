@@ -6,9 +6,11 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release version tag (e.g. v1.1.0)'
+        # No default: a prefilled tag names a release that already exists, so a
+        # dispatch that kept the default would fail the "release already exists"
+        # guard below before doing any work.
+        description: 'Release version tag to create (e.g. v1.2.1)'
         required: true
-        default: 'v1.1.0'
         type: string
       changelog_line_1:
         description: 'Line 1 (prefilled header)'
@@ -41,6 +43,14 @@ on:
         type: string
 permissions:
   contents: write
+
+# Two runs for the same tag would both pass the "release already exists" guard,
+# build for twenty minutes, and race on `gh release create`; the loser can leave
+# a release with only some of its assets.
+concurrency:
+  group: android-release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
 jobs:
   release:
     runs-on: ubuntu-24.04
@@ -64,19 +74,48 @@ jobs:
       # ── 0. Release contract ──────────────────────────────────────────────
       # The release asset names, SHA256SUMS.txt, update-manifest.json, the
       # updater's constants and the README have to agree, or the published
-      # release is invisible to the in-app updater. Cheap and JDK-free.
-      - name: Check release asset name contract
-        run: python3 -m unittest -v scripts/test_release_asset_names.py
+      # release is invisible to the in-app updater. The workflow policy checks
+      # run here too, so a release can never be cut with an unpinned action or
+      # a broken submodule cache key. Cheap and JDK-free.
+      - name: Check release asset name and workflow policy contracts
+        run: |
+          set -euo pipefail
+          python3 -m unittest -v \
+            scripts/test_release_asset_names.py \
+            scripts/test_workflow_policy.py
 
       # ── 1. Cache pinned submodule trees (TH06-TH20 + SDL2 + native deps) ──
+      # The cache has to follow the pinned *commits*. They live in the tree's
+      # gitlinks, not in .gitmodules, so keying on .gitmodules let a submodule
+      # bump restore the previous tree and then fail "Verify pinned engine SHAs"
+      # with no hint about why. The key now hashes the gitlinks themselves.
+      #
+      # The path covers both submodule roots: a cache hit skips the init step
+      # below, so anything the init step would have fetched has to be in here.
+      #
+      # There are deliberately no restore-keys: a submodule working tree points
+      # into .git/modules, which the cache does not carry, so a partially
+      # restored tree cannot be updated in place and has to count as a miss.
+      - name: Compute pinned submodule key
+        id: submodule-pins
+        run: |
+          set -euo pipefail
+          pins="$(
+            git ls-tree -r HEAD -- android/app/src/main/cpp android/app/src/main/rust \
+              | awk '$2 == "commit" { print $3 }' | sort | sha256sum | cut -d' ' -f1
+          )"
+          test -n "$pins"
+          echo "key=$pins" >> "$GITHUB_OUTPUT"
+          echo "Pinned submodule key: $pins"
+
       - name: Cache pinned submodule trees
         id: cache-submodules
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
-          path: android/app/src/main/cpp
-          key: submodules-${{ runner.os }}-${{ hashFiles('.gitmodules') }}-${{ hashFiles('.github/workflows/android-release.yml') }}
-          restore-keys: |
-            submodules-${{ runner.os }}-${{ hashFiles('.gitmodules') }}-
+          path: |
+            android/app/src/main/cpp
+            android/app/src/main/rust
+          key: submodules-${{ runner.os }}-${{ steps.submodule-pins.outputs.key }}
 
       - name: Initialize pinned native engine sources
         if: steps.cache-submodules.outputs.cache-hit != 'true'
@@ -100,7 +139,7 @@ jobs:
       # ── 2. Cache apt package archive ──
       - name: Cache apt package archive
         id: cache-apt
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: /var/cache/apt/archives
           key: apt-${{ runner.os }}-${{ hashFiles('.github/workflows/android-release.yml') }}
@@ -116,7 +155,7 @@ jobs:
       # ── 3. Cache eagler / TH15 / TH17 / TH20 upstream fetches ──
       - name: Cache eagler and TH15/TH17/TH20 upstream sources
         id: cache-eagler
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: |
             android/app/src/main/cpp/eagler-upstream
@@ -220,7 +259,7 @@ jobs:
 
       # ── 8. Rust toolchain ──
       - name: Cache Rust toolchain and registry (release)
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: |
             ~/.cargo/registry
@@ -240,7 +279,7 @@ jobs:
 
       # ── 9. Gradle ──
       - name: Cache Gradle (release)
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: |
             ~/.gradle/caches
@@ -258,7 +297,7 @@ jobs:
       # ── 10. Android SDK ──
       - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v3
       - name: Cache Android SDK (release)
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: |
             ${{ env.ANDROID_HOME }}
@@ -373,16 +412,14 @@ jobs:
           (cd dist && sha256sum "$ARM64_ASSET_NAME" "$ARM7_ASSET_NAME" "$UNIVERSAL_ASSET_NAME" > SHA256SUMS.txt)
 
       # ── 13. Release notes ──
-      - name: Generate auto release notes
-        if: ${{ github.event_name != 'workflow_dispatch' || (github.event.inputs.changelog_line_1 == '' && github.event.inputs.changelog_line_2 == '' && github.event.inputs.changelog_line_3 == '' && github.event.inputs.changelog_line_4 == '' && github.event.inputs.changelog_line_5 == '' && github.event.inputs.changelog_line_6 == '' && github.event.inputs.changelog_line_7 == '') }}
-        run: |
-          # 7-line template: line 1 is "## What's New?", lines 2-7 blank.
-          # Blank lines are not added to the changelog.
-          printf '## What's New?\n' > release-notes.md
-
-      - name: Apply manual release notes if provided
-        if: ${{ github.event_name == 'workflow_dispatch' }}
+      # One step decides the notes. Two steps used to: one wrote the default
+      # header when a dispatch left every changelog field blank, and the other
+      # then ran on any dispatch and overwrote that header with a file holding
+      # a single newline. A dispatch with all seven fields cleared therefore
+      # published empty notes.
+      - name: Write release notes
         env:
+          EVENT_NAME: ${{ github.event_name }}
           LINE_1: ${{ github.event.inputs.changelog_line_1 }}
           LINE_2: ${{ github.event.inputs.changelog_line_2 }}
           LINE_3: ${{ github.event.inputs.changelog_line_3 }}
@@ -393,20 +430,19 @@ jobs:
         run: |
           python3 - <<'PY'
           import os
-          lines = [
-              os.environ.get("LINE_1", ""),
-              os.environ.get("LINE_2", ""),
-              os.environ.get("LINE_3", ""),
-              os.environ.get("LINE_4", ""),
-              os.environ.get("LINE_5", ""),
-              os.environ.get("LINE_6", ""),
-              os.environ.get("LINE_7", ""),
-          ]
-          # Drop blank lines
-          lines = [l for l in lines if l.strip()]
-          with open("release-notes.md", "w", encoding="utf-8") as f:
-              f.write("\n".join(lines) + "\n")
+
+          # A tag push has no inputs at all; a dispatch carries the seven lines.
+          lines = [os.environ.get(f"LINE_{n}", "").strip() for n in range(1, 8)]
+          lines = [line for line in lines if line]
+          if not lines:
+              # Blank lines are dropped from the changelog, so a dispatch that
+              # left everything empty falls back to the same header a tag push
+              # gets instead of publishing no text at all.
+              lines = ["## What's New?"]
+          with open("release-notes.md", "w", encoding="utf-8") as handle:
+              handle.write("\n".join(lines) + "\n")
           PY
+          echo "release-notes.md:"; cat release-notes.md
 
       # ── 14. Publish ──
       - name: Publish signed APK and SHA256SUMS.txt first
