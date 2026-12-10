@@ -95,6 +95,7 @@ jobs:
           python3 -m unittest -v \
             scripts/test_release_asset_names.py \
             scripts/test_workflow_policy.py \
+            scripts/test_publish_release.py \
             scripts/test_kotlin_java_constructors.py
 
       # ── 1. Cache pinned submodule trees (TH06-TH20 + SDL2 + native deps) ──
@@ -258,9 +259,13 @@ jobs:
             echo "Release tag '$tag' must follow SemVer vMAJOR.MINOR.PATCH (or vMAJOR.MINOR.PATCH-prerelease)." >&2
             exit 1
           fi
+          # Advisory only. This probe cannot tell "no release" from a 5xx, and a
+          # re-run of a tag whose release exists is a supported recovery path
+          # (publish_release.py finishes a partial release and refuses to change
+          # a different build under the same tag). Failing here would block that
+          # recovery before the build even started.
           if gh release view "$tag" >/dev/null 2>&1; then
-            echo "GitHub Release '$tag' already exists. Pick a newer SemVer tag." >&2
-            exit 1
+            echo "::warning title=Release '$tag' already exists::Publishing will verify the existing release and only fill in what is missing; a different build under this tag will be refused."
           fi
           {
             echo "tag=${tag}"
@@ -560,21 +565,27 @@ jobs:
           IS_PRERELEASE: ${{ steps.version.outputs.is_prerelease }}
         run: |
           set -euo pipefail
-          extra_flags=()
+          args=(
+            --repo "$GITHUB_REPOSITORY"
+            --tag "$RELEASE_TAG"
+            --title "$RELEASE_TAG"
+            --notes-file release-notes.md
+            --asset "dist/$ARM64_ASSET_NAME"
+            --asset "dist/$ARM7_ASSET_NAME"
+            --asset "dist/$UNIVERSAL_ASSET_NAME"
+            --asset dist/SHA256SUMS.txt
+          )
           if [[ "$IS_PRERELEASE" == "true" ]]; then
-            extra_flags+=(--prerelease)
+            args+=(--prerelease)
           fi
           if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
-            extra_flags+=(--target "$GITHUB_SHA")
+            args+=(--target "$GITHUB_SHA")
           fi
-          gh release create "$RELEASE_TAG" \
-            "dist/$ARM64_ASSET_NAME" \
-            "dist/$ARM7_ASSET_NAME" \
-            "dist/$UNIVERSAL_ASSET_NAME" \
-            dist/SHA256SUMS.txt \
-            --title "$RELEASE_TAG" \
-            --notes-file release-notes.md \
-            "${extra_flags[@]}"
+          # gh release create does not retry: a 504 from the releases API threw
+          # away a finished 40-minute build. The publisher retries transient
+          # failures and, if the release turns out to exist, checks whether it
+          # already carries these exact files instead of failing or overwriting.
+          python3 scripts/publish_release.py "${args[@]}"
 
       - name: Verify live APK asset and publish update-manifest.json
         if: ${{ steps.version.outputs.is_prerelease == 'false' && env.DRY_RUN != 'true' }}
@@ -585,7 +596,19 @@ jobs:
           RELEASE_TAG: ${{ steps.version.outputs.tag }}
         run: |
           set -euo pipefail
-          gh release view "$RELEASE_TAG" --json assets > "$RUNNER_TEMP/release-assets.json"
+          # Reads and clobbering uploads are idempotent, so retrying them on any
+          # failure is safe and keeps a transient 5xx from stranding a release
+          # that published fine but has no update-manifest.json.
+          for attempt in 1 2 3 4 5; do
+            if gh release view "$RELEASE_TAG" --json assets > "$RUNNER_TEMP/release-assets.json"; then
+              break
+            fi
+            if (( attempt == 5 )); then
+              echo "error: could not read the assets of $RELEASE_TAG" >&2
+              exit 1
+            fi
+            sleep $(( 2 ** attempt ))
+          done
           python3 - <<'PY'
           import datetime, hashlib, json, os
           from pathlib import Path
@@ -651,4 +674,13 @@ jobs:
           }
           Path("dist/update-manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
           PY
-          gh release upload "$RELEASE_TAG" dist/SHA256SUMS.txt dist/update-manifest.json --clobber
+          for attempt in 1 2 3 4 5; do
+            if gh release upload "$RELEASE_TAG" dist/SHA256SUMS.txt dist/update-manifest.json --clobber; then
+              break
+            fi
+            if (( attempt == 5 )); then
+              echo "error: could not upload SHA256SUMS.txt and update-manifest.json" >&2
+              exit 1
+            fi
+            sleep $(( 2 ** attempt ))
+          done

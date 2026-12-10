@@ -24,6 +24,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent
 WORKFLOW = REPO_ROOT / ".github" / "workflows" / "android-release.yml"
 UPDATER = REPO_ROOT / "android" / "app" / "src" / "main" / "java" / "org" / "touhou" / "android" / "AppUpdater.kt"
+PUBLISHER = REPO_ROOT / "scripts" / "publish_release.py"
 README = REPO_ROOT / "README.md"
 
 ASSET_ENV_VARS = ("ARM64_ASSET_NAME", "ARM7_ASSET_NAME", "UNIVERSAL_ASSET_NAME")
@@ -94,13 +95,30 @@ class ReleaseAssetNamesTest(unittest.TestCase):
         # A `file#label` label shows a name GitHub will not serve; the asset name
         # must be the only name a player and the updater can see.
         text = workflow_text()
-        # Anchor on the step, not on the words "gh release create": those also
-        # appear in comments, and matching one of those would slice the whole
-        # file and make this assertion fail for the wrong reason.
+        # Anchor on the step, not on loose words: those also appear in comments,
+        # and matching one of those would slice the whole file and make this
+        # assertion fail for the wrong reason.
         step = text[text.index("- name: Publish signed APK and SHA256SUMS.txt first"):]
-        upload_block = step[: step.index("--title")]
-        self.assertNotIn("#", upload_block)
-        self.assertIn("gh release create", upload_block)
+        next_step = step.find("\n      - name:", 1)
+        if next_step != -1:
+            step = step[:next_step]
+        self.assertIn("scripts/publish_release.py", step)
+        asset_args = [line.strip() for line in step.splitlines() if line.strip().startswith("--asset")]
+        self.assertEqual(len(asset_args), 4, "the publish step must hand over all four assets")
+        for line in asset_args:
+            self.assertNotIn("#", line, "an asset argument must never be a path#label")
+        for env_var in ASSET_ENV_VARS:
+            self.assertIn(f'--asset "dist/${env_var}"', step, f"the publish step must upload ${env_var}")
+        self.assertIn("--asset dist/SHA256SUMS.txt", step)
+
+    def test_the_publisher_never_renames_an_asset(self) -> None:
+        # The publisher is the only thing that talks to `gh release`, so it must
+        # never build a `path#label` argument either.
+        publisher = PUBLISHER.read_text(encoding="utf-8")
+        self.assertIn('"release", "upload"', publisher)
+        self.assertNotIn('"#"', publisher)
+        self.assertNotIn("'#'", publisher)
+        self.assertNotRegex(publisher, r"\bpath\s*\+\s*['\"]?#")
 
     def test_readme_download_names_match_the_published_assets(self) -> None:
         declared = declared_asset_names(workflow_text())
