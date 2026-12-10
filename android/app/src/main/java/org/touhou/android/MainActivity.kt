@@ -439,7 +439,8 @@ class MainActivity : ComponentActivity() {
             // Persistable permission may not be granted on all devices; session-only access still works.
         }
         dataFolderUri = tree.toString()
-        preferences.edit().putString("data_folder_uri", tree.toString()).apply()
+        getSharedPreferences(PREFERENCES, MODE_PRIVATE)
+            .edit().putString("data_folder_uri", tree.toString()).apply()
         announcement = "Data folder access granted. You can now export saves/replays to this folder and import translation or mod data files from it using your device's file manager."
     }
 
