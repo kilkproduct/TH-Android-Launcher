@@ -87,7 +87,8 @@ public final class Th07GameActivity extends SDLActivity {
         Th07TouchBoard board = new Th07TouchBoard(this, handedness(),
                 TouchPreferences.buttonSize(prefs),
                 TouchPreferences.buttonOpacity(prefs),
-                TouchPreferences.joystickDeadZone(prefs));
+                TouchPreferences.joystickDeadZone(prefs),
+                TouchPreferences.controlMethod(prefs));
         board.setId(View.generateViewId());
         root.addView(board, new RelativeLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));

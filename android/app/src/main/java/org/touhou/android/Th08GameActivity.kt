@@ -105,9 +105,14 @@ class Th08GameActivity : NativeActivity() {
         val decor = window?.decorView ?: return
         if (!decor.isAttachedToWindow) return
 
+        val prefs = getSharedPreferences(TouchPreferences.FILE, MODE_PRIVATE)
         val board = Th08TouchBoard(
             this,
-            handedness()
+            handedness(),
+            buttonSize = TouchPreferences.buttonSize(prefs),
+            buttonOpacity = TouchPreferences.buttonOpacity(prefs),
+            joystickDeadZone = TouchPreferences.joystickDeadZone(prefs),
+            controlMethod = TouchPreferences.controlMethod(prefs),
         )
         val popup = PopupWindow(
             board,

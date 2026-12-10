@@ -147,7 +147,8 @@ public class Th16GameActivity extends SDLActivity {
         touchBoard = new Th16TouchBoard(this, readHandedness(),
                 TouchPreferences.buttonSize(prefs),
                 TouchPreferences.buttonOpacity(prefs),
-                TouchPreferences.joystickDeadZone(prefs));
+                TouchPreferences.joystickDeadZone(prefs),
+                TouchPreferences.controlMethod(prefs));
         touchBoard.setId(View.generateViewId());
         root.addView(
                 touchBoard,

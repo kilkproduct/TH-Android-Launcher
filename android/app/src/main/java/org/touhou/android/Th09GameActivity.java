@@ -200,7 +200,8 @@ public final class Th09GameActivity extends SDLActivity {
         Th09TouchBoard board = new Th09TouchBoard(this, handedness(),
                 TouchPreferences.buttonSize(prefs),
                 TouchPreferences.buttonOpacity(prefs),
-                TouchPreferences.joystickDeadZone(prefs));
+                TouchPreferences.joystickDeadZone(prefs),
+                TouchPreferences.controlMethod(prefs));
         board.setId(View.generateViewId());
         root.addView(board, new RelativeLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));

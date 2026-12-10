@@ -157,17 +157,17 @@ public class Th19GameActivity extends SDLActivity {
     }
 
     private void attachTouchBoard() {
+        // The accessors coerce and default; parsing the stored strings here used
+        // to throw on any value this build had not written itself.
         ViewGroup root = SDLActivity.mLayout;
         if (root == null) return;
         android.content.SharedPreferences prefs =
                 getSharedPreferences(TouchPreferences.FILE, android.content.Context.MODE_PRIVATE);
-        float buttonSize = Float.parseFloat(
-                prefs.getString(TouchPreferences.BUTTON_SIZE, TouchPreferences.BUTTON_SIZE_DEFAULT));
-        float buttonOpacity = Float.parseFloat(
-                prefs.getString(TouchPreferences.BUTTON_OPACITY, TouchPreferences.BUTTON_OPACITY_DEFAULT));
-        float joystickDeadZone = Float.parseFloat(
-                prefs.getString(TouchPreferences.JOYSTICK_DEAD_ZONE, TouchPreferences.JOYSTICK_DEAD_ZONE_DEFAULT));
-        touchBoard = new Th19TouchBoard(this, readHandedness(), buttonSize, buttonOpacity, joystickDeadZone);
+        touchBoard = new Th19TouchBoard(this, readHandedness(),
+                TouchPreferences.buttonSize(prefs),
+                TouchPreferences.buttonOpacity(prefs),
+                TouchPreferences.joystickDeadZone(prefs),
+                TouchPreferences.controlMethod(prefs));
         touchBoard.setId(View.generateViewId());
         root.addView(
                 touchBoard,

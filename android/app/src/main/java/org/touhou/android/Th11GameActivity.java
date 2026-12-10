@@ -137,7 +137,8 @@ public final class Th11GameActivity extends SDLActivity {
         Th11TouchBoard board = new Th11TouchBoard(this, handedness(),
                 TouchPreferences.buttonSize(prefs),
                 TouchPreferences.buttonOpacity(prefs),
-                TouchPreferences.joystickDeadZone(prefs));
+                TouchPreferences.joystickDeadZone(prefs),
+                TouchPreferences.controlMethod(prefs));
         board.setId(View.generateViewId());
         root.addView(board, new RelativeLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));

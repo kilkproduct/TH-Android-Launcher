@@ -68,8 +68,10 @@ class LauncherUiLogicTest {
             "Japanese font ready · Touch & gamepad",
             LauncherUiLogic.stageSummary(th12, installed = true, fontInstalled = true, patched = false)
         )
+        // "Translation", not "English": the launcher installs whichever language
+        // is chosen, so a fixed English label would be wrong for the rest.
         assertEquals(
-            "English patch · Japanese font ready · Touch & gamepad",
+            "Translation patch · Japanese font ready · Touch & gamepad",
             LauncherUiLogic.stageSummary(th12, installed = true, fontInstalled = true, patched = true)
         )
     }
