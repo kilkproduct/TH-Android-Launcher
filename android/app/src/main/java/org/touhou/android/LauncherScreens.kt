@@ -1455,7 +1455,7 @@ private fun SettingsScreen(
     onBrowseDataFolder: () -> Unit = {},
     // Per-button adjustments from the layout editor.
     touchLayout: TouchLayout = TouchLayout.DEFAULT,
-    onTouchLayoutChanged: (TouchLayout) -> Unit = {},
+    onEditTouchLayout: () -> Unit = {},
     // Save backup: one zip the player owns, restored from the same screen.
     onExportSaves: () -> Unit = {},
     onImportSaves: () -> Unit = {},
