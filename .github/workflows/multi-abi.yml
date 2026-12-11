@@ -202,9 +202,10 @@ jobs:
         run: |
           set -o pipefail
           log=$(mktemp)
-          if ! (rm -rf build/th08-jniLibs && gradle --no-daemon --stacktrace --console=plain assembleRelease -PthalAbi=armeabi-v7a) 2>&1 | tee "$log"; then
-            summary=$(grep -E 'FAILURE:|What went wrong|error:|FAILED|Exception|Killed' "$log" | tail -n 25 | tr '\n' ' ' | sed 's/  */ /g' | cut -c1-1900)
-            echo "::error title=ARMv7 Gradle build failed::${summary:-See step log for details.}"
+          source ../scripts/report-gradle-failure.sh
+          rm -rf build/th08-jniLibs
+          if ! run_gradle "$log" gradle --no-daemon --stacktrace --console=plain assembleRelease -PthalAbi=armeabi-v7a; then
+            report_gradle_failure "ARMv7 Gradle build" "$log" 1
             exit 1
           fi
           test -s 'app/build/outputs/apk/release/THAL ARMv7.apk' || {
@@ -231,9 +232,10 @@ jobs:
         run: |
           set -o pipefail
           log=$(mktemp)
-          if ! (rm -rf build/th08-jniLibs && gradle --no-daemon --stacktrace --console=plain assembleRelease -PthalAbi=universal) 2>&1 | tee "$log"; then
-            summary=$(grep -E 'FAILURE:|What went wrong|error:|FAILED|Exception|Killed' "$log" | tail -n 25 | tr '\n' ' ' | sed 's/  */ /g' | cut -c1-1900)
-            echo "::error title=Universal Gradle build failed::${summary:-See step log for details.}"
+          source ../scripts/report-gradle-failure.sh
+          rm -rf build/th08-jniLibs
+          if ! run_gradle "$log" gradle --no-daemon --stacktrace --console=plain assembleRelease -PthalAbi=universal; then
+            report_gradle_failure "Universal Gradle build" "$log" 1
             exit 1
           fi
           test -s 'app/build/outputs/apk/release/THAL Universal.apk' || {

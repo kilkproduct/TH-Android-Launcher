@@ -34,6 +34,7 @@ jobs:
             scripts/test_workflow_policy.py \
             scripts/test_release_asset_names.py \
             scripts/test_settings_plumbing.py \
+            scripts/test_report_gradle_failure.py \
             scripts/test_kotlin_java_constructors.py \
             scripts/test_publish_release.py \
             scripts/test_build_update_manifest.py \
@@ -141,26 +142,10 @@ jobs:
         working-directory: android
         run: |
           set -euo pipefail
-          # Same annotation plumbing as the release job: when this fails, the
-          # Kotlin/CMake diagnostics have to be readable without the raw log.
+          # Same reporter as the release job (scripts/report-gradle-failure.sh):
+          # when this fails, the reason has to be readable without the raw log.
           log="$(mktemp)"
-          report_failure() {
-            local rc=$?
-            if [[ $rc -ne 0 ]]; then
-              local first tail_lines
-              # Failing test identifiers first (Gradle prints "Class > test FAILED"),
-              # then the assertion detail, then build-level errors.
-              first="$( {
-                grep -E '^[A-Za-z_][A-Za-z0-9_.$]* > .* FAILED|^\s*[A-Za-z_][A-Za-z0-9_.$]* > .* FAILED' "$log" | head -n 15
-                grep -E '^\s+(java\.|kotlin\.|org\.junit|org\.opentest4j|junit\.)' "$log" | head -n 8
-                grep -E '(^|[^a-z])error:|^e: |FAILURE:|What went wrong|Execution failed|> Task .*FAILED|Lint found' "$log" | head -n 8
-              } | cut -c1-320 | paste -sd'|' - | cut -c1-3900)"
-              tail_lines="$(grep -v 'note:' "$log" | tail -n 25 | cut -c1-320 | paste -sd'|' - | cut -c1-3900)"
-              echo "::error title=Android build failed (exit $rc)::${first:-no matching error line}"
-              echo "::error title=Android build log tail::${tail_lines:-empty log}"
-            fi
-            return $rc
-          }
-          trap report_failure EXIT
-          gradle --no-daemon --stacktrace --console=plain \
-            testDebugUnitTest lintDebug assembleDebug -PthalAbi=arm64-v8a 2>&1 | tee "$log"
+          source ../scripts/report-gradle-failure.sh
+          trap 'report_gradle_failure "Android build" "$log" "$?"' EXIT
+          run_gradle "$log" gradle --no-daemon --stacktrace --console=plain \
+            testDebugUnitTest lintDebug assembleDebug -PthalAbi=arm64-v8a

@@ -98,6 +98,7 @@ jobs:
             scripts/test_publish_release.py \
             scripts/test_build_update_manifest.py \
             scripts/test_settings_plumbing.py \
+            scripts/test_report_gradle_failure.py \
             scripts/test_kotlin_java_constructors.py
 
       # ── 1. Cache pinned submodule trees (TH06-TH20 + SDL2 + native deps) ──
@@ -309,6 +310,26 @@ jobs:
           restore-keys: |
             gradle-release-${{ runner.os }}-
 
+      - name: Drop lock files left in the restored Gradle cache
+        run: |
+          set -euo pipefail
+          # The Gradle caches below are restored from a tree that a *previous*
+          # job wrote. If that job was cancelled mid-build, the snapshot can
+          # carry `*.lock` files, and the next build then stops before executing
+          # a single task with
+          #   "Timeout waiting to lock file hash cache (...). It is currently in
+          #    use by another Gradle instance."
+          # No Gradle process exists in this job at this point, so anything with
+          # that name is a corpse. Printed, so a future failure can say whether
+          # there was anything to remove.
+          removed=0
+          while IFS= read -r lock; do
+            rm -f "$lock"
+            removed=$((removed + 1))
+            echo "removed $lock"
+          done < <(find "$HOME/.gradle" "$GITHUB_WORKSPACE/android/.gradle" -name '*.lock' -type f 2>/dev/null || true)
+          echo "Stale Gradle lock files removed: ${removed}"
+
       - uses: gradle/actions/setup-gradle@0b6dd653ba04f4f93bf581ec31e66cbd7dcb644d # v4
         with:
           gradle-version: '8.13'
@@ -345,37 +366,30 @@ jobs:
         working-directory: android
         run: |
           set -euo pipefail
-          # When this step fails, Gradle's output is the only thing that says
-          # why, and raw job logs are not always reachable from tooling. Mirror
-          # the interesting lines into a check-run annotation (the same pattern
-          # multi-abi.yml uses) so the failing task and its compiler errors can
-          # be read back from the API and the run summary.
+          # The reporter lives in scripts/report-gradle-failure.sh, which keeps
+          # the block Gradle prints under "* What went wrong:" — the only place
+          # the reason for a failure appears. It is shared so the three APK
+          # builds cannot drift apart again.
           log="$(mktemp)"
-          report_failure() {
-            local rc=$?
-            if [[ $rc -ne 0 ]]; then
-              # Two annotations: the first real diagnostics, then the tail of the
-              # log with the note: noise removed. A C++ "note: ..." line contains
-              # "e: ", so naive error matching picks those up instead of the error.
-              local first tail_lines
-              # Failing test identifiers first (Gradle prints "Class > test FAILED"),
-              # then the assertion detail, then build-level errors.
-              first="$( {
-                grep -E '^[A-Za-z_][A-Za-z0-9_.$]* > .* FAILED|^\s*[A-Za-z_][A-Za-z0-9_.$]* > .* FAILED' "$log" | head -n 15
-                grep -E '^\s+(java\.|kotlin\.|org\.junit|org\.opentest4j|junit\.)' "$log" | head -n 8
-                grep -E '(^|[^a-z])error:|^e: |FAILURE:|What went wrong|Execution failed|> Task .*FAILED|Lint found' "$log" | head -n 8
-              } | cut -c1-320 | paste -sd'|' - | cut -c1-3900)"
-              tail_lines="$(grep -v 'note:' "$log" | tail -n 25 | cut -c1-320 | paste -sd'|' - | cut -c1-3900)"
-              echo "::error title=ARM64 Gradle step failed (exit $rc)::${first:-no matching error line}"
-              echo "::error title=ARM64 Gradle step failed log tail::${tail_lines:-empty log}"
-            fi
-            return $rc
-          }
-          trap report_failure EXIT
+          source ../scripts/report-gradle-failure.sh
+          trap 'report_gradle_failure "ARM64 Gradle step" "$log" "$?"' EXIT
+          # Facts that decide whether Gradle can configure at all: a missing SDK
+          # component, a full disk, or a JDK that does not match the toolchain
+          # fails the build before any task runs. Printed here so a failure of
+          # that kind is attributable from the annotations alone.
+          echo "::group::Toolchain"
+          df -h / "$HOME" 2>/dev/null | sed 's/  */ /g' || true
+          java -version 2>&1 | head -n 1 || true
+          gradle --version 2>&1 | grep -E '^(Gradle|Kotlin|JVM)' || true
+          echo "ANDROID_HOME=${ANDROID_HOME:-<unset>}"
+          ls "${ANDROID_HOME:-/nonexistent}/platforms" "${ANDROID_HOME:-/nonexistent}/build-tools" \
+            "${ANDROID_HOME:-/nonexistent}/ndk" 2>/dev/null | tr '\n' ' ' || true
+          echo
+          echo "::endgroup::"
           if [[ "${{ steps.signing.outputs.mode }}" == "release" ]]; then
-            gradle --no-daemon --stacktrace --info --console=plain testReleaseUnitTest lintRelease assembleRelease -PthalAbi=arm64-v8a 2>&1 | tee "$log"
+            run_gradle "$log" gradle --no-daemon --stacktrace --info --console=plain testReleaseUnitTest lintRelease assembleRelease -PthalAbi=arm64-v8a
           else
-            gradle --no-daemon --stacktrace --info --console=plain testDebugUnitTest lintDebug assembleDebug -PthalAbi=arm64-v8a 2>&1 | tee "$log"
+            run_gradle "$log" gradle --no-daemon --stacktrace --info --console=plain testDebugUnitTest lintDebug assembleDebug -PthalAbi=arm64-v8a
           fi
           out_dir="app/build/outputs/apk/${{ steps.signing.outputs.mode }}"
           mkdir -p ../dist
@@ -396,37 +410,17 @@ jobs:
         working-directory: android
         run: |
           set -euo pipefail
-          # When this step fails, Gradle's output is the only thing that says
-          # why, and raw job logs are not always reachable from tooling. Mirror
-          # the interesting lines into a check-run annotation (the same pattern
-          # multi-abi.yml uses) so the failing task and its compiler errors can
-          # be read back from the API and the run summary.
+          # The reporter lives in scripts/report-gradle-failure.sh, which keeps
+          # the block Gradle prints under "* What went wrong:" — the only place
+          # the reason for a failure appears. It is shared so the three APK
+          # builds cannot drift apart again.
           log="$(mktemp)"
-          report_failure() {
-            local rc=$?
-            if [[ $rc -ne 0 ]]; then
-              # Two annotations: the first real diagnostics, then the tail of the
-              # log with the note: noise removed. A C++ "note: ..." line contains
-              # "e: ", so naive error matching picks those up instead of the error.
-              local first tail_lines
-              # Failing test identifiers first (Gradle prints "Class > test FAILED"),
-              # then the assertion detail, then build-level errors.
-              first="$( {
-                grep -E '^[A-Za-z_][A-Za-z0-9_.$]* > .* FAILED|^\s*[A-Za-z_][A-Za-z0-9_.$]* > .* FAILED' "$log" | head -n 15
-                grep -E '^\s+(java\.|kotlin\.|org\.junit|org\.opentest4j|junit\.)' "$log" | head -n 8
-                grep -E '(^|[^a-z])error:|^e: |FAILURE:|What went wrong|Execution failed|> Task .*FAILED|Lint found' "$log" | head -n 8
-              } | cut -c1-320 | paste -sd'|' - | cut -c1-3900)"
-              tail_lines="$(grep -v 'note:' "$log" | tail -n 25 | cut -c1-320 | paste -sd'|' - | cut -c1-3900)"
-              echo "::error title=ARMv7 Gradle step failed (exit $rc)::${first:-no matching error line}"
-              echo "::error title=ARMv7 Gradle step failed log tail::${tail_lines:-empty log}"
-            fi
-            return $rc
-          }
-          trap report_failure EXIT
+          source ../scripts/report-gradle-failure.sh
+          trap 'report_gradle_failure "ARMv7 Gradle step" "$log" "$?"' EXIT
           if [[ "${{ steps.signing.outputs.mode }}" == "release" ]]; then
-            gradle --no-daemon --stacktrace --console=plain assembleRelease -PthalAbi=armeabi-v7a 2>&1 | tee "$log"
+            run_gradle "$log" gradle --no-daemon --stacktrace --console=plain assembleRelease -PthalAbi=armeabi-v7a
           else
-            gradle --no-daemon --stacktrace --console=plain assembleDebug -PthalAbi=armeabi-v7a 2>&1 | tee "$log"
+            run_gradle "$log" gradle --no-daemon --stacktrace --console=plain assembleDebug -PthalAbi=armeabi-v7a
           fi
           out_dir="app/build/outputs/apk/${{ steps.signing.outputs.mode }}"
           mkdir -p ../dist
@@ -447,37 +441,17 @@ jobs:
         working-directory: android
         run: |
           set -euo pipefail
-          # When this step fails, Gradle's output is the only thing that says
-          # why, and raw job logs are not always reachable from tooling. Mirror
-          # the interesting lines into a check-run annotation (the same pattern
-          # multi-abi.yml uses) so the failing task and its compiler errors can
-          # be read back from the API and the run summary.
+          # The reporter lives in scripts/report-gradle-failure.sh, which keeps
+          # the block Gradle prints under "* What went wrong:" — the only place
+          # the reason for a failure appears. It is shared so the three APK
+          # builds cannot drift apart again.
           log="$(mktemp)"
-          report_failure() {
-            local rc=$?
-            if [[ $rc -ne 0 ]]; then
-              # Two annotations: the first real diagnostics, then the tail of the
-              # log with the note: noise removed. A C++ "note: ..." line contains
-              # "e: ", so naive error matching picks those up instead of the error.
-              local first tail_lines
-              # Failing test identifiers first (Gradle prints "Class > test FAILED"),
-              # then the assertion detail, then build-level errors.
-              first="$( {
-                grep -E '^[A-Za-z_][A-Za-z0-9_.$]* > .* FAILED|^\s*[A-Za-z_][A-Za-z0-9_.$]* > .* FAILED' "$log" | head -n 15
-                grep -E '^\s+(java\.|kotlin\.|org\.junit|org\.opentest4j|junit\.)' "$log" | head -n 8
-                grep -E '(^|[^a-z])error:|^e: |FAILURE:|What went wrong|Execution failed|> Task .*FAILED|Lint found' "$log" | head -n 8
-              } | cut -c1-320 | paste -sd'|' - | cut -c1-3900)"
-              tail_lines="$(grep -v 'note:' "$log" | tail -n 25 | cut -c1-320 | paste -sd'|' - | cut -c1-3900)"
-              echo "::error title=Universal Gradle step failed (exit $rc)::${first:-no matching error line}"
-              echo "::error title=Universal Gradle step failed log tail::${tail_lines:-empty log}"
-            fi
-            return $rc
-          }
-          trap report_failure EXIT
+          source ../scripts/report-gradle-failure.sh
+          trap 'report_gradle_failure "Universal Gradle step" "$log" "$?"' EXIT
           if [[ "${{ steps.signing.outputs.mode }}" == "release" ]]; then
-            gradle --no-daemon --stacktrace --console=plain assembleRelease -PthalAbi=universal 2>&1 | tee "$log"
+            run_gradle "$log" gradle --no-daemon --stacktrace --console=plain assembleRelease -PthalAbi=universal
           else
-            gradle --no-daemon --stacktrace --console=plain assembleDebug -PthalAbi=universal 2>&1 | tee "$log"
+            run_gradle "$log" gradle --no-daemon --stacktrace --console=plain assembleDebug -PthalAbi=universal
           fi
           out_dir="app/build/outputs/apk/${{ steps.signing.outputs.mode }}"
           mkdir -p ../dist
