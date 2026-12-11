@@ -344,16 +344,35 @@ class TouchBoardTest {
     }
 
     @Test
-    fun `the shooting buttons are one size, laid out on a grid, and never overlap`() {
-        // Issue: the old layout sized a circle from the shorter side of each button's
-        // cell, so the two-column Shoot and Bomb were drawn nearly twice as wide as the
-        // cells they owned and ran over Focus and Auto. Same size, one grid, no overlap.
+    fun `the cluster is four circles sized by importance, packed in a corner`() {
+        // What the screenshots in `screenshots/` show, and what the old layout did not:
+        // four circles, not pills. Shoot is the biggest because it is held for a whole
+        // stage, Bomb next, Focus and Auto smaller as they are tapped. They are packed
+        // two by two with the big ones outermost, so the thumb finds Shoot without
+        // looking, and the whole cluster is a thumb-sized square in the corner of the
+        // letterbox bar instead of a band across half the board.
         val shapes = listOf(2412f to 1080f, 1920f to 1080f, 1200f to 900f, 1080f to 1080f)
         for ((w, h) in shapes) {
             for (hand in TouchBoard.Handedness.values()) {
-                val boxes = listOf("FOCUS", "SHOOT", "BOMB", "AUTO").map {
+                val boxes = listOf("SHOOT", "BOMB", "FOCUS", "AUTO").map {
                     it to TouchBoard.rect(TouchBoard.control(it), w, h, hand)
                 }
+                for ((name, r) in boxes) {
+                    assertEquals("$name must be a circle on ${w}x$h", r[2] - r[0], r[3] - r[1], 0.01f)
+                }
+                val diameter = boxes.associate { (name, r) -> name to r[2] - r[0] }
+                assertTrue(
+                    "shoot $diameter must be the biggest on ${w}x$h",
+                    diameter.getValue("SHOOT") > diameter.getValue("BOMB")
+                )
+                assertTrue(
+                    "bomb must beat focus on ${w}x$h ($diameter)",
+                    diameter.getValue("BOMB") > diameter.getValue("FOCUS")
+                )
+                assertTrue(
+                    "focus must beat auto on ${w}x$h ($diameter)",
+                    diameter.getValue("FOCUS") > diameter.getValue("AUTO")
+                )
                 for (i in boxes.indices) {
                     for (j in i + 1 until boxes.size) {
                         val (nameA, a) = boxes[i]
@@ -362,24 +381,69 @@ class TouchBoardTest {
                         assertFalse("$nameA overlaps $nameB on ${w}x$h ($hand)", overlaps)
                     }
                 }
-                // Circles and pills of one height: the row is the unit, and every button
-                // is as tall as its row.
-                val heights = boxes.map { (it.second[3] - it.second[1]) }
-                for (value in heights) {
-                    assertEquals("every cluster button is one row tall on ${w}x$h", heights[0], value, 0.01f)
-                }
-                // Focus and Auto are single cells, so they are circles: equal sides.
-                for (name in listOf("FOCUS", "AUTO")) {
-                    val r = boxes.first { it.first == name }.second
-                    assertEquals("$name must be a circle on ${w}x$h", r[2] - r[0], r[3] - r[1], 0.01f)
-                }
-                // Shoot and Bomb span two columns, so they are wider than they are tall.
-                for (name in listOf("SHOOT", "BOMB")) {
-                    val r = boxes.first { it.first == name }.second
-                    assertTrue("$name must be a wide pill on ${w}x$h", r[2] - r[0] > (r[3] - r[1]) * 1.5f)
+                // Compact: a thumb square, not a band. 0.46 of the height is the
+                // reference layout's 1.95 big diameters.
+                val left = boxes.minOf { it.second[0] }
+                val right = boxes.maxOf { it.second[2] }
+                val top = boxes.minOf { it.second[1] }
+                val bottom = boxes.maxOf { it.second[3] }
+                assertTrue("the cluster is ${right - left}px wide on ${w}x$h", right - left <= h * 0.46f)
+                assertTrue("the cluster is ${bottom - top}px tall on ${w}x$h", bottom - top <= h * 0.46f)
+                // Anchored: the cluster's box sits in the bottom margin of whatever side
+                // it is on, and the outer column touches its own edge.
+                val box = TouchBoard.cluster(w, h, hand)
+                assertTrue(
+                    "the cluster must hug the bottom (${box[1] + box[3]} of $h)",
+                    box[1] + box[3] >= h * 0.97f
+                )
+                val hugLeft = boxes.minOf { it.second[0] }
+                val hugRight = boxes.maxOf { it.second[2] }
+                if (hand == TouchBoard.Handedness.LEFT) {
+                    assertTrue("the cluster must hug the left edge", hugLeft <= w * 0.05f)
+                } else {
+                    assertTrue("the cluster must hug the right edge", hugRight >= w * 0.95f)
                 }
             }
         }
+    }
+
+    @Test
+    fun `the arrow pad is a tight plus in the bottom corner`() {
+        // The pad used to take the top band of the screen, where no thumb rests. It now
+        // sits in the bottom corner of its own side, under the thumb, and the four
+        // arrows touch: a d-pad read by feel must not have screen between its keys.
+        val w = 2412f
+        val h = 1080f
+        for (hand in TouchBoard.Handedness.values()) {
+            for (padSide in arrayOf(null, hand, hand.opposite())) {
+                val up = TouchBoard.rect(TouchBoard.control("DPAD_UP"), w, h, hand, arrowPad = padSide)
+                val down = TouchBoard.rect(TouchBoard.control("DPAD_DOWN"), w, h, hand, arrowPad = padSide)
+                val left = TouchBoard.rect(TouchBoard.control("DPAD_LEFT"), w, h, hand, arrowPad = padSide)
+                val right = TouchBoard.rect(TouchBoard.control("DPAD_RIGHT"), w, h, hand, arrowPad = padSide)
+                val cell = up[3] - up[1]
+                // On the pad's own side it takes the bottom corner; when the player asks
+                // for it on the buttons' side it stacks above them instead, which is the
+                // one case where it is not at the bottom.
+                if (padSide != hand) {
+                    assertTrue(
+                        "the pad must sit in the bottom half ($hand, pad $padSide)",
+                        down[3] >= h * 0.95f
+                    )
+                }
+                assertTrue(
+                    "the arrows must be tight: ${left[1] - up[3]}px apart ($hand, pad $padSide)",
+                    left[1] - up[3] <= cell * 0.2f
+                )
+                // One cell apart, not three: the plus is tight in both directions.
+                assertTrue(
+                    "the up and down arrows must be a cell apart ($hand, pad $padSide): ${down[1] - up[3]}px",
+                    down[1] - up[3] <= cell * 1.25f
+                )
+            }
+        }
+        // This is where the thumb rests, on the side the buttons are not.
+        val defaultPad = TouchBoard.rect(TouchBoard.control("DPAD_DOWN"), w, h, TouchBoard.Handedness.LEFT)
+        assertTrue("the pad defaults to the side without the buttons", defaultPad[0] > w / 2f)
     }
 
     @Test
@@ -446,7 +510,7 @@ class TouchBoardTest {
                     // The share is taken against the shorter side, which is what the
                     // cluster is clamped to: on a portrait board the width is the limit.
                     val share = diameter / minOf(width, height)
-                    assertTrue("$name is only ${share * 100}% of the short side on ${width}x$height", share >= 0.15f)
+                    assertTrue("$name is only ${share * 100}% of the short side on ${width}x$height", share >= 0.115f)
                 }
             }
         }

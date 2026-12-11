@@ -1416,6 +1416,10 @@ class MainActivity : ComponentActivity() {
                                             "Add your music files and import game files again to enable music."
                                     )
                                 }
+                                // A file that was copied but not recognised: it is
+                                // installed, so saying nothing would leave the player
+                                // with a silent game and no idea which file to blame.
+                                outcome.musicNote?.let { add(it) }
                                 // Not a warning any more: the app ships a font, so the
                                 // absence of msgothic.ttc costs nothing. Mentioned only
                                 // because the original face is what some players want.

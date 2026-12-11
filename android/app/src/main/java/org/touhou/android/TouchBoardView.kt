@@ -48,14 +48,31 @@ internal abstract class TouchBoardView(
     private var cachedStroke: Paint? = null
     private var cachedLabel: Paint? = null
 
+    /**
+     * Fades a paint's own colour instead of replacing it.
+     *
+     * The opacity setting used to rebuild every paint as opaque white, which is why the
+     * controls were white blobs laid over the game rather than the dark translucent
+     * discs the screenshots in `screenshots/` show: the board is meant to sit on top of
+     * a bullet-hell background without hiding it, so its colour is a dim fill and a
+     * hairline ring, and the setting only scales how much of that shows.
+     */
+    private fun faded(base: Int, factor: Float): Int {
+        val alpha = (Color.alpha(base) * factor).toInt().coerceIn(0, 0xFF)
+        return Color.argb(alpha, Color.red(base), Color.green(base), Color.blue(base))
+    }
+
     private fun ensurePaints(opacity: Float) {
         if (cachedOpacity == opacity && cachedFill != null) return
-        val alpha = (0xFF * opacity.coerceIn(0.1f, 1.0f)).toInt()
-        cachedFill = Paint(fill).apply { color = Color.argb(alpha, 0xFF, 0xFF, 0xFF) }
-        cachedHeldFill = Paint(heldFill).apply { color = Color.argb(alpha, 0xFF, 0xD0, 0x60) }
-        cachedLatchedFill = Paint(latchedFill).apply { color = Color.argb(alpha, 0x80, 0xD0, 0xFF) }
-        cachedStroke = Paint(stroke).apply { color = Color.argb(alpha, 0xFF, 0xFF, 0xFF) }
-        cachedLabel = Paint(label).apply { color = Color.argb(alpha, 0xFF, 0xFF, 0xFF) }
+        val factor = opacity.coerceIn(0.1f, 1.0f)
+        cachedFill = Paint(fill).apply { color = faded(fill.color, factor) }
+        cachedHeldFill = Paint(heldFill).apply { color = faded(heldFill.color, factor) }
+        cachedLatchedFill = Paint(latchedFill).apply { color = faded(latchedFill.color, factor) }
+        cachedStroke = Paint(stroke).apply {
+            color = faded(stroke.color, factor)
+            strokeWidth = 1.4f * resources.displayMetrics.density
+        }
+        cachedLabel = Paint(label).apply { color = faded(label.color, factor) }
         cachedOpacity = opacity
     }
 
@@ -342,9 +359,10 @@ internal abstract class TouchBoardView(
 
     /** Tells the engine the screen has been touched, once, so it skips the demo. */
 
+    /** A dim disc: the game is the picture, the controls are furniture on top of it. */
     private val fill = Paint().apply {
         isAntiAlias = true
-        color = Color.argb(0x33, 0xFF, 0xFF, 0xFF)
+        color = Color.argb(0x5C, 0x07, 0x0A, 0x0F)
         style = Paint.Style.FILL
     }
 
@@ -352,27 +370,27 @@ internal abstract class TouchBoardView(
      * confirmation the player gets that a press registered. */
     private val heldFill = Paint().apply {
         isAntiAlias = true
-        color = Color.argb(0x80, 0xFF, 0xD0, 0x60)
+        color = Color.argb(0xB4, 0xE8, 0x6A, 0x2C)
         style = Paint.Style.FILL
     }
 
     /** Auto shoot stays lit while it is on, so the player can see why they are firing. */
     private val latchedFill = Paint().apply {
         isAntiAlias = true
-        color = Color.argb(0x90, 0x80, 0xD0, 0xFF)
+        color = Color.argb(0xA0, 0x36, 0xC2, 0xEE)
         style = Paint.Style.FILL
     }
 
     private val stroke = Paint().apply {
         isAntiAlias = true
-        color = Color.argb(0x70, 0xFF, 0xFF, 0xFF)
+        color = Color.argb(0xB0, 0xFF, 0xFF, 0xFF)
         style = Paint.Style.STROKE
         strokeWidth = 3f
     }
 
     private val label = Paint().apply {
         isAntiAlias = true
-        color = Color.argb(0xC0, 0xFF, 0xFF, 0xFF)
+        color = Color.argb(0xF0, 0xFF, 0xFF, 0xFF)
         textAlign = Paint.Align.CENTER
         typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
     }

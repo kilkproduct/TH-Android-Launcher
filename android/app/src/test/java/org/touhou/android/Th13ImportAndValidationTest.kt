@@ -83,6 +83,34 @@ class Th13ImportAndValidationTest {
     }
 
     @Test
+    fun `folder planner imports the ogg music build under its own name`() {
+        // Issue: a TH13 install whose music is the Ogg Vorbis build ships
+        // `thbgmogg.dat` and no `thbgm.dat` at all, so an import that only knew the
+        // PCM name copied no music and then told the player none had been found --
+        // while the file sat in the folder they had just picked.
+        assertTrue(Th13ImportRules.isBgmName("thbgmogg.dat"))
+        assertTrue(Th13ImportRules.isBgmName("THBGMOGG.DAT"))
+        assertEquals("thbgmogg.dat", Th13ImportRules.bgmTargetName("THBGMOGG.DAT"))
+        assertEquals("thbgm.dat", Th13ImportRules.bgmTargetName("thbgm.dat"))
+
+        val ready = FolderImport.planForFolder(
+            "th13",
+            listOf(
+                FolderImport.Candidate("th13.dat", "."),
+                FolderImport.Candidate("thbgmogg.dat", ".")
+            )
+        )
+        assertTrue(ready is FolderImport.Result.Ready)
+        val plan = (ready as FolderImport.Result.Ready).plan
+        val music = plan.single { it.role == Th13ImportRules.ROLE_MUSIC }
+        assertEquals("thbgmogg.dat", music.sourceName)
+        // Renamed to the lower-case name the engine opens, and kept as the ogg file:
+        // storing it as thbgm.dat would hand the engine a container it cannot read.
+        assertEquals("thbgmogg.dat", music.targetName)
+        assertFalse(music.required)
+    }
+
+    @Test
     fun `folder planner maps alternate th13e dat onto canonical th13 dat`() {
         val ready = FolderImport.planForFolder(
             "th13",

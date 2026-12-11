@@ -7,13 +7,15 @@ import java.io.File
  *
  * Uses the same SAF folder selection (`OpenDocumentTree`) flow as TH06–TH13:
  * - Required: `th14.dat` (THA1 v14 archive containing graphics, scripts, SFX, and `thbgm.fmt`)
- * - Optional: `thbgm.dat` (ZWAV streaming PCM music archive — never blocks Play)
+ * - Optional: `thbgm.dat` (streaming music archive, or `thbgmogg.dat` in the Ogg
+ *   build — installed as found and never blocks Play)
  * - Optional: `msgothic.ttc` (falls back to bundled M PLUS 1p Japanese font)
  * - Optional: `scoreth14.dat` (user score file)
  */
 internal object Th14ImportRules {
     const val CONTENT_FILE = "th14.dat"
     const val BGM_FILE = "thbgm.dat"
+    const val BGM_OGG_FILE = "thbgmogg.dat"
     const val FONT_FILE = FontInstallRules.FILE_NAME
     const val SCORE_FILE = "scoreth14.dat"
 
@@ -28,7 +30,19 @@ internal object Th14ImportRules {
         name.equals("th14e.dat", ignoreCase = true) ||
             name.equals("th14c.dat", ignoreCase = true)
 
-    fun isBgmName(name: String): Boolean = name.equals(BGM_FILE, ignoreCase = true)
+    /**
+     * True for the music archive, under either name a Touhou release gives it.
+     *
+     * `thbgm.dat` is the streaming PCM archive most titles ship. TH13's music build
+     * ships the same tracks as Ogg Vorbis in `thbgmogg.dat`, and an import that only
+     * knew the first name silently imported no music at all for it.
+     */
+    fun isBgmName(name: String): Boolean =
+        name.equals(BGM_FILE, ignoreCase = true) || name.equals(BGM_OGG_FILE, ignoreCase = true)
+
+    /** The name the engine opens: an Ogg-build archive keeps its own file name. */
+    fun bgmTargetName(name: String): String =
+        if (name.equals(BGM_OGG_FILE, ignoreCase = true)) BGM_OGG_FILE else BGM_FILE
 
     fun isFontName(name: String): Boolean =
         name.equals(FONT_FILE, ignoreCase = true) || name.equals("msgothic.ttf", ignoreCase = true)
@@ -81,7 +95,7 @@ internal object Th14ImportRules {
             steps += FolderImport.Plan(
                 role = ROLE_MUSIC,
                 sourceName = bgm.name,
-                targetName = BGM_FILE,
+                targetName = bgmTargetName(bgm.name),
                 required = false,
                 directory = bgm.directory
             )
