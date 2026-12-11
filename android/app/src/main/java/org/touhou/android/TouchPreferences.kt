@@ -56,6 +56,25 @@ internal object TouchPreferences {
     /** Default joystick dead zone fraction of height. */
     const val JOYSTICK_DEAD_ZONE_DEFAULT = "0.06"
 
+    /**
+     * Per-button adjustments made in the layout editor, as [TouchLayout] stores them.
+     *
+     * Empty means "the default layout", which is what almost every player has: the
+     * editor only writes a button once it has been moved, resized, faded or hidden.
+     */
+    const val TOUCH_LAYOUT = "touch_layout"
+
+    /** Reads the stored layout; a missing or unreadable value is the default layout. */
+    @JvmStatic
+    fun touchLayout(prefs: android.content.SharedPreferences): TouchLayout =
+        TouchLayout.parse(prefs.getString(TOUCH_LAYOUT, null))
+
+    /** Stores a layout; the default one is stored as an empty string. */
+    @JvmStatic
+    fun writeTouchLayout(prefs: android.content.SharedPreferences, layout: TouchLayout) {
+        prefs.edit().putString(TOUCH_LAYOUT, layout.serialize()).apply()
+    }
+
     /** Returns the stored button size, or the default when unset. */
     @JvmStatic
     fun buttonSize(prefs: android.content.SharedPreferences): Float =

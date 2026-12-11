@@ -248,12 +248,17 @@ internal object TouchBoard {
     internal fun activeControls(
         includeAutoShoot: Boolean = true,
         controlMethod: String = CONTROL_METHOD_REGULAR,
+        layout: TouchLayout = TouchLayout.DEFAULT,
     ): List<Control> {
         val base = if (includeAutoShoot) controls else controls.filter { it.name != "AUTO" }
-        return when (controlMethod) {
+        val shown = when (controlMethod) {
             CONTROL_METHOD_ARROW_KEYS -> base
             else -> base.filter { it.edge == Edge.NONE }
         }
+        // A button the player removed in the layout editor is not drawn, not
+        // hit-tested, and not in the dead zone -- the whole point of hiding Focus is
+        // to give the space back to the stick.
+        return shown.filter { layout.isVisible(it.name) }
     }
 
     /** The key presses one control makes. */
@@ -435,6 +440,28 @@ internal object TouchBoard {
         handedness: Handedness,
         buttonScale: Float = 1f,
         arrowPad: Handedness? = null,
+        layout: TouchLayout = TouchLayout.DEFAULT,
+    ): FloatArray = TouchLayout.apply(
+        baseRect(control, width, height, handedness, buttonScale, arrowPad),
+        layout.placementOf(control.name),
+        width,
+        height,
+    )
+
+    /**
+     * The rectangle a control occupies before the player's own adjustments.
+     *
+     * [rect] moves, resizes and clamps this; nothing else should call it, because a
+     * drawing or hit-test path that used the raw rectangle would disagree with the one
+     * that did not.
+     */
+    private fun baseRect(
+        control: Control,
+        width: Float,
+        height: Float,
+        handedness: Handedness,
+        buttonScale: Float = 1f,
+        arrowPad: Handedness? = null,
     ): FloatArray {
         if (control.isCornerButton) {
             // The pause button takes a top corner, on the side the arrow pad is *not*
@@ -516,8 +543,9 @@ internal object TouchBoard {
         handedness: Handedness,
         buttonScale: Float = 1f,
         arrowPad: Handedness? = null,
+        layout: TouchLayout = TouchLayout.DEFAULT,
     ): Boolean {
-        val r = rect(control, width, height, handedness, buttonScale, arrowPad)
+        val r = rect(control, width, height, handedness, buttonScale, arrowPad, layout)
         return x >= r[0] && x < r[2] && y >= r[1] && y < r[3]
     }
 
@@ -583,9 +611,10 @@ internal object TouchBoard {
         includeAutoShoot: Boolean = true,
         buttonScale: Float = 1f,
         arrowPad: Handedness? = null,
+        layout: TouchLayout = TouchLayout.DEFAULT,
     ): Control? =
-        activeControls(includeAutoShoot, controlMethod).firstOrNull {
-            hitTest(it, x, y, width, height, handedness, buttonScale, arrowPad)
+        activeControls(includeAutoShoot, controlMethod, layout).firstOrNull {
+            hitTest(it, x, y, width, height, handedness, buttonScale, arrowPad, layout)
         }
 
     /**
@@ -608,13 +637,14 @@ internal object TouchBoard {
         includeAutoShoot: Boolean = true,
         buttonScale: Float = 1f,
         arrowPad: Handedness? = null,
+        layout: TouchLayout = TouchLayout.DEFAULT,
     ): Boolean {
         if (controlMethod == CONTROL_METHOD_ARROW_KEYS) return false
         if (alreadySteering) return true
-        if (buttonAt(x, y, width, height, handedness, controlMethod, includeAutoShoot, buttonScale, arrowPad) != null) {
+        if (buttonAt(x, y, width, height, handedness, controlMethod, includeAutoShoot, buttonScale, arrowPad, layout) != null) {
             return false
         }
-        return !inDeadZone(x, y, width, height, handedness, buttonScale, arrowPad)
+        return !inDeadZone(x, y, width, height, handedness, buttonScale, arrowPad, layout)
     }
 
     /** The area around the buttons where a resting thumb does not steer. */
@@ -626,6 +656,7 @@ internal object TouchBoard {
         handedness: Handedness,
         buttonScale: Float = 1f,
         arrowPad: Handedness? = null,
+        layout: TouchLayout = TouchLayout.DEFAULT,
     ): Boolean {
         // The dead zone is measured in fingers, not pixels: a fraction of the height,
         // like the layout itself, so it is the same size on every screen.
@@ -639,7 +670,10 @@ internal object TouchBoard {
         val box = cluster(width, height, handedness, buttonScale)
         if (x >= box[0] - zone && x <= box[0] + box[2] + zone && y >= box[1] - zone) return true
 
-        val pause = rect(control("PAUSE"), width, height, handedness, buttonScale, arrowPad)
+        if (!layout.isVisible("PAUSE")) {
+            return x >= box[0] - zone && x <= box[0] + box[2] + zone && y >= box[1] - zone
+        }
+        val pause = rect(control("PAUSE"), width, height, handedness, buttonScale, arrowPad, layout)
         val nearPause = if (pause[0] > width / 2f) {
             x >= pause[0] - zone
         } else {
@@ -796,11 +830,12 @@ internal object TouchBoard {
             includeAutoShoot: Boolean = true,
             buttonScale: Float = 1f,
             arrowPad: Handedness? = null,
+            layout: TouchLayout = TouchLayout.DEFAULT,
         ): List<SdlKey> {
             if (pointerId == suppressedPointerId) return emptyList()
             if (pointerId == blockedPointerId) return emptyList()
             if (activePointerId == null) {
-                if (buttonAt(x, y, width, height, handedness, controlMethod, includeAutoShoot, buttonScale, arrowPad) != null) {
+                if (buttonAt(x, y, width, height, handedness, controlMethod, includeAutoShoot, buttonScale, arrowPad, layout) != null) {
                     blockedPointerId = pointerId
                     return emptyList()
                 }
@@ -1004,6 +1039,7 @@ internal object TouchBoard {
             includeAutoShoot: Boolean = true,
             buttonScale: Float = 1f,
             arrowPad: Handedness? = null,
+            layout: TouchLayout = TouchLayout.DEFAULT,
         ): List<Control> {
             // Only a finger that finds the joystick empty (and wasn't suppressed when
             // pause opened) can claim it.
@@ -1016,6 +1052,7 @@ internal object TouchBoard {
                     includeAutoShoot = includeAutoShoot,
                     buttonScale = buttonScale,
                     arrowPad = arrowPad,
+                    layout = layout,
                 )
             ) {
                 stick = Stick(pointerId, x, y)
@@ -1032,8 +1069,8 @@ internal object TouchBoard {
             val hits = if (stick?.pointerId == pointerId) {
                 emptyList()
             } else {
-                activeControls(includeAutoShoot, controlMethod).filter {
-                    hitTest(it, x, y, width, height, handedness, buttonScale, arrowPad)
+                activeControls(includeAutoShoot, controlMethod, layout).filter {
+                    hitTest(it, x, y, width, height, handedness, buttonScale, arrowPad, layout)
                 }
             }
             if (hits.isEmpty()) {
@@ -1060,9 +1097,10 @@ internal object TouchBoard {
             includeAutoShoot: Boolean = true,
             buttonScale: Float = 1f,
             arrowPad: Handedness? = null,
+            layout: TouchLayout = TouchLayout.DEFAULT,
         ): List<Control> {
-            val hits = activeControls(includeAutoShoot, controlMethod).filter {
-                hitTest(it, x, y, width, height, handedness, buttonScale, arrowPad)
+            val hits = activeControls(includeAutoShoot, controlMethod, layout).filter {
+                hitTest(it, x, y, width, height, handedness, buttonScale, arrowPad, layout)
             }
             if (hits.isEmpty()) {
                 byPointer.remove(pointerId)

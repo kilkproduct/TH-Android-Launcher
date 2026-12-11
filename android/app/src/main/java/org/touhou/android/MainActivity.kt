@@ -169,6 +169,8 @@ class MainActivity : ComponentActivity() {
 
     /** Where the arrow-key pad sits; null follows the buttons. */
     private var arrowPadSide by mutableStateOf<TouchBoard.Handedness?>(null)
+    /** Per-button adjustments made in the layout editor. */
+    private var touchLayout by mutableStateOf(TouchLayout.DEFAULT)
     /** On-screen button cluster size multiplier. */
     private var touchButtonSize by mutableStateOf(1f)
     /** On-screen button opacity, 0.1–1.0. */
@@ -269,6 +271,7 @@ class MainActivity : ComponentActivity() {
         gpuMode = TouchPreferences.gpuMode(preferences)
         touchControlMethod = TouchPreferences.controlMethod(preferences)
         arrowPadSide = TouchPreferences.arrowPadSide(preferences)
+        touchLayout = TouchPreferences.touchLayout(preferences)
         touchButtonSize = TouchPreferences.buttonSize(preferences)
         touchButtonOpacity = TouchPreferences.buttonOpacity(preferences)
         touchJoystickDeadZone = TouchPreferences.joystickDeadZone(preferences)
@@ -486,6 +489,13 @@ class MainActivity : ComponentActivity() {
                     },
                     // Issue #19: data folder access
                     onBrowseDataFolder = { dataFolderPicker.launch(null) },
+                    touchLayout = touchLayout,
+                    onTouchLayoutChanged = { changed ->
+                        // Stored as it is edited: a layout is not a form with a Save
+                        // button, and backing out of the editor must not lose the work.
+                        touchLayout = changed
+                        TouchPreferences.writeTouchLayout(preferences, changed)
+                    },
                     onExportSaves = { beginSaveExport() },
                     onImportSaves = { saveImportPicker.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) },
                     // Developer mode

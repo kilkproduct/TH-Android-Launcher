@@ -243,7 +243,7 @@ private val TopBarShadow = Shadow(
     blurRadius = 6f,
 )
 
-private enum class LauncherRoute { Stage, Settings }
+private enum class LauncherRoute { Stage, Settings, TouchLayout }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -354,6 +354,9 @@ internal fun TouhouApp(
     onArrowPadSideChanged: (TouchBoard.Handedness?) -> Unit = {},
     // Issue #19: data folder access
     onBrowseDataFolder: () -> Unit = {},
+    // Per-button adjustments from the layout editor.
+    touchLayout: TouchLayout = TouchLayout.DEFAULT,
+    onTouchLayoutChanged: (TouchLayout) -> Unit = {},
     // Save backup: one zip the player owns, restored from the same screen.
     onExportSaves: () -> Unit = {},
     onImportSaves: () -> Unit = {},
@@ -466,8 +469,8 @@ internal fun TouhouApp(
         }
     }
 
-    BackHandler(enabled = route == LauncherRoute.Settings) {
-        route = LauncherRoute.Stage
+    BackHandler(enabled = route != LauncherRoute.Stage) {
+        route = if (route == LauncherRoute.TouchLayout) LauncherRoute.Settings else LauncherRoute.Stage
     }
 
     AnimatedContent(
@@ -541,6 +544,8 @@ internal fun TouhouApp(
                     arrowPadSide = arrowPadSide,
                     onArrowPadSideChanged = onArrowPadSideChanged,
                     onBrowseDataFolder = onBrowseDataFolder,
+                    touchLayout = touchLayout,
+                    onEditTouchLayout = { route = LauncherRoute.TouchLayout },
                     onExportSaves = onExportSaves,
                     onImportSaves = onImportSaves,
                     developerMode = developerMode,
@@ -548,6 +553,17 @@ internal fun TouhouApp(
                     developerMonitorShown = developerMonitorShown,
                     onVersionTap = onVersionTap,
                     onToggleDeveloperMonitor = onToggleDeveloperMonitor,
+                )
+            }
+            LauncherRoute.TouchLayout -> {
+                TouchLayoutEditorScreen(
+                    layout = touchLayout,
+                    onLayoutChanged = onTouchLayoutChanged,
+                    onBack = { route = LauncherRoute.Settings },
+                    handedness = if (leftHanded) TouchBoard.Handedness.LEFT else TouchBoard.Handedness.RIGHT,
+                    arrowPadSide = arrowPadSide,
+                    controlMethod = touchControlMethod,
+                    buttonSize = touchButtonSize,
                 )
             }
         }
@@ -1437,6 +1453,9 @@ private fun SettingsScreen(
     onArrowPadSideChanged: (TouchBoard.Handedness?) -> Unit = {},
     // Issue #19: data folder access
     onBrowseDataFolder: () -> Unit = {},
+    // Per-button adjustments from the layout editor.
+    touchLayout: TouchLayout = TouchLayout.DEFAULT,
+    onTouchLayoutChanged: (TouchLayout) -> Unit = {},
     // Save backup: one zip the player owns, restored from the same screen.
     onExportSaves: () -> Unit = {},
     onImportSaves: () -> Unit = {},
@@ -1642,17 +1661,49 @@ private fun SettingsScreen(
                             label = { Text("Buttons on left") },
                         )
                     }
-                    ControlsDiagram(
-                        leftHanded = leftHanded,
-                        arrowKeys = touchControlMethod == TouchPreferences.CONTROL_METHOD_ARROW_KEYS,
-                        // The same rule the board uses: no explicit side means the side the
-                        // buttons are not on, so the sketch and the board cannot disagree.
-                        arrowPadLeft = (arrowPadSide ?: if (leftHanded) {
-                            TouchBoard.Handedness.RIGHT
-                        } else {
-                            TouchBoard.Handedness.LEFT
-                        }) == TouchBoard.Handedness.LEFT,
-                    )
+                    // The sketch describes the shipped layout. Once a player has moved
+                    // a button it would be a drawing that no longer matches the board,
+                    // so it steps aside for a line pointing at the editor instead.
+                    if (touchLayout.isDefault) {
+                        ControlsDiagram(
+                            leftHanded = leftHanded,
+                            arrowKeys = touchControlMethod == TouchPreferences.CONTROL_METHOD_ARROW_KEYS,
+                            // The same rule the board uses: no explicit side means the side the
+                            // buttons are not on, so the sketch and the board cannot disagree.
+                            arrowPadLeft = (arrowPadSide ?: if (leftHanded) {
+                                TouchBoard.Handedness.RIGHT
+                            } else {
+                                TouchBoard.Handedness.LEFT
+                            }) == TouchBoard.Handedness.LEFT,
+                        )
+                    } else {
+                        Text(
+                            text = "Your own layout is in use: " +
+                                touchLayout.changedNames().joinToString(", ") +
+                                ". Open Edit layout to move, resize or hide a button.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = onEditTouchLayout,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Tune,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            if (touchLayout.isDefault) {
+                                "Edit layout"
+                            } else {
+                                "Edit layout (${touchLayout.changedNames().size} changed)"
+                            }
+                        )
+                    }
                     Text(
                         text = "Drag anywhere outside the buttons to steer in 360 degrees. In pause menus and high-score or replay name-entry screens, swipe up, down, left, or right to navigate.",
                         style = MaterialTheme.typography.bodySmall,
