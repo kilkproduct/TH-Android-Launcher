@@ -44,10 +44,9 @@ To install manually:
 
 ## Screenshots
 
-![Screenshot 1](screenshots/Screenshot_20261206_210858_org_touhou_android_MainActivity.jpg)
-![Screenshot 2](screenshots/Screenshot_20261206_211040_org_touhou_android_Th06GameActivity.jpg)
-![Screenshot 3](screenshots/Screenshot_20261206_211000_org_touhou_android_Th08GameActivity.jpg)
-![Screenshot 4](screenshots/Screenshot_20261206_210911_org_touhou_android_Th08GameActivity.jpg)
+![Screenshot 1](screenshots/Untitled20.png)
+![Screenshot 2](screenshots/Untitled20_20261209042939.png)
+![Screenshot 3](screenshots/Untitled20_20261209043952.png)
 
 ## System requirements
 
