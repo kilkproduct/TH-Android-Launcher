@@ -1179,10 +1179,12 @@ class TouchBoardTest {
         assertTrue(scroller.onMove(1, w / 2f, 300f, w, h, TouchBoard.Handedness.LEFT, suppressedPointerId = 1).isEmpty())
         assertTrue(scroller.onMove(1, w / 2f, 300f + step * 3f, w, h, TouchBoard.Handedness.LEFT, suppressedPointerId = 1).isEmpty())
 
-        // A tap landing on Shoot does not claim the scroller.
+        // A tap landing on Shoot does not claim the scroller, and neither does sliding
+        // off that button: the whole gesture belongs to the button, not the menu.
         val (sx, sy) = centre(TouchBoard.control("SHOOT"), w, h, TouchBoard.Handedness.LEFT)
         assertTrue(scroller.onMove(2, sx, sy, w, h, TouchBoard.Handedness.LEFT).isEmpty())
         assertTrue(scroller.onMove(2, sx, sy + step * 2f, w, h, TouchBoard.Handedness.LEFT).isEmpty())
+        assertTrue(scroller.onMove(2, w / 2f, h / 2f, w, h, TouchBoard.Handedness.LEFT).isEmpty())
 
         // Meanwhile a fresh non-button finger scrolls even right beside the pause button.
         val pause = TouchBoard.rect(TouchBoard.control("PAUSE"), w, h, TouchBoard.Handedness.LEFT)
@@ -1192,6 +1194,15 @@ class TouchBoardTest {
         assertEquals(
             listOf(SdlKey.KEYCODE_DPAD_DOWN),
             scroller.onMove(3, belowPauseX, belowPauseY + step + 2f, w, h, TouchBoard.Handedness.LEFT)
+        )
+
+        // The block lasts one gesture: once that thumb lifts, a fresh touch scrolls.
+        scroller.onRelease(3)
+        scroller.onRelease(2)
+        assertTrue(scroller.onMove(2, w / 2f, 400f, w, h, TouchBoard.Handedness.LEFT).isEmpty())
+        assertEquals(
+            listOf(SdlKey.KEYCODE_DPAD_UP),
+            scroller.onMove(2, w / 2f, 400f - step - 2f, w, h, TouchBoard.Handedness.LEFT)
         )
     }
 

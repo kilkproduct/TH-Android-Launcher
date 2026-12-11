@@ -345,7 +345,7 @@ class SystemMonitorView @JvmOverloads constructor(
         }
 
         /** Device memory: (used MB, total MB), from the platform's own accounting. */
-        fun readSystemRam(context: Context): Pair<Long, Long>? = try {
+        fun readSystemRam(context: Context): Pair<Long?, Long?>? = try {
             val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
             val info = ActivityManager.MemoryInfo()
             am.getMemoryInfo(info)

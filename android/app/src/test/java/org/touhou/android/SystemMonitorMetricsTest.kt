@@ -58,11 +58,13 @@ class SystemMonitorMetricsTest {
     fun `system ram is what is used, not what is installed`() {
         val total = 8L * 1024 * 1024 * 1024
         val available = 3L * 1024 * 1024 * 1024
-        assertEquals(5L * 1024, SystemMonitorMetrics.usedRamMb(total, available))
-        // An impossible available figure is clamped, not subtracted into a negative.
-        assertEquals(total / (1024 * 1024), SystemMonitorMetrics.usedRamMb(total, total * 2))
-        assertEquals(0L, SystemMonitorMetrics.usedRamMb(0L, 0L))
-        assertEquals(0L, SystemMonitorMetrics.usedRamMb(total, total))
+        assertEquals(5L * 1024, SystemMonitorMetrics.usedRamMb(total, available)!!)
+        // An impossible figure says nothing rather than something false: more available
+        // than the device has, or no total, is not "everything is used".
+        assertNull(SystemMonitorMetrics.usedRamMb(total, total * 2))
+        assertNull(SystemMonitorMetrics.usedRamMb(0L, 0L))
+        // A device with everything free is a real, if rare, answer.
+        assertEquals(0L, SystemMonitorMetrics.usedRamMb(total, total)!!)
     }
 
     @Test

@@ -754,6 +754,16 @@ internal object TouchBoard {
         private var anchorX: Float = 0f
         private var anchorY: Float = 0f
 
+        /**
+         * The thumb whose gesture began on a control, if any.
+         *
+         * Such a thumb is playing, not scrolling, and it stays ignored until it lifts:
+         * the scroller used to re-examine each move, so a finger that pressed a button
+         * and slid off it started scrolling the menu mid-press -- a jump the player
+         * never asked for, right where the menu's own buttons are.
+         */
+        private var blockedPointerId: Int? = null
+
         fun onMove(
             pointerId: Int,
             x: Float,
@@ -768,8 +778,10 @@ internal object TouchBoard {
             arrowPad: Handedness? = null,
         ): List<SdlKey> {
             if (pointerId == suppressedPointerId) return emptyList()
+            if (pointerId == blockedPointerId) return emptyList()
             if (activePointerId == null) {
                 if (buttonAt(x, y, width, height, handedness, controlMethod, includeAutoShoot, buttonScale, arrowPad) != null) {
+                    blockedPointerId = pointerId
                     return emptyList()
                 }
                 activePointerId = pointerId
@@ -820,10 +832,12 @@ internal object TouchBoard {
 
         fun onRelease(pointerId: Int) {
             if (activePointerId == pointerId) activePointerId = null
+            if (blockedPointerId == pointerId) blockedPointerId = null
         }
 
         fun clear() {
             activePointerId = null
+            blockedPointerId = null
         }
     }
 

@@ -65,11 +65,17 @@ internal object SystemMonitorMetrics {
         return (busyDelta.toDouble() / totalDelta.toDouble() * 100.0).coerceIn(0.0, 100.0)
     }
 
-    /** Used system memory in MB: total minus available, clamped to sane values. */
-    fun usedRamMb(totalBytes: Long, availableBytes: Long): Long {
-        if (totalBytes <= 0L) return 0L
-        val available = availableBytes.coerceIn(0L, totalBytes)
-        return (totalBytes - available) / (1024L * 1024L)
+    /**
+     * Used system memory in MB: total minus available.
+     *
+     * Null when the two figures cannot describe a device -- no total at all, or more
+     * available than exists. "0 MB used of 8 GB" and a negative figure are both
+     * fabrications, and the row is left out rather than printed.
+     */
+    fun usedRamMb(totalBytes: Long, availableBytes: Long): Long? {
+        if (totalBytes <= 0L) return null
+        if (availableBytes < 0L || availableBytes > totalBytes) return null
+        return (totalBytes - availableBytes) / (1024L * 1024L)
     }
 
     /** Bytes in MB, rounded down: this is a monitor, not an accountant. */
