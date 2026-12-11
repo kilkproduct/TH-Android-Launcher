@@ -19,6 +19,7 @@ ROOT = Path(__file__).resolve().parent.parent
 WORKFLOWS = ROOT / ".github" / "workflows"
 
 RELEASE = WORKFLOWS / "android-release.yml"
+CI = WORKFLOWS / "ci.yml"
 STATS = WORKFLOWS / "update-download-stats.yml"
 MULTI_ABI = WORKFLOWS / "multi-abi.yml"
 
@@ -171,6 +172,62 @@ class ReleaseGuardTest(unittest.TestCase):
         body = text(RELEASE)
         self.assertIn("concurrency:", body)
         self.assertIn("cancel-in-progress: false", body)
+
+
+class GradleFailureReportingTest(unittest.TestCase):
+    """Every Gradle step has to report through the shared reporter.
+
+    The reporter used to be copy-pasted into four steps and grepped for
+    `error:` and `What went wrong` without keeping the lines *under* that
+    heading, so a failure before any task ran came back as "BUILD FAILED in 20s"
+    and no reason. One script, tested against real log shapes by
+    `scripts/test_report_gradle_failure.py`, and one call per step.
+    """
+
+    GRADLE_STEPS = (RELEASE, CI, MULTI_ABI)
+
+    def test_every_gradle_step_uses_the_shared_reporter(self) -> None:
+        for path in self.GRADLE_STEPS:
+            body = text(path)
+            steps = body.split("\n      - name:")
+            gradle_steps = [step for step in steps if "gradle --no-daemon" in step]
+            self.assertTrue(gradle_steps, f"{path.name} has no Gradle step to check")
+            for step in gradle_steps:
+                name = step.splitlines()[0].strip()
+                with self.subTest(workflow=path.name, step=name):
+                    self.assertIn(
+                        "scripts/report-gradle-failure.sh",
+                        step,
+                        f"{path.name}: {name} does not source the shared reporter",
+                    )
+                    self.assertIn(
+                        "report_gradle_failure",
+                        step,
+                        f"{path.name}: {name} never calls the shared reporter",
+                    )
+                    self.assertIn(
+                        "run_gradle",
+                        step,
+                        f"{path.name}: {name} invokes Gradle directly instead of through"
+                        " the wrapper that retries a startup failure",
+                    )
+
+    def test_no_inline_copy_of_the_reporter_survives(self) -> None:
+        for path in self.GRADLE_STEPS:
+            body = text(path)
+            with self.subTest(workflow=path.name):
+                self.assertNotIn(
+                    "report_failure() {",
+                    body,
+                    f"{path.name} still carries its own copy of the reporter",
+                )
+
+    def test_the_reporter_is_executed_as_a_trap_or_after_a_failure(self) -> None:
+        # A trap is what makes an early failure (configuration, before any task)
+        # reported at all; multi-abi calls it explicitly in its `if !` branch.
+        release = text(RELEASE)
+        self.assertEqual(3, release.count("trap 'report_gradle_failure"))
+        self.assertIn("report_gradle_failure \"ARMv7 Gradle build\"", text(MULTI_ABI))
 
 
 class TriggerTest(unittest.TestCase):
