@@ -145,7 +145,8 @@ public final class Th20GameActivity extends SDLActivity {
                 TouchPreferences.buttonSize(prefs),
                 TouchPreferences.buttonOpacity(prefs),
                 TouchPreferences.joystickDeadZone(prefs),
-                TouchPreferences.controlMethod(prefs));
+                TouchPreferences.controlMethod(prefs),
+                TouchPreferences.arrowPadSide(prefs));
         touchBoard.setId(View.generateViewId());
         root.addView(
                 touchBoard,

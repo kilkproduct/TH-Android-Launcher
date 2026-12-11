@@ -20,7 +20,8 @@ internal class Th08TouchBoard(
     buttonOpacity: Float = 0.85f,
     joystickDeadZone: Float = 0.06f,
     controlMethod: String = TouchBoard.CONTROL_METHOD_REGULAR,
-) : TouchBoardView(context, handedness, buttonSize, buttonOpacity, joystickDeadZone, controlMethod) {
+    arrowPadSide: TouchBoard.Handedness? = null,
+) : TouchBoardView(context, handedness, buttonSize, buttonOpacity, joystickDeadZone, controlMethod, arrowPadSide) {
 
     override fun keyDown(androidKeyCode: Int) {
         Th08BoardNative.key(androidKeyCode, down = true)

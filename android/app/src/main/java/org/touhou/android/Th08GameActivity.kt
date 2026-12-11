@@ -113,6 +113,7 @@ class Th08GameActivity : NativeActivity() {
             buttonOpacity = TouchPreferences.buttonOpacity(prefs),
             joystickDeadZone = TouchPreferences.joystickDeadZone(prefs),
             controlMethod = TouchPreferences.controlMethod(prefs),
+            arrowPadSide = TouchPreferences.arrowPadSide(prefs),
         )
         val popup = PopupWindow(
             board,
