@@ -546,6 +546,7 @@ internal fun TouhouApp(
                     onBrowseDataFolder = onBrowseDataFolder,
                     touchLayout = touchLayout,
                     onEditTouchLayout = { route = LauncherRoute.TouchLayout },
+                    saveNotice = announcement,
                     onExportSaves = onExportSaves,
                     onImportSaves = onImportSaves,
                     developerMode = developerMode,
@@ -1457,6 +1458,10 @@ private fun SettingsScreen(
     touchLayout: TouchLayout = TouchLayout.DEFAULT,
     onEditTouchLayout: () -> Unit = {},
     // Save backup: one zip the player owns, restored from the same screen.
+    // The outcome of the last backup action, shown beside the buttons: export and
+    // import report through it, and without it the buttons answered nothing --
+    // "Export saves" looked like it did nothing at all.
+    saveNotice: String = "",
     onExportSaves: () -> Unit = {},
     onImportSaves: () -> Unit = {},
     // Developer mode
@@ -2205,6 +2210,30 @@ private fun SettingsScreen(
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text("Import saves")
+                        }
+                    }
+                    if (saveNotice.isNotBlank()) {
+                        val isError = LauncherUiLogic.looksLikeErrorNotice(saveNotice)
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (isError) {
+                                MaterialTheme.colorScheme.errorContainer
+                            } else {
+                                MaterialTheme.colorScheme.surfaceVariant
+                            },
+                        ) {
+                            Text(
+                                text = saveNotice,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (isError) {
+                                    MaterialTheme.colorScheme.onErrorContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                            )
                         }
                     }
                     Text(

@@ -36,6 +36,20 @@ import java.util.zip.ZipOutputStream
  */
 internal object SaveArchive {
 
+    /**
+     * Directory under the app's files directory that holds every title's saves.
+     *
+     * The games write through `<files>/saves/thXX` (see each title's `SAVE_RELATIVE_DIR`),
+     * while `<files>/games/thXX` is the imported install and holds no progress at all.
+     * Keeping the two apart here is what stops export and restore from looking in the
+     * wrong one -- which they did: an export collected `games/`, found nothing, and
+     * reported that there was nothing to export.
+     */
+    internal const val SAVES_DIRECTORY = "saves"
+
+    /** The root [collect] and [restore] expect, for an app files directory. */
+    internal fun savesRoot(filesDir: File): File = File(filesDir, SAVES_DIRECTORY)
+
     /** First line of the manifest: a file we made, with a layout we can read. */
     internal const val MANIFEST_MAGIC = "touhou-launcher-saves=1"
 
@@ -86,21 +100,22 @@ internal object SaveArchive {
     internal fun isSaveDirectory(name: String): Boolean = name.equals("replay", ignoreCase = true)
 
     /**
-     * Every save file under [gamesRoot] (the app's `games/` directory), newest titles
-     * first, as archive entries keyed `thXX/...`.
+     * Every save file under [savesRoot] (the directory holding `thXX/`), as archive
+     * entries keyed `thXX/...`. [savesRoot] is `SaveArchive.savesRoot(filesDir)`, never
+     * the game-data directory: a title's progress is only ever written under `saves/`.
      *
      * [gameIds] narrows it to the titles asked for; an empty list means all of them.
      * A title with no directory, or nothing in it, contributes nothing.
      */
-    internal fun collect(gamesRoot: File, gameIds: List<String> = emptyList()): List<Entry> {
+    internal fun collect(savesRoot: File, gameIds: List<String> = emptyList()): List<Entry> {
         val wanted = if (gameIds.isEmpty()) {
-            gamesRoot.listFiles()?.filter { it.isDirectory }?.map { it.name }?.sorted() ?: emptyList()
+            savesRoot.listFiles()?.filter { it.isDirectory }?.map { it.name }?.sorted() ?: emptyList()
         } else {
             gameIds
         }
         val entries = mutableListOf<Entry>()
         for (gameId in wanted) {
-            val directory = File(gamesRoot, gameId)
+            val directory = File(savesRoot, gameId)
             if (!directory.isDirectory) continue
             directory.listFiles()?.sortedBy { it.name }?.forEach { child ->
                 when {
@@ -173,8 +188,8 @@ internal object SaveArchive {
     /**
      * The path an entry may be restored to, or null if it may not be restored at all.
      *
-     * A save lives at `games/<title>/<name>` or `games/<title>/replay/<name>` and
-     * nowhere else: the title has to be one the app knows, the name has to be a save
+     * A save lives at `<title>/<name>` or `<title>/replay/<name>` under the save root
+     * ([savesRoot]) and nowhere else: the title has to be one the app knows, the name has to be a save
      * file, and no component may be `..` or empty. This is the only check standing
      * between a hand-made zip and the app's private storage.
      */
@@ -212,18 +227,18 @@ internal object SaveArchive {
     }
 
     /**
-     * Writes [contents] into [gamesRoot], creating a title's directory if the title is
-     * installed but has no saves yet.
+     * Writes [contents] into [savesRoot], creating a title's directory if the title has
+     * no saves yet, so the engine finds the progress where it reads it.
      *
      * Returns how many files were written. Files are replaced one by one; a failure
      * halfway leaves the earlier files in place, which is the safe direction -- the
      * archive is the copy that still exists.
      */
-    internal fun restore(gamesRoot: File, contents: Contents): Int {
+    internal fun restore(savesRoot: File, contents: Contents): Int {
         var written = 0
         for ((path, bytes) in contents.files) {
             val relative = safePathOf(path) ?: continue
-            val target = File(gamesRoot, relative)
+            val target = File(savesRoot, relative)
             val parent = target.parentFile ?: continue
             if (!parent.isDirectory && !parent.mkdirs()) {
                 throw IOException("Cannot create ${parent.path}")

@@ -92,6 +92,42 @@ int main() {
               "wav path resolves under the data root");
         check(FileSystem::ResolveDataPath("../escape.ttf").empty(), "font path traversal refused");
         check(FileSystem::ResolveDataPath("/etc/passwd").empty(), "absolute font path refused");
+
+        // Music. The importer installs TH06's tracks flat -- one copy of
+        // th06_01.wav beside the archives -- because the data index is one
+        // directory deep, while the engine asks for bgm/th06_01.wav and is the
+        // only reader of BGM audio (SoundPlayer::LoadWav). Answering that request
+        // with a path that does not exist left every install playing silently, so
+        // the flat copy has to be found. Spelling differs per install, hence the
+        // upper-case fixture: the lookup is the same ranked, case-insensitive one
+        // FopenUTF8 uses.
+        {
+            FILE *flat = std::fopen((dataRoot + "/TH06_01.WAV").c_str(), "wb");
+            check(flat != nullptr, "flat music track created");
+            if (flat != nullptr) {
+                std::fputs("RIFF", flat);
+                std::fclose(flat);
+            }
+            const std::string track = FileSystem::ResolveDataPath("bgm/th06_01.wav");
+            check(track == dataRoot + "/TH06_01.WAV",
+                  "flat music track answers the engine's bgm/ request");
+            check(std::fopen(track.c_str(), "rb") != nullptr, "resolved music track opens");
+
+            // When the install really does keep bgm/ (the original layout), that
+            // file wins: it is the exact path the engine asked for.
+            std::filesystem::create_directories(dataRoot + "/bgm");
+            FILE *nested = std::fopen((dataRoot + "/bgm/th06_01.wav").c_str(), "wb");
+            check(nested != nullptr, "nested music track created");
+            if (nested != nullptr) {
+                std::fputs("RIFF", nested);
+                std::fclose(nested);
+            }
+            const std::string exact = FileSystem::ResolveDataPath("bgm/th06_01.wav");
+            check(exact == dataRoot + "/bgm/th06_01.wav",
+                  "a real bgm/ directory still wins over the flat copy");
+            std::filesystem::remove(dataRoot + "/bgm/th06_01.wav");
+            std::filesystem::remove(dataRoot + "/TH06_01.WAV");
+        }
     }
 
 

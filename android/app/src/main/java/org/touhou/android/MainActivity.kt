@@ -241,7 +241,14 @@ class MainActivity : ComponentActivity() {
         // (SaveArchive.safePathOf) rather than in the picker's MIME filter, which
         // reports .zip as often nothing at all.
         saveExportPicker = registerForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
-            if (uri != null) writeSaveArchive(uri)
+            if (uri != null) {
+                writeSaveArchive(uri)
+            } else {
+                // Backing out of the picker writes nothing; say so, because the
+                // alternative is a button that looks like it did nothing.
+                pendingSaveExport = emptyList()
+                announcement = "Export cancelled. Nothing was written."
+            }
         }
         saveImportPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             if (uri != null) restoreSaveArchive(uri)
@@ -531,18 +538,23 @@ class MainActivity : ComponentActivity() {
         announcement = "Data folder access granted. You can now export saves/replays to this folder and import translation or mod data files from it using your device's file manager."
     }
 
-    /** The `games/` directory, which is where every title keeps its saves. */
-    private fun gamesRoot(): File = File(filesDir, "games")
+    /**
+     * The `saves/` directory, which is where every title keeps its progress.
+     *
+     * Not `games/`: that is the imported install, and a progress file left there is
+     * never read by the engine (see [SaveArchive.savesRoot]).
+     */
+    private fun savesRoot(): File = SaveArchive.savesRoot(filesDir)
 
     /**
      * Starts an export: collects every title's saves first, so the picker is only
      * opened when there is something to put in it.
      */
     private fun beginSaveExport() {
-        val entries = SaveArchive.collect(gamesRoot())
+        val entries = SaveArchive.collect(savesRoot())
         if (entries.isEmpty()) {
-            announcement = "No saves to export yet. Play a game once and it will keep a " +
-                "score file here for the next export."
+            announcement = "No saves to export yet: ${savesRoot().absolutePath} is empty. " +
+                "Play a game once and it keeps its score, profile and replays there."
             return
         }
         pendingSaveExport = entries
@@ -591,7 +603,7 @@ class MainActivity : ComponentActivity() {
             val result = runCatching {
                 val contents = contentResolver.openInputStream(uri)?.use { SaveArchive.read(it) }
                     ?: error("that file could not be read")
-                val written = SaveArchive.restore(gamesRoot(), contents)
+                val written = SaveArchive.restore(savesRoot(), contents)
                 // Refresh on the main thread below: this runs on the worker.
                 Triple(contents, written, SaveArchive.summary(contents))
             }
@@ -749,7 +761,7 @@ class MainActivity : ComponentActivity() {
      * launch tried to do.
      */
     private fun reportCrashNote() {
-        val root = File(filesDir, TH06_SAVE_DIRECTORY)
+        val root = File(filesDir, Th06LaunchConfig.SAVE_RELATIVE_DIR)
         // Read before consume(), which deletes the marker along with the note.
         val sessionNeverEnded = LaunchCrashNote.sessionWasStarting(root)
         val note = LaunchCrashNote.consume(root)
@@ -870,11 +882,20 @@ class MainActivity : ComponentActivity() {
         runCatching { File(filesDir, LaunchReport.FILE_NAME).delete() }
     }
 
-    /** What the report says about the device, on one line. */
+    /**
+     * What the report says about the device, on one line.
+     *
+     * The ABI list alone says what the device can run, not what this build is doing:
+     * a universal APK installs one ABI and every process in the app uses it. The
+     * pointer size of the process is the fact that decides whether a crash address
+     * like `0xefa15bd8` is a plausible heap address (32-bit) or cannot belong to an
+     * allocation at all (64-bit), so the report states it.
+     */
     private fun platformSummary(): String =
         "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL} / Android " +
             "${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT}, " +
-            "${android.os.Build.SUPPORTED_ABIS.joinToString(",")})"
+            "${android.os.Build.SUPPORTED_ABIS.joinToString(",")}, " +
+            "app process ${if (android.os.Process.is64Bit()) "64-bit" else "32-bit"})"
 
     /** Version name and code, so a report says which build it came from. */
     private fun appVersion(): String = try {
@@ -1819,11 +1840,6 @@ class MainActivity : ComponentActivity() {
         // already compiles to a static field, so @JvmField cannot be added to it.
         const val EXTRA_LAUNCH_FAILURE_TITLE = "launch_failure_title"
         const val EXTRA_LAUNCH_FAILURE_REASON = "launch_failure_reason"
-        /**
-         * Save directory, relative to filesDir. Shared with the game activity so
-         * the crash note is looked for where the engine writes it.
-         */
-        const val TH06_SAVE_DIRECTORY = "saves/th06"
         const val EXTRA_LAUNCH_FAILURE_LOG = "launch_failure_log"
 
         private const val STARTER_ANNOUNCEMENT = ""
