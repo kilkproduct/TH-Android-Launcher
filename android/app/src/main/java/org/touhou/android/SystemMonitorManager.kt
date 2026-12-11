@@ -86,17 +86,17 @@ class SystemMonitorManager private constructor(
                 val cpuPercent = cpuNow?.let { SystemMonitorMetrics.cpuUsagePercent(previousCpu, it) }
                 previousCpu = cpuNow
 
-                val (usedRam, totalRam) = SystemMonitorView.readSystemRam(context) ?: (null to null)
-                val (batteryPercent, batteryTemp) = SystemMonitorView.readBattery(context)
+                val ram = SystemMonitorView.readSystemRam(context)
+                val battery = SystemMonitorView.readBattery(context)
 
                 val snapshot = SystemMonitorView.SystemMetrics(
                     cpuPercent = cpuPercent,
                     appRamMb = SystemMonitorView.readAppPssMb(context),
-                    usedRamMb = usedRam,
-                    totalRamMb = totalRam,
+                    usedRamMb = ram?.first,
+                    totalRamMb = ram?.second,
                     glEsVersion = SystemMonitorView.readGlEsVersion(context),
-                    batteryPercent = batteryPercent,
-                    batteryTempC = batteryTemp,
+                    batteryPercent = battery.first,
+                    batteryTempC = battery.second,
                     thermalStatus = SystemMonitorView.readThermalStatus(context),
                 )
 
