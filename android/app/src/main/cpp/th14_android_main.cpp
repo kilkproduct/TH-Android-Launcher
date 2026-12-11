@@ -10,13 +10,17 @@
 #include <SDL3/SDL_main.h>
 #include <android/log.h>
 #include <dirent.h>
+#include <fcntl.h>
 #include <jni.h>
+#include <signal.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 #include <algorithm>
 #include <atomic>
 #include <cctype>
 #include <cstdio>
+#include <cstdint>
 #include <cstdlib>
 #include <cstring>
 #include <mutex>
@@ -88,6 +92,93 @@ void write_last_error(const std::string& save_dir, const std::string& message) {
         std::fwrite(message.data(), 1u, message.size(), f);
         std::fclose(f);
     }
+}
+
+// ── Crash breadcrumb ───────────────────────────────────────────────────────
+//
+// "TH14 crashes after a short while of playing" is unactionable from a bug report
+// alone: a native crash kills the process without running any of the error paths
+// below, so the launcher had nothing to show and the player saw the game vanish.
+//
+// The handler writes one line naming the signal and the faulting address into
+// `last_error.txt`, in the same file and the same format the launcher already reads
+// through Th14LaunchConfig. It is deliberately allocation-free and only touches
+// open/write, because a handler that allocates can deadlock on the allocator's own
+// lock, which is exactly the state a crashed game leaves behind.
+char g_crash_dir[512] = {0};
+volatile sig_atomic_t g_crash_armed = 0;
+
+const char* signal_name(int sig) {
+    switch (sig) {
+        case SIGSEGV: return "SIGSEGV";
+        case SIGBUS: return "SIGBUS";
+        case SIGABRT: return "SIGABRT";
+        case SIGILL: return "SIGILL";
+        case SIGFPE: return "SIGFPE";
+        default: return "signal";
+    }
+}
+
+void append(char* buffer, int& used, const char* text) {
+    while (*text && used < 480) buffer[used++] = *text++;
+}
+
+void append_hex(char* buffer, int& used, unsigned long value) {
+    char digits[18];
+    int n = 0;
+    if (value == 0) {
+        digits[n++] = '0';
+    } else {
+        while (value > 0 && n < 17) {
+            const int nibble = static_cast<int>(value & 0xFul);
+            digits[n++] = static_cast<char>(nibble < 10 ? '0' + nibble : 'a' + (nibble - 10));
+            value >>= 4;
+        }
+    }
+    if (used < 480) buffer[used++] = '0';
+    if (used < 480) buffer[used++] = 'x';
+    while (n > 0 && used < 480) buffer[used++] = digits[--n];
+}
+
+void th14_crash_handler(int sig, siginfo_t* info, void* /*context*/) {
+    if (g_crash_armed) {
+        g_crash_armed = 0;
+        char path[600];
+        int used = 0;
+        append(path, used, g_crash_dir);
+        append(path, used, "/last_error.txt");
+        path[used] = '\0';
+        const int fd = ::open(path, O_WRONLY | O_CREAT | O_TRUNC, 0600);
+        if (fd >= 0) {
+            char text[512];
+            int n = 0;
+            append(text, n, "TH14 stopped with a native crash: ");
+            append(text, n, signal_name(sig));
+            append(text, n, " at ");
+            append_hex(text, n, static_cast<unsigned long>(reinterpret_cast<uintptr_t>(info ? info->si_addr : nullptr)));
+            append(text, n, ".\nRe-import th14.dat if this keeps happening after the same stage.\n");
+            const ssize_t ignored = ::write(fd, text, static_cast<size_t>(n));
+            (void)ignored;
+            ::close(fd);
+        }
+    }
+    // Put the default handler back and let the crash happen for real, so the system
+    // tombstone and the launcher's exit code stay what they would have been.
+    ::signal(sig, SIG_DFL);
+    ::raise(sig);
+}
+
+void install_crash_handler() {
+    if (g_crash_armed) return;
+    struct sigaction action {};
+    action.sa_sigaction = th14_crash_handler;
+    action.sa_flags = SA_SIGINFO | SA_RESETHAND;
+    sigemptyset(&action.sa_mask);
+    const int signals[] = {SIGSEGV, SIGBUS, SIGABRT, SIGILL, SIGFPE};
+    for (int sig : signals) {
+        ::sigaction(sig, &action, nullptr);
+    }
+    g_crash_armed = 1;
 }
 
 std::string to_lower_copy(const std::string& s) {
@@ -184,6 +275,12 @@ Java_org_touhou_android_Th14GameActivity_nativeSetPaths(
     }
     if (d) env->ReleaseStringUTFChars(data_dir, d);
     if (s) env->ReleaseStringUTFChars(save_dir, s);
+    if (s) {
+        int used = 0;
+        for (const char* p = s; *p && used < 480; ++p) g_crash_dir[used++] = *p;
+        g_crash_dir[used] = '\0';
+        install_crash_handler();
+    }
 }
 
 extern "C" JNIEXPORT void JNICALL
