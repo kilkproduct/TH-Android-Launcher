@@ -36,6 +36,8 @@ internal abstract class TouchBoardView(
     joystickDeadZone: Float = 0.06f,
     // Issue #22: TH07.5 control method
     controlMethod: String = TouchBoard.CONTROL_METHOD_REGULAR,
+    // Which side the arrow-key pad sits on; null = the side opposite the buttons.
+    arrowPadSide: TouchBoard.Handedness? = null,
 ) : View(context) {
 
     /** Cached opacity-adjusted paints, recreated only when [buttonOpacity] changes. */
@@ -57,8 +59,16 @@ internal abstract class TouchBoardView(
         cachedOpacity = opacity
     }
 
-    /** Button size as a fraction of the default; changing invalidates the board. */
-    var buttonSize: Float = buttonSize.coerceIn(0.5f, 2.0f)
+    /**
+     * Button size as a fraction of the default.
+     *
+     * The layout is computed at this size rather than the drawing being scaled up: a
+     * radius scaled at draw time grew the circles over each other and over touch areas
+     * that stayed the old size, which is what made the buttons look broken and
+     * mis-sized. Here the size setting moves the geometry, so what is drawn and what is
+     * touchable are the same thing.
+     */
+    var buttonSize: Float = buttonSize.coerceIn(TouchBoard.MIN_BUTTON_SCALE, TouchBoard.MAX_BUTTON_SCALE)
         private set
 
     /** Button opacity as a fraction; changing rebuilds the paint cache. */
@@ -73,13 +83,24 @@ internal abstract class TouchBoardView(
     var controlMethod: String = controlMethod
         private set
 
+    /**
+     * Which side of the screen the arrow-key pad sits on, or null for "the side the
+     * buttons are not on".
+     *
+     * The pad has a side of its own so the player can put the arrows under the thumb
+     * that expects them without moving the buttons as well; the settings screen stores
+     * the choice.
+     */
+    var arrowPadSide: TouchBoard.Handedness? = arrowPadSide
+        private set
+
     /** Set touch control options and refresh the board. */
     internal fun setTouchOptions(
         buttonSize: Float,
         buttonOpacity: Float,
         joystickDeadZone: Float,
     ) {
-        this.buttonSize = buttonSize.coerceIn(0.5f, 2.0f)
+        this.buttonSize = buttonSize.coerceIn(TouchBoard.MIN_BUTTON_SCALE, TouchBoard.MAX_BUTTON_SCALE)
         this.buttonOpacity = buttonOpacity.coerceIn(0.1f, 1.0f)
         this.joystickDeadZone = joystickDeadZone.coerceIn(0.02f, 0.15f)
         cachedOpacity = -1f // force paint cache rebuild
@@ -180,9 +201,9 @@ internal abstract class TouchBoardView(
     /** Computes [left, top, right, bottom] for the optional special (`C`) button above the cluster. */
     private fun specialButtonRect(boardWidth: Float, boardHeight: Float): FloatArray? {
         if (specialActionLabel() == null) return null
-        val box = TouchBoard.cluster(boardWidth, boardHeight, handedness)
+        val box = TouchBoard.cluster(boardWidth, boardHeight, handedness, buttonSize)
         val margin = boardHeight * 0.02f
-        val diameter = (boardHeight * 0.17f).coerceIn(48f, box[2] * 0.48f)
+        val diameter = (boardHeight * 0.17f * buttonSize).coerceIn(48f, box[2] * 0.48f)
         val left = if (handedness == TouchBoard.Handedness.RIGHT) {
             box[0] + box[2] - diameter
         } else {
@@ -226,6 +247,8 @@ internal abstract class TouchBoardView(
     private var cachedLayoutHeight: Int = -1
     private var cachedLayoutHandedness: TouchBoard.Handedness? = null
     private var cachedLayoutControlMethod: String? = null
+    private var cachedLayoutButtonSize: Float = -1f
+    private var cachedLayoutArrowPad: TouchBoard.Handedness? = null
     private var cachedLayout: List<CachedControlLayout> = emptyList()
 
     private fun ensureCachedLayout(boardWidth: Int, boardHeight: Int): List<CachedControlLayout> {
@@ -233,6 +256,8 @@ internal abstract class TouchBoardView(
             boardHeight == cachedLayoutHeight &&
             handedness == cachedLayoutHandedness &&
             controlMethod == cachedLayoutControlMethod &&
+            buttonSize == cachedLayoutButtonSize &&
+            arrowPadSide == cachedLayoutArrowPad &&
             cachedLayout.isNotEmpty()
         ) {
             return cachedLayout
@@ -242,7 +267,7 @@ internal abstract class TouchBoardView(
         val controls = TouchBoard.activeControls(hasAutoShootButton(), controlMethod)
         val built = ArrayList<CachedControlLayout>(controls.size)
         for (control in controls) {
-            val r = TouchBoard.rect(control, w, h, handedness)
+            val r = TouchBoard.rect(control, w, h, handedness, buttonSize, arrowPadSide)
             val rw = r[2] - r[0]
             val rh = r[3] - r[1]
             val cx = (r[0] + r[2]) / 2f
@@ -286,6 +311,8 @@ internal abstract class TouchBoardView(
         cachedLayoutHeight = boardHeight
         cachedLayoutHandedness = handedness
         cachedLayoutControlMethod = controlMethod
+        cachedLayoutButtonSize = buttonSize
+        cachedLayoutArrowPad = arrowPadSide
         cachedLayout = built
         return built
     }
@@ -365,8 +392,9 @@ internal abstract class TouchBoardView(
 
         val held = presses.held()
         val items = ensureCachedLayout(width, height)
-        // Issue #20: apply button size and opacity at draw time.
-        val radiusScale = buttonSize.coerceIn(0.5f, 2.0f)
+        // Issue #20: the size setting is applied by the layout, not here -- see
+        // [buttonSize]. Drawing at exactly the rectangle that is hit-tested is what
+        // keeps a resized board usable.
         ensurePaints(buttonOpacity)
         val fillOpaque = cachedFill ?: fill
         val heldFillOpaque = cachedHeldFill ?: heldFill
@@ -376,12 +404,11 @@ internal abstract class TouchBoardView(
 
         for (item in items) {
             val control = item.control
-            val scaledRadius = item.radius * radiusScale
             if (control.isCornerButton) {
                 roundRect.set(item.left, item.top, item.right, item.bottom)
-                canvas.drawRoundRect(roundRect, item.corner * radiusScale, item.corner * radiusScale, fillOpaque)
-                canvas.drawRoundRect(roundRect, item.corner * radiusScale, item.corner * radiusScale, strokeOpaque)
-                labelOpaque.textSize = item.textSize * radiusScale
+                canvas.drawRoundRect(roundRect, item.corner, item.corner, fillOpaque)
+                canvas.drawRoundRect(roundRect, item.corner, item.corner, strokeOpaque)
+                labelOpaque.textSize = item.textSize
                 canvas.drawText(control.label, item.cx, item.cy + item.baselineOffset, labelOpaque)
                 continue
             }
@@ -391,9 +418,16 @@ internal abstract class TouchBoardView(
                 control.name == "AUTO" && autoShoot.engaged -> latchedFillOpaque
                 else -> fillOpaque
             }
-            canvas.drawCircle(item.cx, item.cy, scaledRadius, paint)
-            canvas.drawCircle(item.cx, item.cy, scaledRadius, strokeOpaque)
-            labelOpaque.textSize = item.textSize * radiusScale
+            // One shape for every button: a rounded rectangle whose corner radius is
+            // half its shorter side. A square cell (Focus, Auto, every arrow) is then
+            // exactly a circle, and a two-column cell (Shoot, Bomb) is a pill that fits
+            // the box the touch test uses -- which is why the two held buttons can be
+            // wider without being drawn over their neighbours.
+            roundRect.set(item.left, item.top, item.right, item.bottom)
+            val corner = minOf(item.right - item.left, item.bottom - item.top) / 2f
+            canvas.drawRoundRect(roundRect, corner, corner, paint)
+            canvas.drawRoundRect(roundRect, corner, corner, strokeOpaque)
+            labelOpaque.textSize = item.textSize
             canvas.drawText(control.label, item.cx, item.cy + item.baselineOffset, labelOpaque)
         }
 
@@ -402,7 +436,7 @@ internal abstract class TouchBoardView(
         if (specialLabel != null && sr != null) {
             val cx = (sr[0] + sr[2]) / 2f
             val cy = (sr[1] + sr[3]) / 2f
-            val radius = minOf(sr[2] - sr[0], sr[3] - sr[1]) / 2f * radiusScale
+            val radius = minOf(sr[2] - sr[0], sr[3] - sr[1]) / 2f
             val specialPaint = if (specialPointers.isNotEmpty()) heldFillOpaque else fillOpaque
             canvas.drawCircle(cx, cy, radius, specialPaint)
             canvas.drawCircle(cx, cy, radius, strokeOpaque)
@@ -478,11 +512,16 @@ internal abstract class TouchBoardView(
         val boardWidth = width.toFloat()
         val boardHeight = height.toFloat()
         if (hasAutoShootButton() &&
-            TouchBoard.hitTest(TouchBoard.control("AUTO"), x, y, boardWidth, boardHeight, handedness)
+            TouchBoard.hitTest(
+                TouchBoard.control("AUTO"), x, y, boardWidth, boardHeight, handedness, buttonSize, arrowPadSide
+            )
         ) {
             autoShoot.toggle()
         }
-        if (TouchBoard.hitTest(TouchBoard.control("FOCUS"), x, y, boardWidth, boardHeight, handedness)) {
+        if (TouchBoard.hitTest(
+                TouchBoard.control("FOCUS"), x, y, boardWidth, boardHeight, handedness, buttonSize, arrowPadSide
+            )
+        ) {
             focusLatch.toggle()
         }
     }
@@ -511,7 +550,10 @@ internal abstract class TouchBoardView(
                 continue
             }
             if (inPauseMenu) {
-                presses.moveButtonsOnly(id, x, y, boardWidth, boardHeight, handedness, controlMethod, includeAutoShoot)
+                presses.moveButtonsOnly(
+                    id, x, y, boardWidth, boardHeight, handedness, controlMethod, includeAutoShoot,
+                    buttonSize, arrowPadSide
+                )
                 val steps = menuScroller.onMove(
                     pointerId = id,
                     x = x,
@@ -522,12 +564,17 @@ internal abstract class TouchBoardView(
                     controlMethod = controlMethod,
                     suppressedPointerId = presses.suppressedPointer(),
                     includeAutoShoot = includeAutoShoot,
+                    buttonScale = buttonSize,
+                    arrowPad = arrowPadSide,
                 )
                 for (step in steps) {
                     pulseQueue.enqueue(step, nowMs)
                 }
             } else {
-                presses.move(id, x, y, boardWidth, boardHeight, handedness, controlMethod, includeAutoShoot)
+                presses.move(
+                    id, x, y, boardWidth, boardHeight, handedness, controlMethod, includeAutoShoot,
+                    buttonSize, arrowPadSide
+                )
                 // Issue #20: apply the configured joystick dead zone.
                 val deadZoneDp = joystickDeadZone * 100f
                 presses.direction(id, x, y, boardWidth, deadZoneDp)

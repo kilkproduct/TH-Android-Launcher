@@ -128,6 +128,44 @@ internal object TouchPreferences {
             else -> CONTROL_METHOD_REGULAR
         } } ?: CONTROL_METHOD_REGULAR
 
+    // ── Which side the arrow-key pad sits on ─────────────────────────────
+
+    /**
+     * The side the arrow-key pad hugs, for the board that shows one.
+     *
+     * The pad is a movement control, so which thumb has it is a preference of its own:
+     * the buttons are where a thumb rests, and the pad goes where the other one does.
+     * An unset value means "the side the buttons are not on", which is what a player
+     * who has never opened the setting expects.
+     */
+    const val ARROW_PAD_SIDE = "touch_arrow_pad_side"
+
+    /**
+     * The stored side, or null for the automatic one.
+     *
+     * Anything unrecognised means automatic rather than a guess: a value written by a
+     * build with a different word must not decide which thumb moves the player.
+     */
+    @JvmStatic
+    fun arrowPadSideOf(storedValue: String?): TouchBoard.Handedness? = when (storedValue) {
+        LEFT -> TouchBoard.Handedness.LEFT
+        RIGHT -> TouchBoard.Handedness.RIGHT
+        else -> null
+    }
+
+    /** What to store for [side]; null clears the choice and follows the buttons. */
+    @JvmStatic
+    fun arrowPadSideValue(side: TouchBoard.Handedness?): String? = when {
+        side == TouchBoard.Handedness.LEFT -> LEFT
+        side == TouchBoard.Handedness.RIGHT -> RIGHT
+        else -> null
+    }
+
+    /** The stored pad side, or null for the automatic one. */
+    @JvmStatic
+    fun arrowPadSide(prefs: android.content.SharedPreferences): TouchBoard.Handedness? =
+        arrowPadSideOf(prefs.getString(ARROW_PAD_SIDE, null))
+
     // ── Developer mode ──────────────────────────────────────────────────
 
     /** Whether developer mode has been unlocked (tap version text 7 times). */

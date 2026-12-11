@@ -85,17 +85,28 @@ class SettingsPlumbingTest(unittest.TestCase):
         self.assertEqual([], missing, "these boards ignore a stored setting:\n" + "\n".join(missing))
 
     def test_every_board_forwards_the_control_method(self) -> None:
+        # The property is that the argument reaches the shared view, not that the call
+        # is written on one line: this used to match the whole `: TouchBoardView(...)`
+        # call as a single formatted string, so adding an argument to the super call --
+        # a change with nothing to do with the control method -- failed the test.
         boards = sorted(MAIN.glob("Th*TouchBoard.kt"))
         self.assertGreaterEqual(len(boards), 16, f"expected every board, found {len(boards)}")
-        missing = [
-            path.name
-            for path in boards
-            if not re.search(
-                r"controlMethod: String = TouchBoard\.CONTROL_METHOD_REGULAR,\s*\n\) : TouchBoardView\(context, handedness, buttonSize, buttonOpacity, joystickDeadZone, controlMethod\)",
-                read(path),
-            )
-        ]
+        missing = []
+        for path in boards:
+            text = read(path)
+            call = re.search(r":\s*TouchBoardView\((.*?)\)\s*\{", text, re.S)
+            if call is None or "controlMethod" not in call.group(1):
+                missing.append(path.name)
         self.assertEqual([], missing, f"boards that drop the control method: {missing}")
+
+    def test_the_board_with_arrow_keys_forwards_their_side(self) -> None:
+        # Only TH07.5 shows a d-pad, so only its board has a pad side to forward -- but
+        # the setting is useless if that one board drops it.
+        text = read(MAIN / "Th075TouchBoard.kt")
+        call = re.search(r":\s*TouchBoardView\((.*?)\)\s*\{", text, re.S)
+        self.assertIsNotNone(call, "Th075TouchBoard has no TouchBoardView super call")
+        self.assertIn("arrowPadSide", call.group(1), "the arrow-key board drops the pad side")
+        self.assertIn("arrowPadSide", board_construction(MAIN / "Th075GameActivity.kt"))
 
     def test_arrow_key_mode_cannot_drive_the_stick_as_well(self) -> None:
         # Two fingers on two inputs would move the player twice; the guard belongs in

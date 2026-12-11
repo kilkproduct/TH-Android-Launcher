@@ -1,7 +1,6 @@
 package org.touhou.android
 
 import android.app.Activity
-import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
@@ -11,11 +10,9 @@ import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
-import android.os.Process
 import android.view.Gravity
 import android.view.WindowManager
 import androidx.activity.result.ActivityResultLauncher
-import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
 
 /**
@@ -73,19 +70,37 @@ class SystemMonitorManager private constructor(
     @Volatile private var session = 0
     private var updateIntervalMs = 1000L
 
+    /**
+     * The previous CPU sample, so each tick can report the interval that just passed
+     * rather than a rate invented from a two-hundred-millisecond sleep.
+     */
+    private var previousCpu: SystemMonitorMetrics.CpuTimes? = null
+
     private val metricsRunnable = Runnable {
         val mine = session
+        previousCpu = null
         while (running && mine == session) {
             try {
-                val cpu = SystemMonitorView.readCpuUsage()
-                val (appRam, totalRam) = SystemMonitorView.readRamUsage(context)
-                val gpu = SystemMonitorView.readGpuInfo(context)
-                val temp = SystemMonitorView.readTemperatureCelsius()
-                val fps = monitorView.fps
+                // CPU first: the delta is against the sample the last tick took.
+                val cpuNow = SystemMonitorView.readCpuTimes()
+                val cpuPercent = cpuNow?.let { SystemMonitorMetrics.cpuUsagePercent(previousCpu, it) }
+                previousCpu = cpuNow
 
-                mainHandler.post {
-                    monitorView.updateMetrics(cpu, appRam, totalRam, gpu, temp, fps)
-                }
+                val ram = SystemMonitorView.readSystemRam(context)
+                val battery = SystemMonitorView.readBattery(context)
+
+                val snapshot = SystemMonitorView.SystemMetrics(
+                    cpuPercent = cpuPercent,
+                    appRamMb = SystemMonitorView.readAppPssMb(context),
+                    usedRamMb = ram?.first,
+                    totalRamMb = ram?.second,
+                    glEsVersion = SystemMonitorView.readGlEsVersion(context),
+                    batteryPercent = battery.first,
+                    batteryTempC = battery.second,
+                    thermalStatus = SystemMonitorView.readThermalStatus(context),
+                )
+
+                mainHandler.post { monitorView.updateMetrics(snapshot) }
 
                 Thread.sleep(updateIntervalMs)
             } catch (_: InterruptedException) {

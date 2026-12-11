@@ -44,6 +44,50 @@ int main() {
         check(box.width * 3 == box.height * 4, "the mapped area is still exactly 4:3");
     }
 
+    // The screenshot path (the pause menu's background) is the only readback in the
+    // engine, and it is where TH06 died on a phone. AnmManager::TakeScreenshot sizes
+    // its buffer from the rectangle it *asks* for -- engine pixels, 640x480 -- but
+    // glReadPixels writes framebuffer pixels, which on a phone is the whole letterboxed
+    // 4:3 area. Reading straight into that buffer therefore wrote megabytes past its
+    // end the first time the pause button was pressed.
+    {
+        ViewportMapping m;
+        m.update(2412, 1080);
+        const Viewport requested{0, 0, 640, 480};
+        const ViewportMapping::Readback plan = m.readback(requested);
+        check(plan.resample, "a phone-sized drawable needs the readback resampled");
+        check(plan.framebuffer.width * plan.framebuffer.height >= requested.width * requested.height,
+              "the framebuffer rectangle is at least as big as the engine expects");
+        check(plan.framebuffer.width * plan.framebuffer.height * 4 > requested.width * requested.height * 4,
+              "reading it straight would overrun the engine's buffer (this is the pause crash)");
+        check(plan.framebuffer.width * 3 == plan.framebuffer.height * 4,
+              "the readback covers exactly the 4:3 area the engine drew into");
+    }
+
+    // A real 640x480 drawable -- a desktop build -- must keep the engine's own
+    // readback untouched, byte for byte, resample or no resample.
+    {
+        ViewportMapping m;
+        m.update(640, 480);
+        const Viewport requested{16, 24, 320, 240};
+        const ViewportMapping::Readback plan = m.readback(requested);
+        check(!plan.resample, "an identity mapping never resamples");
+        check(plan.framebuffer == requested, "an identity mapping hands the rectangle back unchanged");
+    }
+
+    // A readback of part of the game area is mapped to the same part of the
+    // framebuffer: the engine's own viewport for a screenshot is the whole area, but a
+    // partial read must not be silently clamped to the corner.
+    {
+        ViewportMapping m;
+        m.update(2412, 1080);
+        const Viewport whole = m.readback(Viewport{0, 0, 640, 480}).framebuffer;
+        const Viewport half = m.readback(Viewport{0, 240, 640, 240}).framebuffer;
+        check(half.y >= whole.y && half.y + half.height <= whole.y + whole.height,
+              "a partial readback stays inside the mapped area");
+        check(half.height * 2 >= whole.height, "a half-height read keeps about half the rows");
+    }
+
     // Never larger than the drawable, at any size. A viewport one pixel too wide
     // draws off-screen; this pins the rounding direction.
     {

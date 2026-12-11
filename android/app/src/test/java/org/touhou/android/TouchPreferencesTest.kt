@@ -2,6 +2,7 @@ package org.touhou.android
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -30,6 +31,25 @@ class TouchPreferencesTest {
         // change is deliberate: the buttons used to arrive on the right.
         assertTrue(TouchPreferences.isLeftHanded(null))
         assertTrue(TouchPreferences.isLeftHanded(""))
+    }
+
+    @Test
+    fun `the arrow pad side is stored and read back, and unset means automatic`() {
+        // The pad is on the side opposite the buttons unless the player says otherwise,
+        // so "unset" has to survive the round trip as null -- not as a default side that
+        // would silently ignore a right-handed player's buttons.
+        assertNull(TouchPreferences.arrowPadSideOf(null))
+        assertNull(TouchPreferences.arrowPadSideOf(""))
+        assertEquals(TouchBoard.Handedness.LEFT, TouchPreferences.arrowPadSideOf(TouchPreferences.LEFT))
+        assertEquals(TouchBoard.Handedness.RIGHT, TouchPreferences.arrowPadSideOf(TouchPreferences.RIGHT))
+        // Whatever is written is what is read back, for both sides.
+        for (side in TouchBoard.Handedness.values()) {
+            assertEquals(side, TouchPreferences.arrowPadSideOf(TouchPreferences.arrowPadSideValue(side)))
+        }
+        assertNull(TouchPreferences.arrowPadSideValue(null))
+        // A value from a build with a different word is not a side.
+        assertNull(TouchPreferences.arrowPadSideOf("LEFT"))
+        assertNull(TouchPreferences.arrowPadSideOf("centre"))
     }
 
     @Test

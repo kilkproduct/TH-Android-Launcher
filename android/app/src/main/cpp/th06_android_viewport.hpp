@@ -157,6 +157,33 @@ class ViewportMapping {
         return unscale_rect(mapping_, framebufferRect);
     }
 
+    /**
+     * What a `glReadPixels` of an engine-space rectangle actually has to do.
+     *
+     * `framebuffer` is the rectangle GL must be given. `resample` is true when that
+     * rectangle is not the one the caller asked for, which is the case on every phone:
+     * the engine sizes the destination buffer from its *own* rectangle (640x480 for the
+     * pause menu's background, 1.2 MB) while the framebuffer rectangle is the whole
+     * letterboxed 4:3 area (1440x1080 on a 20:9 screen, 6.2 MB). Handing the mapped
+     * rectangle straight to `glReadPixels` wrote 5 MB past the end of that buffer, and
+     * the first press of the pause button killed the process. A resample says: read the
+     * framebuffer rectangle into scratch memory, then scale it down into the caller's
+     * buffer, which is the size the engine allocated.
+     */
+    struct Readback {
+        Viewport framebuffer;
+        bool resample;
+    };
+
+    Readback readback(const Viewport &engineRect) const {
+        if (is_identity()) {
+            return Readback{engineRect, false};
+        }
+        const Viewport framebuffer = scale_rect(mapping_, engineRect.x, engineRect.y, engineRect.width,
+                                                engineRect.height);
+        return Readback{framebuffer, framebuffer.width != engineRect.width || framebuffer.height != engineRect.height};
+    }
+
   private:
     int drawableWidth_ = 0;
     int drawableHeight_ = 0;
