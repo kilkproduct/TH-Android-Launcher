@@ -60,6 +60,8 @@ import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.RestorePage
+import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shield
@@ -352,6 +354,9 @@ internal fun TouhouApp(
     onArrowPadSideChanged: (TouchBoard.Handedness?) -> Unit = {},
     // Issue #19: data folder access
     onBrowseDataFolder: () -> Unit = {},
+    // Save backup: one zip the player owns, restored from the same screen.
+    onExportSaves: () -> Unit = {},
+    onImportSaves: () -> Unit = {},
     // Developer mode
     developerMode: Boolean = false,
     developerTapCount: Int = 0,
@@ -536,6 +541,8 @@ internal fun TouhouApp(
                     arrowPadSide = arrowPadSide,
                     onArrowPadSideChanged = onArrowPadSideChanged,
                     onBrowseDataFolder = onBrowseDataFolder,
+                    onExportSaves = onExportSaves,
+                    onImportSaves = onImportSaves,
                     developerMode = developerMode,
                     developerTapCount = developerTapCount,
                     developerMonitorShown = developerMonitorShown,
@@ -1430,6 +1437,9 @@ private fun SettingsScreen(
     onArrowPadSideChanged: (TouchBoard.Handedness?) -> Unit = {},
     // Issue #19: data folder access
     onBrowseDataFolder: () -> Unit = {},
+    // Save backup: one zip the player owns, restored from the same screen.
+    onExportSaves: () -> Unit = {},
+    onImportSaves: () -> Unit = {},
     // Developer mode
     developerMode: Boolean = false,
     developerTapCount: Int = 0,
@@ -2113,6 +2123,41 @@ private fun SettingsScreen(
                     }
                     Text(
                         text = "Open a folder on this device to export save files and replays, or import translation and mod data files into your games.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        OutlinedButton(
+                            onClick = onExportSaves,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Save,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Export saves")
+                        }
+                        OutlinedButton(
+                            onClick = onImportSaves,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.RestorePage,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Import saves")
+                        }
+                    }
+                    Text(
+                        text = "Export writes every title's scores, profiles and replays into one zip you pick the place for. Import reads such a zip back; saves with the same names are replaced.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

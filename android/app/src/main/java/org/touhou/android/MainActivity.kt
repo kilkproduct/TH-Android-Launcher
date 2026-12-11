@@ -46,6 +46,10 @@ class MainActivity : ComponentActivity() {
     private lateinit var installPermissionLauncher: ActivityResultLauncher<Intent>
     // Issue #19: data folder picker
     private lateinit var dataFolderPicker: ActivityResultLauncher<Uri?>
+    /** Where an exported save archive is written, and the archive being exported. */
+    private var pendingSaveExport: List<SaveArchive.Entry> = emptyList()
+    private lateinit var saveExportPicker: ActivityResultLauncher<String>
+    private lateinit var saveImportPicker: ActivityResultLauncher<Array<String>>
     // Developer mode overlay permission
     private lateinit var overlayPermissionLauncher: ActivityResultLauncher<Intent>
     private var updateCoordinator: AppUpdateCoordinator? = null
@@ -229,6 +233,16 @@ class MainActivity : ComponentActivity() {
             // Whatever was answered, run the search again: a refusal changes what
             // the search can see, and the screen must say which answer it got.
             startFontScan()
+        }
+        // Save backup. The export picker asks for a file name and a place; the import
+        // picker takes any zip, because the check that matters is inside the archive
+        // (SaveArchive.safePathOf) rather than in the picker's MIME filter, which
+        // reports .zip as often nothing at all.
+        saveExportPicker = registerForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+            if (uri != null) writeSaveArchive(uri)
+        }
+        saveImportPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) restoreSaveArchive(uri)
         }
         // Issue #19: data folder picker lets the player export saves/replays and
         // import translation/mod data files into their games.
@@ -472,6 +486,8 @@ class MainActivity : ComponentActivity() {
                     },
                     // Issue #19: data folder access
                     onBrowseDataFolder = { dataFolderPicker.launch(null) },
+                    onExportSaves = { beginSaveExport() },
+                    onImportSaves = { saveImportPicker.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) },
                     // Developer mode
                     developerMode = developerMode,
                     developerTapCount = developerTapCount,
@@ -503,6 +519,95 @@ class MainActivity : ComponentActivity() {
         getSharedPreferences(PREFERENCES, MODE_PRIVATE)
             .edit().putString("data_folder_uri", tree.toString()).apply()
         announcement = "Data folder access granted. You can now export saves/replays to this folder and import translation or mod data files from it using your device's file manager."
+    }
+
+    /** The `games/` directory, which is where every title keeps its saves. */
+    private fun gamesRoot(): File = File(filesDir, "games")
+
+    /**
+     * Starts an export: collects every title's saves first, so the picker is only
+     * opened when there is something to put in it.
+     */
+    private fun beginSaveExport() {
+        val entries = SaveArchive.collect(gamesRoot())
+        if (entries.isEmpty()) {
+            announcement = "No saves to export yet. Play a game once and it will keep a " +
+                "score file here for the next export."
+            return
+        }
+        pendingSaveExport = entries
+        saveExportPicker.launch(SaveArchive.archiveName(SaveArchive.titlesOf(entries), saveStamp()))
+    }
+
+    /** `20261211-1350`, so two exports on one day do not overwrite each other. */
+    private fun saveStamp(): String {
+        val now = java.util.Calendar.getInstance()
+        return "%04d%02d%02d-%02d%02d".format(
+            now.get(java.util.Calendar.YEAR),
+            now.get(java.util.Calendar.MONTH) + 1,
+            now.get(java.util.Calendar.DAY_OF_MONTH),
+            now.get(java.util.Calendar.HOUR_OF_DAY),
+            now.get(java.util.Calendar.MINUTE),
+        )
+    }
+
+    private fun writeSaveArchive(uri: Uri) {
+        val entries = pendingSaveExport
+        pendingSaveExport = emptyList()
+        announcement = "Writing ${entries.size} save files…"
+        worker.submit {
+            val result = runCatching {
+                contentResolver.openOutputStream(uri)?.use { SaveArchive.write(entries, it) }
+                    ?: error("that file could not be opened for writing")
+            }
+            publish {
+                announcement = result.fold(
+                    onSuccess = {
+                        "Exported ${entries.size} save files from " +
+                            SaveArchive.titlesOf(entries).joinToString(", ") + "."
+                    },
+                    onFailure = { failure ->
+                        "Could not write the save archive: " +
+                            (failure.message ?: failure.javaClass.simpleName)
+                    },
+                )
+            }
+        }
+    }
+
+    private fun restoreSaveArchive(uri: Uri) {
+        announcement = "Reading the save archive…"
+        worker.submit {
+            val result = runCatching {
+                val contents = contentResolver.openInputStream(uri)?.use { SaveArchive.read(it) }
+                    ?: error("that file could not be read")
+                val written = SaveArchive.restore(gamesRoot(), contents)
+                // Refresh on the main thread below: this runs on the worker.
+                Triple(contents, written, SaveArchive.summary(contents))
+            }
+            publish {
+                refreshGameStates()
+                announcement = result.fold(
+                    onSuccess = { (contents, written, summary) ->
+                        val refused = if (contents.rejected.isEmpty()) {
+                            ""
+                        } else {
+                            " ${contents.rejected.size} entries were refused because they do " +
+                                "not point at a title's own save files."
+                        }
+                        if (written == 0) {
+                            "Nothing was restored. $summary$refused"
+                        } else {
+                            "Restored $written save files. $summary$refused"
+                        }
+                    },
+                    onFailure = { failure ->
+                        "Could not read the save archive: " +
+                            (failure.message ?: failure.javaClass.simpleName)
+                    },
+                )
+            }
+        }
     }
 
     /** Called when the version text in Settings is tapped. Unlocks developer mode at 7 taps. */
