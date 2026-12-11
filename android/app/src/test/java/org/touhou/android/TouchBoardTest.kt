@@ -182,18 +182,16 @@ class TouchBoardTest {
     }
 
     @Test
-    fun `left handed mode mirrors every button to the other side`() {
+    fun `left handed mode mirrors the buttons to the other side`() {
         // The joystick is the whole screen either way; only the buttons move. They are
         // mirrored rather than slid, so each button keeps the same distance from the
         // screen edge it is anchored to: S, which is held for a whole stage, stays under
         // the thumb instead of ending up at arm's length.
         val w = 2412f
         val h = 1080f
-        // Arrow-key mode shows the cluster and the d-pad, so it is every control that
-        // can be on a board; regular mode is a subset of it.
-        val boardControls = TouchBoard.activeControls(controlMethod = TouchBoard.CONTROL_METHOD_ARROW_KEYS)
-        assertEquals(TouchBoard.controls.size, boardControls.size)
-        for (control in boardControls) {
+        val mirrored = TouchBoard.activeControls()
+        assertEquals(TouchBoard.controls.size, mirrored.size + 4)
+        for (control in mirrored) {
             val right = TouchBoard.rect(control, w, h, TouchBoard.Handedness.RIGHT)
             val left = TouchBoard.rect(control, w, h, TouchBoard.Handedness.LEFT)
             assertEquals(control.name, (w - right[2]).toDouble(), left[0].toDouble(), 1.0)
@@ -209,6 +207,179 @@ class TouchBoardTest {
             "handedness must move them to the left",
             TouchBoard.rect(TouchBoard.control("SHOOT"), w, h, TouchBoard.Handedness.LEFT)[2] < w / 2f
         )
+    }
+
+    @Test
+    fun `the arrow pad moves as a pad and never swaps the arrows`() {
+        // Issue: the pad used to be mirrored arrow by arrow, so the left-pointing arrow
+        // ended up on the right of the pad. A d-pad whose arrows point the wrong way is
+        // unusable however neatly it is placed: only the pad's own corner may move.
+        val w = 2412f
+        val h = 1080f
+        for (hand in TouchBoard.Handedness.values()) {
+            val up = TouchBoard.rect(TouchBoard.control("DPAD_UP"), w, h, hand)
+            val down = TouchBoard.rect(TouchBoard.control("DPAD_DOWN"), w, h, hand)
+            val left = TouchBoard.rect(TouchBoard.control("DPAD_LEFT"), w, h, hand)
+            val right = TouchBoard.rect(TouchBoard.control("DPAD_RIGHT"), w, h, hand)
+
+            assertTrue("up must be above left ($hand)", up[3] <= left[1])
+            assertTrue("down must be below left ($hand)", down[1] >= left[3])
+            assertTrue("the left arrow must be left of the right arrow ($hand)", left[2] <= right[0])
+            assertTrue("the left arrow must be on the left half of the pad ($hand)", left[0] < up[0])
+            assertTrue("the right arrow must be right of the up arrow ($hand)", right[0] > up[0])
+            assertEquals("the up and down arrows share a column ($hand)", (up[0] + up[2]) / 2f, (down[0] + down[2]) / 2f, 0.01f)
+            assertEquals("the three rows are the same width ($hand)", up[2] - up[0], left[2] - left[0], 0.01f)
+        }
+    }
+
+    @Test
+    fun `the arrow pad is placed on the side the player chose, opposite the buttons by default`() {
+        // Issue: the pad had no side of its own -- it followed the buttons. A player who
+        // holds the phone with the pad under their left thumb needs to move it without
+        // moving the buttons too.
+        val w = 2412f
+        val h = 1080f
+        val leftButtons = TouchBoard.rect(TouchBoard.control("SHOOT"), w, h, TouchBoard.Handedness.LEFT)
+        val padDefault = TouchBoard.rect(TouchBoard.control("DPAD_UP"), w, h, TouchBoard.Handedness.LEFT)
+        assertTrue("with the buttons on the left the pad defaults to the right", padDefault[0] > w / 2f)
+
+        val padLeft = TouchBoard.rect(
+            TouchBoard.control("DPAD_UP"), w, h, TouchBoard.Handedness.LEFT,
+            arrowPad = TouchBoard.Handedness.LEFT
+        )
+        assertTrue("the pad can be asked for the left side", padLeft[0] < w / 2f)
+        assertFalse("asking for the left side must not leave it on the right", padLeft[0] > w / 2f)
+        // The buttons are unaffected: the pad has its own side.
+        assertEquals(leftButtons[0].toDouble(), TouchBoard.rect(
+            TouchBoard.control("SHOOT"), w, h, TouchBoard.Handedness.LEFT,
+            arrowPad = TouchBoard.Handedness.LEFT
+        )[0].toDouble(), 0.01)
+
+        // Moving the pad leaves it clear of the pause button, which takes the corner the
+        // pad is not in -- two circles competing for one corner is how the pause button
+        // became hard to press.
+        for (padSide in TouchBoard.Handedness.values()) {
+            val pause = TouchBoard.rect(
+                TouchBoard.control("PAUSE"), w, h, TouchBoard.Handedness.LEFT, arrowPad = padSide
+            )
+            val up = TouchBoard.rect(
+                TouchBoard.control("DPAD_UP"), w, h, TouchBoard.Handedness.LEFT, arrowPad = padSide
+            )
+            val overlaps = pause[0] < up[2] && up[0] < pause[2] && pause[1] < up[3] && up[1] < pause[3]
+            assertFalse("pause must not sit on the arrow pad ($padSide)", overlaps)
+        }
+    }
+
+    @Test
+    fun `the arrow pad grows with the button size setting`() {
+        // Issue: the size setting scaled the drawing but not the layout, so the arrows
+        // grew over each other and over their own touch areas. The pad is now laid out at
+        // the size it is drawn, which makes it resizable and keeps every arrow hittable.
+        val w = 2412f
+        val h = 1080f
+        fun diameter(scale: Float): Float {
+            val r = TouchBoard.rect(
+                TouchBoard.control("DPAD_UP"), w, h, TouchBoard.Handedness.LEFT,
+                buttonScale = scale
+            )
+            return minOf(r[2] - r[0], r[3] - r[1])
+        }
+        val small = diameter(0.75f)
+        val normal = diameter(1f)
+        val large = diameter(1.6f)
+        assertTrue("0.75x is smaller than 1x", small < normal)
+        assertTrue("1.6x is bigger than 1x", large > normal)
+        assertTrue("the setting must actually resize, not creep", large > normal * 1.4f)
+
+        // Bigger arrows must still not overlap each other.
+        val up = TouchBoard.rect(
+            TouchBoard.control("DPAD_UP"), w, h, TouchBoard.Handedness.LEFT, buttonScale = 1.6f
+        )
+        val left = TouchBoard.rect(
+            TouchBoard.control("DPAD_LEFT"), w, h, TouchBoard.Handedness.LEFT, buttonScale = 1.6f
+        )
+        val overlaps = up[0] < left[2] && left[0] < up[2] && up[1] < left[3] && left[1] < up[3]
+        assertFalse("the arrows must not overlap when enlarged", overlaps)
+    }
+
+    @Test
+    fun `no two buttons overlap at any button size or arrow pad side`() {
+        // The size setting now moves the layout, which means it can also move two
+        // buttons onto each other if the geometry is careless: at 2x on a small board the
+        // arrow pad's corner used to land on top of Shoot. Every combination a player can
+        // reach is checked, not just the default one.
+        val boardControls = TouchBoard.activeControls(controlMethod = TouchBoard.CONTROL_METHOD_ARROW_KEYS)
+        for ((width, height) in shapes) {
+            for (hand in TouchBoard.Handedness.values()) {
+                for (scale in listOf(0.5f, 1f, 1.5f, 2f)) {
+                    for (pad in listOf(null, TouchBoard.Handedness.LEFT, TouchBoard.Handedness.RIGHT)) {
+                        val rects = boardControls.map {
+                            it.name to TouchBoard.rect(it, width, height, hand, scale, pad)
+                        }
+                        for (i in rects.indices) {
+                            for (j in i + 1 until rects.size) {
+                                val (nameA, a) = rects[i]
+                                val (nameB, b) = rects[j]
+                                val overlaps = a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]
+                                assertFalse(
+                                    "$nameA overlaps $nameB on ${width}x$height ($hand, ${scale}x, pad $pad)",
+                                    overlaps
+                                )
+                            }
+                        }
+                        for ((name, r) in rects) {
+                            assertTrue(
+                                "$name leaves the board on ${width}x$height ($hand, ${scale}x, pad $pad)",
+                                r[0] >= 0f && r[1] >= 0f && r[2] <= width && r[3] <= height
+                            )
+                            assertTrue(
+                                "$name has no area on ${width}x$height ($hand, ${scale}x, pad $pad)",
+                                r[2] > r[0] && r[3] > r[1]
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `the shooting buttons are one size, laid out on a grid, and never overlap`() {
+        // Issue: the old layout sized a circle from the shorter side of each button's
+        // cell, so the two-column Shoot and Bomb were drawn nearly twice as wide as the
+        // cells they owned and ran over Focus and Auto. Same size, one grid, no overlap.
+        val shapes = listOf(2412f to 1080f, 1920f to 1080f, 1200f to 900f, 1080f to 1080f)
+        for ((w, h) in shapes) {
+            for (hand in TouchBoard.Handedness.values()) {
+                val boxes = listOf("FOCUS", "SHOOT", "BOMB", "AUTO").map {
+                    it to TouchBoard.rect(TouchBoard.control(it), w, h, hand)
+                }
+                for (i in boxes.indices) {
+                    for (j in i + 1 until boxes.size) {
+                        val (nameA, a) = boxes[i]
+                        val (nameB, b) = boxes[j]
+                        val overlaps = a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]
+                        assertFalse("$nameA overlaps $nameB on ${w}x$h ($hand)", overlaps)
+                    }
+                }
+                // Circles and pills of one height: the row is the unit, and every button
+                // is as tall as its row.
+                val heights = boxes.map { (it.second[3] - it.second[1]) }
+                for (value in heights) {
+                    assertEquals("every cluster button is one row tall on ${w}x$h", heights[0], value, 0.01f)
+                }
+                // Focus and Auto are single cells, so they are circles: equal sides.
+                for (name in listOf("FOCUS", "AUTO")) {
+                    val r = boxes.first { it.first == name }.second
+                    assertEquals("$name must be a circle on ${w}x$h", r[2] - r[0], r[3] - r[1], 0.01f)
+                }
+                // Shoot and Bomb span two columns, so they are wider than they are tall.
+                for (name in listOf("SHOOT", "BOMB")) {
+                    val r = boxes.first { it.first == name }.second
+                    assertTrue("$name must be a wide pill on ${w}x$h", r[2] - r[0] > (r[3] - r[1]) * 1.5f)
+                }
+            }
+        }
     }
 
     @Test

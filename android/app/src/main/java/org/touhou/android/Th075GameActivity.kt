@@ -48,6 +48,10 @@ class Th075GameActivity : SDLActivity() {
             buttonOpacity = TouchPreferences.buttonOpacity(prefs),
             joystickDeadZone = TouchPreferences.joystickDeadZone(prefs),
             controlMethod = TouchPreferences.controlMethod(prefs),
+            // The pad is a movement control, so it follows its own setting rather than
+            // the buttons: "arrow keys on the left or right" is the choice, and unset
+            // means the side the buttons are not on.
+            arrowPadSide = TouchPreferences.arrowPadSide(prefs),
         )
         board.id = View.generateViewId()
         root.addView(

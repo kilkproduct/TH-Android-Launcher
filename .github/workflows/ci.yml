@@ -149,3 +149,29 @@ jobs:
           trap 'report_gradle_failure "Android build" "$log" "$?"' EXIT
           run_gradle "$log" gradle --no-daemon --stacktrace --console=plain \
             testDebugUnitTest lintDebug assembleDebug -PthalAbi=arm64-v8a
+
+      # The arm64 debug APK is the build a tester installs on their own phone, so it is
+      # verified against the same contract as a release APK (native ABIs present, bundled
+      # font present) and published as an artifact of the run. Without this the only way
+      # to try a branch was to build it locally, which is exactly the thing this repo
+      # cannot do here.
+      - name: Verify and stage the arm64 debug APK
+        working-directory: android
+        run: |
+          set -euo pipefail
+          apk='app/build/outputs/apk/debug/THAL ARM64-v8a.apk'
+          test -s "$apk" || { echo "::error title=Missing APK::$apk was not built" >&2; exit 1; }
+          bash ../scripts/check-apk.sh "$apk" arm64-v8a
+          mkdir -p ../dist
+          cp "$apk" ../dist/THAL-debug-arm64-v8a.apk
+          (cd ../dist && sha256sum THAL-debug-arm64-v8a.apk | tee THAL-debug-arm64-v8a.sha256)
+
+      - name: Upload the arm64 debug APK
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: THAL-debug-arm64-v8a
+          path: |
+            dist/THAL-debug-arm64-v8a.apk
+            dist/THAL-debug-arm64-v8a.sha256
+          if-no-files-found: error
+          retention-days: 30

@@ -64,7 +64,6 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.SportsEsports
-import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -80,6 +79,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -303,7 +303,6 @@ internal fun TouhouApp(
     onImport: (String) -> Unit,
     onPlay: (String) -> Unit,
     onTranslate: (gameId: String, language: String) -> Unit,
-    onInstallFont: (String) -> Unit,
     showMessageOverTitle: Boolean = false,
     messageGame: String? = null,
     onMessageSeen: () -> Unit = {},
@@ -347,6 +346,9 @@ internal fun TouhouApp(
     // Issue #22: TH07.5 control method
     touchControlMethod: String = TouchPreferences.CONTROL_METHOD_DEFAULT,
     onTouchControlMethodChanged: (String) -> Unit = {},
+    // Which side the arrow-key pad sits on; null follows the buttons.
+    arrowPadSide: TouchBoard.Handedness? = null,
+    onArrowPadSideChanged: (TouchBoard.Handedness?) -> Unit = {},
     // Issue #19: data folder access
     onBrowseDataFolder: () -> Unit = {},
     // Developer mode
@@ -530,6 +532,8 @@ internal fun TouhouApp(
                     onTouchJoystickDeadZoneChanged = onTouchJoystickDeadZoneChanged,
                     touchControlMethod = touchControlMethod,
                     onTouchControlMethodChanged = onTouchControlMethodChanged,
+                    arrowPadSide = arrowPadSide,
+                    onArrowPadSideChanged = onArrowPadSideChanged,
                     onBrowseDataFolder = onBrowseDataFolder,
                     developerMode = developerMode,
                     developerTapCount = developerTapCount,
@@ -564,17 +568,12 @@ internal fun TouhouApp(
             TitleSetupSheetContent(
                 title = sheetGame,
                 installed = installedMap[sheetGame.id] == true,
-                fontInstalled = fontMap[sheetGame.id] == true,
-                patched = patchedMap[sheetGame.id] == true,
+                translationLanguage = translationLanguage,
                 busyImporting = importingGame == sheetGame.id,
-                busyTranslating = translatingGame == sheetGame.id,
                 anyBusy = importingGame != null || translatingGame != null,
                 leftHanded = leftHanded,
                 announcement = announcement.takeIf { messageGame == null || messageGame == sheetGame.id }.orEmpty(),
                 onImport = { onImport(sheetGame.id) },
-                onInstallFont = { onInstallFont(sheetGame.id) },
-                translationLanguage = translationLanguage,
-                onTranslate = { onTranslate(sheetGame.id, translationLanguage) },
                 onOpenSettings = {
                     setupSheetGameId = null
                     route = LauncherRoute.Settings
@@ -1176,17 +1175,12 @@ private fun CoverSelectorStrip(
 private fun TitleSetupSheetContent(
     title: TitleMeta,
     installed: Boolean,
-    fontInstalled: Boolean,
-    patched: Boolean,
     translationLanguage: String,
     busyImporting: Boolean,
-    busyTranslating: Boolean,
     anyBusy: Boolean,
     leftHanded: Boolean,
     announcement: String,
     onImport: () -> Unit,
-    onInstallFont: () -> Unit,
-    onTranslate: () -> Unit,
     onOpenSettings: () -> Unit,
 ) {
     val palette = LocalTouhouPalette.current
@@ -1290,50 +1284,19 @@ private fun TitleSetupSheetContent(
 
         HorizontalDivider(color = palette.hairline)
 
-        // 2. Font Row
-        SetupActionRow(
-            icon = Icons.Rounded.FontDownload,
-            title = "Japanese font",
-            detail = if (fontInstalled) {
-                "Japanese font is ready in private storage. You can replace it with a custom Japanese font anytime."
-            } else {
-                "Uses the bundled M+ 1p Japanese font automatically. Add a custom Japanese font if you prefer."
-            },
-            actionLabel = if (fontInstalled) "Change" else "Add font",
-            busy = false,
-            enabled = !anyBusy,
-            onAction = onInstallFont,
-        )
-
-        HorizontalDivider(color = palette.hairline)
-
-        // 3. Translation Rows
+        // 2. Translation row
         //
-        // The language is a launcher-wide choice, and this sheet used to pretend
-        // English was the only one that existed: one row, hardcoded, even when the
-        // player had picked Spanish in Settings. The install row now names the
-        // chosen language, and the row under it goes where the list lives.
+        // One row, and it is the list of languages. The font row is gone: the bundled
+        // M+ 1p font already covers every title, so the only thing that row could do
+        // was replace a font that worked with one the player had to go and find. The
+        // per-language "install" row is gone too: it installed whichever language was
+        // chosen globally, from behind a second screen, and the language list it now
+        // sits next to does the same job with the choice in front of the player.
         if (supportsPatch) {
-            val languageName = TranslationLanguages.displayName(translationLanguage)
-            SetupActionRow(
-                icon = Icons.Rounded.Translate,
-                title = "$languageName patch",
-                detail = when {
-                    !installed -> "Import this title's game files first."
-                    patched -> "$languageName overlay installed from Touhou Patch Center."
-                    else -> "Optional download of the $languageName patch from Touhou Patch Center (thpatch.net)."
-                },
-                actionLabel = if (patched) "Update" else "Install",
-                busy = busyTranslating,
-                enabled = installed && !anyBusy,
-                onAction = onTranslate,
-            )
-            HorizontalDivider(color = palette.hairline)
-
             SetupActionRow(
                 icon = Icons.Rounded.Language,
                 title = "Translation languages",
-                detail = "Pick a different language, or install it for your other imported titles.",
+                detail = "Pick a language, then install it for an imported title. Downloads come from Touhou Patch Center.",
                 actionLabel = "Open settings",
                 busy = false,
                 enabled = true,
@@ -1461,6 +1424,9 @@ private fun SettingsScreen(
     // Issue #22: TH07.5 control method
     touchControlMethod: String = TouchPreferences.CONTROL_METHOD_DEFAULT,
     onTouchControlMethodChanged: (String) -> Unit = {},
+    // Which side the arrow-key pad sits on; null follows the buttons.
+    arrowPadSide: TouchBoard.Handedness? = null,
+    onArrowPadSideChanged: (TouchBoard.Handedness?) -> Unit = {},
     // Issue #19: data folder access
     onBrowseDataFolder: () -> Unit = {},
     // Developer mode
@@ -1618,38 +1584,30 @@ private fun SettingsScreen(
             }
 
             // 3. Performance
+            //
+            // Three options, each named in full. A segmented row gave every option a
+            // third of the width and "Performance" was cut to "Performanc"; a row per
+            // option wraps instead, and says what each one does next to the choice
+            // rather than in a paragraph underneath all three.
             SettingsSection(title = "GPU / power mode") {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                        // One third each. Sized by content, "Performance" took roughly
-                        // twice the room of "Balanced" and the row read as two
-                        // unrelated buttons next to a label.
-                        SegmentedButton(
-                            selected = gpuMode == TouchPreferences.GPU_MODE_PERFORMANCE,
-                            onClick = { onGpuModeChanged(TouchPreferences.GPU_MODE_PERFORMANCE) },
-                            shape = SegmentedButtonDefaults.itemShape(index = 0, count = 3),
-                            modifier = Modifier.weight(1f),
-                            label = { Text("Performance", maxLines = 1) },
-                        )
-                        SegmentedButton(
-                            selected = gpuMode == TouchPreferences.GPU_MODE_BALANCED,
-                            onClick = { onGpuModeChanged(TouchPreferences.GPU_MODE_BALANCED) },
-                            shape = SegmentedButtonDefaults.itemShape(index = 1, count = 3),
-                            modifier = Modifier.weight(1f),
-                            label = { Text("Balanced", maxLines = 1) },
-                        )
-                        SegmentedButton(
-                            selected = gpuMode == TouchPreferences.GPU_MODE_POWER_SAVER,
-                            onClick = { onGpuModeChanged(TouchPreferences.GPU_MODE_POWER_SAVER) },
-                            shape = SegmentedButtonDefaults.itemShape(index = 2, count = 3),
-                            modifier = Modifier.weight(1f),
-                            label = { Text("Power saver", maxLines = 1) },
-                        )
-                    }
-                    Text(
-                        text = "Performance: no limits. Balanced: modest frame-rate and resolution limits to reduce heat. Power saver: aggressive limits to reduce overheating and battery drain on Mali GPUs.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    SettingsChoiceRow(
+                        label = "Performance",
+                        description = "No limits: highest frame rate, most heat.",
+                        selected = gpuMode == TouchPreferences.GPU_MODE_PERFORMANCE,
+                        onSelect = { onGpuModeChanged(TouchPreferences.GPU_MODE_PERFORMANCE) },
+                    )
+                    SettingsChoiceRow(
+                        label = "Balanced",
+                        description = "Modest frame-rate and resolution limits to reduce heat.",
+                        selected = gpuMode == TouchPreferences.GPU_MODE_BALANCED,
+                        onSelect = { onGpuModeChanged(TouchPreferences.GPU_MODE_BALANCED) },
+                    )
+                    SettingsChoiceRow(
+                        label = "Power saver",
+                        description = "Aggressive limits against overheating and battery drain on Mali GPUs.",
+                        selected = gpuMode == TouchPreferences.GPU_MODE_POWER_SAVER,
+                        onSelect = { onGpuModeChanged(TouchPreferences.GPU_MODE_POWER_SAVER) },
                     )
                 }
             }
@@ -1663,14 +1621,14 @@ private fun SettingsScreen(
                             onClick = { onLeftHandedChanged(false) },
                             shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
                             modifier = Modifier.weight(1f),
-                            label = { Text("Buttons on right", maxLines = 1) },
+                            label = { Text("Buttons on right") },
                         )
                         SegmentedButton(
                             selected = leftHanded,
                             onClick = { onLeftHandedChanged(true) },
                             shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
                             modifier = Modifier.weight(1f),
-                            label = { Text("Buttons on left", maxLines = 1) },
+                            label = { Text("Buttons on left") },
                         )
                     }
                     ControlsDiagram(leftHanded = leftHanded)
@@ -1709,6 +1667,55 @@ private fun SettingsScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    if (touchControlMethod == TouchPreferences.CONTROL_METHOD_ARROW_KEYS) {
+                        // The pad has a side of its own: one thumb moves, the other
+                        // shoots, and which is which is the player's call. Only shown
+                        // for the scheme that draws it, so the setting cannot look
+                        // broken on a board where there are no arrow keys.
+                        Text(
+                            text = "Arrow keys on",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                            // Three states, because "follow the buttons" is a real choice
+                            // and not the absence of one: a two-button row with nothing
+                            // selected when the default applies reads as broken.
+                            SegmentedButton(
+                                selected = arrowPadSide == null,
+                                onClick = { onArrowPadSideChanged(null) },
+                                shape = SegmentedButtonDefaults.itemShape(index = 0, count = 3),
+                                modifier = Modifier.weight(1f),
+                                label = { Text("Auto", maxLines = 1) },
+                            )
+                            SegmentedButton(
+                                selected = arrowPadSide == TouchBoard.Handedness.LEFT,
+                                onClick = { onArrowPadSideChanged(TouchBoard.Handedness.LEFT) },
+                                shape = SegmentedButtonDefaults.itemShape(index = 1, count = 3),
+                                modifier = Modifier.weight(1f),
+                                label = { Text("Left", maxLines = 1) },
+                            )
+                            SegmentedButton(
+                                selected = arrowPadSide == TouchBoard.Handedness.RIGHT,
+                                onClick = { onArrowPadSideChanged(TouchBoard.Handedness.RIGHT) },
+                                shape = SegmentedButtonDefaults.itemShape(index = 2, count = 3),
+                                modifier = Modifier.weight(1f),
+                                label = { Text("Right", maxLines = 1) },
+                            )
+                        }
+                        Text(
+                            text = if (arrowPadSide == null) {
+                                "Auto: the arrow keys take the side the buttons are not on -- " +
+                                    "currently the ${if (leftHanded) "right" else "left"}, with the buttons on the ${if (leftHanded) "left" else "right"}. " +
+                                    "Pin a side to give the arrows to the other thumb."
+                            } else {
+                                "The arrow keys stay on the ${if (arrowPadSide == TouchBoard.Handedness.LEFT) "left" else "right"}, whichever hand the buttons are set for. " +
+                                    "Auto puts them back on the side the buttons are not on."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             }
 
@@ -2326,6 +2333,50 @@ private fun CreditListCard(
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+/**
+ * One option of a short list, as a full-width row: radio button, name, and what it does.
+ *
+ * This exists because a segmented row is the wrong control for three long labels. The
+ * GPU mode setting had "Performance", "Balanced" and "Power saver" in a row of three
+ * equal cells, and "Performance" -- the longest -- was ellipsised to "Performanc" on a
+ * phone. A row per option cannot clip: the label wraps, the description sits under it,
+ * and the whole row is the touch target (role RadioButton, so TalkBack announces the
+ * choice and whether it is selected) instead of a third of a thin bar.
+ */
+@Composable
+private fun SettingsChoiceRow(
+    label: String,
+    description: String,
+    selected: Boolean,
+    enabled: Boolean = true,
+    onSelect: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onSelect)
+            .padding(vertical = 6.dp, horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        RadioButton(selected = selected, onClick = null, enabled = enabled)
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                text = description,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }

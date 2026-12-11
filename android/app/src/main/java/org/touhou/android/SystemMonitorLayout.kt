@@ -20,11 +20,24 @@ internal object SystemMonitorLayout {
     /** Size the overlay is drawn at before any scaling. */
     const val DEFAULT_SCALE = 1.0f
 
-    /** Unscaled width of the overlay, in dp. */
-    const val BASE_WIDTH_DP = 196f
+    /**
+     * Unscaled width of the overlay, in dp.
+     *
+     * Wide enough for the longest label/value pair it draws ("Sys RAM  3.4/7.6 GB",
+     * "Battery  78% 31.2°C"), because a value that has to be cut is a value the player
+     * cannot read.
+     */
+    const val BASE_WIDTH_DP = 212f
 
-    /** Unscaled height of the overlay, in dp: header, six rows, and the padding. */
-    const val BASE_HEIGHT_DP = 168f
+    /**
+     * Unscaled height of the overlay, in dp: header, seven rows, and the padding.
+     *
+     * Seven is every row the monitor can draw (CPU, app and system RAM, GL version,
+     * battery, thermal state, refresh rate). Which of them a device produces varies --
+     * thermal state needs API 29, the CPU delta needs a second sample -- so the box is
+     * sized for the most, not the average.
+     */
+    const val BASE_HEIGHT_DP = 200f
 
     /** Default window offset, so a fresh install does not land under the status bar. */
     const val DEFAULT_X = 20

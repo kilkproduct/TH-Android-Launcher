@@ -13,7 +13,6 @@ import android.util.AttributeSet
 import android.view.Choreographer
 import android.view.MotionEvent
 import android.view.View
-import androidx.annotation.RequiresApi
 import java.io.RandomAccessFile
 import java.text.DecimalFormat
 
@@ -67,15 +66,30 @@ class SystemMonitorView @JvmOverloads constructor(
     }
 
     private val format = DecimalFormat("0.0")
-    private val memFormat = DecimalFormat("0.00")
 
-    // Metrics state
-    private var cpuUsage = 0.0
-    private var appRamMB = 0L
-    private var totalRamMB = 0L
-    private var gpuInfo = "GPU: n/a"
-    private var tempC: Float? = null
-    internal var fps: Float = 0f
+    /**
+     * One measured snapshot of the device, as the overlay draws it.
+     *
+     * Every field is nullable where the platform cannot answer, and the view prints a
+     * row only when it has something to print: a row that is always there with a
+     * placeholder in it is how the old monitor looked authoritative while saying
+     * nothing.
+     */
+    internal data class SystemMetrics(
+        val cpuPercent: Double? = null,
+        val appRamMb: Long? = null,
+        val usedRamMb: Long? = null,
+        val totalRamMb: Long? = null,
+        val glEsVersion: String? = null,
+        val batteryPercent: Int? = null,
+        val batteryTempC: Float? = null,
+        val thermalStatus: String? = null,
+    )
+
+    private var metrics = SystemMetrics()
+
+    /** Frames per second the overlay's own window is being drawn at. */
+    private var refreshHz: Float? = null
     private var frameCount = 0
     private var lastFrameTime = System.currentTimeMillis()
 
@@ -112,20 +126,9 @@ class SystemMonitorView @JvmOverloads constructor(
         }
     }
 
-    fun updateMetrics(
-        cpu: Double,
-        appRamMb: Long,
-        totalRamMb: Long,
-        gpu: String,
-        temp: Float?,
-        framesPerSecond: Float,
-    ) {
-        cpuUsage = cpu
-        appRamMB = appRamMb
-        totalRamMB = totalRamMb
-        gpuInfo = gpu
-        tempC = temp
-        fps = framesPerSecond
+    /** Replaces the numbers on screen with a freshly measured snapshot. */
+    internal fun updateMetrics(next: SystemMetrics) {
+        metrics = next
         postInvalidate()
     }
 
@@ -147,7 +150,7 @@ class SystemMonitorView @JvmOverloads constructor(
         val now = System.currentTimeMillis()
         frameCount++
         if (now - lastFrameTime >= 1000) {
-            fps = frameCount.toFloat() * 1000f / (now - lastFrameTime)
+            refreshHz = frameCount.toFloat() * 1000f / (now - lastFrameTime)
             frameCount = 0
             lastFrameTime = now
             postInvalidate()
@@ -258,36 +261,46 @@ class SystemMonitorView @JvmOverloads constructor(
         canvas.drawText("Dev Monitor", padding, y, headerPaint)
         y += lineHeight + 4f
 
-        // CPU
-        canvas.drawText("CPU:", padding, y, labelPaint)
-        canvas.drawText("${format.format(cpuUsage)}%", w - padding - measureRight(valuePaint, "${format.format(cpuUsage)}%"), y, valuePaint)
-        y += lineHeight
-
-        // RAM (app)
-        canvas.drawText("RAM (app):", padding, y, labelPaint)
-        canvas.drawText("${memFormat.format(appRamMB / 1024.0)} MB", w - padding - measureRight(valuePaint, "${memFormat.format(appRamMB / 1024.0)} MB"), y, valuePaint)
-        y += lineHeight
-
-        // RAM (total)
-        canvas.drawText("RAM (sys):", padding, y, labelPaint)
-        canvas.drawText("${memFormat.format(totalRamMB / 1024.0)} MB", w - padding - measureRight(valuePaint, "${memFormat.format(totalRamMB / 1024.0)} MB"), y, valuePaint)
-        y += lineHeight
-
-        // GPU
-        canvas.drawText("GPU:", padding, y, labelPaint)
-        canvas.drawText(gpuInfo.take(18), w - padding - measureRight(valuePaint, gpuInfo.take(18)), y, valuePaint)
-        y += lineHeight
-
-        // Temperature (if available)
-        tempC?.let { temp ->
-            canvas.drawText("Temp:", padding, y, labelPaint)
-            canvas.drawText("${format.format(temp)}°C", w - padding - measureRight(valuePaint, "${format.format(temp)}°C"), y, valuePaint)
-            y += lineHeight
+        // Every row is a measurement. A row with nothing behind it is not drawn at all,
+        // which is why the monitor can be shorter on one device than another -- and why
+        // nothing on it is ever a placeholder.
+        val rows = buildList {
+            metrics.cpuPercent?.let { add("CPU" to "${format.format(it)}%") }
+            metrics.appRamMb?.let { add("App RAM" to "${it} MB") }
+            metrics.usedRamMb?.let { used ->
+                val total = metrics.totalRamMb
+                add(
+                    "Sys RAM" to if (total != null && total > 0L) {
+                        "${format.format(used / 1024.0)}/${format.format(total / 1024.0)} GB"
+                    } else {
+                        "$used MB"
+                    },
+                )
+            }
+            metrics.glEsVersion?.let { add("GL ES" to it) }
+            metrics.batteryPercent?.let { percent ->
+                val temp = metrics.batteryTempC
+                add(
+                    "Battery" to if (temp != null) {
+                        "$percent% ${format.format(temp)}°C"
+                    } else {
+                        "$percent%"
+                    },
+                )
+            }
+            metrics.thermalStatus?.let { add("Thermal" to it) }
+            // Not "FPS": this is the overlay's own frame rate, and a separate window
+            // cannot see the game's. Labelling it FPS was the false claim that made the
+            // whole monitor look untrustworthy.
+            SystemMonitorMetrics.refreshLabel(refreshHz)?.let { add("Refresh" to it) }
         }
 
-        // FPS
-        canvas.drawText("FPS:", padding, y, labelPaint)
-        canvas.drawText("${format.format(fps)}", w - padding - measureRight(valuePaint, "${format.format(fps)}"), y, valuePaint)
+        for ((label, value) in rows) {
+            canvas.drawText(label, padding, y, labelPaint)
+            val shown = value.take(20)
+            canvas.drawText(shown, w - padding - measureRight(valuePaint, shown), y, valuePaint)
+            y += lineHeight
+        }
     }
 
     private fun measureRight(paint: Paint, text: String): Float {
@@ -296,79 +309,109 @@ class SystemMonitorView @JvmOverloads constructor(
         return bounds.width().toFloat()
     }
 
-    companion object {
-        /** Reads /proc/stat to estimate overall CPU usage percentage. */
-        fun readCpuUsage(): Double {
-            return try {
-                val stat1 = readCpuStat()
-                Thread.sleep(200)
-                val stat2 = readCpuStat()
-                val idle1 = stat1[3] + stat1[4]
-                val idle2 = stat2[3] + stat2[4]
-                val total1 = stat1.sum()
-                val total2 = stat2.sum()
-                val totalDiff = total2 - total1
-                val idleDiff = idle2 - idle1
-                if (totalDiff > 0) (1.0 - idleDiff.toDouble() / totalDiff) * 100.0 else 0.0
-            } catch (_: Exception) {
-                0.0
-            }
-        }
-
-        private fun readCpuStat(): LongArray {
-            val values = LongArray(5)
+    // Internal because it hands out [SystemMonitorMetrics], which is this module's own
+    // arithmetic: a public member cannot expose an internal type.
+    internal companion object {
+        /**
+         * One `/proc/stat` sample of the whole CPU.
+         *
+         * Read at the top of every tick and compared with the previous one, so the
+         * percentage covers the second that just passed. The old reader slept 200 ms in
+         * the middle of the loop to make its two samples, which blocked the metrics
+         * thread for a fifth of every second and still reported a rate that was not the
+         * interval it claimed to describe.
+         */
+        fun readCpuTimes(): SystemMonitorMetrics.CpuTimes? = try {
             RandomAccessFile("/proc/stat", "r").use { file ->
-                val line = file.readLine() ?: return values
-                val parts = line.split(Regex("\\s+")).drop(1).take(5)
-                for ((i, p) in parts.withIndex()) {
-                    values[i] = p.toLongOrNull() ?: 0L
-                }
+                SystemMonitorMetrics.parseCpuTimes(file.readLine())
             }
-            return values
+        } catch (_: Exception) {
+            null
         }
 
-        /** Returns (app RAM in MB, total RAM in MB). */
-        fun readRamUsage(context: Context): Pair<Long, Long> {
+        /**
+         * This process's memory in MB: total PSS, which counts the native allocations
+         * the game actually makes.
+         *
+         * `dalvikPrivateDirty` -- what this used to report -- is the Java heap, and on
+         * this app it is a rounding error next to the engine's textures and assets.
+         */
+        fun readAppPssMb(context: Context): Long? = try {
             val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
-            val memInfo = ActivityManager.MemoryInfo()
-            am.getMemoryInfo(memInfo)
-            val totalRamMb = memInfo.totalMem / 1024 / 1024
-
-            // App-specific RAM via process memory info
-            val appRamMb = try {
-                val pmi = am.getProcessMemoryInfo(intArrayOf(Process.myPid()))
-                // dalvikPrivateDirty is in KB; convert to MB.
-                pmi[0].dalvikPrivateDirty.toLong() / 1024
-            } catch (_: Exception) {
-                0L
-            }
-
-            return Pair(appRamMb, totalRamMb)
+            val info = am.getProcessMemoryInfo(intArrayOf(Process.myPid()))
+            if (info.isEmpty()) null else info[0].totalPss.toLong() / 1024L
+        } catch (_: Exception) {
+            null
         }
 
-        @RequiresApi(Build.VERSION_CODES.JELLY_BEAN_MR2)
-        fun readGpuInfo(context: Context): String {
-            return try {
-                val props = java.lang.Class.forName("android.os.SystemProperties")
-                val get = props.getMethod("get", String::class.java)
-                val renderer = get.invoke(null, "ro.hardware.renderer") as? String
-                val vendor = get.invoke(null, "ro.board.platform") as? String
-                when {
-                    renderer != null -> "GPU: $renderer"
-                    vendor != null -> "GPU: $vendor"
-                    else -> "GPU: n/a"
+        /** Device memory: (used MB, total MB), from the platform's own accounting. */
+        fun readSystemRam(context: Context): Pair<Long, Long>? = try {
+            val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+            val info = ActivityManager.MemoryInfo()
+            am.getMemoryInfo(info)
+            val total = SystemMonitorMetrics.toMb(info.totalMem)
+            val used = SystemMonitorMetrics.usedRamMb(info.totalMem, info.availMem)
+            if (total <= 0L) null else used to total
+        } catch (_: Exception) {
+            null
+        }
+
+        /** The device's advertised OpenGL ES version, e.g. "3.2". */
+        fun readGlEsVersion(context: Context): String? = try {
+            val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+            SystemMonitorMetrics.glEsVersionLabel(am.deviceConfigurationInfo.glEsVersion)
+        } catch (_: Exception) {
+            null
+        }
+
+        /**
+         * Battery charge and temperature from the sticky battery broadcast.
+         *
+         * Registered with a null receiver on purpose: the system keeps the last
+         * broadcast, and reading it costs nothing and needs no unregister. These are
+         * the only temperature readings Android offers every app -- the battery sensor --
+         * which is why the row says "Battery" and not "SoC".
+         */
+        @Suppress("UnspecifiedRegisterReceiverFlag")
+        fun readBattery(context: Context): Pair<Int?, Float?> = try {
+            val filter = android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED)
+            val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                context.registerReceiver(null, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                context.registerReceiver(null, filter)
+            }
+            if (intent == null) {
+                null to null
+            } else {
+                val level = intent.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1)
+                val scale = intent.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, -1)
+                val percent = when {
+                    level < 0 || scale <= 0 -> null
+                    else -> (level * 100f / scale).toInt().coerceIn(0, 100)
                 }
-            } catch (_: Exception) {
-                "GPU: n/a"
+                val temp = SystemMonitorMetrics.batteryTemperatureCelsius(
+                    intent.getIntExtra(android.os.BatteryManager.EXTRA_TEMPERATURE, -1),
+                )
+                percent to temp
             }
+        } catch (_: Exception) {
+            null to null
         }
 
-        fun readTemperatureCelsius(): Float? {
+        /**
+         * The platform's thermal throttling state (API 29+), or null where it is not
+         * available.
+         *
+         * This is the number that explains a game dropping frames on a phone, and it is
+         * a real measurement rather than the missing `thermal.sensor.temperature`
+         * property the old row looked for.
+         */
+        fun readThermalStatus(context: Context): String? {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
             return try {
-                val thermal = java.lang.Class.forName("android.os.SystemProperties")
-                val getMethod = thermal.getMethod("get", java.lang.String::class.java)
-                val valStr = getMethod.invoke(null, "thermal.sensor.temperature") as? String
-                valStr?.toFloatOrNull()?.let { it / 10.0f }
+                val power = context.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager
+                @Suppress("DEPRECATION")
+                SystemMonitorMetrics.thermalStatusName(power.currentThermalStatus)
             } catch (_: Exception) {
                 null
             }

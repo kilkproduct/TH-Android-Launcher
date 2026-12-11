@@ -96,7 +96,13 @@ internal object TouchBoard {
     internal const val DEAD_ZONE_DP = 56f
 
     /** Which side the buttons are on. The joystick covers the screen either way. */
-    internal enum class Handedness { RIGHT, LEFT }
+    internal enum class Handedness {
+        RIGHT,
+        LEFT;
+
+        /** The other side of the screen. */
+        fun opposite(): Handedness = if (this == RIGHT) LEFT else RIGHT
+    }
 
     /** Control method values, mirroring TouchPreferences. */
     internal const val CONTROL_METHOD_REGULAR = "regular"
@@ -135,14 +141,38 @@ internal object TouchBoard {
     )
 
     /**
-     * The button cluster, as fractions of the screen's *height*.
+     * One cell of the button cluster, as a fraction of the screen's *height*.
      *
-     * Sized from the height because that is the smaller dimension in landscape: a
+     * A cell is square, and it is the unit the layout is built from: three cells across
+     * and two down, with Focus and Auto in single cells and Shoot and Bomb spanning two.
+     * The old layout gave the cluster a width and a height in different units, so a cell
+     * was 0.153 of the height wide and 0.26 tall -- and because each button's circle was
+     * sized from the *shorter* side of its own box, Shoot and Bomb were drawn almost
+     * twice as wide as the cells they owned and ran over Focus and Auto. A square cell
+     * makes every button the same height, a circle stay a circle, and a two-column
+     * button a clean pill.
+     *
+     * Sized from the height, because that is the smaller dimension in landscape: a
      * layout derived from the width would put buttons the size of a fist on a tall
      * screen and a pea on a wide one.
      */
-    private const val CLUSTER_WIDTH_FRACTION = 0.46f
-    private const val CLUSTER_HEIGHT_FRACTION = 0.52f
+    private const val CELL_FRACTION = 0.175f
+
+    /** Cells across and down the cluster. Three columns: F and A are one cell, S and B two. */
+    private const val COLUMNS = 3
+    private const val ROWS = 2
+
+    /**
+     * The gap between a button and the edge of its cell, as a fraction of the cell.
+     *
+     * This is what makes two neighbouring buttons visibly separate, and it is why the
+     * touch areas never overlap: the boxes returned by [rect] already exclude it.
+     */
+    private const val CELL_GAP_FRACTION = 0.06f
+
+    /** How far the size setting may stretch the layout: 0.5x to 2x. */
+    internal const val MIN_BUTTON_SCALE = 0.5f
+    internal const val MAX_BUTTON_SCALE = 2f
 
     /**
      * Where the cluster sits by default.
@@ -157,11 +187,14 @@ internal object TouchBoard {
     /** The cluster hugs its side of the screen: this much of the height as a margin. */
     private const val CLUSTER_MARGIN_FRACTION = 0.02f
 
-    /** Cells across the cluster. Three: F and A are one cell, S and B span two. */
-    private const val COLUMNS = 3
-
-    /** One cell of the arrow-key d-pad's plus, as a fraction of the height. */
-    private const val DPAD_SIZE_FRACTION = 0.08f
+    /**
+     * One cell of the arrow-key d-pad's plus, as a fraction of the height.
+     *
+     * 0.125 of the height is 49 dp on a 393 dp-tall phone, which is the platform's
+     * minimum touch target. It used to be 0.08 -- 31 dp -- which is a button a thumb
+     * misses, and the pad is a movement control that has to be hit without looking.
+     */
+    private const val DPAD_SIZE_FRACTION = 0.125f
 
     /** The pause button: a small square in the top corner, clear of the cluster. */
     private const val PAUSE_SIZE_FRACTION = 0.11f
@@ -294,14 +327,86 @@ internal object TouchBoard {
      * would ask for. Clamping here rather than in the view means the hit test, the
      * dead zone and the drawing all agree on where the buttons are.
      */
-    internal fun cluster(width: Float, height: Float, handedness: Handedness): FloatArray {
+    internal fun cluster(
+        width: Float,
+        height: Float,
+        handedness: Handedness,
+        buttonScale: Float = 1f,
+    ): FloatArray {
         val margin = height * CLUSTER_MARGIN_FRACTION
-        val clusterWidth = minOf(height * CLUSTER_WIDTH_FRACTION, width - 2f * margin)
-        val clusterHeight = height * CLUSTER_HEIGHT_FRACTION
+        val scale = buttonScale.coerceIn(MIN_BUTTON_SCALE, MAX_BUTTON_SCALE)
+        // One square cell, clamped so three of them still fit across a narrow board
+        // (the view is laid out during a rotation too, when height is the long side).
+        var cell = height * CELL_FRACTION * scale
+        val available = width - 2f * margin
+        if (cell * COLUMNS > available && available > 0f) cell = available / COLUMNS
+        val clusterWidth = cell * COLUMNS
+        val clusterHeight = cell * ROWS
         val clusterLeft = if (handedness == Handedness.RIGHT) width - margin - clusterWidth else margin
         // Bottom of the screen: the thumbs rest low. The pause button owns the top.
         val clusterTop = height - margin - clusterHeight
         return floatArrayOf(clusterLeft, clusterTop, clusterWidth, clusterHeight)
+    }
+
+    /**
+     * Where the arrow-key pad goes: `[left, top, cell]` for the three-by-three plus.
+     *
+     * The pad has a side of its own. It defaults to the side opposite the buttons --
+     * two thumbs, one control each -- and the player can move it with [arrowPad], which
+     * is what the "arrow keys on the left or right" setting stores.
+     *
+     * Vertically it takes the top band, which is the one region the cluster never
+     * reaches, so the two can never collide however big the buttons are set. The single
+     * exception is the player asking for the pad on the side the buttons are on: then it
+     * stacks directly above the cluster instead of over it.
+     *
+     * The size is clamped twice: to the free half-width, so the pad never crosses the
+     * middle of the board and meets the pause button coming the other way, and to the
+     * space above the cluster, so a very large button size shrinks the pad rather than
+     * making it overlap.
+     */
+    private fun padGeometry(
+        width: Float,
+        height: Float,
+        handedness: Handedness,
+        buttonScale: Float,
+        arrowPad: Handedness?,
+    ): FloatArray {
+        val margin = height * CLUSTER_MARGIN_FRACTION
+        val scale = buttonScale.coerceIn(MIN_BUTTON_SCALE, MAX_BUTTON_SCALE)
+        val side = arrowPad ?: handedness.opposite()
+        val clusterBox = cluster(width, height, handedness, buttonScale)
+        val clusterTop = clusterBox[1]
+        val clusterWidth = clusterBox[2]
+
+        var size = height * DPAD_SIZE_FRACTION * scale
+        // Never across the middle of the board, where the pause button is.
+        val byWidth = (width * 0.5f - 2f * margin) / 3f
+        if (byWidth > 0f) size = minOf(size, byWidth)
+
+        // The pause button takes the other top corner, so the pad cannot share a corner
+        // with it; when the player asks for the pad on the buttons' side it goes
+        // directly above them instead of over them.
+        val stacked = side == handedness
+        val freeWidth = width - 2f * margin - clusterWidth
+        if (stacked || freeWidth <= 0f) {
+            // They share a column -- either because the player put them on one side, or
+            // because the buttons are wide enough on this board to need the whole width.
+            // Either way the pad has to fit in the band between the top of the screen and
+            // the top of the cluster.
+            val aboveCluster = (clusterTop - 2f * margin) / 3f
+            if (aboveCluster > 0f) size = minOf(size, aboveCluster)
+        } else {
+            // Opposite sides: they collide only where the two columns meet, so the pad is
+            // sized to leave the cluster its own width. A big button setting on a small
+            // board otherwise put the pad's corner over the shoot button.
+            size = minOf(size, freeWidth / 3f)
+        }
+        size = size.coerceAtLeast(1f)
+
+        val left = if (side == Handedness.RIGHT) width - margin - 3f * size else margin
+        val top = if (stacked) clusterTop - margin - 3f * size else margin
+        return floatArrayOf(left, top, size)
     }
 
     /**
@@ -311,33 +416,42 @@ internal object TouchBoard {
      * the hit test in [Presses]; no Android type is involved. Buttons are drawn as
      * circles inscribed in these rectangles.
      */
-    internal fun rect(control: Control, width: Float, height: Float, handedness: Handedness): FloatArray {
+    internal fun rect(
+        control: Control,
+        width: Float,
+        height: Float,
+        handedness: Handedness,
+        buttonScale: Float = 1f,
+        arrowPad: Handedness? = null,
+    ): FloatArray {
         if (control.isCornerButton) {
+            // The pause button takes a top corner, on the side the arrow pad is *not*
+            // on: two round controls competing for one corner is how the pause button
+            // became awkward to press. With no pad setting that is the buttons' side,
+            // which is where it has always been.
+            val padSide = arrowPad ?: handedness.opposite()
+            val pauseSide = padSide.opposite()
             // Same clamp as the cluster: on a board narrower than the pause button
             // would be, keep it on the board rather than off the edge.
             val size = minOf(height * PAUSE_SIZE_FRACTION, width * 0.25f)
             val margin = height * PAUSE_MARGIN_FRACTION
-            val left = if (handedness == Handedness.RIGHT) width - margin - size else margin
+            val left = if (pauseSide == Handedness.RIGHT) width - margin - size else margin
             // Top of the screen, in the coordinate space the view uses (y down).
             return floatArrayOf(left, margin, left + size, margin + size)
         }
         if (control.edge != Edge.NONE) {
-            // The arrow-key d-pad: a plus in the top band, in the corner the pause
-            // button does not use. It used to sit on the screen edges, where on a
-            // narrow board it collided with the cluster (the cluster hugs the edge
-            // too, and in portrait it spans nearly the full width). The top band is
-            // the one region the cluster never reaches, so the pad goes there and
-            // stays clear of it on every shape.
+            // The arrow-key d-pad: a plus in the free top corner.
             //
-            // The pad is authored for one hand and mirrored for the other, exactly
-            // like the cluster: the whole plus moves to the other corner, so each
-            // arrow keeps its distance from the edge it is anchored to.
-            val size = height * DPAD_SIZE_FRACTION
-            val margin = height * CLUSTER_MARGIN_FRACTION
-            val padLeft = margin
-            val padTop = margin
+            // Its arrows never change places. The pad used to be mirrored arrow by
+            // arrow to follow handedness, which put the left-pointing arrow on the
+            // right of the pad -- a d-pad that points the wrong way is unusable
+            // however neatly it is placed. Only the pad's own corner moves now.
+            val pad = padGeometry(width, height, handedness, buttonScale, arrowPad)
+            val padLeft = pad[0]
+            val padTop = pad[1]
+            val size = pad[2]
             val centre = padLeft + 1.5f * size
-            val box = when (control.edge) {
+            return when (control.edge) {
                 // ↑ on top, ↓ on the bottom, ← and → either side of the middle row:
                 // the shape a thumb expects from a d-pad.
                 Edge.TOP -> floatArrayOf(centre - size / 2f, padTop, centre + size / 2f, padTop + size)
@@ -346,21 +460,13 @@ internal object TouchBoard {
                 Edge.RIGHT -> floatArrayOf(padLeft + 2f * size, padTop + size, padLeft + 3f * size, padTop + 2f * size)
                 Edge.NONE -> floatArrayOf() // unreachable
             }
-            if (handedness == Handedness.LEFT) {
-                val mirroredLeft = width - box[2]
-                return floatArrayOf(mirroredLeft, box[1], mirroredLeft + (box[2] - box[0]), box[3])
-            }
-            return box
         }
 
-        val box = cluster(width, height, handedness)
+        val box = cluster(width, height, handedness, buttonScale)
         val clusterLeft = box[0]
         val clusterTop = box[1]
-        val clusterWidth = box[2]
-        val clusterHeight = box[3]
-
-        val cellWidth = clusterWidth / 3f
-        val cellHeight = clusterHeight / 2f
+        val cell = box[2] / COLUMNS
+        val gap = cell * CELL_GAP_FRACTION
         // Mirrored, not slid: the cluster is laid out for the right thumb, where the
         // outer edge is the right edge and the nearest cell is the last column, so a
         // left-handed cluster flips the columns to keep SHOOT -- the one button held
@@ -370,13 +476,13 @@ internal object TouchBoard {
         } else {
             COLUMNS - control.column - control.columnSpan
         }
-        val left = clusterLeft + column * cellWidth
-        val top = clusterTop + control.row * cellHeight
+        val left = clusterLeft + column * cell + gap
+        val top = clusterTop + control.row * cell + gap
         return floatArrayOf(
             left,
             top,
-            left + control.columnSpan * cellWidth,
-            top + control.rowSpan * cellHeight,
+            left + control.columnSpan * cell - 2f * gap,
+            top + control.rowSpan * cell - 2f * gap,
         )
     }
 
@@ -388,8 +494,10 @@ internal object TouchBoard {
         width: Float,
         height: Float,
         handedness: Handedness,
+        buttonScale: Float = 1f,
+        arrowPad: Handedness? = null,
     ): Boolean {
-        val r = rect(control, width, height, handedness)
+        val r = rect(control, width, height, handedness, buttonScale, arrowPad)
         return x >= r[0] && x < r[2] && y >= r[1] && y < r[3]
     }
 
@@ -453,8 +561,12 @@ internal object TouchBoard {
         handedness: Handedness,
         controlMethod: String = CONTROL_METHOD_REGULAR,
         includeAutoShoot: Boolean = true,
+        buttonScale: Float = 1f,
+        arrowPad: Handedness? = null,
     ): Control? =
-        activeControls(includeAutoShoot, controlMethod).firstOrNull { hitTest(it, x, y, width, height, handedness) }
+        activeControls(includeAutoShoot, controlMethod).firstOrNull {
+            hitTest(it, x, y, width, height, handedness, buttonScale, arrowPad)
+        }
 
     /**
      * True when a touch at this point should steer the player.
@@ -474,15 +586,27 @@ internal object TouchBoard {
         controlMethod: String = CONTROL_METHOD_REGULAR,
         alreadySteering: Boolean = false,
         includeAutoShoot: Boolean = true,
+        buttonScale: Float = 1f,
+        arrowPad: Handedness? = null,
     ): Boolean {
         if (controlMethod == CONTROL_METHOD_ARROW_KEYS) return false
         if (alreadySteering) return true
-        if (buttonAt(x, y, width, height, handedness, controlMethod, includeAutoShoot) != null) return false
-        return !inDeadZone(x, y, width, height, handedness)
+        if (buttonAt(x, y, width, height, handedness, controlMethod, includeAutoShoot, buttonScale, arrowPad) != null) {
+            return false
+        }
+        return !inDeadZone(x, y, width, height, handedness, buttonScale, arrowPad)
     }
 
     /** The area around the buttons where a resting thumb does not steer. */
-    internal fun inDeadZone(x: Float, y: Float, width: Float, height: Float, handedness: Handedness): Boolean {
+    internal fun inDeadZone(
+        x: Float,
+        y: Float,
+        width: Float,
+        height: Float,
+        handedness: Handedness,
+        buttonScale: Float = 1f,
+        arrowPad: Handedness? = null,
+    ): Boolean {
         // The dead zone is measured in fingers, not pixels: a fraction of the height,
         // like the layout itself, so it is the same size on every screen.
         val zone = height * DEAD_ZONE_DP / 360f
@@ -492,11 +616,11 @@ internal object TouchBoard {
         // first because the pause corner lies inside the cluster's band: the joystick is
         // meant to be the whole screen, and only the square the pause ring draws around
         // the button is carved out of it.
-        val box = cluster(width, height, handedness)
+        val box = cluster(width, height, handedness, buttonScale)
         if (x >= box[0] - zone && x <= box[0] + box[2] + zone && y >= box[1] - zone) return true
 
-        val pause = rect(control("PAUSE"), width, height, handedness)
-        val nearPause = if (handedness == Handedness.RIGHT) {
+        val pause = rect(control("PAUSE"), width, height, handedness, buttonScale, arrowPad)
+        val nearPause = if (pause[0] > width / 2f) {
             x >= pause[0] - zone
         } else {
             x <= pause[0] + (pause[2] - pause[0]) + zone
@@ -640,10 +764,14 @@ internal object TouchBoard {
             controlMethod: String = CONTROL_METHOD_REGULAR,
             suppressedPointerId: Int? = null,
             includeAutoShoot: Boolean = true,
+            buttonScale: Float = 1f,
+            arrowPad: Handedness? = null,
         ): List<SdlKey> {
             if (pointerId == suppressedPointerId) return emptyList()
             if (activePointerId == null) {
-                if (buttonAt(x, y, width, height, handedness, controlMethod, includeAutoShoot) != null) return emptyList()
+                if (buttonAt(x, y, width, height, handedness, controlMethod, includeAutoShoot, buttonScale, arrowPad) != null) {
+                    return emptyList()
+                }
                 activePointerId = pointerId
                 anchorX = x
                 anchorY = y
@@ -840,6 +968,8 @@ internal object TouchBoard {
             handedness: Handedness,
             controlMethod: String = CONTROL_METHOD_REGULAR,
             includeAutoShoot: Boolean = true,
+            buttonScale: Float = 1f,
+            arrowPad: Handedness? = null,
         ): List<Control> {
             // Only a finger that finds the joystick empty (and wasn't suppressed when
             // pause opened) can claim it.
@@ -850,6 +980,8 @@ internal object TouchBoard {
                     byPointer[pointerId].orEmpty().toSet(),
                     controlMethod = controlMethod,
                     includeAutoShoot = includeAutoShoot,
+                    buttonScale = buttonScale,
+                    arrowPad = arrowPad,
                 )
             ) {
                 stick = Stick(pointerId, x, y)
@@ -866,7 +998,9 @@ internal object TouchBoard {
             val hits = if (stick?.pointerId == pointerId) {
                 emptyList()
             } else {
-                activeControls(includeAutoShoot, controlMethod).filter { hitTest(it, x, y, width, height, handedness) }
+                activeControls(includeAutoShoot, controlMethod).filter {
+                    hitTest(it, x, y, width, height, handedness, buttonScale, arrowPad)
+                }
             }
             if (hits.isEmpty()) {
                 byPointer.remove(pointerId)
@@ -890,8 +1024,12 @@ internal object TouchBoard {
             handedness: Handedness,
             controlMethod: String = CONTROL_METHOD_REGULAR,
             includeAutoShoot: Boolean = true,
+            buttonScale: Float = 1f,
+            arrowPad: Handedness? = null,
         ): List<Control> {
-            val hits = activeControls(includeAutoShoot, controlMethod).filter { hitTest(it, x, y, width, height, handedness) }
+            val hits = activeControls(includeAutoShoot, controlMethod).filter {
+                hitTest(it, x, y, width, height, handedness, buttonScale, arrowPad)
+            }
             if (hits.isEmpty()) {
                 byPointer.remove(pointerId)
             } else {

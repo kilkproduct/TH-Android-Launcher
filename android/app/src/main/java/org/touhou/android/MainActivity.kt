@@ -169,6 +169,9 @@ class MainActivity : ComponentActivity() {
     private var gpuMode by mutableStateOf(TouchPreferences.GPU_MODE_PERFORMANCE)
     /** Movement scheme for the on-screen board. */
     private var touchControlMethod by mutableStateOf(TouchPreferences.CONTROL_METHOD_DEFAULT)
+
+    /** Where the arrow-key pad sits; null follows the buttons. */
+    private var arrowPadSide by mutableStateOf<TouchBoard.Handedness?>(null)
     /** On-screen button cluster size multiplier. */
     private var touchButtonSize by mutableStateOf(1f)
     /** On-screen button opacity, 0.1–1.0. */
@@ -261,6 +264,7 @@ class MainActivity : ComponentActivity() {
         leftHanded = TouchPreferences.isLeftHanded(preferences.getString(TouchPreferences.HANDEDNESS, null))
         gpuMode = TouchPreferences.gpuMode(preferences)
         touchControlMethod = TouchPreferences.controlMethod(preferences)
+        arrowPadSide = TouchPreferences.arrowPadSide(preferences)
         touchButtonSize = TouchPreferences.buttonSize(preferences)
         touchButtonOpacity = TouchPreferences.buttonOpacity(preferences)
         touchJoystickDeadZone = TouchPreferences.joystickDeadZone(preferences)
@@ -397,7 +401,6 @@ class MainActivity : ComponentActivity() {
                     // The settings screen installs a chosen language for a chosen game;
                     // a title's sheet installs the stored language for that title.
                     onTranslate = { gameId, language -> installTranslation(gameId, language) },
-                    onInstallFont = ::requestFont,
                     showMessageOverTitle = showMessageOverTitle,
                     messageGame = messageGame,
                     onMessageSeen = { showMessageOverTitle = false },
@@ -464,6 +467,18 @@ class MainActivity : ComponentActivity() {
                     onTouchControlMethodChanged = { method ->
                         touchControlMethod = method
                         preferences.edit().putString(TouchPreferences.CONTROL_METHOD, method).apply()
+                    },
+                    arrowPadSide = arrowPadSide,
+                    onArrowPadSideChanged = { side ->
+                        arrowPadSide = side
+                        val stored = TouchPreferences.arrowPadSideValue(side)
+                        val editor = preferences.edit()
+                        if (stored == null) {
+                            editor.remove(TouchPreferences.ARROW_PAD_SIDE)
+                        } else {
+                            editor.putString(TouchPreferences.ARROW_PAD_SIDE, stored)
+                        }
+                        editor.apply()
                     },
                     // Issue #19: data folder access
                     onBrowseDataFolder = { dataFolderPicker.launch(null) },
@@ -1364,22 +1379,6 @@ class MainActivity : ComponentActivity() {
             .apply()
         announcement = "Using the font that comes with the app. A game still needs no font of " +
             "your own; you can add ${FontStore.FILE_NAME} from a title's page at any time."
-    }
-
-    /**
-     * Asks for the font file, for one title.
-     *
-     * TH06 and TH07 both open `msgothic.ttc` by name from their own game
-     * directory, and Windows keeps it in `C:\Windows\Fonts` rather than beside
-     * the game — so the folder import usually cannot supply it. This copies the
-     * chosen file in, so a title whose data is already imported does not have to
-     * be imported again to get a font.
-     */
-    private fun requestFont(gameId: String) {
-        if (importingGame != null) return
-        pendingFontGame = gameId
-        announcement = "Select a Japanese font file to install."
-        fontPicker.launch(arrayOf("*/*"))
     }
 
     /**

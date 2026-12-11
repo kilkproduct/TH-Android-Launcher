@@ -1,5 +1,7 @@
 #include "th06_android_viewport_api.hpp"
 
+#include <cstddef>
+
 #include <SDL2/SDL.h>
 #include <SDL2/SDL_opengles2.h>
 
@@ -99,17 +101,59 @@ extern "C" void th06_android_display_get_viewport(SDL_Window *window, int *viewp
 
 extern "C" void th06_android_display_read_pixels(SDL_Window *window, int x, int y, int width, int height,
                                                  void *pixels) {
+    if (pixels == nullptr || width <= 0 || height <= 0) {
+        return;
+    }
     // An engine-space rectangle in, framebuffer pixels out. The identity mapping
     // returns its input unchanged, so the 640x480 desktop path stays byte-for-byte
     // as upstream wrote it.
-    if (window != nullptr) {
-        const Viewport rect = mapping().map(Viewport{x, y, width, height});
-        x = rect.x;
-        y = rect.y;
-        width = rect.width;
-        height = rect.height;
+    if (window == nullptr) {
+        glReadPixels(x, y, width, height, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
+        return;
     }
-    glReadPixels(x, y, width, height, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
+
+    const ViewportMapping::Readback plan = mapping().readback(Viewport{x, y, width, height});
+    if (!plan.resample) {
+        glReadPixels(x, y, width, height, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
+        return;
+    }
+
+    // Resampled readback, and the reason it exists.
+    //
+    // AnmManager::TakeScreenshot -- the pause and retry menu backgrounds, the only
+    // glReadPixels in the engine -- allocates its buffer from the rectangle it asks
+    // for, which is in engine pixels: 640x480, 1.2 MB. GL can only read framebuffer
+    // pixels, and on a phone that rectangle is the whole letterboxed 4:3 area:
+    // 1440x1080, 6.2 MB. Passing the mapped rectangle straight through therefore wrote
+    // 5 MB past the end of a heap buffer, and the first press of the pause button
+    // killed the process. So read the framebuffer into scratch memory and scale it
+    // down into the caller's buffer, which is the size the engine allocated.
+    //
+    // Failing to allocate the scratch buffer leaves the destination untouched rather
+    // than returning a half-written capture: a pause menu over a stale background is a
+    // cosmetic bug, a heap overrun is not.
+    void *const scratch = SDL_malloc(static_cast<std::size_t>(plan.framebuffer.width) *
+                                     static_cast<std::size_t>(plan.framebuffer.height) * 4u);
+    if (scratch == nullptr) {
+        return;
+    }
+
+    glReadPixels(plan.framebuffer.x, plan.framebuffer.y, plan.framebuffer.width, plan.framebuffer.height, GL_RGBA,
+                 GL_UNSIGNED_BYTE, scratch);
+
+    SDL_Surface *source = SDL_CreateRGBSurfaceWithFormatFrom(scratch, plan.framebuffer.width,
+                                                             plan.framebuffer.height, 32,
+                                                             plan.framebuffer.width * 4, SDL_PIXELFORMAT_RGBA32);
+    SDL_Surface *destination =
+        SDL_CreateRGBSurfaceWithFormatFrom(pixels, width, height, 32, width * 4, SDL_PIXELFORMAT_RGBA32);
+    if (source != nullptr && destination != nullptr) {
+        const SDL_Rect sourceRect{0, 0, plan.framebuffer.width, plan.framebuffer.height};
+        const SDL_Rect destinationRect{0, 0, width, height};
+        SDL_SoftStretchLinear(source, &sourceRect, destination, &destinationRect);
+    }
+    SDL_FreeSurface(destination);
+    SDL_FreeSurface(source);
+    SDL_free(scratch);
 }
 
 extern "C" void th06_android_display_prepare_present(SDL_Window *window) {
