@@ -1606,7 +1606,7 @@ private fun SettingsScreen(
                     )
                     SettingsChoiceRow(
                         label = "Power saver",
-                        description = "Aggressive limits against overheating and battery drain on Mali GPUs.",
+                        description = "Aggressive limits against overheating and battery drain.",
                         selected = gpuMode == TouchPreferences.GPU_MODE_POWER_SAVER,
                         onSelect = { onGpuModeChanged(TouchPreferences.GPU_MODE_POWER_SAVER) },
                     )
