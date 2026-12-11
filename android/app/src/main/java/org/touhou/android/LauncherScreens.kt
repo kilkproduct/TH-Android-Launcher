@@ -2337,7 +2337,6 @@ private fun CreditListCard(
     }
 }
 
-@Composable
 /**
  * One option of a short list, as a full-width row: radio button, name, and what it does.
  *
