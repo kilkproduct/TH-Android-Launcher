@@ -38,7 +38,8 @@ jobs:
             scripts/test_kotlin_java_constructors.py \
             scripts/test_publish_release.py \
             scripts/test_build_update_manifest.py \
-            scripts/test_update_download_stats.py
+            scripts/test_update_download_stats.py \
+            scripts/test_ci_build_version.py
 
       - name: Kotlin static precheck
         run: python3 scripts/kotlin_compilation_check.py
@@ -138,8 +139,45 @@ jobs:
       - name: Install pinned Android toolchain
         run: sdkmanager 'platform-tools' 'platforms;android-36' 'build-tools;36.0.0' 'cmake;3.22.1' 'ndk;28.2.13676358'
 
+      # The APK this job publishes is meant to be installed over the app already on a
+      # tester's phone, and two things were stopping that. The signing identity: an
+      # ephemeral debug key cannot replace a release-signed install. And the version:
+      # the build kept Gradle's default 1.1.0 while the newest release was v1.2.0, so it
+      # was a downgrade. Android reports both as "package appears to be invalid".
+      # Without the secrets (a fork's pull request) the old fallback still applies.
+      - name: Load signing keystore from GitHub Secrets
+        id: signing
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_DEBUG_KEYSTORE_BASE64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_BASE64 }}
+          ANDROID_DEBUG_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_DEBUG_KEYSTORE_PASSWORD }}
+        run: python3 scripts/load-signing-keystore.py --optional
+
+      - name: Number this build above the newest release
+        id: build_version
+        run: |
+          set -euo pipefail
+          # Every tag, sorted by the script: `git ls-remote` is not in version order.
+          git ls-remote --tags --refs origin 'v*' \
+            | sed 's#.*refs/tags/##' \
+            | python3 scripts/ci-build-version.py --tags-stdin --github-output "$GITHUB_OUTPUT"
+
       - name: Unit tests, lint and debug assembly
         working-directory: android
+        env:
+          APP_VERSION_NAME: ${{ steps.build_version.outputs.name }}
+          APP_VERSION_CODE: ${{ steps.build_version.outputs.code }}
+          ANDROID_KEYSTORE_FILE: ${{ steps.signing.outputs.mode == 'release' && steps.signing.outputs.keystore_path || '' }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ env.VERIFIED_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ steps.signing.outputs.key_alias }}
+          ANDROID_KEY_PASSWORD: ${{ env.VERIFIED_KEY_PASSWORD }}
+          ANDROID_DEBUG_KEYSTORE_FILE: ${{ steps.signing.outputs.mode == 'debug' && steps.signing.outputs.keystore_path || '' }}
+          ANDROID_DEBUG_KEYSTORE_PASSWORD: ${{ env.VERIFIED_KEYSTORE_PASSWORD }}
+          ANDROID_DEBUG_KEY_ALIAS: ${{ steps.signing.outputs.key_alias }}
+          ANDROID_DEBUG_KEY_PASSWORD: ${{ env.VERIFIED_KEY_PASSWORD }}
         run: |
           set -euo pipefail
           # Same reporter as the release job (scripts/report-gradle-failure.sh):
@@ -165,13 +203,27 @@ jobs:
           mkdir -p ../dist
           cp "$apk" ../dist/THAL-debug-arm64-v8a.apk
           (cd ../dist && sha256sum THAL-debug-arm64-v8a.apk | tee THAL-debug-arm64-v8a.sha256)
+          {
+            echo "### Installable APK"
+            echo
+            echo "Download the **THAL-debug-arm64-v8a** artifact, unzip it (artifacts are"
+            echo "always zips, and the phone cannot install the zip), then open the .apk"
+            echo "that comes out of it."
+            echo
+            echo "It is signed with the release key when the signing secrets are available,"
+            echo "and numbered one versionCode above the newest release tag, so it installs"
+            echo "over the app that is already on the phone."
+            echo
+            echo "SHA-256:"
+            sed 's/^/    /' ../dist/THAL-debug-arm64-v8a.sha256
+          } >> "$GITHUB_STEP_SUMMARY"
 
+      # One file: a tester who downloads this from the run gets an APK, not a zip of two
+      # things with an APK somewhere inside it.
       - name: Upload the arm64 debug APK
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: THAL-debug-arm64-v8a
-          path: |
-            dist/THAL-debug-arm64-v8a.apk
-            dist/THAL-debug-arm64-v8a.sha256
+          path: dist/THAL-debug-arm64-v8a.apk
           if-no-files-found: error
           retention-days: 30

@@ -9,6 +9,8 @@ Two bugs motivated this file, and neither is visible to a compiler:
    looked applied after the screen was reopened.
 2. Only TH07.5 handed the control method to its touch board, so "Control method"
    changed a value that fourteen other games never read.
+3. The same thing happened again with the arrow pad's side: the setting was stored,
+   drawn in the settings screen, and read by one board out of sixteen.
 
 Both are wiring, spread over sixteen activities and seventeen boards, which is
 exactly the kind of thing that silently rots. These checks read the real files.
@@ -37,6 +39,7 @@ SETTINGS_READS = (
     "TouchPreferences.buttonOpacity(prefs)",
     "TouchPreferences.joystickDeadZone(prefs)",
     "TouchPreferences.controlMethod(prefs)",
+    "TouchPreferences.arrowPadSide(prefs)",
 )
 
 
@@ -99,14 +102,24 @@ class SettingsPlumbingTest(unittest.TestCase):
                 missing.append(path.name)
         self.assertEqual([], missing, f"boards that drop the control method: {missing}")
 
-    def test_the_board_with_arrow_keys_forwards_their_side(self) -> None:
-        # Only TH07.5 shows a d-pad, so only its board has a pad side to forward -- but
-        # the setting is useless if that one board drops it.
-        text = read(MAIN / "Th075TouchBoard.kt")
-        call = re.search(r":\s*TouchBoardView\((.*?)\)\s*\{", text, re.S)
-        self.assertIsNotNone(call, "Th075TouchBoard has no TouchBoardView super call")
-        self.assertIn("arrowPadSide", call.group(1), "the arrow-key board drops the pad side")
-        self.assertIn("arrowPadSide", board_construction(MAIN / "Th075GameActivity.kt"))
+    def test_every_board_forwards_the_arrow_pad_side(self) -> None:
+        # Every board can draw the pad -- which scheme to draw is the control method's
+        # job -- so every board has to forward the side the player chose. This is the
+        # check that was missing when only TH07.5 had a pad side: TH06, the game the
+        # setting is for, ignored it.
+        boards = sorted(MAIN.glob("Th*TouchBoard.kt"))
+        self.assertGreaterEqual(len(boards), 16, f"expected every board, found {len(boards)}")
+        missing: list[str] = []
+        for path in boards:
+            text = read(path)
+            call = re.search(r":\s*TouchBoardView\((.*?)\)\s*\{", text, re.S)
+            if call is None:
+                missing.append(f"{path.name} (no TouchBoardView super call)")
+            elif "arrowPadSide" not in call.group(1):
+                missing.append(f"{path.name} (super call drops the pad side)")
+            elif "arrowPadSide: TouchBoard.Handedness? = null" not in text:
+                missing.append(f"{path.name} (no arrowPadSide parameter)")
+        self.assertEqual([], missing, "boards that drop the pad side:\n" + "\n".join(missing))
 
     def test_arrow_key_mode_cannot_drive_the_stick_as_well(self) -> None:
         # Two fingers on two inputs would move the player twice; the guard belongs in

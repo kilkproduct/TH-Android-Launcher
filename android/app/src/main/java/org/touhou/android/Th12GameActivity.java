@@ -138,7 +138,8 @@ public final class Th12GameActivity extends SDLActivity {
                 TouchPreferences.buttonSize(prefs),
                 TouchPreferences.buttonOpacity(prefs),
                 TouchPreferences.joystickDeadZone(prefs),
-                TouchPreferences.controlMethod(prefs));
+                TouchPreferences.controlMethod(prefs),
+                TouchPreferences.arrowPadSide(prefs));
         board.setId(View.generateViewId());
         root.addView(board, new RelativeLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));

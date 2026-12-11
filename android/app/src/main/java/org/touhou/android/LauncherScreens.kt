@@ -125,6 +125,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -1605,7 +1606,7 @@ private fun SettingsScreen(
                     )
                     SettingsChoiceRow(
                         label = "Power saver",
-                        description = "Aggressive limits against overheating and battery drain on Mali GPUs.",
+                        description = "Aggressive limits against overheating and battery drain.",
                         selected = gpuMode == TouchPreferences.GPU_MODE_POWER_SAVER,
                         onSelect = { onGpuModeChanged(TouchPreferences.GPU_MODE_POWER_SAVER) },
                     )
@@ -1631,7 +1632,17 @@ private fun SettingsScreen(
                             label = { Text("Buttons on left") },
                         )
                     }
-                    ControlsDiagram(leftHanded = leftHanded)
+                    ControlsDiagram(
+                        leftHanded = leftHanded,
+                        arrowKeys = touchControlMethod == TouchPreferences.CONTROL_METHOD_ARROW_KEYS,
+                        // The same rule the board uses: no explicit side means the side the
+                        // buttons are not on, so the sketch and the board cannot disagree.
+                        arrowPadLeft = (arrowPadSide ?: if (leftHanded) {
+                            TouchBoard.Handedness.RIGHT
+                        } else {
+                            TouchBoard.Handedness.LEFT
+                        }) == TouchBoard.Handedness.LEFT,
+                    )
                     Text(
                         text = "Drag anywhere outside the buttons to steer in 360 degrees. In pause menus and high-score or replay name-entry screens, swipe up, down, left, or right to navigate.",
                         style = MaterialTheme.typography.bodySmall,
@@ -2400,22 +2411,32 @@ private fun SettingsSection(
 }
 
 /** Tactile landscape schematic illustrating left- vs right-handed button placement. */
+/**
+ * A sketch of the board the player is about to get.
+ *
+ * It shows what the settings above it do: which side the buttons are on, and -- for the
+ * arrow-key scheme -- the pad, on the side that was chosen. When the pad is asked for on
+ * the buttons' own side the board stacks it above them, so the sketch does too, and it
+ * gets the extra height that needs rather than pretending the two can share a row.
+ */
 @Composable
-private fun ControlsDiagram(leftHanded: Boolean) {
+private fun ControlsDiagram(
+    leftHanded: Boolean,
+    arrowKeys: Boolean = false,
+    arrowPadLeft: Boolean = !leftHanded,
+) {
     val palette = LocalTouhouPalette.current
+    val padAboveButtons = arrowKeys && arrowPadLeft == leftHanded
+    val padBesidePlayfield = arrowKeys && !padAboveButtons
     Surface(
         shape = RoundedCornerShape(14.dp),
         color = palette.cardElevated,
         border = BorderStroke(1.dp, palette.hairline),
         modifier = Modifier
             .fillMaxWidth()
-            .height(104.dp)
+            .height(if (padAboveButtons) 150.dp else 104.dp)
             .semantics {
-                contentDescription = if (leftHanded) {
-                    "Action buttons on the left side, movement zone across the rest of the screen"
-                } else {
-                    "Action buttons on the right side, movement zone across the rest of the screen"
-                }
+                contentDescription = diagramDescription(leftHanded, arrowKeys, arrowPadLeft)
             },
     ) {
         Row(
@@ -2426,18 +2447,78 @@ private fun ControlsDiagram(leftHanded: Boolean) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (leftHanded) {
-                ButtonClusterPreview()
-                PlayfieldPreview(modifier = Modifier.weight(1f))
+                ButtonsColumn(leftHanded = true, padAbove = padAboveButtons)
+                PlayfieldPreview(modifier = Modifier.weight(1f), arrowKeys = arrowKeys)
+                if (padBesidePlayfield) ArrowPadPreview()
             } else {
-                PlayfieldPreview(modifier = Modifier.weight(1f))
-                ButtonClusterPreview()
+                if (padBesidePlayfield) ArrowPadPreview()
+                PlayfieldPreview(modifier = Modifier.weight(1f), arrowKeys = arrowKeys)
+                ButtonsColumn(leftHanded = false, padAbove = padAboveButtons)
             }
         }
     }
 }
 
+/** What the sketch says to a screen reader, in the same terms as the settings. */
+private fun diagramDescription(leftHanded: Boolean, arrowKeys: Boolean, arrowPadLeft: Boolean): String {
+    val buttons = if (leftHanded) "left" else "right"
+    if (!arrowKeys) {
+        return "Action buttons on the $buttons side, movement zone across the rest of the screen"
+    }
+    val pad = if (arrowPadLeft) "left" else "right"
+    val where = if (arrowPadLeft == leftHanded) "above the buttons" else "on the opposite side"
+    return "Arrow keys on the $pad, $where. Action buttons on the $buttons side"
+}
+
 @Composable
-private fun PlayfieldPreview(modifier: Modifier = Modifier) {
+private fun ButtonsColumn(leftHanded: Boolean, padAbove: Boolean) {
+    Column(
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        if (padAbove) ArrowPadPreview()
+        ButtonClusterPreview(leftHanded = leftHanded)
+    }
+}
+
+/** The arrow-key plus: one dot per direction, in the shape a thumb expects. */
+@Composable
+private fun ArrowPadPreview() {
+    Column(
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        MiniArrowDot("↑")
+        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            MiniArrowDot("←")
+            MiniArrowDot("↓")
+            MiniArrowDot("→")
+        }
+    }
+}
+
+@Composable
+private fun MiniArrowDot(label: String) {
+    val palette = LocalTouhouPalette.current
+    Box(
+        modifier = Modifier
+            .size(18.dp)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f))
+            .border(1.dp, palette.hairline, CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+            color = MaterialTheme.colorScheme.onSecondaryContainer,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun PlayfieldPreview(modifier: Modifier = Modifier, arrowKeys: Boolean = false) {
     val palette = LocalTouhouPalette.current
     Box(
         modifier = modifier
@@ -2448,27 +2529,64 @@ private fun PlayfieldPreview(modifier: Modifier = Modifier) {
         contentAlignment = Alignment.Center,
     ) {
         Text(
-            text = "4:3 Game · Drag to steer",
+            // Both schemes steer by touch; only one of them has a stick, and saying
+            // "drag to steer" over an arrow-key board was a promise the board did not keep.
+            text = if (arrowKeys) "4:3 Game · Arrow keys" else "4:3 Game · Drag to steer",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
         )
     }
 }
 
 @Composable
-private fun ButtonClusterPreview() {
+private fun ButtonClusterPreview(leftHanded: Boolean = false) {
+    // Three columns and two rows, the same grid the board is built from: Focus and Auto
+    // are one cell, Shoot and Bomb span two. The old sketch was a plain 2x2 square, which
+    // showed two buttons per row where the board has a circle and a pill.
     Column(
         verticalArrangement = Arrangement.spacedBy(6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            MiniControlDot("FOC")
-            MiniControlDot("BOM")
+            if (leftHanded) {
+                MiniControlPill("SHT")
+                MiniControlDot("FOC")
+            } else {
+                MiniControlDot("FOC")
+                MiniControlPill("SHT")
+            }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            MiniControlDot("AUTO")
-            MiniControlDot("SHT")
+            if (leftHanded) {
+                MiniControlDot("AUTO")
+                MiniControlPill("BOM")
+            } else {
+                MiniControlPill("BOM")
+                MiniControlDot("AUTO")
+            }
         }
+    }
+}
+
+@Composable
+private fun MiniControlPill(label: String) {
+    val palette = LocalTouhouPalette.current
+    Box(
+        modifier = Modifier
+            .width(74.dp)
+            .height(34.dp)
+            .clip(RoundedCornerShape(17.dp))
+            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f))
+            .border(1.dp, palette.hairline, RoundedCornerShape(17.dp)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp, fontWeight = FontWeight.Bold),
+            color = MaterialTheme.colorScheme.onPrimaryContainer,
+            maxLines = 1,
+        )
     }
 }
 

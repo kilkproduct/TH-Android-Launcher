@@ -39,13 +39,6 @@ class MainActivity : ComponentActivity() {
     private var importingGame by mutableStateOf<String?>(null)
     /** Set while a folder pick is outstanding. */
     private lateinit var folderPicker: ActivityResultLauncher<Uri?>
-    /**
-     * Where a picked font is headed: a title id, or null for the app-wide install
-     * the first-launch screen performs before any game exists.
-     */
-    private var pendingFontGame: String? = null
-    /** True while the pick is the first-launch screen's, which installs app-wide. */
-    private var pendingFontIsSetup = false
     private lateinit var fontPicker: ActivityResultLauncher<Array<String>>
     /** Folder picker for "look in a folder" on the font screen. */
     private lateinit var fontFolderPicker: ActivityResultLauncher<Uri?>
@@ -220,13 +213,10 @@ class MainActivity : ComponentActivity() {
         // with the same file picker rather than by importing a game folder again.
         // No MIME filter: Android reports .ttc as often nothing at all as it does
         // font/*, and a filter would hide the very file being asked for.
+        // The only pick left is the first-launch screen's: a font is app-wide, so there
+        // is nothing to choose per title any more.
         fontPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-            val game = pendingFontGame
-            val isSetup = pendingFontIsSetup
-            pendingFontGame = null
-            pendingFontIsSetup = false
-            if (uri == null) return@registerForActivityResult
-            if (isSetup) installFontForSetup(uri) else if (game != null) installFont(uri, game)
+            if (uri != null) installFontForSetup(uri)
         }
         // The route that works on every Android version: the grant covers
         // everything below the chosen folder, which shared storage does not on
@@ -1306,8 +1296,6 @@ class MainActivity : ComponentActivity() {
 
     /** The first-launch screen's own file pick: installs app-wide, before any game. */
     private fun requestFontForSetup() {
-        pendingFontIsSetup = true
-        pendingFontGame = null
         fontPicker.launch(arrayOf("*/*"))
     }
 
@@ -1379,52 +1367,6 @@ class MainActivity : ComponentActivity() {
             .apply()
         announcement = "Using the font that comes with the app. A game still needs no font of " +
             "your own; you can add ${FontStore.FILE_NAME} from a title's page at any time."
-    }
-
-    /**
-     * A font the player picked from a title's page.
-     *
-     * Kept separate from the first-launch install only in what it says: both write
-     * the app's copy, so a font installed for one title is also there for a title
-     * imported later.
-     */
-    private fun installFont(uri: Uri, gameId: String) {
-        importingGame = gameId
-        announcement = "Installing the font for ${titleName(gameId)}…"
-        importJob = worker.submit {
-            try {
-                // Only a title that already has game data: a font in an empty
-                // directory would leave the launcher claiming more than is there.
-                // The app-level copy is written either way, so the pick is not
-                // wasted when the game is imported afterwards.
-                val targets = listOf(gameId).filter { GameRegistry(this).isImported(it) }
-                val displayName = runCatching {
-                    contentResolver
-                        .query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
-                        ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
-                }.getOrNull()
-                val outcome = FontInstaller(contentResolver).install(uri, displayName, targets, filesDir)
-                publish {
-                    announcement = when (outcome) {
-                        is FontInstaller.Outcome.Installed -> outcome.notice
-                        is FontInstaller.Outcome.Rejected -> outcome.reason
-                    }
-                    refreshGameStates()
-                }
-            } catch (failure: Exception) {
-                publish {
-                    announcement = "Could not install the font. " +
-                        (failure.message ?: failure.javaClass.simpleName)
-                    refreshGameStates()
-                }
-            } finally {
-                importJob = null
-                publish {
-                    importingGame = null
-                    refreshGameStates()
-                }
-            }
-        }
     }
 
     /**
