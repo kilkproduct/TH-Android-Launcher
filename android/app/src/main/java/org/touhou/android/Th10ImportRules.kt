@@ -7,13 +7,15 @@ import java.io.File
  *
  * Uses the same SAF folder selection (`OpenDocumentTree`) flow as TH06–TH09:
  * - Required: `th10.dat` (THA1 archive containing graphics, scripts, SFX, and `thbgm.fmt`)
- * - Optional: `thbgm.dat` (ZWAV streaming PCM music archive — never blocks Play)
+ * - Optional: `thbgm.dat` (streaming music archive, or `thbgmogg.dat` in the Ogg
+ *   build — installed as found and never blocks Play)
  * - Optional: `msgothic.ttc` (falls back to bundled M PLUS 1p Japanese font)
  * - Optional: `scoreth10.dat` and `th10.cfg` (user progress/config seed files)
  */
 internal object Th10ImportRules {
     const val CONTENT_FILE = "th10.dat"
     const val BGM_FILE = "thbgm.dat"
+    const val BGM_OGG_FILE = "thbgmogg.dat"
     const val FONT_FILE = FontInstallRules.FILE_NAME
     const val SCORE_FILE = "scoreth10.dat"
     const val CONFIG_FILE = "th10.cfg"
@@ -37,7 +39,19 @@ internal object Th10ImportRules {
     fun isAnyContentCandidateName(name: String): Boolean =
         isContentName(name) || isAlternateContentName(name)
 
-    fun isBgmName(name: String): Boolean = name.equals(BGM_FILE, ignoreCase = true)
+    /**
+     * True for the music archive, under either name a Touhou release gives it.
+     *
+     * `thbgm.dat` is the streaming PCM archive most titles ship. TH13's music build
+     * ships the same tracks as Ogg Vorbis in `thbgmogg.dat`, and an import that only
+     * knew the first name silently imported no music at all for it.
+     */
+    fun isBgmName(name: String): Boolean =
+        name.equals(BGM_FILE, ignoreCase = true) || name.equals(BGM_OGG_FILE, ignoreCase = true)
+
+    /** The name the engine opens: an Ogg-build archive keeps its own file name. */
+    fun bgmTargetName(name: String): String =
+        if (name.equals(BGM_OGG_FILE, ignoreCase = true)) BGM_OGG_FILE else BGM_FILE
     fun isFontName(name: String): Boolean =
         name.equals(FONT_FILE, ignoreCase = true) || name.equals("msgothic.ttf", ignoreCase = true)
 
@@ -100,7 +114,7 @@ internal object Th10ImportRules {
             steps += FolderImport.Plan(
                 role = ROLE_MUSIC,
                 sourceName = bgm.name,
-                targetName = BGM_FILE,
+                targetName = bgmTargetName(bgm.name),
                 required = false,
                 directory = bgm.directory
             )

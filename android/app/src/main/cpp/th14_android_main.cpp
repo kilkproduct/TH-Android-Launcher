@@ -10,13 +10,18 @@
 #include <SDL3/SDL_main.h>
 #include <android/log.h>
 #include <dirent.h>
+#include <fcntl.h>
 #include <jni.h>
+#include <signal.h>
 #include <sys/stat.h>
+#include <ucontext.h>
+#include <unistd.h>
 
 #include <algorithm>
 #include <atomic>
 #include <cctype>
 #include <cstdio>
+#include <cstdint>
 #include <cstdlib>
 #include <cstring>
 #include <mutex>
@@ -35,6 +40,7 @@ void th11_touch_options(unsigned enabled, unsigned mode, float sensitivity, unsi
 void th11_touch_stick(float x, float y);
 int th14_android_is_in_pause_menu();
 int th14_android_is_in_gameplay();
+int th14_android_session_finished();
 }
 
 namespace {
@@ -88,6 +94,160 @@ void write_last_error(const std::string& save_dir, const std::string& message) {
         std::fwrite(message.data(), 1u, message.size(), f);
         std::fclose(f);
     }
+}
+
+// ── Crash breadcrumb ───────────────────────────────────────────────────────
+//
+// "TH14 crashes after a short while of playing" is unactionable from a bug report
+// alone: a native crash kills the process without running any of the error paths
+// below, so the launcher had nothing to show and the player saw the game vanish.
+//
+// The handler writes one line naming the signal and the faulting address into
+// `last_error.txt`, in the same file and the same format the launcher already reads
+// through Th14LaunchConfig. It is deliberately allocation-free and only touches
+// open/read/write, because a handler that allocates can deadlock on the allocator's
+// own lock, which is exactly the state a crashed game leaves behind.
+//
+// A signal name and one address were not enough to identify the fault: the address
+// alone says neither which module was executing nor whether the app was running as a
+// 32-bit process, and the same number means different things in each case. So the
+// record also carries the faulting instruction pointer, the return address of its
+// frame, the pointer size of the ABI, and `/proc/self/maps` as it stood at the crash.
+// The pointer size is what tells a 32-bit crash from a 64-bit one; a map line is what
+// turns a raw address into "that is inside libth14.so, at offset 0x...". Both are
+// plain reads of kernel-provided data, safe in a handler.
+char g_crash_dir[512] = {0};
+volatile sig_atomic_t g_crash_armed = 0;
+
+// The instruction and return address of the faulting frame, when this ABI's
+// ucontext exposes them. Zero means "not available", which the record says.
+void crash_frame(const void* context, unsigned long& pc, unsigned long& lr) {
+    pc = 0;
+    lr = 0;
+    if (context == nullptr) return;
+#if defined(__aarch64__)
+    const auto* frame = static_cast<const ucontext_t*>(context);
+    pc = static_cast<unsigned long>(frame->uc_mcontext.pc);
+    lr = static_cast<unsigned long>(frame->uc_mcontext.regs[30]);
+#elif defined(__arm__)
+    const auto* frame = static_cast<const ucontext_t*>(context);
+    pc = static_cast<unsigned long>(frame->uc_mcontext.arm_pc);
+    lr = static_cast<unsigned long>(frame->uc_mcontext.arm_lr);
+#else
+    (void)context;
+#endif
+}
+
+// Copies `/proc/self/maps` into an open descriptor, bounded so a pathological map
+// cannot fill the player's storage from inside a crash. A static buffer keeps the
+// handler off the stack's deep end and off the heap.
+void append_memory_map(int fd) {
+    const int maps = ::open("/proc/self/maps", O_RDONLY);
+    if (maps < 0) return;
+    static char buffer[2048];
+    std::size_t written = 0;
+    const std::size_t limit = 16u * 1024u;
+    for (;;) {
+        const ssize_t got = ::read(maps, buffer, sizeof(buffer));
+        if (got <= 0) break;
+        if (written >= limit) break;
+        std::size_t chunk = static_cast<std::size_t>(got);
+        if (written + chunk > limit) chunk = limit - written;
+        const ssize_t ignored = ::write(fd, buffer, chunk);
+        (void)ignored;
+        written += chunk;
+    }
+    ::close(maps);
+}
+
+const char* signal_name(int sig) {
+    switch (sig) {
+        case SIGSEGV: return "SIGSEGV";
+        case SIGBUS: return "SIGBUS";
+        case SIGABRT: return "SIGABRT";
+        case SIGILL: return "SIGILL";
+        case SIGFPE: return "SIGFPE";
+        default: return "signal";
+    }
+}
+
+void append(char* buffer, int& used, const char* text) {
+    while (*text && used < 480) buffer[used++] = *text++;
+}
+
+void append_hex(char* buffer, int& used, unsigned long value) {
+    char digits[18];
+    int n = 0;
+    if (value == 0) {
+        digits[n++] = '0';
+    } else {
+        while (value > 0 && n < 17) {
+            const int nibble = static_cast<int>(value & 0xFul);
+            digits[n++] = static_cast<char>(nibble < 10 ? '0' + nibble : 'a' + (nibble - 10));
+            value >>= 4;
+        }
+    }
+    if (used < 480) buffer[used++] = '0';
+    if (used < 480) buffer[used++] = 'x';
+    while (n > 0 && used < 480) buffer[used++] = digits[--n];
+}
+
+void th14_crash_handler(int sig, siginfo_t* info, void* context) {
+    if (g_crash_armed) {
+        g_crash_armed = 0;
+        char path[600];
+        int used = 0;
+        append(path, used, g_crash_dir);
+        append(path, used, "/last_error.txt");
+        path[used] = '\0';
+        const int fd = ::open(path, O_WRONLY | O_CREAT | O_TRUNC, 0600);
+        if (fd >= 0) {
+            char text[512];
+            int n = 0;
+            append(text, n, "TH14 stopped with a native crash: ");
+            append(text, n, signal_name(sig));
+            append(text, n, " at ");
+            append_hex(text, n, static_cast<unsigned long>(reinterpret_cast<uintptr_t>(info ? info->si_addr : nullptr)));
+            append(text, n, ".\n");
+            unsigned long pc = 0;
+            unsigned long lr = 0;
+            crash_frame(context, pc, lr);
+            append(text, n, "faulting instruction ");
+            append_hex(text, n, pc);
+            append(text, n, ", caller ");
+            append_hex(text, n, lr);
+            append(text, n, ", ");
+            if (sizeof(void*) == 8) {
+                append(text, n, "64-bit");
+            } else {
+                append(text, n, "32-bit");
+            }
+            append(text, n, " process.\n");
+            append(text, n, "Re-import th14.dat if this keeps happening after the same stage.\n");
+            append(text, n, "memory map at the crash (find the range holding the instruction):\n");
+            const ssize_t ignored = ::write(fd, text, static_cast<size_t>(n));
+            (void)ignored;
+            append_memory_map(fd);
+            ::close(fd);
+        }
+    }
+    // Put the default handler back and let the crash happen for real, so the system
+    // tombstone and the launcher's exit code stay what they would have been.
+    ::signal(sig, SIG_DFL);
+    ::raise(sig);
+}
+
+void install_crash_handler() {
+    if (g_crash_armed) return;
+    struct sigaction action {};
+    action.sa_sigaction = th14_crash_handler;
+    action.sa_flags = SA_SIGINFO | SA_RESETHAND;
+    sigemptyset(&action.sa_mask);
+    const int signals[] = {SIGSEGV, SIGBUS, SIGABRT, SIGILL, SIGFPE};
+    for (int sig : signals) {
+        ::sigaction(sig, &action, nullptr);
+    }
+    g_crash_armed = 1;
 }
 
 std::string to_lower_copy(const std::string& s) {
@@ -184,6 +344,12 @@ Java_org_touhou_android_Th14GameActivity_nativeSetPaths(
     }
     if (d) env->ReleaseStringUTFChars(data_dir, d);
     if (s) env->ReleaseStringUTFChars(save_dir, s);
+    if (s) {
+        int used = 0;
+        for (const char* p = s; *p && used < 480; ++p) g_crash_dir[used++] = *p;
+        g_crash_dir[used] = '\0';
+        install_crash_handler();
+    }
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -352,6 +518,15 @@ int main(int argc, char** argv) {
 
         g_in_pause_menu.store(th14_android_is_in_pause_menu(), std::memory_order_relaxed);
         g_in_gameplay.store(th14_android_is_in_gameplay(), std::memory_order_relaxed);
+
+        // Quit on the title finishes the session, and the engine has no host to
+        // tell: in the browser the page simply stays where it is. Here the run is
+        // over, so leave the loop and let SDLActivity finish the activity.
+        if (th14_android_session_finished()) {
+            __android_log_print(ANDROID_LOG_INFO, kLogTag, "TH14 quit from the title menu");
+            running = false;
+            break;
+        }
 
         // Issue #17/#24: Frame pacing — cap at 60 Hz instead of spinning at max speed.
         // SDL_Delay(1) previously caused the loop to run as fast as the display allows,

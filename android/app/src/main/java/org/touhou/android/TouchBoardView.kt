@@ -47,15 +47,44 @@ internal abstract class TouchBoardView(
     private var cachedLatchedFill: Paint? = null
     private var cachedStroke: Paint? = null
     private var cachedLabel: Paint? = null
+    // The colours those paints hold at the global opacity setting, so a per-button
+    // fade is a multiplication of a fixed base instead of a drift downward each frame.
+    private var cachedFillColor: Int = 0
+    private var cachedHeldFillColor: Int = 0
+    private var cachedLatchedFillColor: Int = 0
+    private var cachedStrokeColor: Int = 0
+    private var cachedLabelColor: Int = 0
+
+    /**
+     * Fades a paint's own colour instead of replacing it.
+     *
+     * The opacity setting used to rebuild every paint as opaque white, which is why the
+     * controls were white blobs laid over the game rather than the dark translucent
+     * discs the screenshots in `screenshots/` show: the board is meant to sit on top of
+     * a bullet-hell background without hiding it, so its colour is a dim fill and a
+     * hairline ring, and the setting only scales how much of that shows.
+     */
+    private fun faded(base: Int, factor: Float): Int {
+        val alpha = (Color.alpha(base) * factor).toInt().coerceIn(0, 0xFF)
+        return Color.argb(alpha, Color.red(base), Color.green(base), Color.blue(base))
+    }
 
     private fun ensurePaints(opacity: Float) {
         if (cachedOpacity == opacity && cachedFill != null) return
-        val alpha = (0xFF * opacity.coerceIn(0.1f, 1.0f)).toInt()
-        cachedFill = Paint(fill).apply { color = Color.argb(alpha, 0xFF, 0xFF, 0xFF) }
-        cachedHeldFill = Paint(heldFill).apply { color = Color.argb(alpha, 0xFF, 0xD0, 0x60) }
-        cachedLatchedFill = Paint(latchedFill).apply { color = Color.argb(alpha, 0x80, 0xD0, 0xFF) }
-        cachedStroke = Paint(stroke).apply { color = Color.argb(alpha, 0xFF, 0xFF, 0xFF) }
-        cachedLabel = Paint(label).apply { color = Color.argb(alpha, 0xFF, 0xFF, 0xFF) }
+        val factor = opacity.coerceIn(0.1f, 1.0f)
+        cachedFillColor = faded(fill.color, factor)
+        cachedHeldFillColor = faded(heldFill.color, factor)
+        cachedLatchedFillColor = faded(latchedFill.color, factor)
+        cachedStrokeColor = faded(stroke.color, factor)
+        cachedLabelColor = faded(label.color, factor)
+        cachedFill = Paint(fill).apply { color = cachedFillColor }
+        cachedHeldFill = Paint(heldFill).apply { color = cachedHeldFillColor }
+        cachedLatchedFill = Paint(latchedFill).apply { color = cachedLatchedFillColor }
+        cachedStroke = Paint(stroke).apply {
+            color = cachedStrokeColor
+            strokeWidth = 1.4f * resources.displayMetrics.density
+        }
+        cachedLabel = Paint(label).apply { color = cachedLabelColor }
         cachedOpacity = opacity
     }
 
@@ -249,25 +278,52 @@ internal abstract class TouchBoardView(
     private var cachedLayoutControlMethod: String? = null
     private var cachedLayoutButtonSize: Float = -1f
     private var cachedLayoutArrowPad: TouchBoard.Handedness? = null
+    private var cachedLayoutPlacements: TouchLayout? = null
     private var cachedLayout: List<CachedControlLayout> = emptyList()
 
+    /**
+     * The player's own adjustments, read once from the settings file.
+     *
+     * The editor lives in the launcher, and a game activity is a separate process: the
+     * board re-reads the value when it is rebuilt, so a layout edited in Settings is
+     * what the next launch uses, which is the only moment it could matter.
+     */
+    private var layout: TouchLayout? = null
+
+    private fun currentLayout(): TouchLayout {
+        layout?.let { return it }
+        val loaded = TouchPreferences.touchLayout(
+            context.getSharedPreferences(TouchPreferences.FILE, Context.MODE_PRIVATE)
+        )
+        layout = loaded
+        return loaded
+    }
+
+    /** Replaces the layout in place, for a preview or a test; null goes back to prefs. */
+    internal fun setTouchLayout(next: TouchLayout?) {
+        layout = next
+        invalidate()
+    }
+
     private fun ensureCachedLayout(boardWidth: Int, boardHeight: Int): List<CachedControlLayout> {
+        val placements = currentLayout()
         if (boardWidth == cachedLayoutWidth &&
             boardHeight == cachedLayoutHeight &&
             handedness == cachedLayoutHandedness &&
             controlMethod == cachedLayoutControlMethod &&
             buttonSize == cachedLayoutButtonSize &&
             arrowPadSide == cachedLayoutArrowPad &&
+            placements == cachedLayoutPlacements &&
             cachedLayout.isNotEmpty()
         ) {
             return cachedLayout
         }
         val w = boardWidth.toFloat()
         val h = boardHeight.toFloat()
-        val controls = TouchBoard.activeControls(hasAutoShootButton(), controlMethod)
+        val controls = TouchBoard.activeControls(hasAutoShootButton(), controlMethod, placements)
         val built = ArrayList<CachedControlLayout>(controls.size)
         for (control in controls) {
-            val r = TouchBoard.rect(control, w, h, handedness, buttonSize, arrowPadSide)
+            val r = TouchBoard.rect(control, w, h, handedness, buttonSize, arrowPadSide, placements)
             val rw = r[2] - r[0]
             val rh = r[3] - r[1]
             val cx = (r[0] + r[2]) / 2f
@@ -313,6 +369,7 @@ internal abstract class TouchBoardView(
         cachedLayoutControlMethod = controlMethod
         cachedLayoutButtonSize = buttonSize
         cachedLayoutArrowPad = arrowPadSide
+        cachedLayoutPlacements = placements
         cachedLayout = built
         return built
     }
@@ -320,7 +377,7 @@ internal abstract class TouchBoardView(
     private fun computeVisualMask(): Long {
         var mask = 0L
         val held = presses.held()
-        val controls = TouchBoard.activeControls(hasAutoShootButton(), controlMethod)
+        val controls = TouchBoard.activeControls(hasAutoShootButton(), controlMethod, currentLayout())
         for (i in controls.indices) {
             if (controls[i] in held) {
                 mask = mask or (1L shl i)
@@ -342,9 +399,10 @@ internal abstract class TouchBoardView(
 
     /** Tells the engine the screen has been touched, once, so it skips the demo. */
 
+    /** A dim disc: the game is the picture, the controls are furniture on top of it. */
     private val fill = Paint().apply {
         isAntiAlias = true
-        color = Color.argb(0x33, 0xFF, 0xFF, 0xFF)
+        color = Color.argb(0x5C, 0x07, 0x0A, 0x0F)
         style = Paint.Style.FILL
     }
 
@@ -352,27 +410,27 @@ internal abstract class TouchBoardView(
      * confirmation the player gets that a press registered. */
     private val heldFill = Paint().apply {
         isAntiAlias = true
-        color = Color.argb(0x80, 0xFF, 0xD0, 0x60)
+        color = Color.argb(0xB4, 0xE8, 0x6A, 0x2C)
         style = Paint.Style.FILL
     }
 
     /** Auto shoot stays lit while it is on, so the player can see why they are firing. */
     private val latchedFill = Paint().apply {
         isAntiAlias = true
-        color = Color.argb(0x90, 0x80, 0xD0, 0xFF)
+        color = Color.argb(0xA0, 0x36, 0xC2, 0xEE)
         style = Paint.Style.FILL
     }
 
     private val stroke = Paint().apply {
         isAntiAlias = true
-        color = Color.argb(0x70, 0xFF, 0xFF, 0xFF)
+        color = Color.argb(0xB0, 0xFF, 0xFF, 0xFF)
         style = Paint.Style.STROKE
         strokeWidth = 3f
     }
 
     private val label = Paint().apply {
         isAntiAlias = true
-        color = Color.argb(0xC0, 0xFF, 0xFF, 0xFF)
+        color = Color.argb(0xF0, 0xFF, 0xFF, 0xFF)
         textAlign = Paint.Align.CENTER
         typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
     }
@@ -402,8 +460,17 @@ internal abstract class TouchBoardView(
         val strokeOpaque = cachedStroke ?: stroke
         val labelOpaque = cachedLabel ?: label
 
+        val placements = currentLayout()
         for (item in items) {
             val control = item.control
+            // A button the player faded in the editor fades on top of the board's own
+            // opacity setting, so the two multiply instead of one winning.
+            val buttonFade = placements.placementOf(control.name).opacity
+            fillOpaque.color = faded(cachedFillColor, buttonFade)
+            heldFillOpaque.color = faded(cachedHeldFillColor, buttonFade)
+            latchedFillOpaque.color = faded(cachedLatchedFillColor, buttonFade)
+            strokeOpaque.color = faded(cachedStrokeColor, buttonFade)
+            labelOpaque.color = faded(cachedLabelColor, buttonFade)
             if (control.isCornerButton) {
                 roundRect.set(item.left, item.top, item.right, item.bottom)
                 canvas.drawRoundRect(roundRect, item.corner, item.corner, fillOpaque)
@@ -433,6 +500,12 @@ internal abstract class TouchBoardView(
 
         val specialLabel = specialActionLabel()
         val sr = specialButtonRect(width.toFloat(), height.toFloat())
+        // The C button is not one the editor knows about, so it uses the board's
+        // opacity undiluted.
+        fillOpaque.color = cachedFillColor
+        heldFillOpaque.color = cachedHeldFillColor
+        strokeOpaque.color = cachedStrokeColor
+        labelOpaque.color = cachedLabelColor
         if (specialLabel != null && sr != null) {
             val cx = (sr[0] + sr[2]) / 2f
             val cy = (sr[1] + sr[3]) / 2f
@@ -511,15 +584,16 @@ internal abstract class TouchBoardView(
         val y = event.getY(index)
         val boardWidth = width.toFloat()
         val boardHeight = height.toFloat()
+        val placements = currentLayout()
         if (hasAutoShootButton() &&
             TouchBoard.hitTest(
-                TouchBoard.control("AUTO"), x, y, boardWidth, boardHeight, handedness, buttonSize, arrowPadSide
+                TouchBoard.control("AUTO"), x, y, boardWidth, boardHeight, handedness, buttonSize, arrowPadSide, placements
             )
         ) {
             autoShoot.toggle()
         }
         if (TouchBoard.hitTest(
-                TouchBoard.control("FOCUS"), x, y, boardWidth, boardHeight, handedness, buttonSize, arrowPadSide
+                TouchBoard.control("FOCUS"), x, y, boardWidth, boardHeight, handedness, buttonSize, arrowPadSide, placements
             )
         ) {
             focusLatch.toggle()
@@ -552,7 +626,7 @@ internal abstract class TouchBoardView(
             if (inPauseMenu) {
                 presses.moveButtonsOnly(
                     id, x, y, boardWidth, boardHeight, handedness, controlMethod, includeAutoShoot,
-                    buttonSize, arrowPadSide
+                    buttonSize, arrowPadSide, currentLayout()
                 )
                 val steps = menuScroller.onMove(
                     pointerId = id,
@@ -566,6 +640,7 @@ internal abstract class TouchBoardView(
                     includeAutoShoot = includeAutoShoot,
                     buttonScale = buttonSize,
                     arrowPad = arrowPadSide,
+                    layout = currentLayout(),
                 )
                 for (step in steps) {
                     pulseQueue.enqueue(step, nowMs)
@@ -573,7 +648,7 @@ internal abstract class TouchBoardView(
             } else {
                 presses.move(
                     id, x, y, boardWidth, boardHeight, handedness, controlMethod, includeAutoShoot,
-                    buttonSize, arrowPadSide
+                    buttonSize, arrowPadSide, currentLayout()
                 )
                 // Issue #20: apply the configured joystick dead zone.
                 val deadZoneDp = joystickDeadZone * 100f

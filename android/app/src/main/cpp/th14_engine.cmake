@@ -638,6 +638,16 @@ int th14_android_is_in_gameplay() {
     using namespace th11::sdl;
     const auto s = touch_state();
     return ((s.context == 1 || s.context == 2) && s.ready) ? 1 : 0;
+}
+// The title's Quit row finishes the session and nothing in the browser host
+// reacts to that: there is nowhere for a page to go. An Android host does have
+// somewhere to go, so it asks this and leaves the loop.
+int th14_android_session_finished() {
+    using namespace th11::sdl;
+    if (app.session.state.phase != th11::GameSessionPhase::finished) return 0;
+    // Only the title's quit finishes an interactive session; a demo, or the
+    // ending, returns to the title instead.
+    return (app.session.title && app.session.title->screen == th11::TitleScreen::Exit) ? 1 : 0;
 }]=]
     "Application.cpp Android state query hooks and drop wasm export_name"
 )
@@ -661,6 +671,177 @@ th14_patch_replace(TH14_GFX_CPP
     "GraphicsDevice.cpp window resize"
 )
 file(WRITE "${TH14_STAGE_SDL_DIR}/GraphicsDevice.cpp" "${TH14_GFX_CPP}")
+
+# ------------------------------------------------ 64-bit pointers in a 32-bit port
+# This title's runtime was written for the browser, where a pointer is 32 bits, and it
+# still stores pointers in 32-bit fields (`u32(uintptr_t(x))`) and resumes through them.
+# Compiled for arm64 that truncates the value and the dereference faults at an address
+# like 0xef9ea978 -- the bottom half of a pointer into the loaded th14.dat buffer, below
+# every mapping in the process. Two device reports show exactly that. The sibling ports
+# for TH13, TH16 and TH19 have no such sites left; these are this runtime's own.
+#
+# Each one that carries a pointer and is read back is widened here (the port's layout
+# assertions are already 32-bit-only, see AnmVm.hpp), and ECL return addresses -- which
+# cannot be widened, because the stack is a byte image of the VM -- get a side table.
+
+file(READ "${TH14_STAGE_GAME_DIR}/AnmVm.hpp" TH14_ANMVM_HPP)
+th14_patch_replace(TH14_ANMVM_HPP
+    [=[#pragma once
+#include "AnmResource.hpp"]=]
+    [=[#pragma once
+#include <cstdint>
+#include "AnmResource.hpp"]=]
+    "AnmVm.hpp include cstdint"
+)
+th14_patch_replace(TH14_ANMVM_HPP
+    [=[    u32 reserved_418;]=]
+    [=[    std::uintptr_t reserved_418;]=]
+    "AnmVm.hpp reserved_418 carries a pointer"
+)
+file(WRITE "${TH14_STAGE_GAME_DIR}/AnmVm.hpp" "${TH14_ANMVM_HPP}")
+
+file(READ "${TH14_STAGE_GAME_DIR}/BombController.cpp" TH14_BOMB_CPP)
+th14_patch_replace(TH14_BOMB_CPP
+    [=[vm->reserved_418=u32(reinterpret_cast<uintptr_t>(this));]=]
+    [=[vm->reserved_418=reinterpret_cast<uintptr_t>(this);]=]
+    "BombController.cpp keeps the owner pointer whole"
+)
+file(WRITE "${TH14_STAGE_GAME_DIR}/BombController.cpp" "${TH14_BOMB_CPP}")
+
+file(READ "${TH14_STAGE_GAME_DIR}/ScreenDeformation.cpp" TH14_DEFORMATION_CPP)
+th14_patch_replace(TH14_DEFORMATION_CPP
+    [=[control->reserved_418=u32(reinterpret_cast<uintptr_t>(this));]=]
+    [=[control->reserved_418=reinterpret_cast<uintptr_t>(this);]=]
+    "ScreenDeformation.cpp control owner pointer"
+)
+th14_patch_replace(TH14_DEFORMATION_CPP
+    [=[vm->reserved_418=u32(reinterpret_cast<uintptr_t>(this));]=]
+    [=[vm->reserved_418=reinterpret_cast<uintptr_t>(this);]=]
+    "ScreenDeformation.cpp strip owner pointer"
+)
+file(WRITE "${TH14_STAGE_GAME_DIR}/ScreenDeformation.cpp" "${TH14_DEFORMATION_CPP}")
+
+file(READ "${TH14_STAGE_GAME_DIR}/EclOwner.cpp" TH14_ECL_OWNER_CPP)
+th14_patch_replace(TH14_ECL_OWNER_CPP
+    [=[#include "EclOwner.hpp"]=]
+    [=[#include "EclOwner.hpp"
+#include "th14_port_returns.hpp"]=]
+    "EclOwner.cpp include the return table"
+)
+th14_patch_replace(TH14_ECL_OWNER_CPP
+    [=[target.stack.push(EclValueType::Untyped,u32(reinterpret_cast<uintptr_t>(source.instruction)));]=]
+    [=[target.stack.push(EclValueType::Untyped,u32(reinterpret_cast<uintptr_t>(source.instruction)));th14_port_returns::push(&target,source.instruction);]=]
+    "EclOwner.cpp records the real return address"
+)
+th14_patch_replace(TH14_ECL_OWNER_CPP
+    [=[call_subroutine(*context,*active,skipped,services);]=]
+    [=[th14_port_returns::reset(context);call_subroutine(*context,*active,skipped,services);]=]
+    "EclOwner.cpp starts a spawned thread with an empty table"
+)
+file(WRITE "${TH14_STAGE_GAME_DIR}/EclOwner.cpp" "${TH14_ECL_OWNER_CPP}")
+
+file(READ "${TH14_STAGE_GAME_DIR}/EclInterpreter.cpp" TH14_ECL_INTERPRETER_CPP)
+th14_patch_replace(TH14_ECL_INTERPRETER_CPP
+    [=[#include "EclOwner.hpp"]=]
+    [=[#include "EclOwner.hpp"
+#include "th14_port_returns.hpp"]=]
+    "EclInterpreter.cpp include the return table"
+)
+th14_patch_replace(TH14_ECL_INTERPRETER_CPP
+    [=[case Op::Return:{stack.leave_frame();if(!stack.top){instruction=nullptr;return -1;}u32 b;if(stack.pop_raw(b))instruction=reinterpret_cast<const EclInstruction*>(uintptr_t(b));if(stack.pop_raw(b))time=float_bits(b);if(!instruction)return -1;break;}]=]
+    [=[case Op::Return:{stack.leave_frame();if(!stack.top){instruction=nullptr;return -1;}u32 b;if(stack.pop_raw(b)){const void* restored=th14_port_returns::pop(this,b);instruction=restored?static_cast<const EclInstruction*>(restored):reinterpret_cast<const EclInstruction*>(uintptr_t(b));}if(stack.pop_raw(b))time=float_bits(b);if(!instruction)return -1;break;}]=]
+    "EclInterpreter.cpp returns through the recorded address"
+)
+file(WRITE "${TH14_STAGE_GAME_DIR}/EclInterpreter.cpp" "${TH14_ECL_INTERPRETER_CPP}")
+
+file(READ "${TH14_STAGE_GAME_DIR}/EnemyTh14Emitter.hpp" TH14_EMITTER_HPP)
+th14_patch_replace(TH14_EMITTER_HPP
+    [=[#pragma once
+#include "Types.hpp"]=]
+    [=[#pragma once
+#include <cstdint>
+#include "Types.hpp"]=]
+    "EnemyTh14Emitter.hpp include cstdint"
+)
+th14_patch_replace(TH14_EMITTER_HPP
+    [=[    u32 script;]=]
+    [=[    std::uintptr_t script;]=]
+    "EnemyTh14Emitter.hpp script carries a pointer"
+)
+th14_patch_replace(TH14_EMITTER_HPP
+    [=[static_assert(sizeof(Th14BulletTransform)==0x2c);]=]
+    [=[#if UINTPTR_MAX == UINT32_MAX
+static_assert(sizeof(Th14BulletTransform)==0x2c);
+#endif]=]
+    "EnemyTh14Emitter.hpp transform layout is 32-bit only"
+)
+th14_patch_replace(TH14_EMITTER_HPP
+    [=[static_assert(sizeof(Th14BulletEmitter)==0x380);]=]
+    [=[#if UINTPTR_MAX == UINT32_MAX
+static_assert(sizeof(Th14BulletEmitter)==0x380);
+#endif]=]
+    "EnemyTh14Emitter.hpp emitter layout is 32-bit only"
+)
+th14_patch_replace(TH14_EMITTER_HPP
+    [=[static_assert(offsetof(Th14BulletEmitter,count)==0x364);]=]
+    [=[#if UINTPTR_MAX == UINT32_MAX
+static_assert(offsetof(Th14BulletEmitter,count)==0x364);
+#endif]=]
+    "EnemyTh14Emitter.hpp emitter count offset is 32-bit only"
+)
+file(WRITE "${TH14_STAGE_GAME_DIR}/EnemyTh14Emitter.hpp" "${TH14_EMITTER_HPP}")
+
+file(READ "${TH14_STAGE_GAME_DIR}/EnemyTh14Emitter.cpp" TH14_EMITTER_CPP)
+th14_patch_replace(TH14_EMITTER_CPP
+    [=[emitter.transforms[at].script=u32(reinterpret_cast<uintptr_t>(name));]=]
+    [=[emitter.transforms[at].script=reinterpret_cast<uintptr_t>(name);]=]
+    "EnemyTh14Emitter.cpp keeps the script pointer whole"
+)
+file(WRITE "${TH14_STAGE_GAME_DIR}/EnemyTh14Emitter.cpp" "${TH14_EMITTER_CPP}")
+
+file(WRITE "${TH14_STAGE_INCLUDE_DIR}/th14_port_returns.hpp" [=[#pragma once
+// Real ECL return addresses, kept beside the 32-bit stack cell that carries their low half.
+//
+// The ECL stack is a byte image of a 32-bit VM, so a subroutine's return address lives in
+// one four-byte cell there. On a 64-bit build that cell holds only the bottom half of a
+// pointer into the loaded th14.dat buffer, and `Op::Return` then resumes at an address
+// around 0xef9ea978 -- below every mapping the process owns, which is the SIGSEGV the
+// device reported twice. The cell is left exactly as it was (scripts read the stack), and
+// the whole pointer is recorded here instead: pushed by call_subroutine, popped by
+// Op::Return, and matched on the low half of the address so an entry left behind by a
+// cancelled thread can never be handed to a different context.
+#include <cstdint>
+namespace th14_port_returns {
+struct Entry { const void* context; const void* instruction; };
+inline Entry entries[512];
+inline int count = 0;
+// Called when a context is handed out again, so an entry left behind by a cancelled thread
+// cannot be matched by whoever reuses the same address.
+inline void reset(const void* context) {
+    int kept = 0;
+    for (int index = 0; index < count; ++index)
+        if (entries[index].context != context) entries[kept++] = entries[index];
+    count = kept;
+}
+inline void push(const void* context, const void* instruction) {
+    if (count >= 512) return;
+    entries[count].context = context;
+    entries[count].instruction = instruction;
+    ++count;
+}
+inline const void* pop(const void* context, std::uint32_t low) {
+    for (int index = count - 1; index >= 0; --index) {
+        if (entries[index].context != context) continue;
+        if (std::uint32_t(reinterpret_cast<std::uintptr_t>(entries[index].instruction)) != low) continue;
+        const void* found = entries[index].instruction;
+        for (int move = index; move + 1 < count; ++move) entries[move] = entries[move + 1];
+        --count;
+        return found;
+    }
+    return nullptr;
+}
+} // namespace th14_port_returns
+]=])
 
 file(GLOB TH14_GAME_SOURCES CONFIGURE_DEPENDS "${TH14_STAGE_GAME_DIR}/*.cpp")
 file(GLOB TH14_SDL_SOURCES CONFIGURE_DEPENDS "${TH14_STAGE_SDL_DIR}/*.cpp")

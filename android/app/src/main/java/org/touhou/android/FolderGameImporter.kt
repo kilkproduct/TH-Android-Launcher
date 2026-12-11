@@ -36,7 +36,17 @@ internal class FolderGameImporter(private val resolver: ContentResolver) {
             val names: List<String>,
             val musicIncluded: Boolean,
             /** True when TH06 was installed without the font it draws text with. */
-            val missingFont: Boolean = false
+            val missingFont: Boolean = false,
+            /**
+             * Set when a music file was installed whose header is not an archive
+             * format this build reads.
+             *
+             * The file is kept: the engine, not the importer, decides what it can
+             * play, and the container differs by title. The player is told which file
+             * it was, because a silent game is otherwise indistinguishable from one
+             * with no music at all.
+             */
+            val musicNote: String? = null,
         ) : Outcome()
 
         /** Nothing was written. [reason] is shown to the player as-is. */
@@ -85,6 +95,9 @@ internal class FolderGameImporter(private val resolver: ContentResolver) {
 
         val staged = mutableListOf<Pair<File, File>>() // temp -> final
         val kept = mutableListOf<String>()
+        // Music files this build could not identify by header. Installed all the same;
+        // see [Outcome.Installed.musicNote].
+        val unverifiedMusic = mutableListOf<String>()
         try {
             for (step in plan) {
                 val location = if (step.directory == ".") step.sourceName else "${step.directory}/${step.sourceName}"
@@ -170,7 +183,6 @@ internal class FolderGameImporter(private val resolver: ContentResolver) {
         }
 
         if (gameId == "th08") {
-            val badBgm = mutableListOf<Pair<File, File>>()
             for (pair in staged) {
                 val (temp, destination) = pair
                 when {
@@ -184,11 +196,14 @@ internal class FolderGameImporter(private val resolver: ContentResolver) {
                         }
                     }
                     Th08ImportRules.isBgmName(destination.name) -> {
-                        // Music is optional: if a wrong-game or corrupt thbgm.dat sits in
-                        // the folder, skip installing it rather than blocking the game.
+                        // Music is installed as found. The engine, not the importer, is the
+                        // authority on what it can play: the container differs by title and
+                        // build (ZWAV for most, Ogg for TH13, raw PCM beside a .fmt for TH16).
+                        // A header this build does not recognise is reported at the end of the
+                        // import and never deleted -- deleting it is what let an import that
+                        // had just copied thbgm.dat say the folder held no music.
                         if (!Th08InstallValidation.isValidBgmFile(temp)) {
-                            runCatching { temp.delete() }
-                            badBgm += pair
+                            unverifiedMusic += destination.name
                         }
                     }
                     destination.name.equals(Th08ImportRules.FONT_FILE, ignoreCase = true) -> {
@@ -201,11 +216,9 @@ internal class FolderGameImporter(private val resolver: ContentResolver) {
                     }
                 }
             }
-            staged.removeAll(badBgm)
         }
 
         if (gameId == "th09") {
-            val badBgm = mutableListOf<Pair<File, File>>()
             for (pair in staged) {
                 val (temp, destination) = pair
                 when {
@@ -219,10 +232,14 @@ internal class FolderGameImporter(private val resolver: ContentResolver) {
                         }
                     }
                     Th09ImportRules.isBgmName(destination.name) -> {
-                        // Music is optional: skip a wrong-game or corrupt thbgm.dat rather than blocking Play.
+                        // Music is installed as found. The engine, not the importer, is the
+                        // authority on what it can play: the container differs by title and
+                        // build (ZWAV for most, Ogg for TH13, raw PCM beside a .fmt for TH16).
+                        // A header this build does not recognise is reported at the end of the
+                        // import and never deleted -- deleting it is what let an import that
+                        // had just copied thbgm.dat say the folder held no music.
                         if (!Th09InstallValidation.isValidBgmFile(temp)) {
-                            runCatching { temp.delete() }
-                            badBgm += pair
+                            unverifiedMusic += destination.name
                         }
                     }
                     destination.name.equals(Th09ImportRules.FONT_FILE, ignoreCase = true) -> {
@@ -235,11 +252,9 @@ internal class FolderGameImporter(private val resolver: ContentResolver) {
                     }
                 }
             }
-            staged.removeAll(badBgm)
         }
 
         if (gameId == "th10") {
-            val badBgm = mutableListOf<Pair<File, File>>()
             for (pair in staged) {
                 val (temp, destination) = pair
                 when {
@@ -253,10 +268,14 @@ internal class FolderGameImporter(private val resolver: ContentResolver) {
                         }
                     }
                     Th10ImportRules.isBgmName(destination.name) -> {
-                        // Music is optional: skip a wrong-game or corrupt thbgm.dat rather than blocking Play.
+                        // Music is installed as found. The engine, not the importer, is the
+                        // authority on what it can play: the container differs by title and
+                        // build (ZWAV for most, Ogg for TH13, raw PCM beside a .fmt for TH16).
+                        // A header this build does not recognise is reported at the end of the
+                        // import and never deleted -- deleting it is what let an import that
+                        // had just copied thbgm.dat say the folder held no music.
                         if (!Th10InstallValidation.isValidBgmFile(temp)) {
-                            runCatching { temp.delete() }
-                            badBgm += pair
+                            unverifiedMusic += destination.name
                         }
                     }
                     destination.name.equals(Th10ImportRules.FONT_FILE, ignoreCase = true) -> {
@@ -269,11 +288,9 @@ internal class FolderGameImporter(private val resolver: ContentResolver) {
                     }
                 }
             }
-            staged.removeAll(badBgm)
         }
 
         if (gameId == "th11") {
-            val badBgm = mutableListOf<Pair<File, File>>()
             for (pair in staged) {
                 val (temp, destination) = pair
                 when {
@@ -287,10 +304,14 @@ internal class FolderGameImporter(private val resolver: ContentResolver) {
                         }
                     }
                     Th11ImportRules.isBgmName(destination.name) -> {
-                        // Music is optional: skip a wrong-game or corrupt thbgm.dat rather than blocking Play.
+                        // Music is installed as found. The engine, not the importer, is the
+                        // authority on what it can play: the container differs by title and
+                        // build (ZWAV for most, Ogg for TH13, raw PCM beside a .fmt for TH16).
+                        // A header this build does not recognise is reported at the end of the
+                        // import and never deleted -- deleting it is what let an import that
+                        // had just copied thbgm.dat say the folder held no music.
                         if (!Th11InstallValidation.isValidBgmFile(temp)) {
-                            runCatching { temp.delete() }
-                            badBgm += pair
+                            unverifiedMusic += destination.name
                         }
                     }
                     Th11ImportRules.isAnyFontName(destination.name) -> {
@@ -303,11 +324,9 @@ internal class FolderGameImporter(private val resolver: ContentResolver) {
                     }
                 }
             }
-            staged.removeAll(badBgm)
         }
 
         if (gameId == "th12") {
-            val badBgm = mutableListOf<Pair<File, File>>()
             for (pair in staged) {
                 val (temp, destination) = pair
                 when {
@@ -330,10 +349,14 @@ internal class FolderGameImporter(private val resolver: ContentResolver) {
                         }
                     }
                     Th12ImportRules.isBgmName(destination.name) -> {
-                        // Music is optional: skip a wrong-game or corrupt thbgm.dat rather than blocking Play.
+                        // Music is installed as found. The engine, not the importer, is the
+                        // authority on what it can play: the container differs by title and
+                        // build (ZWAV for most, Ogg for TH13, raw PCM beside a .fmt for TH16).
+                        // A header this build does not recognise is reported at the end of the
+                        // import and never deleted -- deleting it is what let an import that
+                        // had just copied thbgm.dat say the folder held no music.
                         if (!Th12InstallValidation.isValidBgmFile(temp)) {
-                            runCatching { temp.delete() }
-                            badBgm += pair
+                            unverifiedMusic += destination.name
                         }
                     }
                     Th12ImportRules.isAnyFontName(destination.name) -> {
@@ -346,11 +369,9 @@ internal class FolderGameImporter(private val resolver: ContentResolver) {
                     }
                 }
             }
-            staged.removeAll(badBgm)
         }
 
         if (gameId == "th13") {
-            val badBgm = mutableListOf<Pair<File, File>>()
             for (pair in staged) {
                 val (temp, destination) = pair
                 when {
@@ -364,9 +385,14 @@ internal class FolderGameImporter(private val resolver: ContentResolver) {
                         }
                     }
                     Th13ImportRules.isBgmName(destination.name) -> {
+                        // Music is installed as found. The engine, not the importer, is the
+                        // authority on what it can play: the container differs by title and
+                        // build (ZWAV for most, Ogg for TH13, raw PCM beside a .fmt for TH16).
+                        // A header this build does not recognise is reported at the end of the
+                        // import and never deleted -- deleting it is what let an import that
+                        // had just copied thbgm.dat say the folder held no music.
                         if (!Th13InstallValidation.isValidBgmFile(temp)) {
-                            runCatching { temp.delete() }
-                            badBgm += pair
+                            unverifiedMusic += destination.name
                         }
                     }
                     Th13ImportRules.isFontName(destination.name) -> {
@@ -379,11 +405,9 @@ internal class FolderGameImporter(private val resolver: ContentResolver) {
                     }
                 }
             }
-            staged.removeAll(badBgm)
         }
 
         if (gameId == "th14") {
-            val badBgm = mutableListOf<Pair<File, File>>()
             for (pair in staged) {
                 val (temp, destination) = pair
                 when {
@@ -397,9 +421,14 @@ internal class FolderGameImporter(private val resolver: ContentResolver) {
                         }
                     }
                     Th14ImportRules.isBgmName(destination.name) -> {
+                        // Music is installed as found. The engine, not the importer, is the
+                        // authority on what it can play: the container differs by title and
+                        // build (ZWAV for most, Ogg for TH13, raw PCM beside a .fmt for TH16).
+                        // A header this build does not recognise is reported at the end of the
+                        // import and never deleted -- deleting it is what let an import that
+                        // had just copied thbgm.dat say the folder held no music.
                         if (!Th14InstallValidation.isValidBgmFile(temp)) {
-                            runCatching { temp.delete() }
-                            badBgm += pair
+                            unverifiedMusic += destination.name
                         }
                     }
                     Th14ImportRules.isFontName(destination.name) -> {
@@ -412,11 +441,9 @@ internal class FolderGameImporter(private val resolver: ContentResolver) {
                     }
                 }
             }
-            staged.removeAll(badBgm)
         }
 
         if (gameId == "th15") {
-            val badBgm = mutableListOf<Pair<File, File>>()
             for (pair in staged) {
                 val (temp, destination) = pair
                 when {
@@ -430,9 +457,14 @@ internal class FolderGameImporter(private val resolver: ContentResolver) {
                         }
                     }
                     Th15ImportRules.isBgmName(destination.name) -> {
+                        // Music is installed as found. The engine, not the importer, is the
+                        // authority on what it can play: the container differs by title and
+                        // build (ZWAV for most, Ogg for TH13, raw PCM beside a .fmt for TH16).
+                        // A header this build does not recognise is reported at the end of the
+                        // import and never deleted -- deleting it is what let an import that
+                        // had just copied thbgm.dat say the folder held no music.
                         if (!Th15InstallValidation.isValidBgmFile(temp)) {
-                            runCatching { temp.delete() }
-                            badBgm += pair
+                            unverifiedMusic += destination.name
                         }
                     }
                     Th15ImportRules.isFontName(destination.name) -> {
@@ -445,11 +477,9 @@ internal class FolderGameImporter(private val resolver: ContentResolver) {
                     }
                 }
             }
-            staged.removeAll(badBgm)
         }
 
         if (gameId == "th16") {
-            val badBgm = mutableListOf<Pair<File, File>>()
             for (pair in staged) {
                 val (temp, destination) = pair
                 when {
@@ -463,9 +493,14 @@ internal class FolderGameImporter(private val resolver: ContentResolver) {
                         }
                     }
                     Th16ImportRules.isBgmName(destination.name) -> {
+                        // Music is installed as found. The engine, not the importer, is the
+                        // authority on what it can play: the container differs by title and
+                        // build (ZWAV for most, Ogg for TH13, raw PCM beside a .fmt for TH16).
+                        // A header this build does not recognise is reported at the end of the
+                        // import and never deleted -- deleting it is what let an import that
+                        // had just copied thbgm.dat say the folder held no music.
                         if (!Th16InstallValidation.isValidBgmFile(temp)) {
-                            runCatching { temp.delete() }
-                            badBgm += pair
+                            unverifiedMusic += destination.name
                         }
                     }
                     Th16ImportRules.isFontName(destination.name) -> {
@@ -478,11 +513,9 @@ internal class FolderGameImporter(private val resolver: ContentResolver) {
                     }
                 }
             }
-            staged.removeAll(badBgm)
         }
 
         if (gameId == "th17") {
-            val badBgm = mutableListOf<Pair<File, File>>()
             for (pair in staged) {
                 val (temp, destination) = pair
                 when {
@@ -496,9 +529,14 @@ internal class FolderGameImporter(private val resolver: ContentResolver) {
                         }
                     }
                     Th17ImportRules.isBgmName(destination.name) -> {
+                        // Music is installed as found. The engine, not the importer, is the
+                        // authority on what it can play: the container differs by title and
+                        // build (ZWAV for most, Ogg for TH13, raw PCM beside a .fmt for TH16).
+                        // A header this build does not recognise is reported at the end of the
+                        // import and never deleted -- deleting it is what let an import that
+                        // had just copied thbgm.dat say the folder held no music.
                         if (!Th17InstallValidation.isValidBgmFile(temp)) {
-                            runCatching { temp.delete() }
-                            badBgm += pair
+                            unverifiedMusic += destination.name
                         }
                     }
                     Th17ImportRules.isFontName(destination.name) -> {
@@ -511,11 +549,9 @@ internal class FolderGameImporter(private val resolver: ContentResolver) {
                     }
                 }
             }
-            staged.removeAll(badBgm)
         }
 
         if (gameId == "th20") {
-            val badBgm = mutableListOf<Pair<File, File>>()
             for (pair in staged) {
                 val (temp, destination) = pair
                 when {
@@ -529,9 +565,14 @@ internal class FolderGameImporter(private val resolver: ContentResolver) {
                         }
                     }
                     Th20ImportRules.isBgmName(destination.name) -> {
+                        // Music is installed as found. The engine, not the importer, is the
+                        // authority on what it can play: the container differs by title and
+                        // build (ZWAV for most, Ogg for TH13, raw PCM beside a .fmt for TH16).
+                        // A header this build does not recognise is reported at the end of the
+                        // import and never deleted -- deleting it is what let an import that
+                        // had just copied thbgm.dat say the folder held no music.
                         if (!Th20InstallValidation.isValidBgmFile(temp)) {
-                            runCatching { temp.delete() }
-                            badBgm += pair
+                            unverifiedMusic += destination.name
                         }
                     }
                     Th20ImportRules.isFontName(destination.name) -> {
@@ -544,11 +585,9 @@ internal class FolderGameImporter(private val resolver: ContentResolver) {
                     }
                 }
             }
-            staged.removeAll(badBgm)
         }
 
         if (gameId == "th18") {
-            val badBgm = mutableListOf<Pair<File, File>>()
             for (pair in staged) {
                 val (temp, destination) = pair
                 when {
@@ -562,9 +601,14 @@ internal class FolderGameImporter(private val resolver: ContentResolver) {
                         }
                     }
                     Th18ImportRules.isBgmName(destination.name) -> {
+                        // Music is installed as found. The engine, not the importer, is the
+                        // authority on what it can play: the container differs by title and
+                        // build (ZWAV for most, Ogg for TH13, raw PCM beside a .fmt for TH16).
+                        // A header this build does not recognise is reported at the end of the
+                        // import and never deleted -- deleting it is what let an import that
+                        // had just copied thbgm.dat say the folder held no music.
                         if (!Th18InstallValidation.isValidBgmFile(temp)) {
-                            runCatching { temp.delete() }
-                            badBgm += pair
+                            unverifiedMusic += destination.name
                         }
                     }
                     Th18ImportRules.isFontName(destination.name) -> {
@@ -577,11 +621,9 @@ internal class FolderGameImporter(private val resolver: ContentResolver) {
                     }
                 }
             }
-            staged.removeAll(badBgm)
         }
 
         if (gameId == "th19") {
-            val badBgm = mutableListOf<Pair<File, File>>()
             for (pair in staged) {
                 val (temp, destination) = pair
                 when {
@@ -595,9 +637,14 @@ internal class FolderGameImporter(private val resolver: ContentResolver) {
                         }
                     }
                     Th19ImportRules.isBgmName(destination.name) -> {
+                        // Music is installed as found. The engine, not the importer, is the
+                        // authority on what it can play: the container differs by title and
+                        // build (ZWAV for most, Ogg for TH13, raw PCM beside a .fmt for TH16).
+                        // A header this build does not recognise is reported at the end of the
+                        // import and never deleted -- deleting it is what let an import that
+                        // had just copied thbgm.dat say the folder held no music.
                         if (!Th19InstallValidation.isValidBgmFile(temp)) {
-                            runCatching { temp.delete() }
-                            badBgm += pair
+                            unverifiedMusic += destination.name
                         }
                     }
                     Th19ImportRules.isFontName(destination.name) -> {
@@ -610,7 +657,6 @@ internal class FolderGameImporter(private val resolver: ContentResolver) {
                     }
                 }
             }
-            staged.removeAll(badBgm)
         }
 
         // Move into place only now that every file was read and looked at.
@@ -651,7 +697,11 @@ internal class FolderGameImporter(private val resolver: ContentResolver) {
                 "th075" -> installed.any { it.endsWith(".dat", ignoreCase = true) }
                 else -> false
             },
-            missingFont = gameId == "th06" && plan.none { it.role == ImportSteps.STEP_FONT }
+            missingFont = gameId == "th06" && plan.none { it.role == ImportSteps.STEP_FONT },
+            musicNote = unverifiedMusic.distinct().takeIf { it.isNotEmpty() }?.let { names ->
+                names.joinToString() + " is not a music archive this build recognises, so it " +
+                    "was installed but may not play. That file is why the game can be silent."
+            },
         )
     }
 

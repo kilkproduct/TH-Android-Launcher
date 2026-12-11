@@ -339,7 +339,31 @@ std::string FileSystem::ResolveDataPath(const char *filepath)
     {
         // A path with directories (bgm/th06_01.wav) is not part of the archive
         // index; resolve it directly under the data root.
-        return (g_dataRoot / requested).lexically_normal().string();
+        const std::filesystem::path direct = (g_dataRoot / requested).lexically_normal();
+        std::error_code ignored;
+        if (std::filesystem::is_regular_file(direct, ignored))
+        {
+            return direct.string();
+        }
+        // Nothing there. The importer installs TH06's music flat -- one copy of
+        // `th06_01.wav` beside the archives -- because the data index is one
+        // level deep, while the engine asks for `bgm/th06_01.wav`. That is the
+        // only reader of BGM audio (SoundPlayer::LoadWav), so answering with a
+        // missing `bgm/` path made every install play silently no matter how the
+        // folder was laid out. Fall back to the indexed basename: it is the same
+        // ranked, case-insensitive match FopenUTF8 uses, so `TH06_01.WAV` on disk
+        // answers the request too. The index is rescanned first because the track
+        // may have been copied after the first lookup.
+        InvalidateDataIndex();
+        const std::string flat = ResolveDataFileName(filepath);
+        const std::filesystem::path resolved = (g_dataRoot / flat).lexically_normal();
+        if (std::filesystem::is_regular_file(resolved, ignored))
+        {
+            return resolved.string();
+        }
+        // Keep the direct answer on a total miss: the caller reports the path it
+        // tried, which is the one a player would expect to exist.
+        return direct.string();
     }
     return (g_dataRoot / ResolveDataFileName(filepath)).lexically_normal().string();
 }

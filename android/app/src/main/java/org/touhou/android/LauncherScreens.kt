@@ -60,6 +60,8 @@ import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.RestorePage
+import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shield
@@ -241,7 +243,7 @@ private val TopBarShadow = Shadow(
     blurRadius = 6f,
 )
 
-private enum class LauncherRoute { Stage, Settings }
+private enum class LauncherRoute { Stage, Settings, TouchLayout }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -352,6 +354,12 @@ internal fun TouhouApp(
     onArrowPadSideChanged: (TouchBoard.Handedness?) -> Unit = {},
     // Issue #19: data folder access
     onBrowseDataFolder: () -> Unit = {},
+    // Per-button adjustments from the layout editor.
+    touchLayout: TouchLayout = TouchLayout.DEFAULT,
+    onTouchLayoutChanged: (TouchLayout) -> Unit = {},
+    // Save backup: one zip the player owns, restored from the same screen.
+    onExportSaves: () -> Unit = {},
+    onImportSaves: () -> Unit = {},
     // Developer mode
     developerMode: Boolean = false,
     developerTapCount: Int = 0,
@@ -461,8 +469,8 @@ internal fun TouhouApp(
         }
     }
 
-    BackHandler(enabled = route == LauncherRoute.Settings) {
-        route = LauncherRoute.Stage
+    BackHandler(enabled = route != LauncherRoute.Stage) {
+        route = if (route == LauncherRoute.TouchLayout) LauncherRoute.Settings else LauncherRoute.Stage
     }
 
     AnimatedContent(
@@ -536,11 +544,27 @@ internal fun TouhouApp(
                     arrowPadSide = arrowPadSide,
                     onArrowPadSideChanged = onArrowPadSideChanged,
                     onBrowseDataFolder = onBrowseDataFolder,
+                    touchLayout = touchLayout,
+                    onEditTouchLayout = { route = LauncherRoute.TouchLayout },
+                    saveNotice = announcement,
+                    onExportSaves = onExportSaves,
+                    onImportSaves = onImportSaves,
                     developerMode = developerMode,
                     developerTapCount = developerTapCount,
                     developerMonitorShown = developerMonitorShown,
                     onVersionTap = onVersionTap,
                     onToggleDeveloperMonitor = onToggleDeveloperMonitor,
+                )
+            }
+            LauncherRoute.TouchLayout -> {
+                TouchLayoutEditorScreen(
+                    layout = touchLayout,
+                    onLayoutChanged = onTouchLayoutChanged,
+                    onBack = { route = LauncherRoute.Settings },
+                    handedness = if (leftHanded) TouchBoard.Handedness.LEFT else TouchBoard.Handedness.RIGHT,
+                    arrowPadSide = arrowPadSide,
+                    controlMethod = touchControlMethod,
+                    buttonSize = touchButtonSize,
                 )
             }
         }
@@ -1430,6 +1454,16 @@ private fun SettingsScreen(
     onArrowPadSideChanged: (TouchBoard.Handedness?) -> Unit = {},
     // Issue #19: data folder access
     onBrowseDataFolder: () -> Unit = {},
+    // Per-button adjustments from the layout editor.
+    touchLayout: TouchLayout = TouchLayout.DEFAULT,
+    onEditTouchLayout: () -> Unit = {},
+    // Save backup: one zip the player owns, restored from the same screen.
+    // The outcome of the last backup action, shown beside the buttons: export and
+    // import report through it, and without it the buttons answered nothing --
+    // "Export saves" looked like it did nothing at all.
+    saveNotice: String = "",
+    onExportSaves: () -> Unit = {},
+    onImportSaves: () -> Unit = {},
     // Developer mode
     developerMode: Boolean = false,
     developerTapCount: Int = 0,
@@ -1632,17 +1666,49 @@ private fun SettingsScreen(
                             label = { Text("Buttons on left") },
                         )
                     }
-                    ControlsDiagram(
-                        leftHanded = leftHanded,
-                        arrowKeys = touchControlMethod == TouchPreferences.CONTROL_METHOD_ARROW_KEYS,
-                        // The same rule the board uses: no explicit side means the side the
-                        // buttons are not on, so the sketch and the board cannot disagree.
-                        arrowPadLeft = (arrowPadSide ?: if (leftHanded) {
-                            TouchBoard.Handedness.RIGHT
-                        } else {
-                            TouchBoard.Handedness.LEFT
-                        }) == TouchBoard.Handedness.LEFT,
-                    )
+                    // The sketch describes the shipped layout. Once a player has moved
+                    // a button it would be a drawing that no longer matches the board,
+                    // so it steps aside for a line pointing at the editor instead.
+                    if (touchLayout.isDefault) {
+                        ControlsDiagram(
+                            leftHanded = leftHanded,
+                            arrowKeys = touchControlMethod == TouchPreferences.CONTROL_METHOD_ARROW_KEYS,
+                            // The same rule the board uses: no explicit side means the side the
+                            // buttons are not on, so the sketch and the board cannot disagree.
+                            arrowPadLeft = (arrowPadSide ?: if (leftHanded) {
+                                TouchBoard.Handedness.RIGHT
+                            } else {
+                                TouchBoard.Handedness.LEFT
+                            }) == TouchBoard.Handedness.LEFT,
+                        )
+                    } else {
+                        Text(
+                            text = "Your own layout is in use: " +
+                                touchLayout.changedNames().joinToString(", ") +
+                                ". Open Edit layout to move, resize or hide a button.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = onEditTouchLayout,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Tune,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            if (touchLayout.isDefault) {
+                                "Edit layout"
+                            } else {
+                                "Edit layout (${touchLayout.changedNames().size} changed)"
+                            }
+                        )
+                    }
                     Text(
                         text = "Drag anywhere outside the buttons to steer in 360 degrees. In pause menus and high-score or replay name-entry screens, swipe up, down, left, or right to navigate.",
                         style = MaterialTheme.typography.bodySmall,
@@ -2113,6 +2179,65 @@ private fun SettingsScreen(
                     }
                     Text(
                         text = "Open a folder on this device to export save files and replays, or import translation and mod data files into your games.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        OutlinedButton(
+                            onClick = onExportSaves,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Save,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Export saves")
+                        }
+                        OutlinedButton(
+                            onClick = onImportSaves,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.RestorePage,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Import saves")
+                        }
+                    }
+                    if (saveNotice.isNotBlank()) {
+                        val isError = LauncherUiLogic.looksLikeErrorNotice(saveNotice)
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (isError) {
+                                MaterialTheme.colorScheme.errorContainer
+                            } else {
+                                MaterialTheme.colorScheme.surfaceVariant
+                            },
+                        ) {
+                            Text(
+                                text = saveNotice,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (isError) {
+                                    MaterialTheme.colorScheme.onErrorContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                            )
+                        }
+                    }
+                    Text(
+                        text = "Export writes every title's scores, profiles and replays into one zip you pick the place for. Import reads such a zip back; saves with the same names are replaced.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

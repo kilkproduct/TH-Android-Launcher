@@ -8,6 +8,7 @@ import java.io.File
 internal object Th15ImportRules {
     const val CONTENT_FILE = "th15.dat"
     const val BGM_FILE = "thbgm.dat"
+    const val BGM_OGG_FILE = "thbgmogg.dat"
     const val FONT_FILE = FontInstallRules.FILE_NAME
     const val SCORE_FILE = "scoreth15.dat"
 
@@ -22,7 +23,19 @@ internal object Th15ImportRules {
         name.equals("th15e.dat", ignoreCase = true) ||
             name.equals("th15c.dat", ignoreCase = true)
 
-    fun isBgmName(name: String): Boolean = name.equals(BGM_FILE, ignoreCase = true)
+    /**
+     * True for the music archive, under either name a Touhou release gives it.
+     *
+     * `thbgm.dat` is the streaming PCM archive most titles ship. TH13's music build
+     * ships the same tracks as Ogg Vorbis in `thbgmogg.dat`, and an import that only
+     * knew the first name silently imported no music at all for it.
+     */
+    fun isBgmName(name: String): Boolean =
+        name.equals(BGM_FILE, ignoreCase = true) || name.equals(BGM_OGG_FILE, ignoreCase = true)
+
+    /** The name the engine opens: an Ogg-build archive keeps its own file name. */
+    fun bgmTargetName(name: String): String =
+        if (name.equals(BGM_OGG_FILE, ignoreCase = true)) BGM_OGG_FILE else BGM_FILE
 
     fun isFontName(name: String): Boolean =
         name.equals(FONT_FILE, ignoreCase = true) || name.equals("msgothic.ttf", ignoreCase = true)
@@ -75,7 +88,7 @@ internal object Th15ImportRules {
             steps += FolderImport.Plan(
                 role = ROLE_MUSIC,
                 sourceName = bgm.name,
-                targetName = BGM_FILE,
+                targetName = bgmTargetName(bgm.name),
                 required = false,
                 directory = bgm.directory
             )

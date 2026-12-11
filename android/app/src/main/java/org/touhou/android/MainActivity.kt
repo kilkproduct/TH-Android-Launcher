@@ -46,6 +46,10 @@ class MainActivity : ComponentActivity() {
     private lateinit var installPermissionLauncher: ActivityResultLauncher<Intent>
     // Issue #19: data folder picker
     private lateinit var dataFolderPicker: ActivityResultLauncher<Uri?>
+    /** Where an exported save archive is written, and the archive being exported. */
+    private var pendingSaveExport: List<SaveArchive.Entry> = emptyList()
+    private lateinit var saveExportPicker: ActivityResultLauncher<String>
+    private lateinit var saveImportPicker: ActivityResultLauncher<Array<String>>
     // Developer mode overlay permission
     private lateinit var overlayPermissionLauncher: ActivityResultLauncher<Intent>
     private var updateCoordinator: AppUpdateCoordinator? = null
@@ -165,6 +169,8 @@ class MainActivity : ComponentActivity() {
 
     /** Where the arrow-key pad sits; null follows the buttons. */
     private var arrowPadSide by mutableStateOf<TouchBoard.Handedness?>(null)
+    /** Per-button adjustments made in the layout editor. */
+    private var touchLayout by mutableStateOf(TouchLayout.DEFAULT)
     /** On-screen button cluster size multiplier. */
     private var touchButtonSize by mutableStateOf(1f)
     /** On-screen button opacity, 0.1–1.0. */
@@ -230,6 +236,23 @@ class MainActivity : ComponentActivity() {
             // the search can see, and the screen must say which answer it got.
             startFontScan()
         }
+        // Save backup. The export picker asks for a file name and a place; the import
+        // picker takes any zip, because the check that matters is inside the archive
+        // (SaveArchive.safePathOf) rather than in the picker's MIME filter, which
+        // reports .zip as often nothing at all.
+        saveExportPicker = registerForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+            if (uri != null) {
+                writeSaveArchive(uri)
+            } else {
+                // Backing out of the picker writes nothing; say so, because the
+                // alternative is a button that looks like it did nothing.
+                pendingSaveExport = emptyList()
+                announcement = "Export cancelled. Nothing was written."
+            }
+        }
+        saveImportPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) restoreSaveArchive(uri)
+        }
         // Issue #19: data folder picker lets the player export saves/replays and
         // import translation/mod data files into their games.
         dataFolderPicker = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
@@ -255,6 +278,7 @@ class MainActivity : ComponentActivity() {
         gpuMode = TouchPreferences.gpuMode(preferences)
         touchControlMethod = TouchPreferences.controlMethod(preferences)
         arrowPadSide = TouchPreferences.arrowPadSide(preferences)
+        touchLayout = TouchPreferences.touchLayout(preferences)
         touchButtonSize = TouchPreferences.buttonSize(preferences)
         touchButtonOpacity = TouchPreferences.buttonOpacity(preferences)
         touchJoystickDeadZone = TouchPreferences.joystickDeadZone(preferences)
@@ -472,6 +496,15 @@ class MainActivity : ComponentActivity() {
                     },
                     // Issue #19: data folder access
                     onBrowseDataFolder = { dataFolderPicker.launch(null) },
+                    touchLayout = touchLayout,
+                    onTouchLayoutChanged = { changed ->
+                        // Stored as it is edited: a layout is not a form with a Save
+                        // button, and backing out of the editor must not lose the work.
+                        touchLayout = changed
+                        TouchPreferences.writeTouchLayout(preferences, changed)
+                    },
+                    onExportSaves = { beginSaveExport() },
+                    onImportSaves = { saveImportPicker.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) },
                     // Developer mode
                     developerMode = developerMode,
                     developerTapCount = developerTapCount,
@@ -503,6 +536,100 @@ class MainActivity : ComponentActivity() {
         getSharedPreferences(PREFERENCES, MODE_PRIVATE)
             .edit().putString("data_folder_uri", tree.toString()).apply()
         announcement = "Data folder access granted. You can now export saves/replays to this folder and import translation or mod data files from it using your device's file manager."
+    }
+
+    /**
+     * The `saves/` directory, which is where every title keeps its progress.
+     *
+     * Not `games/`: that is the imported install, and a progress file left there is
+     * never read by the engine (see [SaveArchive.savesRoot]).
+     */
+    private fun savesRoot(): File = SaveArchive.savesRoot(filesDir)
+
+    /**
+     * Starts an export: collects every title's saves first, so the picker is only
+     * opened when there is something to put in it.
+     */
+    private fun beginSaveExport() {
+        val entries = SaveArchive.collect(savesRoot())
+        if (entries.isEmpty()) {
+            announcement = "No saves to export yet: ${savesRoot().absolutePath} is empty. " +
+                "Play a game once and it keeps its score, profile and replays there."
+            return
+        }
+        pendingSaveExport = entries
+        saveExportPicker.launch(SaveArchive.archiveName(SaveArchive.titlesOf(entries), saveStamp()))
+    }
+
+    /** `20261211-1350`, so two exports on one day do not overwrite each other. */
+    private fun saveStamp(): String {
+        val now = java.util.Calendar.getInstance()
+        return "%04d%02d%02d-%02d%02d".format(
+            now.get(java.util.Calendar.YEAR),
+            now.get(java.util.Calendar.MONTH) + 1,
+            now.get(java.util.Calendar.DAY_OF_MONTH),
+            now.get(java.util.Calendar.HOUR_OF_DAY),
+            now.get(java.util.Calendar.MINUTE),
+        )
+    }
+
+    private fun writeSaveArchive(uri: Uri) {
+        val entries = pendingSaveExport
+        pendingSaveExport = emptyList()
+        announcement = "Writing ${entries.size} save files…"
+        worker.submit {
+            val result = runCatching {
+                contentResolver.openOutputStream(uri)?.use { SaveArchive.write(entries, it) }
+                    ?: error("that file could not be opened for writing")
+            }
+            publish {
+                announcement = result.fold(
+                    onSuccess = {
+                        "Exported ${entries.size} save files from " +
+                            SaveArchive.titlesOf(entries).joinToString(", ") + "."
+                    },
+                    onFailure = { failure ->
+                        "Could not write the save archive: " +
+                            (failure.message ?: failure.javaClass.simpleName)
+                    },
+                )
+            }
+        }
+    }
+
+    private fun restoreSaveArchive(uri: Uri) {
+        announcement = "Reading the save archive…"
+        worker.submit {
+            val result = runCatching {
+                val contents = contentResolver.openInputStream(uri)?.use { SaveArchive.read(it) }
+                    ?: error("that file could not be read")
+                val written = SaveArchive.restore(savesRoot(), contents)
+                // Refresh on the main thread below: this runs on the worker.
+                Triple(contents, written, SaveArchive.summary(contents))
+            }
+            publish {
+                refreshGameStates()
+                announcement = result.fold(
+                    onSuccess = { (contents, written, summary) ->
+                        val refused = if (contents.rejected.isEmpty()) {
+                            ""
+                        } else {
+                            " ${contents.rejected.size} entries were refused because they do " +
+                                "not point at a title's own save files."
+                        }
+                        if (written == 0) {
+                            "Nothing was restored. $summary$refused"
+                        } else {
+                            "Restored $written save files. $summary$refused"
+                        }
+                    },
+                    onFailure = { failure ->
+                        "Could not read the save archive: " +
+                            (failure.message ?: failure.javaClass.simpleName)
+                    },
+                )
+            }
+        }
     }
 
     /** Called when the version text in Settings is tapped. Unlocks developer mode at 7 taps. */
@@ -634,7 +761,7 @@ class MainActivity : ComponentActivity() {
      * launch tried to do.
      */
     private fun reportCrashNote() {
-        val root = File(filesDir, TH06_SAVE_DIRECTORY)
+        val root = File(filesDir, Th06LaunchConfig.SAVE_RELATIVE_DIR)
         // Read before consume(), which deletes the marker along with the note.
         val sessionNeverEnded = LaunchCrashNote.sessionWasStarting(root)
         val note = LaunchCrashNote.consume(root)
@@ -755,11 +882,20 @@ class MainActivity : ComponentActivity() {
         runCatching { File(filesDir, LaunchReport.FILE_NAME).delete() }
     }
 
-    /** What the report says about the device, on one line. */
+    /**
+     * What the report says about the device, on one line.
+     *
+     * The ABI list alone says what the device can run, not what this build is doing:
+     * a universal APK installs one ABI and every process in the app uses it. The
+     * pointer size of the process is the fact that decides whether a crash address
+     * like `0xefa15bd8` is a plausible heap address (32-bit) or cannot belong to an
+     * allocation at all (64-bit), so the report states it.
+     */
     private fun platformSummary(): String =
         "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL} / Android " +
             "${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT}, " +
-            "${android.os.Build.SUPPORTED_ABIS.joinToString(",")})"
+            "${android.os.Build.SUPPORTED_ABIS.joinToString(",")}, " +
+            "app process ${if (android.os.Process.is64Bit()) "64-bit" else "32-bit"})"
 
     /** Version name and code, so a report says which build it came from. */
     private fun appVersion(): String = try {
@@ -1416,6 +1552,10 @@ class MainActivity : ComponentActivity() {
                                             "Add your music files and import game files again to enable music."
                                     )
                                 }
+                                // A file that was copied but not recognised: it is
+                                // installed, so saying nothing would leave the player
+                                // with a silent game and no idea which file to blame.
+                                outcome.musicNote?.let { add(it) }
                                 // Not a warning any more: the app ships a font, so the
                                 // absence of msgothic.ttc costs nothing. Mentioned only
                                 // because the original face is what some players want.
@@ -1700,11 +1840,6 @@ class MainActivity : ComponentActivity() {
         // already compiles to a static field, so @JvmField cannot be added to it.
         const val EXTRA_LAUNCH_FAILURE_TITLE = "launch_failure_title"
         const val EXTRA_LAUNCH_FAILURE_REASON = "launch_failure_reason"
-        /**
-         * Save directory, relative to filesDir. Shared with the game activity so
-         * the crash note is looked for where the engine writes it.
-         */
-        const val TH06_SAVE_DIRECTORY = "saves/th06"
         const val EXTRA_LAUNCH_FAILURE_LOG = "launch_failure_log"
 
         private const val STARTER_ANNOUNCEMENT = ""
