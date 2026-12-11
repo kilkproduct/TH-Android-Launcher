@@ -101,18 +101,28 @@ jobs:
             scripts/test_report_gradle_failure.py \
             scripts/test_kotlin_java_constructors.py
 
-      # ── 1. Cache pinned submodule trees (TH06-TH20 + SDL2 + native deps) ──
+      # ── 1. Cache pinned submodule trees and their gitdirs ────────────────
       # The cache has to follow the pinned *commits*. They live in the tree's
       # gitlinks, not in .gitmodules, so keying on .gitmodules let a submodule
       # bump restore the previous tree and then fail "Verify pinned engine SHAs"
-      # with no hint about why. The key now hashes the gitlinks themselves.
+      # with no hint about why. The key hashes the gitlinks themselves.
+      #
+      # A submodule working tree is not self-contained: its `.git` is a gitfile
+      # that points into `.git/modules`, and the pin check is `git -C <tree>
+      # rev-parse HEAD`. Caching the trees alone therefore restored a tree that
+      # no git command could read -- "fatal: gitfile does not point to a valid
+      # repository" on the first hit, while every miss looked fine. The gitdirs
+      # are cached beside the trees so a hit restores both or neither.
       #
       # The path covers both submodule roots: a cache hit skips the init step
       # below, so anything the init step would have fetched has to be in here.
       #
-      # There are deliberately no restore-keys: a submodule working tree points
-      # into .git/modules, which the cache does not carry, so a partially
-      # restored tree cannot be updated in place and has to count as a miss.
+      # There are deliberately no restore-keys: a tree from a different pin
+      # would come back and the pin check would then report on content the key
+      # does not describe.
+      #
+      # The workflow file is part of the key so that changing what this step
+      # caches cannot restore an entry saved under the old shape.
       - name: Compute pinned submodule key
         id: submodule-pins
         run: |
@@ -125,14 +135,15 @@ jobs:
           echo "key=$pins" >> "$GITHUB_OUTPUT"
           echo "Pinned submodule key: $pins"
 
-      - name: Cache pinned submodule trees
+      - name: Cache pinned submodule trees and their gitdirs
         id: cache-submodules
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: |
             android/app/src/main/cpp
             android/app/src/main/rust
-          key: submodules-${{ runner.os }}-${{ steps.submodule-pins.outputs.key }}
+            .git/modules
+          key: submodules-v2-${{ runner.os }}-${{ hashFiles('.github/workflows/android-release.yml') }}-${{ steps.submodule-pins.outputs.key }}
 
       - name: Initialize pinned native engine sources
         if: steps.cache-submodules.outputs.cache-hit != 'true'

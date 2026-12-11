@@ -122,12 +122,43 @@ class SubmoduleCacheTest(unittest.TestCase):
         self.assertIn("android/app/src/main/rust\n", self.body)
 
     def test_no_partial_restore_of_submodule_trees(self) -> None:
-        # A restored working tree points into .git/modules, which is not cached,
-        # so it cannot be updated in place. Partial restores of *these* trees
-        # must stay off; the apt/Gradle/Rust caches may still use them.
+        # A restored working tree belongs to the pins in its key, so a partial
+        # restore of *these* trees must stay off; the apt/Gradle/Rust caches may
+        # still use restore-keys.
         start = self.body.index("- name: Cache pinned submodule trees")
         step = self.body[start:self.body.index("      - name:", start)]
         self.assertEqual(step.count("restore-keys"), 0)
+
+    def test_cache_carries_the_submodule_gitdirs(self) -> None:
+        # A submodule's `.git` is a gitfile pointing into `.git/modules`. Cache
+        # the trees without that directory and the first cache hit restores a
+        # tree no git command can read: "Verify pinned engine SHAs" then dies
+        # with "fatal: gitfile does not point to a valid repository", while
+        # every miss before it looked fine.
+        start = self.body.index("- name: Cache pinned submodule trees")
+        step = self.body[start:self.body.index("      - name:", start)]
+        self.assertIn(".git/modules", step)
+
+
+class MultiAbiSubmoduleCacheTest(unittest.TestCase):
+    """multi-abi caches the same trees, so it needs the same two rules."""
+
+    def setUp(self) -> None:
+        self.body = text(MULTI_ABI)
+        start = self.body.index("- name: Cache pinned submodule trees")
+        self.step = self.body[start:self.body.index("      - name:", start)]
+
+    def test_caches_the_submodule_roots_and_their_gitdirs(self) -> None:
+        self.assertIn("android/app/src/main/cpp\n", self.step)
+        self.assertIn("android/app/src/main/rust\n", self.step)
+        self.assertIn(".git/modules", self.step)
+
+    def test_key_is_derived_from_the_pinned_gitlinks(self) -> None:
+        self.assertIn("git ls-tree -r HEAD", self.body)
+        self.assertIn("steps.submodule-pins.outputs.key", self.step)
+
+    def test_no_partial_restore_of_submodule_trees(self) -> None:
+        self.assertEqual(self.step.count("restore-keys"), 0)
 
 
 class ReleaseNotesTest(unittest.TestCase):
