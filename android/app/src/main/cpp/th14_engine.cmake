@@ -638,6 +638,16 @@ int th14_android_is_in_gameplay() {
     using namespace th11::sdl;
     const auto s = touch_state();
     return ((s.context == 1 || s.context == 2) && s.ready) ? 1 : 0;
+}
+// The title's Quit row finishes the session and nothing in the browser host
+// reacts to that: there is nowhere for a page to go. An Android host does have
+// somewhere to go, so it asks this and leaves the loop.
+int th14_android_session_finished() {
+    using namespace th11::sdl;
+    if (app.session.state.phase != th11::GameSessionPhase::finished) return 0;
+    // Only the title's quit finishes an interactive session; a demo, or the
+    // ending, returns to the title instead.
+    return (app.session.title && app.session.title->screen == th11::TitleScreen::Exit) ? 1 : 0;
 }]=]
     "Application.cpp Android state query hooks and drop wasm export_name"
 )

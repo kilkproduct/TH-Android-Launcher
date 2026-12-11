@@ -40,6 +40,7 @@ void th11_touch_options(unsigned enabled, unsigned mode, float sensitivity, unsi
 void th11_touch_stick(float x, float y);
 int th14_android_is_in_pause_menu();
 int th14_android_is_in_gameplay();
+int th14_android_session_finished();
 }
 
 namespace {
@@ -517,6 +518,15 @@ int main(int argc, char** argv) {
 
         g_in_pause_menu.store(th14_android_is_in_pause_menu(), std::memory_order_relaxed);
         g_in_gameplay.store(th14_android_is_in_gameplay(), std::memory_order_relaxed);
+
+        // Quit on the title finishes the session, and the engine has no host to
+        // tell: in the browser the page simply stays where it is. Here the run is
+        // over, so leave the loop and let SDLActivity finish the activity.
+        if (th14_android_session_finished()) {
+            __android_log_print(ANDROID_LOG_INFO, kLogTag, "TH14 quit from the title menu");
+            running = false;
+            break;
+        }
 
         // Issue #17/#24: Frame pacing — cap at 60 Hz instead of spinning at max speed.
         // SDL_Delay(1) previously caused the loop to run as fast as the display allows,

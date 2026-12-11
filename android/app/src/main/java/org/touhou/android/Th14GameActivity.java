@@ -139,6 +139,24 @@ public class Th14GameActivity extends SDLActivity {
         super.onDestroy();
     }
 
+    /**
+     * SDLActivity finishes this activity when the engine's main() returns, which is what
+     * quitting from the title now does. The process that hosted the run still holds the
+     * engine's static state, and SDLActivity will not start a second run in such a process:
+     * it ends the next activity that tries. So end the process together with the run that
+     * ended, and let the next launch start clean.
+     */
+    @Override
+    public void finish() {
+        super.finish();
+        if (!mSDLMainFinished) {
+            return;
+        }
+        new android.os.Handler(getMainLooper())
+                .postDelayed(
+                        () -> android.os.Process.killProcess(android.os.Process.myPid()), 300);
+    }
+
     private void attachTouchBoard() {
         ViewGroup root = SDLActivity.mLayout;
         if (root == null) return;
