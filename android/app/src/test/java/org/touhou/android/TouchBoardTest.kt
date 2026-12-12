@@ -112,6 +112,91 @@ class TouchBoardTest {
     }
 
     @Test
+    fun `the integrated d-pad reports eight directions from where the thumb sits`() {
+        // A pad is a circle of sectors, not two axes: 45 degrees off vertical is a
+        // diagonal, and a fighting game reads a lost diagonal as a missed jump-cancel.
+        val centre = 300f
+        fun at(degrees: Double): TouchBoard.Direction {
+            val radius = 60f
+            val radians = Math.toRadians(degrees)
+            return TouchBoard.dpadDirectionOf(
+                centreX = centre,
+                centreY = centre,
+                x = centre + radius * kotlin.math.cos(radians).toFloat(),
+                y = centre - radius * kotlin.math.sin(radians).toFloat(),
+                screenWidth = 640f,
+            )
+        }
+        assertEquals(TouchBoard.Direction.RIGHT, at(0.0))
+        assertEquals(TouchBoard.Direction.UP_RIGHT, at(45.0))
+        assertEquals(TouchBoard.Direction.UP, at(90.0))
+        assertEquals(TouchBoard.Direction.UP_LEFT, at(135.0))
+        assertEquals(TouchBoard.Direction.LEFT, at(180.0))
+        assertEquals(TouchBoard.Direction.DOWN_LEFT, at(225.0))
+        assertEquals(TouchBoard.Direction.DOWN, at(270.0))
+        assertEquals(TouchBoard.Direction.DOWN_RIGHT, at(315.0))
+    }
+
+    @Test
+    fun `the middle of the integrated d-pad is dead, and distance does not change a sector`() {
+        val centre = 300f
+        // The dead zone is 14 dp of a 360 dp width, so at 640 px it is ~24.9 px.
+        assertEquals(
+            TouchBoard.Direction.NONE,
+            TouchBoard.dpadDirectionOf(centre, centre, centre + 20f, centre + 10f, screenWidth = 640f),
+        )
+        assertEquals(
+            "a thumb just past the dead zone is already a direction",
+            TouchBoard.Direction.UP,
+            TouchBoard.dpadDirectionOf(centre, centre, centre, centre - 26f, screenWidth = 640f),
+        )
+        assertEquals(
+            "sector, not distance: a thumb at the far edge of the pad is still UP",
+            TouchBoard.Direction.UP,
+            TouchBoard.dpadDirectionOf(centre, centre, centre + 3f, centre - 200f, screenWidth = 640f),
+        )
+        // 67.5 degrees is the boundary between the up-right and up sectors.
+        val radians = Math.toRadians(67.4)
+        assertEquals(
+            TouchBoard.Direction.UP_RIGHT,
+            TouchBoard.dpadDirectionOf(
+                centre, centre,
+                centre + 80f * kotlin.math.cos(radians).toFloat(),
+                centre - 80f * kotlin.math.sin(radians).toFloat(),
+                screenWidth = 640f,
+            ),
+        )
+    }
+
+    @Test
+    fun `the integrated d-pad sits where the arrow pad sits and grows with the setting`() {
+        val hand = TouchBoard.Handedness.LEFT
+        shapes.forEach { (w, h) ->
+            val pad = TouchBoard.dpadGeometry(w, h, hand)
+            val arrows = TouchBoard.rect(TouchBoard.control("DPAD_UP"), w, h, hand)
+            assertTrue("${w}x$h: pad is inside the board", pad[0] >= 0f && pad[1] >= 0f)
+            assertTrue(
+                "${w}x$h: pad is centred on the arrow pad's plus",
+                kotlin.math.abs(pad[3] - (arrows[0] + arrows[2] / 2f)) <= arrows[2],
+            )
+            assertTrue("${w}x$h: pad stays inside the board", pad[0] + pad[2] <= w || pad[1] + pad[2] <= h)
+        }
+        // A bigger setting grows the pad where there is room -- the landscape shape the
+        // game runs in. On a tall board it does not: the pad is clamped so it cannot
+        // collide with the button cluster, and that clamp is what keeps the two controls
+        // apart, so it is pinned here rather than assumed away.
+        val small = TouchBoard.dpadGeometry(640f, 480f, hand, buttonScale = 1f)
+        val large = TouchBoard.dpadGeometry(640f, 480f, hand, buttonScale = 1.5f)
+        assertTrue("a bigger button setting gives a bigger pad in landscape", large[2] > small[2])
+        val tallSmall = TouchBoard.dpadGeometry(1080f, 2412f, hand, buttonScale = 1f)
+        val tallLarge = TouchBoard.dpadGeometry(1080f, 2412f, hand, buttonScale = 1.5f)
+        assertTrue(
+            "on a tall board the clamp keeps the pad from overlapping the cluster",
+            tallLarge[2] <= tallSmall[2],
+        )
+    }
+
+    @Test
     fun `S starts the game on the title screen and shoots in play`() {
         // The title screen starts on WAS_PRESSED(TH_BUTTON_SHOOT), which is Z. S is
         // TH_BUTTON_S, read by the title screen's any-input check and by one cheat
@@ -344,13 +429,11 @@ class TouchBoardTest {
     }
 
     @Test
-    fun `the cluster is four circles sized by importance, packed in a corner`() {
-        // What the screenshots in `screenshots/` show, and what the old layout did not:
-        // four circles, not pills. Shoot is the biggest because it is held for a whole
-        // stage, Bomb next, Focus and Auto smaller as they are tapped. They are packed
-        // two by two with the big ones outermost, so the thumb finds Shoot without
-        // looking, and the whole cluster is a thumb-sized square in the corner of the
-        // letterbox bar instead of a band across half the board.
+    fun `the cluster is four equal circles packed in a corner`() {
+        // Four circles, not pills, and all the same size: a bomb is pressed in the same
+        // half second as a shot, so a smaller target under the same thumb is a missed
+        // bomb. They are packed two by two, so the whole cluster is a thumb-sized square
+        // in the corner of the letterbox bar instead of a band across half the board.
         val shapes = listOf(2412f to 1080f, 1920f to 1080f, 1200f to 900f, 1080f to 1080f)
         for ((w, h) in shapes) {
             for (hand in TouchBoard.Handedness.values()) {
@@ -362,16 +445,8 @@ class TouchBoardTest {
                 }
                 val diameter = boxes.associate { (name, r) -> name to r[2] - r[0] }
                 assertTrue(
-                    "shoot $diameter must be the biggest on ${w}x$h",
-                    diameter.getValue("SHOOT") > diameter.getValue("BOMB")
-                )
-                assertTrue(
-                    "bomb must beat focus on ${w}x$h ($diameter)",
-                    diameter.getValue("BOMB") > diameter.getValue("FOCUS")
-                )
-                assertTrue(
-                    "focus must beat auto on ${w}x$h ($diameter)",
-                    diameter.getValue("FOCUS") > diameter.getValue("AUTO")
+                    "every attack button is the same size on ${w}x$h ($diameter)",
+                    diameter.values.toSet().size == 1,
                 )
                 for (i in boxes.indices) {
                     for (j in i + 1 until boxes.size) {

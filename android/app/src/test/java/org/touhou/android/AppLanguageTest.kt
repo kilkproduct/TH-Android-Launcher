@@ -28,13 +28,14 @@ import org.w3c.dom.Element
 class AppLanguageTest {
 
     @Test
-    fun `language tags are normalised to a shipped choice or to system`() {
-        assertEquals(AppLanguage.SYSTEM, AppLanguage.normalize(null))
-        assertEquals(AppLanguage.SYSTEM, AppLanguage.normalize(""))
-        assertEquals(AppLanguage.SYSTEM, AppLanguage.normalize("   "))
-        // A language this build does not ship is "follow the device", never a blank UI.
-        assertEquals(AppLanguage.SYSTEM, AppLanguage.normalize("it"))
-        assertEquals(AppLanguage.SYSTEM, AppLanguage.normalize("xx-YY"))
+    fun `language tags are normalised to a shipped choice or to english`() {
+        // The launcher ships in English: an install that never chose, or that stored a
+        // language this build no longer has, is English rather than the device's locale.
+        assertEquals("en", AppLanguage.normalize(null))
+        assertEquals("en", AppLanguage.normalize(""))
+        assertEquals("en", AppLanguage.normalize("   "))
+        assertEquals("en", AppLanguage.normalize("it"))
+        assertEquals("en", AppLanguage.normalize("xx-YY"))
         // A shipped language is returned as it is spelled in the option list, so a
         // stored "JA" still selects Japanese.
         assertEquals("ja", AppLanguage.normalize("ja"))
@@ -44,9 +45,11 @@ class AppLanguageTest {
     }
 
     @Test
-    fun `system is the default and is not confused with a language`() {
-        assertTrue(AppLanguage.isSystem(null))
-        assertTrue(AppLanguage.isSystem(""))
+    fun `following the device is an explicit choice, not the default`() {
+        // Only the stored sentinel means "follow the device". An unset preference is
+        // English, so the two cannot be confused.
+        assertTrue(AppLanguage.isSystem(AppLanguage.SYSTEM))
+        assertFalse(AppLanguage.isSystem(null))
         assertFalse(AppLanguage.isSystem("en"))
         assertFalse(AppLanguage.isSystem("ja"))
     }
@@ -108,6 +111,42 @@ class AppLanguageTest {
             "strings used by the app but missing from res/values/strings.xml",
             emptySet<String>(),
             used - defined,
+        )
+    }
+
+    @Test
+    fun `translations keep english's format placeholders`() {
+        // `Importing %1$s game files...` passes one argument. A translation that drops
+        // `%1$s` silently loses the game code; one that invents `%2$s` throws
+        // MissingFormatArgumentException the moment the screen is drawn. Neither is
+        // visible without a device set to that language.
+        val english = stringsIn(valuesDir("values"))
+        supportedFolders()
+            .filter { (qualifier, _) -> qualifier != AppLanguage.DEFAULT_QUALIFIER }
+            .forEach { (qualifier, dir) ->
+                val other = stringsIn(dir)
+                english.forEach { (key, englishText) ->
+                    assertEquals(
+                        "values-$qualifier: '$key' has different format placeholders than English",
+                        placeholders(englishText),
+                        placeholders(other.getValue(key)),
+                    )
+                }
+            }
+    }
+
+    @Test
+    fun `no string is defined and never used`() {
+        // A key nothing reads is a key someone translated for nothing, and the first
+        // symptom is a screen that still shows English with its translation sitting in
+        // the resources. A manifest reference counts as use: app_name is the launcher's
+        // label and is never named from Kotlin.
+        val defined = stringsIn(valuesDir("values")).keys
+        val used = referencedStringNames() + manifestStringNames()
+        assertEquals(
+            "strings defined in res/values/strings.xml that nothing uses",
+            emptySet<String>(),
+            defined - used,
         )
     }
 
@@ -216,6 +255,20 @@ class AppLanguageTest {
 
     private companion object {
         const val ANDROID_NS = "http://schemas.android.com/apk/res/android"
+    }
+
+    /** The positional arguments a string formats, e.g. `[%1$s, %2$d]` in sorted order. */
+    private fun placeholders(text: String): List<String> =
+        Regex("""%\d+\$[sd]""").findAll(text).map { it.value }.sorted().toList()
+
+    /** `@string/foo` in the manifest. */
+    private fun manifestStringNames(): Set<String> {
+        val manifest = File(resDir().parentFile, "AndroidManifest.xml")
+        assertTrue("missing ${manifest.path}", manifest.isFile)
+        return Regex("""@string/([A-Za-z0-9_]+)""")
+            .findAll(manifest.readText())
+            .map { it.groupValues[1] }
+            .toSet()
     }
 
     /** `R.string.foo` in any Kotlin or Java source of the module. */
