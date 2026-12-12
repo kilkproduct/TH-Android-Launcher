@@ -55,9 +55,23 @@ Japanese DDC text, or the reverse.
 
 ## Status
 
-The mechanism, the picker, the system integration and the completeness test are done.
-The English file currently holds the strings that were extracted first — the Language
-section — because the rest of the UI still uses inline Kotlin literals:
+Done: the mechanism, the picker, the system integration, and the tests that keep a
+translation honest.
+
+Extracted so far — each one a whole unit, with Japanese and Simplified Chinese:
+
+- **Settings → Language** (the picker itself).
+- **Stage (library) screen**: top bar (`Settings`, with and without an error-log dot),
+  the action deck (`Ready` / `Not imported`, the import/translation progress line,
+  `Log`, `Play THxx` / `Import files`, `Manage`), and the cover strip's spoken state
+  (`ready to play` / `not imported`).
+
+Two of those look like details and are not: the accessibility strings are built in
+`semantics { }` blocks, which are not composable, so the translated text is resolved in
+composition and captured — a `stringResource` call inside the block does not compile;
+and `Play THxx` is a format string (`%1$s`), which is why placeholders are now tested.
+
+Remaining — the UI still says most of its copy inline in Kotlin:
 
 ```
 LauncherScreens.kt      228 candidate UI strings
@@ -76,6 +90,23 @@ into `values/strings.xml`, read it with `stringResource(R.string.name)` in a com
 (or `context.getString(...)` off the composition), and add the translation to each
 `values-*` folder. `AppLanguageTest` fails until every folder has the new key, so a
 screen cannot be half-extracted and shipped silently.
+
+The per-file literal counts, top of the list first:
+
+```
+LauncherScreens.kt      183 (Settings 74, app shell 50, title sheet 11, font setup 10, ...)
+MainActivity.kt         178
+AppUpdater.kt           128
+FolderGameImporter.kt    90
+Th09NetplayClient.kt     61
+CreditsCatalog.kt        61
+LaunchReport.kt          41
+Th08PatchNative.kt       37
+```
+
+Logic-layer copy lives in `LauncherUiLogic.kt` (`stageSummary`, the import notices) and
+in `MainActivity`: those strings are assembled outside composition, so they take
+`context.getString(...)` rather than `stringResource(...)`.
 
 Rules while extracting:
 

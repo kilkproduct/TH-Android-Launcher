@@ -829,6 +829,11 @@ private fun StageTopBar(
     hasErrorReport: Boolean,
     onOpenSettings: () -> Unit,
 ) {
+    // Resolved here, in composition: the semantics block below is not composable, so
+    // a stringResource() call inside it would not compile.
+    val settingsDescription = stringResource(
+        if (hasErrorReport) R.string.stage_settings_with_error_log else R.string.stage_settings,
+    )
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -869,11 +874,7 @@ private fun StageTopBar(
             modifier = Modifier
                 .size(48.dp)
                 .semantics {
-                    contentDescription = if (hasErrorReport) {
-                        "Settings, error log available"
-                    } else {
-                        "Settings"
-                    }
+                    contentDescription = settingsDescription
                 },
         ) {
             BadgedBox(
@@ -927,7 +928,9 @@ private fun StageActionDeck(
                 color = DeckInkSecondary,
             )
             Text(
-                text = if (installed) "Ready" else "Not imported",
+                text = stringResource(
+                    if (installed) R.string.stage_ready else R.string.stage_not_imported,
+                ),
                 style = MaterialTheme.typography.labelMedium.copy(
                     fontWeight = FontWeight.SemiBold,
                 ),
@@ -957,6 +960,13 @@ private fun StageActionDeck(
         )
 
         if (busyImporting || busyTranslating) {
+            // Resolved before the Surface: the line below falls back to this text
+            // inside a lambda, which is not a composable position for stringResource.
+            val busyText = if (busyImporting) {
+                stringResource(R.string.stage_importing_game_files, title.code)
+            } else {
+                stringResource(R.string.stage_installing_translation)
+            }
             Surface(
                 shape = RoundedCornerShape(6.dp),
                 color = Color(0xE618181E),
@@ -977,9 +987,7 @@ private fun StageActionDeck(
                         color = DeckInkPrimary,
                     )
                     Text(
-                        text = notice.ifBlank {
-                            if (busyImporting) "Importing ${title.code} game files..." else "Installing translation..."
-                        },
+                        text = notice.ifBlank { busyText },
                         style = MaterialTheme.typography.bodySmall,
                         color = DeckInkPrimary,
                         maxLines = 2,
@@ -1026,7 +1034,7 @@ private fun StageActionDeck(
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                         ) {
                             Text(
-                                text = "Log",
+                                text = stringResource(R.string.stage_open_error_log),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = Color(0xFFFFC5CA),
                             )
@@ -1065,7 +1073,11 @@ private fun StageActionDeck(
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = if (installed) "Play ${title.code}" else "Import files",
+                    text = if (installed) {
+                        stringResource(R.string.stage_play_game, title.code)
+                    } else {
+                        stringResource(R.string.stage_import_files)
+                    },
                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -1091,7 +1103,7 @@ private fun StageActionDeck(
                         modifier = Modifier.size(18.dp),
                     )
                     Text(
-                        text = "Manage",
+                        text = stringResource(R.string.stage_manage),
                         style = MaterialTheme.typography.labelLarge,
                         color = DeckInkPrimary,
                         maxLines = 1,
@@ -1134,6 +1146,13 @@ private fun CoverSelectorStrip(
                 val isSelected = index == activeIndex
                 val isInstalled = installedMap[title.id] == true
                 val thumbBitmap = rememberPosterBitmap(resId = title.posterRes, thumbnail = true)
+                // The cover's description is built from a translated state word and a
+                // game's own title, so the state is resolved here and the sentence is
+                // assembled in one place rather than inside the semantics block.
+                val installState = stringResource(
+                    if (isInstalled) R.string.cover_ready_to_play else R.string.cover_not_imported,
+                )
+                val coverDescription = "${title.code} ${title.subtitle}, $installState"
 
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -1144,8 +1163,7 @@ private fun CoverSelectorStrip(
                         .padding(horizontal = 2.dp, vertical = 2.dp)
                         .semantics {
                             selected = isSelected
-                            contentDescription = "${title.code} ${title.subtitle}, " +
-                                if (isInstalled) "ready to play" else "not imported"
+                            contentDescription = coverDescription
                         },
                 ) {
                     Box(

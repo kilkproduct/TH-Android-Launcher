@@ -5,4 +5,18 @@
     <string name="settings_language">言語</string>
     <string name="settings_language_description">このランチャーの表示言語です。ゲーム内のテキストは「翻訳言語」のパッチで別に切り替えます。</string>
     <string name="settings_language_system">端末の設定に合わせる</string>
+
+    <!-- Stage (library) screen: top bar, action deck and cover strip. -->
+    <string name="stage_settings">設定</string>
+    <string name="stage_settings_with_error_log">設定、エラーログがあります</string>
+    <string name="stage_ready">準備完了</string>
+    <string name="stage_not_imported">未取り込み</string>
+    <string name="stage_importing_game_files">%1$s のゲームファイルを取り込み中...</string>
+    <string name="stage_installing_translation">翻訳をインストール中...</string>
+    <string name="stage_open_error_log">ログ</string>
+    <string name="stage_play_game">%1$s をプレイ</string>
+    <string name="stage_import_files">ファイルを取り込む</string>
+    <string name="stage_manage">管理</string>
+    <string name="cover_ready_to_play">プレイ可能</string>
+    <string name="cover_not_imported">未取り込み</string>
 </resources>

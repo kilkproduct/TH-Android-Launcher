@@ -111,6 +111,42 @@ class AppLanguageTest {
         )
     }
 
+    @Test
+    fun `translations keep english's format placeholders`() {
+        // `Importing %1$s game files...` passes one argument. A translation that drops
+        // `%1$s` silently loses the game code; one that invents `%2$s` throws
+        // MissingFormatArgumentException the moment the screen is drawn. Neither is
+        // visible without a device set to that language.
+        val english = stringsIn(valuesDir("values"))
+        supportedFolders()
+            .filter { (qualifier, _) -> qualifier != AppLanguage.DEFAULT_QUALIFIER }
+            .forEach { (qualifier, dir) ->
+                val other = stringsIn(dir)
+                english.forEach { (key, englishText) ->
+                    assertEquals(
+                        "values-$qualifier: '$key' has different format placeholders than English",
+                        placeholders(englishText),
+                        placeholders(other.getValue(key)),
+                    )
+                }
+            }
+    }
+
+    @Test
+    fun `no string is defined and never used`() {
+        // A key nothing reads is a key someone translated for nothing, and the first
+        // symptom is a screen that still shows English with its translation sitting in
+        // the resources. A manifest reference counts as use: app_name is the launcher's
+        // label and is never named from Kotlin.
+        val defined = stringsIn(valuesDir("values")).keys
+        val used = referencedStringNames() + manifestStringNames()
+        assertEquals(
+            "strings defined in res/values/strings.xml that nothing uses",
+            emptySet<String>(),
+            defined - used,
+        )
+    }
+
     // ── reading the resource files ──────────────────────────────────────
 
     /** The module directory, whether the tests run from `android/app` or the repo root. */
@@ -216,6 +252,20 @@ class AppLanguageTest {
 
     private companion object {
         const val ANDROID_NS = "http://schemas.android.com/apk/res/android"
+    }
+
+    /** The positional arguments a string formats, e.g. `[%1$s, %2$d]` in sorted order. */
+    private fun placeholders(text: String): List<String> =
+        Regex("""%\d+\$[sd]""").findAll(text).map { it.value }.sorted().toList()
+
+    /** `@string/foo` in the manifest. */
+    private fun manifestStringNames(): Set<String> {
+        val manifest = File(resDir().parentFile, "AndroidManifest.xml")
+        assertTrue("missing ${manifest.path}", manifest.isFile)
+        return Regex("""@string/([A-Za-z0-9_]+)""")
+            .findAll(manifest.readText())
+            .map { it.groupValues[1] }
+            .toSet()
     }
 
     /** `R.string.foo` in any Kotlin or Java source of the module. */

@@ -5,4 +5,18 @@
     <string name="settings_language">语言</string>
     <string name="settings_language_description">启动器自身的显示语言。游戏内文本由“翻译语言”中的补丁单独切换。</string>
     <string name="settings_language_system">跟随系统</string>
+
+    <!-- Stage (library) screen: top bar, action deck and cover strip. -->
+    <string name="stage_settings">设置</string>
+    <string name="stage_settings_with_error_log">设置，有错误日志</string>
+    <string name="stage_ready">就绪</string>
+    <string name="stage_not_imported">未导入</string>
+    <string name="stage_importing_game_files">正在导入 %1$s 的游戏文件...</string>
+    <string name="stage_installing_translation">正在安装翻译...</string>
+    <string name="stage_open_error_log">日志</string>
+    <string name="stage_play_game">游玩 %1$s</string>
+    <string name="stage_import_files">导入文件</string>
+    <string name="stage_manage">管理</string>
+    <string name="cover_ready_to_play">可以游玩</string>
+    <string name="cover_not_imported">未导入</string>
 </resources>
