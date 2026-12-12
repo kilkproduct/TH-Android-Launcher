@@ -214,15 +214,19 @@ internal object TouchBoard {
         /** Which screen edge this button sits on (NONE = in the cluster). */
         val edge: Edge = Edge.NONE,
         /**
-         * Diameter as a fraction of the cell the button sits in.
+         * Diameter as a fraction of the biggest circle in the cluster.
          *
-         * Every attack button uses [ATTACK_SIZE]. A hierarchy (Shoot biggest, Auto
-         * smallest) was tried and is wrong for a game where a bomb is pressed in the
-         * same half second as a shot: a smaller target under the same thumb is a missed
-         * bomb, and a missed bomb is a lost run. A per-game control set may still size
-         * one differently where that is what the game needs.
+         * The screenshots in `screenshots/` size the buttons by how much they are used:
+         * Shoot is held for a whole stage and is the biggest, Bomb is thumb-sized, and
+         * Focus and Auto are tapped rather than held so they are smaller.
+         *
+         * Making all four equal was tried and reverted: the cluster's cells already hold
+         * the gap between two circles, so equal diameters at a full cell overlap at the
+         * larger button-size settings (`no two buttons overlap` in TouchBoardTest). Equal
+         * sizes need the diameters derived from the same cells that place the circles,
+         * which is a layout change, not a constant.
          */
-        val sizeFactor: Float = ATTACK_SIZE,
+        val sizeFactor: Float = 1f,
     )
 
     /**
@@ -238,15 +242,6 @@ internal object TouchBoard {
      * across half the board that three cells and two rows used to make.
      */
     private const val CLUSTER_SIZE_FRACTION = 0.19f
-
-    /**
-     * The diameter of an attack button, as a fraction of its cell.
-     *
-     * Equal for all four, and just under a full cell: the cell already contains the gap
-     * that separates two circles, so a full cell would make neighbours touch and shrink
-     * the space a thumb needs between them.
-     */
-    internal const val ATTACK_SIZE = 0.94f
 
     /** Gap between two neighbouring circles, as a fraction of the big diameter. */
     private const val CLUSTER_GAP_FRACTION = 0.07f
@@ -302,17 +297,17 @@ internal object TouchBoard {
         Control("SHOOT", "Shoot", listOf(SdlKey.KEYCODE_Z, SdlKey.KEYCODE_S),
             column = 0, row = 0, sizeFactor = 1f),
         Control("FOCUS", "Focus", listOf(SdlKey.KEYCODE_SHIFT_LEFT),
-            column = 1, row = 0, sizeFactor = 1f),
+            column = 1, row = 0, sizeFactor = 0.72f),
         // X only. This also pressed the Android gamepad button B, which looks right
         // and does nothing: both SDL2's and SDL3's Android key tables map
         // AKEYCODE_BUTTON_B to SDL_SCANCODE_UNKNOWN, so the key never reached the
         // engine. X is TH_BUTTON_BOMB by itself.
         Control("BOMB", "Bomb", listOf(SdlKey.KEYCODE_X),
-            column = 1, row = 1, sizeFactor = 1f),
+            column = 1, row = 1, sizeFactor = 0.86f),
         // Z and S again: AUTO repeats shoot and nothing else -- see wantedKeys. It only
         // reads the latch, so the button itself never holds a key.
         Control("AUTO", "Auto", listOf(SdlKey.KEYCODE_Z, SdlKey.KEYCODE_S),
-            column = 0, row = 1, sizeFactor = 1f),
+            column = 0, row = 1, sizeFactor = 0.66f),
         // Sits in the top corner, out of both thumbs' way.
         Control("PAUSE", "II", listOf(SdlKey.KEYCODE_ESCAPE),
             column = 0, row = 0, isCornerButton = true),
