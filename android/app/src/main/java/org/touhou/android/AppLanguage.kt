@@ -108,8 +108,9 @@ internal object AppLanguage {
     fun wrap(base: Context, stored: String?): Context {
         // "" is the sentinel for the device's own language; anything else, including an
         // unset preference, is a shipped language and resolves to its locale.
-        if (stored?.trim() == SYSTEM) return base
-        val locale = localeFor(stored) ?: return base
+        val value = stored ?: return base
+        if (value.trim() == SYSTEM) return base
+        val locale = localeFor(value) ?: return base
         val configuration = Configuration(base.resources.configuration)
         configuration.setLocales(LocaleList(locale))
         return base.createConfigurationContext(configuration)
