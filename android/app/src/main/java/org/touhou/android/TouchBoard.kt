@@ -214,15 +214,15 @@ internal object TouchBoard {
         /** Which screen edge this button sits on (NONE = in the cluster). */
         val edge: Edge = Edge.NONE,
         /**
-         * Diameter as a fraction of the biggest circle in the cluster.
+         * Diameter as a fraction of the cell the button sits in.
          *
-         * Every attack button is 1f. A hierarchy (Shoot biggest, Auto smallest) was
-         * tried and is wrong for a game where a bomb is pressed in the same half second
-         * as a shot: a smaller target under the same thumb is a missed bomb, and a
-         * missed bomb is a lost run. A per-game control set may still size one
-         * differently where that is what the game needs.
+         * Every attack button uses [ATTACK_SIZE]. A hierarchy (Shoot biggest, Auto
+         * smallest) was tried and is wrong for a game where a bomb is pressed in the
+         * same half second as a shot: a smaller target under the same thumb is a missed
+         * bomb, and a missed bomb is a lost run. A per-game control set may still size
+         * one differently where that is what the game needs.
          */
-        val sizeFactor: Float = 1f,
+        val sizeFactor: Float = ATTACK_SIZE,
     )
 
     /**
@@ -238,6 +238,15 @@ internal object TouchBoard {
      * across half the board that three cells and two rows used to make.
      */
     private const val CLUSTER_SIZE_FRACTION = 0.19f
+
+    /**
+     * The diameter of an attack button, as a fraction of its cell.
+     *
+     * Equal for all four, and just under a full cell: the cell already contains the gap
+     * that separates two circles, so a full cell would make neighbours touch and shrink
+     * the space a thumb needs between them.
+     */
+    internal const val ATTACK_SIZE = 0.94f
 
     /** Gap between two neighbouring circles, as a fraction of the big diameter. */
     private const val CLUSTER_GAP_FRACTION = 0.07f
