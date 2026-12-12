@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parent.parent
 WORKFLOWS = ROOT / ".github" / "workflows"
 
 RELEASE = WORKFLOWS / "android-release.yml"
-CI = WORKFLOWS / "ci.yml"
+
 STATS = WORKFLOWS / "update-download-stats.yml"
 MULTI_ABI = WORKFLOWS / "multi-abi.yml"
 
@@ -215,7 +215,7 @@ class GradleFailureReportingTest(unittest.TestCase):
     `scripts/test_report_gradle_failure.py`, and one call per step.
     """
 
-    GRADLE_STEPS = (RELEASE, CI, MULTI_ABI)
+    GRADLE_STEPS = (RELEASE, MULTI_ABI)
 
     def test_every_gradle_step_uses_the_shared_reporter(self) -> None:
         for path in self.GRADLE_STEPS:
@@ -268,15 +268,31 @@ class TriggerTest(unittest.TestCase):
         self.assertNotIn("push:", body,
                          "the spot-check workflow must not run on every push")
 
-    def test_a_pull_request_workflow_runs_the_tests(self) -> None:
-        # Regressions used to be discovered only when a release tag was pushed.
-        ci = WORKFLOWS / "ci.yml"
-        self.assertTrue(ci.exists(), "no CI workflow runs the test suites on pull requests")
-        body = text(ci)
-        self.assertIn("pull_request:", body)
+    def test_the_release_dry_run_is_the_verified_installable_build(self) -> None:
+        """The release workflow is the only path that builds APKs now.
+
+        `ci.yml` used to build a debug APK for testers and run the suites on pull
+        requests. It is gone: one workflow owns verification *and* the artifact, so
+        "the tests passed" and "this is the file you installed" cannot drift apart.
+        A dry run must therefore do everything the deleted workflow did, and must be
+        runnable by hand from any branch.
+        """
+        body = text(RELEASE)
+        self.assertIn("workflow_dispatch:", body)
+        self.assertIn("dry_run:", body)
+        self.assertIn("release-dry-run-apks", body)
+        # Verification, not just assembly.
         self.assertIn("test_update_download_stats.py", body)
         self.assertIn("test_release_asset_names.py", body)
+        self.assertIn("kotlin_compilation_check.py", body)
+        self.assertIn("ctest", body)
         self.assertIn("testDebugUnitTest", body)
+        # And the build waits for it.
+        self.assertIn("needs: verify", body)
+
+    def test_no_separate_ci_workflow_is_left_behind(self) -> None:
+        self.assertFalse((WORKFLOWS / "ci.yml").exists(),
+                         "ci.yml is gone; the release workflow owns building and testing")
 
 
 if __name__ == "__main__":
