@@ -288,7 +288,7 @@ class TriggerTest(unittest.TestCase):
         self.assertIn("ctest", body)
         self.assertIn("testDebugUnitTest", body)
         # And the build waits for it.
-        self.assertIn("needs: verify", body)
+        self.assertIn("needs: [verify, native]", body)
 
     def test_no_separate_ci_workflow_is_left_behind(self) -> None:
         self.assertFalse((WORKFLOWS / "ci.yml").exists(),

@@ -70,7 +70,8 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
-          submodules: true
+          # No submodules: the static precheck walks the tree it is given, and the
+          # pinned engines' vendored sources are not this repo's code to lint.
 
       - name: Python contract tests
         run: |
@@ -94,7 +95,17 @@ jobs:
           set -euo pipefail
           bash -n scripts/*.sh
 
-      - name: Host native tests (CTest)
+  # The host C++ tests need the pinned engines, and the static checks must not see
+  # them, so they are separate jobs rather than one checkout with two rules.
+  native:
+    name: Host native tests (CTest)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          submodules: true
+
+      - name: Configure, build and run
         run: |
           set -euo pipefail
           cmake -S native -B build-host -DCMAKE_BUILD_TYPE=Debug
@@ -102,7 +113,7 @@ jobs:
           ctest --test-dir build-host --output-on-failure
 
   release:
-    needs: verify
+    needs: [verify, native]
     runs-on: ubuntu-24.04
     env:
       # Names the three APK variants are published under.
