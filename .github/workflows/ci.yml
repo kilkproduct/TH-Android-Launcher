@@ -170,6 +170,9 @@ jobs:
         env:
           APP_VERSION_NAME: ${{ steps.build_version.outputs.name }}
           APP_VERSION_CODE: ${{ steps.build_version.outputs.code }}
+          # Shown in Settings next to the version: two CI APKs share a version, so the
+          # commit is the only thing that says which build is actually installed.
+          APP_BUILD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           ANDROID_KEYSTORE_FILE: ${{ steps.signing.outputs.mode == 'release' && steps.signing.outputs.keystore_path || '' }}
           ANDROID_KEYSTORE_PASSWORD: ${{ env.VERIFIED_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ steps.signing.outputs.key_alias }}
@@ -200,9 +203,33 @@ jobs:
           apk='app/build/outputs/apk/debug/THAL ARM64-v8a.apk'
           test -s "$apk" || { echo "::error title=Missing APK::$apk was not built" >&2; exit 1; }
           bash ../scripts/check-apk.sh "$apk" arm64-v8a
+          # What the APK says it is, not what the build was asked for. A build that
+          # ignores APP_VERSION_NAME/APP_VERSION_CODE produces an APK the phone refuses
+          # to install over the release, which the phone reports as "app not installed"
+          # and leaves the old app running -- the exact "nothing changed" complaint.
+          python3 - "$apk" "${{ steps.build_version.outputs.name }}" "${{ steps.build_version.outputs.code }}" <<'PY'
+          import json, pathlib, sys
+          apk, name, code = sys.argv[1], sys.argv[2], int(sys.argv[3])
+          meta = pathlib.Path(apk).parent / 'output-metadata.json'
+          data = json.loads(meta.read_text())['elements'][0]
+          got_name, got_code = data['versionName'], int(data['versionCode'])
+          print(f'APK says versionName={got_name} versionCode={got_code}')
+          if got_name != name or got_code != code:
+              sys.exit(f'::error title=APK metadata disagrees with CI::'
+                       f'built {got_name} ({got_code}), expected {name} ({code})')
+          print(f'::notice::APK versionName={got_name} versionCode={got_code}')
+          PY
           mkdir -p ../dist
           cp "$apk" ../dist/THAL-debug-arm64-v8a.apk
           (cd ../dist && sha256sum THAL-debug-arm64-v8a.apk | tee THAL-debug-arm64-v8a.sha256)
+          {
+            echo "APK: THAL-debug-arm64-v8a.apk"
+            echo "versionName: ${{ steps.build_version.outputs.name }}"
+            echo "versionCode: ${{ steps.build_version.outputs.code }}"
+            echo "commit: ${{ github.event.pull_request.head.sha || github.sha }}"
+            echo "Settings shows the commit in short form next to the version, so the"
+            echo "installed app can be matched to this file."
+          } > ../dist/THAL-debug-arm64-v8a.txt
           {
             echo "### Installable APK"
             echo
@@ -224,6 +251,8 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: THAL-debug-arm64-v8a
-          path: dist/THAL-debug-arm64-v8a.apk
+          path: |
+            dist/THAL-debug-arm64-v8a.apk
+            dist/THAL-debug-arm64-v8a.txt
           if-no-files-found: error
           retention-days: 30
