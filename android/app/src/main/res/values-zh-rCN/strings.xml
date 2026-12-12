@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">TH Android Launcher</string>
+
+    <string name="settings_language">语言</string>
+    <string name="settings_language_description">启动器自身的显示语言。游戏内文本由“翻译语言”中的补丁单独切换。</string>
+    <string name="settings_language_system">跟随系统</string>
+</resources>

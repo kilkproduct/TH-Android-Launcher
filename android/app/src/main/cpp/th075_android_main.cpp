@@ -167,6 +167,13 @@ Java_org_touhou_android_Th075Native_isInPauseMenu(JNIEnv*, jclass) {
     return JNI_FALSE;
 }
 
+// This file is only compiled when th075-upstream is present, so its presence is
+// the answer: the library the host loaded is the engine, not the stub.
+extern "C" JNIEXPORT jboolean JNICALL
+Java_org_touhou_android_Th075Native_engineBundled(JNIEnv*, jclass) {
+    return JNI_TRUE;
+}
+
 extern "C" JNIEXPORT void JNICALL
 Java_org_touhou_android_Th075Native_beginSession(JNIEnv*, jclass) {
     g_last_error[0] = '\0';

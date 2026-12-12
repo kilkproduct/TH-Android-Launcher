@@ -59,6 +59,15 @@ Java_org_touhou_android_Th075Native_isInPauseMenu(JNIEnv* env, jobject) {
     return JNI_FALSE;
 }
 
+/* The host asks this before it starts SDL. A stub has no SDL_main, and dlopen()
+ * of the library followed by dlsym("SDL_main") is what aborted the process on
+ * launch, so the answer has to come from the library itself: false here, true
+ * in th075_android_main.cpp, which is only compiled with the real engine. */
+JNIEXPORT jboolean JNICALL
+Java_org_touhou_android_Th075Native_engineBundled(JNIEnv* env, jobject) {
+    return JNI_FALSE;
+}
+
 JNIEXPORT void JNICALL
 Java_org_touhou_android_Th075Native_beginSession(JNIEnv* env, jobject) {
     // No-op on stub.
