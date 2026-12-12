@@ -35,6 +35,17 @@ internal object Th075Native {
     /** True while TH07.5's in-game pause menu is active on screen. */
     external fun isInPauseMenu(): Boolean
 
+    /**
+     * True when this library is the engine, false when it is the stub that is
+     * built in place of one.
+     *
+     * The stub exists so the launcher can offer TH07.5's import path without the
+     * engine's sources, and it has no `SDL_main`. SDL's own startup is what
+     * `dlopen`s this library and looks for that symbol, so the host has to ask
+     * before it lets SDL start rather than after it has already crashed.
+     */
+    external fun engineBundled(): Boolean
+
     /** Marks the session as starting, so a native crash is attributed to this launch. */
     external fun beginSession()
 

@@ -125,6 +125,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -301,6 +302,10 @@ internal fun TouhouApp(
     announcement: String,
     darkTheme: Boolean,
     onDarkThemeChanged: (Boolean) -> Unit,
+    // The launcher's own UI language, and the way to change it. Defaulted to "follow
+    // the device" so a caller that does not care still gets a valid screen.
+    appLanguage: String = AppLanguage.SYSTEM,
+    onAppLanguageChanged: (String) -> Unit = {},
     leftHanded: Boolean,
     onLeftHandedChanged: (Boolean) -> Unit,
     onImport: (String) -> Unit,
@@ -508,6 +513,8 @@ internal fun TouhouApp(
                     patchedMap = patchedMap,
                     darkTheme = darkTheme,
                     onDarkThemeChanged = onDarkThemeChanged,
+                    appLanguage = appLanguage,
+                    onAppLanguageChanged = onAppLanguageChanged,
                     leftHanded = leftHanded,
                     onLeftHandedChanged = onLeftHandedChanged,
                     currentReport = currentReport,
@@ -1415,6 +1422,8 @@ private fun SettingsScreen(
     patchedMap: Map<String, Boolean>,
     darkTheme: Boolean,
     onDarkThemeChanged: (Boolean) -> Unit,
+    appLanguage: String = AppLanguage.SYSTEM,
+    onAppLanguageChanged: (String) -> Unit = {},
     leftHanded: Boolean,
     onLeftHandedChanged: (Boolean) -> Unit,
     currentReport: String?,
@@ -1615,6 +1624,32 @@ private fun SettingsScreen(
                         },
                         label = { Text("Light") },
                     )
+                }
+            }
+
+            // 2b. The launcher's own language.
+            //
+            // Rows rather than a dropdown: there are as many languages as the build
+            // ships, each one is named in its own script, and a row shows all of them
+            // at once. The list comes from AppLanguage.supported, so a new language is
+            // a resource folder plus one entry there — this screen does not change.
+            SettingsSection(title = stringResource(R.string.settings_language)) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    SettingsChoiceRow(
+                        label = stringResource(R.string.settings_language_system),
+                        description = stringResource(R.string.settings_language_description),
+                        selected = AppLanguage.isSystem(appLanguage),
+                        onSelect = { onAppLanguageChanged(AppLanguage.SYSTEM) },
+                    )
+                    AppLanguage.supported.forEach { option ->
+                        SettingsChoiceRow(
+                            label = option.nativeName,
+                            description = "",
+                            selected = !AppLanguage.isSystem(appLanguage) &&
+                                AppLanguage.normalize(appLanguage) == option.qualifier,
+                            onSelect = { onAppLanguageChanged(option.qualifier) },
+                        )
+                    }
                 }
             }
 
@@ -2507,11 +2542,16 @@ private fun SettingsChoiceRow(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface,
             )
-            Text(
-                text = description,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            // A language row has nothing to explain: its label is the language's own
+            // name. Drawing an empty Text anyway would reserve a blank line under
+            // every row and space the list out for no reason.
+            if (description.isNotEmpty()) {
+                Text(
+                    text = description,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }

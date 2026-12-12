@@ -88,6 +88,16 @@ class Th075GameActivity : SDLActivity() {
         if (loadFailure != null) {
             return describe("Its native libraries could not be loaded", loadFailure)
         }
+        // A build without the engine still ships libth075.so — the stub — and the
+        // stub has no SDL_main. Letting SDL start on it aborted the process the
+        // moment Play was pressed, which is the "TH07.5 crashes on launch" report.
+        // Ask the library what it is, and stop here with a reason if it is not the
+        // engine: the imported files stay imported, and the launcher says why.
+        val engineBundled = runCatching { Th075Native.engineBundled() }.getOrDefault(false)
+        if (!engineBundled) {
+            return "This build carries no TH07.5 engine, so there is nothing to start. Your imported " +
+                "files are kept; playing TH07.5 needs a build with the engine in it."
+        }
         runCatching { saveRoot.mkdirs() }
 
         // Storage roots must be known before the engine opens any file.

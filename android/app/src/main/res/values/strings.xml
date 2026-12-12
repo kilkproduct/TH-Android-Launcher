@@ -1,4 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+  The launcher's UI strings, in English. Every user-visible string in the launcher
+  belongs here, and every other language is a `values-<qualifier>` copy of this file
+  with the same keys: see docs/localization.md and AppLanguageTest.
+-->
 <resources>
     <string name="app_name">TH Android Launcher</string>
+
+    <!-- Settings: the launcher's own language. -->
+    <string name="settings_language">Language</string>
+    <string name="settings_language_description">What this launcher is drawn in. Game text is translated separately, with the patches under Translation language.</string>
+    <string name="settings_language_system">Same as the device</string>
 </resources>

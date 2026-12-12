@@ -180,6 +180,14 @@ class MainActivity : ComponentActivity() {
     /** Language patch to install from Touhou Patch Center. */
     private var translationLanguage by mutableStateOf(TouchPreferences.TRANSLATION_LANGUAGE_DEFAULT)
     /**
+     * The launcher's own UI language: a qualifier such as "ja", or [AppLanguage.SYSTEM].
+     *
+     * The resources in play are fixed by [attachBaseContext] before any of this is
+     * composed, so changing it stores the choice and recreates the activity rather
+     * than trying to redraw strings that were resolved once.
+     */
+    private var appLanguage by mutableStateOf(AppLanguage.SYSTEM)
+    /**
      * Set once a launch failed, so the message can be copied.
      *
      * Kept separately from [announcement] because the crash note and the intent
@@ -197,6 +205,38 @@ class MainActivity : ComponentActivity() {
      * library card of the title it happened to, and on that title's page, and nowhere else.
      */
     private var messageGame by mutableStateOf<String?>(null)
+
+    /**
+     * Choose the UI language before anything is inflated.
+     *
+     * Android resolves every string against the activity's configuration, and this is
+     * the only hook that runs before that happens. [AppLanguage.SYSTEM] hands back the
+     * context unchanged, so an install that never opened this setting behaves exactly
+     * as it did before the setting existed.
+     */
+    override fun attachBaseContext(newBase: android.content.Context) {
+        val stored = newBase
+            .getSharedPreferences(PREFERENCES, MODE_PRIVATE)
+            .getString(AppLanguage.KEY, AppLanguage.SYSTEM)
+        super.attachBaseContext(AppLanguage.wrap(newBase, stored))
+    }
+
+    /**
+     * Store a language choice and rebuild the activity so it takes effect.
+     *
+     * Recreating is what applies it: the strings this window already drew came from
+     * the previous configuration, and swapping them one at a time would leave a screen
+     * half in each language.
+     */
+    private fun changeAppLanguage(qualifier: String) {
+        val chosen = AppLanguage.normalize(qualifier)
+        if (chosen == appLanguage) return
+        appLanguage = chosen
+        getSharedPreferences(PREFERENCES, MODE_PRIVATE).edit()
+            .putString(AppLanguage.KEY, chosen)
+            .apply()
+        recreate()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -283,6 +323,7 @@ class MainActivity : ComponentActivity() {
         touchButtonOpacity = TouchPreferences.buttonOpacity(preferences)
         touchJoystickDeadZone = TouchPreferences.joystickDeadZone(preferences)
         translationLanguage = TouchPreferences.translationLanguage(preferences)
+        appLanguage = AppLanguage.read(preferences)
         fontSetupDismissed = preferences.getBoolean(FONT_SETUP_DISMISSED, false)
         dataFolderUri = preferences.getString("data_folder_uri", null)
         bundledFontAvailable = BundledFont.isAvailable(assets)
@@ -403,6 +444,8 @@ class MainActivity : ComponentActivity() {
                         darkTheme = enabled
                         preferences.edit().putBoolean(DARK_THEME, enabled).apply()
                     },
+                    appLanguage = appLanguage,
+                    onAppLanguageChanged = ::changeAppLanguage,
                     leftHanded = leftHanded,
                     onLeftHandedChanged = { left ->
                         leftHanded = left
