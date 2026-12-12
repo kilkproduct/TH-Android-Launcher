@@ -76,6 +76,62 @@ internal object TouchBoard {
         }
     }
 
+    /**
+     * The integrated d-pad's square on this board: left, top, side, centre X, centre Y.
+     *
+     * It occupies the same corner the four arrow buttons occupy, at the same size, so
+     * switching methods does not move the movement control somewhere else on the screen
+     * and a player who set the pad's side keeps that side.
+     */
+    internal fun dpadGeometry(
+        width: Float,
+        height: Float,
+        handedness: Handedness,
+        buttonScale: Float = 1f,
+        arrowPad: Handedness? = null,
+    ): FloatArray {
+        val pad = padGeometry(width, height, handedness, buttonScale, arrowPad)
+        val side = 3f * pad[2] + 2f * pad[3]
+        return floatArrayOf(pad[0], pad[1], side, pad[0] + side / 2f, pad[1] + side / 2f)
+    }
+
+    /**
+     * Direction of a thumb at ([x], [y]) on a d-pad centred at ([centreX], [centreY]).
+     *
+     * Eight 45-degree sectors rather than two independent axes: on a pad the thumb sits
+     * somewhere on a circle and the sector it sits in *is* the direction, which is how a
+     * physical d-pad rolls a diagonal into a corner. Axes with a threshold would call a
+     * thumb 20 degrees off vertical "up and right" once it was far enough away, and a
+     * fighting game reads that as a jump-in the player did not ask for.
+     */
+    internal fun dpadDirectionOf(
+        centreX: Float,
+        centreY: Float,
+        x: Float,
+        y: Float,
+        screenWidth: Float,
+        deadZoneDp: Float? = null,
+    ): Direction {
+        val dx = x - centreX
+        val dy = y - centreY
+        val deadZone = screenWidth * (deadZoneDp ?: DPAD_DEAD_ZONE_DP) / 360f
+        if (dx * dx + dy * dy < deadZone * deadZone) return Direction.NONE
+
+        // Degrees, 0 to the right and increasing anticlockwise, so screen-down is
+        // negative: `dy` grows downward, hence the sign flip.
+        val degrees = kotlin.math.atan2(-dy, dx) * (180f / Math.PI.toFloat())
+        return when {
+            degrees >= -22.5f && degrees < 22.5f -> Direction.RIGHT
+            degrees >= 22.5f && degrees < 67.5f -> Direction.UP_RIGHT
+            degrees >= 67.5f && degrees < 112.5f -> Direction.UP
+            degrees >= 112.5f && degrees < 157.5f -> Direction.UP_LEFT
+            degrees >= 157.5f || degrees < -157.5f -> Direction.LEFT
+            degrees >= -157.5f && degrees < -112.5f -> Direction.DOWN_LEFT
+            degrees >= -112.5f && degrees < -67.5f -> Direction.DOWN
+            else -> Direction.DOWN_RIGHT
+        }
+    }
+
     /** The keys the joystick presses for a direction, with an optional dead-zone override. */
     internal fun directionKeys(
         originX: Float,
@@ -107,6 +163,27 @@ internal object TouchBoard {
     /** Control method values, mirroring TouchPreferences. */
     internal const val CONTROL_METHOD_REGULAR = "regular"
     internal const val CONTROL_METHOD_ARROW_KEYS = "arrow_keys"
+    /**
+     * One integrated d-pad: a single square the thumb drags around, reporting one of
+     * eight directions from where the thumb is.
+     *
+     * The third movement method, and the one the touch-keyboard apps use, because it
+     * is neither of the other two: [CONTROL_METHOD_REGULAR] steers from anywhere on the
+     * screen and [CONTROL_METHOD_ARROW_KEYS] is four separate buttons a thumb has to
+     * find one at a time. A d-pad is one target that stays under the thumb, which is
+     * what a fighting game asks for -- a jump-cancel is a direction and a button on the
+     * same frame, and four buttons make that two aims.
+     */
+    internal const val CONTROL_METHOD_DPAD = "dpad"
+
+    /**
+     * How far around the d-pad's centre a thumb does not steer, in dp.
+     *
+     * Larger than the stick's: a d-pad's centre is a place to rest, and the sectors
+     * either side of it are only 45 degrees wide, so a thumb resting on the middle
+     * would otherwise report whichever direction it happened to lean.
+     */
+    internal const val DPAD_DEAD_ZONE_DP = 14f
 
     /** A direction the joystick can report. Diagonals are their two component bits. */
     internal enum class Direction(val keys: List<SdlKey>) {
@@ -252,6 +329,8 @@ internal object TouchBoard {
     ): List<Control> {
         val base = if (includeAutoShoot) controls else controls.filter { it.name != "AUTO" }
         val shown = when (controlMethod) {
+            // The four arrow buttons and the integrated pad are the same corner of the
+            // board, drawn two ways; only one of them is ever on screen.
             CONTROL_METHOD_ARROW_KEYS -> base
             else -> base.filter { it.edge == Edge.NONE }
         }

@@ -112,6 +112,79 @@ class TouchBoardTest {
     }
 
     @Test
+    fun `the integrated d-pad reports eight directions from where the thumb sits`() {
+        // A pad is a circle of sectors, not two axes: 45 degrees off vertical is a
+        // diagonal, and a fighting game reads a lost diagonal as a missed jump-cancel.
+        val centre = 300f
+        fun at(degrees: Double): TouchBoard.Direction {
+            val radius = 60f
+            val radians = Math.toRadians(degrees)
+            return TouchBoard.dpadDirectionOf(
+                centreX = centre,
+                centreY = centre,
+                x = centre + radius * kotlin.math.cos(radians).toFloat(),
+                y = centre - radius * kotlin.math.sin(radians).toFloat(),
+                screenWidth = 640f,
+            )
+        }
+        assertEquals(TouchBoard.Direction.RIGHT, at(0.0))
+        assertEquals(TouchBoard.Direction.UP_RIGHT, at(45.0))
+        assertEquals(TouchBoard.Direction.UP, at(90.0))
+        assertEquals(TouchBoard.Direction.UP_LEFT, at(135.0))
+        assertEquals(TouchBoard.Direction.LEFT, at(180.0))
+        assertEquals(TouchBoard.Direction.DOWN_LEFT, at(225.0))
+        assertEquals(TouchBoard.Direction.DOWN, at(270.0))
+        assertEquals(TouchBoard.Direction.DOWN_RIGHT, at(315.0))
+    }
+
+    @Test
+    fun `the middle of the integrated d-pad is dead, and distance does not change a sector`() {
+        val centre = 300f
+        // The dead zone is 14 dp of a 360 dp width, so at 640 px it is ~24.9 px.
+        assertEquals(
+            TouchBoard.Direction.NONE,
+            TouchBoard.dpadDirectionOf(centre, centre, centre + 20f, centre + 10f, screenWidth = 640f),
+        )
+        assertEquals(
+            "a thumb just past the dead zone is already a direction",
+            TouchBoard.Direction.UP,
+            TouchBoard.dpadDirectionOf(centre, centre, centre, centre - 26f, screenWidth = 640f),
+        )
+        assertEquals(
+            "sector, not distance: a thumb at the far edge of the pad is still UP",
+            TouchBoard.Direction.UP,
+            TouchBoard.dpadDirectionOf(centre, centre, centre + 3f, centre - 200f, screenWidth = 640f),
+        )
+        // 67.5 degrees is the boundary between the up-right and up sectors.
+        val radians = Math.toRadians(67.4)
+        assertEquals(
+            TouchBoard.Direction.UP_RIGHT,
+            TouchBoard.dpadDirectionOf(
+                centre, centre,
+                centre + 80f * kotlin.math.cos(radians).toFloat(),
+                centre - 80f * kotlin.math.sin(radians).toFloat(),
+                screenWidth = 640f,
+            ),
+        )
+    }
+
+    @Test
+    fun `the integrated d-pad sits where the arrow pad sits and grows with the setting`() {
+        val hand = TouchBoard.Handedness.LEFT
+        shapes.forEach { (w, h) ->
+            val pad = TouchBoard.dpadGeometry(w, h, hand)
+            val arrows = TouchBoard.rect(TouchBoard.control("DPAD_UP"), w, h, hand)
+            assertTrue("${w}x$h: pad is inside the board", pad[0] >= 0f && pad[1] >= 0f)
+            assertTrue(
+                "${w}x$h: pad is centred on the arrow pad's plus",
+                kotlin.math.abs(pad[3] - (arrows[0] + arrows[2] / 2f)) <= arrows[2],
+            )
+            val bigger = TouchBoard.dpadGeometry(w, h, hand, buttonScale = 1.5f)
+            assertTrue("${w}x$h: a bigger button setting gives a bigger pad", bigger[2] > pad[2])
+        }
+    }
+
+    @Test
     fun `S starts the game on the title screen and shoots in play`() {
         // The title screen starts on WAS_PRESSED(TH_BUTTON_SHOOT), which is Z. S is
         // TH_BUTTON_S, read by the title screen's any-input check and by one cheat
