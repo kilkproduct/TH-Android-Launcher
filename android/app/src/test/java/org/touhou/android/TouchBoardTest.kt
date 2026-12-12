@@ -179,9 +179,16 @@ class TouchBoardTest {
                 "${w}x$h: pad is centred on the arrow pad's plus",
                 kotlin.math.abs(pad[3] - (arrows[0] + arrows[2] / 2f)) <= arrows[2],
             )
+            // The pad is clamped to the board, so a bigger setting can only ever make
+            // it the same size or larger -- never smaller, and on a portrait shape that
+            // is already clamped, not larger either.
             val bigger = TouchBoard.dpadGeometry(w, h, hand, buttonScale = 1.5f)
-            assertTrue("${w}x$h: a bigger button setting gives a bigger pad", bigger[2] > pad[2])
+            assertTrue("${w}x$h: a bigger button setting never shrinks the pad", bigger[2] >= pad[2])
         }
+        // Where there is room, it does grow: this is the shape the game runs in.
+        val small = TouchBoard.dpadGeometry(640f, 480f, hand, buttonScale = 1f)
+        val large = TouchBoard.dpadGeometry(640f, 480f, hand, buttonScale = 1.5f)
+        assertTrue("a bigger button setting gives a bigger pad in landscape", large[2] > small[2])
     }
 
     @Test
