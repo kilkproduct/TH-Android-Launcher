@@ -95,4 +95,5 @@
     <string name="settings_edit_layout_changed">レイアウトを編集 (%1$d 件変更)</string>
     <string name="settings_install_patch_title">%1$s のパッチをインストール</string>
     <string name="settings_translation_none_can_show">%1$s を表示できる取り込み済みタイトルがありません。TH08 は内蔵の英語パックのみ対応です。含めるには英語を選んでください。</string>
+    <string name="settings_developer_unlock_hint">バージョン表示をあと %1$d 回タップすると開発者モードが有効になります。タップすると %2$s のリポジトリを GitHub で開きます。</string>
 </resources>

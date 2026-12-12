@@ -101,4 +101,5 @@
     <string name="settings_edit_layout_changed">Edit layout (%1$d changed)</string>
     <string name="settings_install_patch_title">Install %1$s patch</string>
     <string name="settings_translation_none_can_show">No imported title can show %1$s. TH08 only takes the built-in English pack; pick English to include it.</string>
+    <string name="settings_developer_unlock_hint">Tap version text %1$d more time(s) to unlock developer mode. Opens %2$s repository on GitHub.</string>
 </resources>

@@ -95,4 +95,5 @@
     <string name="settings_edit_layout_changed">编辑布局（已更改 %1$d 项）</string>
     <string name="settings_install_patch_title">安装 %1$s 补丁</string>
     <string name="settings_translation_none_can_show">没有可显示 %1$s 的已导入作品。TH08 仅支持内置英文包，请选择英语以包含它。</string>
+    <string name="settings_developer_unlock_hint">再点击版本文字 %1$d 次即可启用开发者模式。点击会在 GitHub 打开 %2$s 仓库。</string>
 </resources>

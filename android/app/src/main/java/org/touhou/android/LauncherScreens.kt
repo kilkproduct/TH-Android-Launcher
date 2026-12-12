@@ -2200,7 +2200,7 @@ private fun SettingsScreen(
                                     stringResource(
                                         R.string.settings_update_available,
                                         updateState.release.version,
-                                    ),
+                                    )
                                 else -> stringResource(R.string.settings_update_note)
                             }
                             Text(
@@ -2370,6 +2370,17 @@ private fun SettingsScreen(
                     ),
                     color = if (developerMode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                 )
+                // Resolved in composition: clearAndSetSemantics below is not a
+                // composable position, so the translated text has to exist first.
+                val versionTapDescription = if (developerMode) {
+                    stringResource(R.string.settings_developer_unlocked)
+                } else {
+                    stringResource(
+                        R.string.settings_developer_unlock_hint,
+                        7 - developerTapCount,
+                        CreditsCatalog.PROJECT_NAME,
+                    )
+                }
                 Row(
                     modifier = Modifier
                         .clip(RoundedCornerShape(6.dp))
@@ -2381,11 +2392,7 @@ private fun SettingsScreen(
                         .padding(horizontal = 12.dp, vertical = 10.dp)
                         .clearAndSetSemantics {
                             role = Role.Button
-                            contentDescription = if (developerMode) {
-                                stringResource(R.string.settings_developer_unlocked)
-                            } else {
-                                "Tap version text ${7 - developerTapCount} more time(s) to unlock developer mode. Opens ${CreditsCatalog.PROJECT_NAME} repository on GitHub."
-                            }
+                            contentDescription = versionTapDescription
                         },
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
