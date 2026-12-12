@@ -28,13 +28,14 @@ import org.w3c.dom.Element
 class AppLanguageTest {
 
     @Test
-    fun `language tags are normalised to a shipped choice or to system`() {
-        assertEquals(AppLanguage.SYSTEM, AppLanguage.normalize(null))
-        assertEquals(AppLanguage.SYSTEM, AppLanguage.normalize(""))
-        assertEquals(AppLanguage.SYSTEM, AppLanguage.normalize("   "))
-        // A language this build does not ship is "follow the device", never a blank UI.
-        assertEquals(AppLanguage.SYSTEM, AppLanguage.normalize("it"))
-        assertEquals(AppLanguage.SYSTEM, AppLanguage.normalize("xx-YY"))
+    fun `language tags are normalised to a shipped choice or to english`() {
+        // The launcher ships in English: an install that never chose, or that stored a
+        // language this build no longer has, is English rather than the device's locale.
+        assertEquals("en", AppLanguage.normalize(null))
+        assertEquals("en", AppLanguage.normalize(""))
+        assertEquals("en", AppLanguage.normalize("   "))
+        assertEquals("en", AppLanguage.normalize("it"))
+        assertEquals("en", AppLanguage.normalize("xx-YY"))
         // A shipped language is returned as it is spelled in the option list, so a
         // stored "JA" still selects Japanese.
         assertEquals("ja", AppLanguage.normalize("ja"))
@@ -44,9 +45,11 @@ class AppLanguageTest {
     }
 
     @Test
-    fun `system is the default and is not confused with a language`() {
-        assertTrue(AppLanguage.isSystem(null))
-        assertTrue(AppLanguage.isSystem(""))
+    fun `following the device is an explicit choice, not the default`() {
+        // Only the stored sentinel means "follow the device". An unset preference is
+        // English, so the two cannot be confused.
+        assertTrue(AppLanguage.isSystem(AppLanguage.SYSTEM))
+        assertFalse(AppLanguage.isSystem(null))
         assertFalse(AppLanguage.isSystem("en"))
         assertFalse(AppLanguage.isSystem("ja"))
     }

@@ -429,13 +429,11 @@ class TouchBoardTest {
     }
 
     @Test
-    fun `the cluster is four circles sized by importance, packed in a corner`() {
-        // What the screenshots in `screenshots/` show, and what the old layout did not:
-        // four circles, not pills. Shoot is the biggest because it is held for a whole
-        // stage, Bomb next, Focus and Auto smaller as they are tapped. They are packed
-        // two by two with the big ones outermost, so the thumb finds Shoot without
-        // looking, and the whole cluster is a thumb-sized square in the corner of the
-        // letterbox bar instead of a band across half the board.
+    fun `the cluster is four equal circles packed in a corner`() {
+        // Four circles, not pills, and all the same size: a bomb is pressed in the same
+        // half second as a shot, so a smaller target under the same thumb is a missed
+        // bomb. They are packed two by two, so the whole cluster is a thumb-sized square
+        // in the corner of the letterbox bar instead of a band across half the board.
         val shapes = listOf(2412f to 1080f, 1920f to 1080f, 1200f to 900f, 1080f to 1080f)
         for ((w, h) in shapes) {
             for (hand in TouchBoard.Handedness.values()) {
@@ -447,16 +445,8 @@ class TouchBoardTest {
                 }
                 val diameter = boxes.associate { (name, r) -> name to r[2] - r[0] }
                 assertTrue(
-                    "shoot $diameter must be the biggest on ${w}x$h",
-                    diameter.getValue("SHOOT") > diameter.getValue("BOMB")
-                )
-                assertTrue(
-                    "bomb must beat focus on ${w}x$h ($diameter)",
-                    diameter.getValue("BOMB") > diameter.getValue("FOCUS")
-                )
-                assertTrue(
-                    "focus must beat auto on ${w}x$h ($diameter)",
-                    diameter.getValue("FOCUS") > diameter.getValue("AUTO")
+                    "every attack button is the same size on ${w}x$h ($diameter)",
+                    diameter.values.toSet().size == 1,
                 )
                 for (i in boxes.indices) {
                     for (j in i + 1 until boxes.size) {
