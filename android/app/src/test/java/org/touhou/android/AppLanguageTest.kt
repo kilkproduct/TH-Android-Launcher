@@ -90,6 +90,8 @@ class AppLanguageTest {
     @Test
     fun `locales_config lists exactly the languages the picker offers`() {
         val configured = localeConfig()
+        assertTrue("no <locale> entries were read at all", configured.isNotEmpty())
+        assertFalse("a <locale> has no name", configured.any { it.isBlank() })
         assertEquals(
             "res/xml/locales_config.xml and AppLanguage.supported disagree",
             AppLanguage.supported.map { it.qualifier }.toSet(),
@@ -168,10 +170,24 @@ class AppLanguageTest {
         }.joinToString("-")
     }
 
+    /**
+     * A namespace-aware parser, because one of the two files uses a namespace.
+     *
+     * `DocumentBuilderFactory` is namespace-unaware by default, and on such a document
+     * `getAttributeNS` returns "" for every attribute: the locale test read three
+     * `<locale>` elements, got `android:name` as "" from each, and reported the picker
+     * as `[]` — a set holding one empty string prints exactly like an empty set.
+     */
+    private fun parse(file: File): org.w3c.dom.Document {
+        val factory = DocumentBuilderFactory.newInstance()
+        factory.isNamespaceAware = true
+        return factory.newDocumentBuilder().parse(file)
+    }
+
     private fun stringsIn(dir: File): Map<String, String> {
         val file = File(dir, "strings.xml")
         assertTrue("missing ${file.path}", file.isFile)
-        val document = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(file)
+        val document = parse(file)
         val nodes = document.getElementsByTagName("string")
         val entries = (0 until nodes.length).map { index ->
             val element = nodes.item(index) as Element
@@ -185,7 +201,7 @@ class AppLanguageTest {
     private fun localeConfig(): Set<String> {
         val file = File(resDir(), "xml/locales_config.xml")
         assertTrue("missing ${file.path}", file.isFile)
-        val document = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(file)
+        val document = parse(file)
         val nodes = document.getElementsByTagName("locale")
         return (0 until nodes.length)
             .map { index ->
