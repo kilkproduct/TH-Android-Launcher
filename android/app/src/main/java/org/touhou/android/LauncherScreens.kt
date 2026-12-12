@@ -1514,7 +1514,7 @@ private fun SettingsScreen(
             TopAppBar(
                 title = {
                     Text(
-                        text = "Settings",
+                        text = stringResource(R.string.settings_title),
                         style = MaterialTheme.typography.titleLarge,
                     )
                 },
@@ -1522,7 +1522,7 @@ private fun SettingsScreen(
                     IconButton(onClick = onBack) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = "Back to library",
+                            contentDescription = stringResource(R.string.settings_back_to_library),
                         )
                     }
                 },
@@ -1545,7 +1545,7 @@ private fun SettingsScreen(
         ) {
             // 1. Error logs (surfaced first when present)
             if (currentReport != null) {
-                SettingsSection(title = "Error log") {
+                SettingsSection(title = stringResource(R.string.settings_error_log_section)) {
                     Surface(
                         shape = RoundedCornerShape(14.dp),
                         color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f),
@@ -1591,7 +1591,7 @@ private fun SettingsScreen(
                                         modifier = Modifier.size(16.dp),
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text(if (copiedFeedback) "Copied" else "Copy error log")
+                                    Text(if (copiedFeedback) stringResource(R.string.settings_copied) else stringResource(R.string.settings_copy_error_log))
                                 }
                                 OutlinedButton(
                                     onClick = onClearLog,
@@ -1603,7 +1603,7 @@ private fun SettingsScreen(
                                         modifier = Modifier.size(16.dp),
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Clear")
+                                    Text(stringResource(R.string.settings_clear))
                                 }
                             }
                         }
@@ -1612,7 +1612,7 @@ private fun SettingsScreen(
             }
 
             // 2. Appearance
-            SettingsSection(title = "Appearance") {
+            SettingsSection(title = stringResource(R.string.settings_appearance)) {
                 SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                     SegmentedButton(
                         selected = darkTheme,
@@ -1626,7 +1626,7 @@ private fun SettingsScreen(
                                 modifier = Modifier.size(18.dp),
                             )
                         },
-                        label = { Text("Dark") },
+                        label = { Text(stringResource(R.string.settings_dark)) },
                     )
                     SegmentedButton(
                         selected = !darkTheme,
@@ -1640,7 +1640,7 @@ private fun SettingsScreen(
                                 modifier = Modifier.size(18.dp),
                             )
                         },
-                        label = { Text("Light") },
+                        label = { Text(stringResource(R.string.settings_light)) },
                     )
                 }
             }
@@ -1677,23 +1677,23 @@ private fun SettingsScreen(
             // third of the width and "Performance" was cut to "Performanc"; a row per
             // option wraps instead, and says what each one does next to the choice
             // rather than in a paragraph underneath all three.
-            SettingsSection(title = "GPU / power mode") {
+            SettingsSection(title = stringResource(R.string.settings_gpu_section)) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     SettingsChoiceRow(
-                        label = "Performance",
-                        description = "No limits: highest frame rate, most heat.",
+                        label = stringResource(R.string.settings_gpu_performance),
+                        description = stringResource(R.string.settings_gpu_performance_detail),
                         selected = gpuMode == TouchPreferences.GPU_MODE_PERFORMANCE,
                         onSelect = { onGpuModeChanged(TouchPreferences.GPU_MODE_PERFORMANCE) },
                     )
                     SettingsChoiceRow(
-                        label = "Balanced",
-                        description = "Modest frame-rate and resolution limits to reduce heat.",
+                        label = stringResource(R.string.settings_gpu_balanced),
+                        description = stringResource(R.string.settings_gpu_balanced_detail),
                         selected = gpuMode == TouchPreferences.GPU_MODE_BALANCED,
                         onSelect = { onGpuModeChanged(TouchPreferences.GPU_MODE_BALANCED) },
                     )
                     SettingsChoiceRow(
-                        label = "Power saver",
-                        description = "Aggressive limits against overheating and battery drain.",
+                        label = stringResource(R.string.settings_gpu_saver),
+                        description = stringResource(R.string.settings_gpu_saver_detail),
                         selected = gpuMode == TouchPreferences.GPU_MODE_POWER_SAVER,
                         onSelect = { onGpuModeChanged(TouchPreferences.GPU_MODE_POWER_SAVER) },
                     )
@@ -1701,7 +1701,7 @@ private fun SettingsScreen(
             }
 
             // 4. On-screen controls
-            SettingsSection(title = "On-screen controls") {
+            SettingsSection(title = stringResource(R.string.settings_controls_section)) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                         SegmentedButton(
@@ -1709,14 +1709,14 @@ private fun SettingsScreen(
                             onClick = { onLeftHandedChanged(false) },
                             shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
                             modifier = Modifier.weight(1f),
-                            label = { Text("Buttons on right") },
+                            label = { Text(stringResource(R.string.settings_buttons_right)) },
                         )
                         SegmentedButton(
                             selected = leftHanded,
                             onClick = { onLeftHandedChanged(true) },
                             shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
                             modifier = Modifier.weight(1f),
-                            label = { Text("Buttons on left") },
+                            label = { Text(stringResource(R.string.settings_buttons_left)) },
                         )
                     }
                     // The sketch describes the shipped layout. Once a player has moved
@@ -1736,9 +1736,10 @@ private fun SettingsScreen(
                         )
                     } else {
                         Text(
-                            text = "Your own layout is in use: " +
-                                touchLayout.changedNames().joinToString(", ") +
-                                ". Open Edit layout to move, resize or hide a button.",
+                            text = stringResource(
+                                R.string.settings_custom_layout_note,
+                                touchLayout.changedNames().joinToString(", "),
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -1756,14 +1757,17 @@ private fun SettingsScreen(
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             if (touchLayout.isDefault) {
-                                "Edit layout"
+                                stringResource(R.string.settings_edit_layout)
                             } else {
-                                "Edit layout (${touchLayout.changedNames().size} changed)"
+                                stringResource(
+                                    R.string.settings_edit_layout_changed,
+                                    touchLayout.changedNames().size,
+                                )
                             }
                         )
                     }
                     Text(
-                        text = "Drag anywhere outside the buttons to steer in 360 degrees. In pause menus and high-score or replay name-entry screens, swipe up, down, left, or right to navigate.",
+                        text = stringResource(R.string.settings_drag_help),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -1771,7 +1775,7 @@ private fun SettingsScreen(
             }
 
             // 4a. Control method
-            SettingsSection(title = "Control method") {
+            SettingsSection(title = stringResource(R.string.settings_control_method_section)) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                         // weight(1f) on each cell: left to their own content the two
@@ -1782,18 +1786,18 @@ private fun SettingsScreen(
                             onClick = { onTouchControlMethodChanged(TouchPreferences.CONTROL_METHOD_REGULAR) },
                             shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
                             modifier = Modifier.weight(1f),
-                            label = { Text("Analog stick", maxLines = 1) },
+                            label = { Text(stringResource(R.string.settings_control_analog), maxLines = 1) },
                         )
                         SegmentedButton(
                             selected = touchControlMethod == TouchPreferences.CONTROL_METHOD_ARROW_KEYS,
                             onClick = { onTouchControlMethodChanged(TouchPreferences.CONTROL_METHOD_ARROW_KEYS) },
                             shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
                             modifier = Modifier.weight(1f),
-                            label = { Text("Arrow keys", maxLines = 1) },
+                            label = { Text(stringResource(R.string.settings_control_arrows), maxLines = 1) },
                         )
                     }
                     Text(
-                        text = "Analog stick: drag anywhere to steer in 360 degrees. Arrow keys: four direction buttons for forward, left, right and backward.",
+                        text = stringResource(R.string.settings_control_method_detail),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -1803,7 +1807,7 @@ private fun SettingsScreen(
                         // for the scheme that draws it, so the setting cannot look
                         // broken on a board where there are no arrow keys.
                         Text(
-                            text = "Arrow keys on",
+                            text = stringResource(R.string.settings_arrows_on),
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.onSurface,
                         )
@@ -1816,31 +1820,45 @@ private fun SettingsScreen(
                                 onClick = { onArrowPadSideChanged(null) },
                                 shape = SegmentedButtonDefaults.itemShape(index = 0, count = 3),
                                 modifier = Modifier.weight(1f),
-                                label = { Text("Auto", maxLines = 1) },
+                                label = { Text(stringResource(R.string.settings_arrows_auto), maxLines = 1) },
                             )
                             SegmentedButton(
                                 selected = arrowPadSide == TouchBoard.Handedness.LEFT,
                                 onClick = { onArrowPadSideChanged(TouchBoard.Handedness.LEFT) },
                                 shape = SegmentedButtonDefaults.itemShape(index = 1, count = 3),
                                 modifier = Modifier.weight(1f),
-                                label = { Text("Left", maxLines = 1) },
+                                label = { Text(stringResource(R.string.settings_arrows_left), maxLines = 1) },
                             )
                             SegmentedButton(
                                 selected = arrowPadSide == TouchBoard.Handedness.RIGHT,
                                 onClick = { onArrowPadSideChanged(TouchBoard.Handedness.RIGHT) },
                                 shape = SegmentedButtonDefaults.itemShape(index = 2, count = 3),
                                 modifier = Modifier.weight(1f),
-                                label = { Text("Right", maxLines = 1) },
+                                label = { Text(stringResource(R.string.settings_arrows_right), maxLines = 1) },
                             )
                         }
                         Text(
                             text = if (arrowPadSide == null) {
-                                "Auto: the arrow keys take the side the buttons are not on -- " +
-                                    "currently the ${if (leftHanded) "right" else "left"}, with the buttons on the ${if (leftHanded) "left" else "right"}. " +
-                                    "Pin a side to give the arrows to the other thumb."
+                                stringResource(
+                                    R.string.settings_arrows_auto_detail,
+                                    stringResource(
+                                        if (leftHanded) R.string.settings_side_right else R.string.settings_side_left,
+                                    ),
+                                    stringResource(
+                                        if (leftHanded) R.string.settings_side_left else R.string.settings_side_right,
+                                    ),
+                                )
                             } else {
-                                "The arrow keys stay on the ${if (arrowPadSide == TouchBoard.Handedness.LEFT) "left" else "right"}, whichever hand the buttons are set for. " +
-                                    "Auto puts them back on the side the buttons are not on."
+                                stringResource(
+                                    R.string.settings_arrows_pinned_detail,
+                                    stringResource(
+                                        if (arrowPadSide == TouchBoard.Handedness.LEFT) {
+                                            R.string.settings_side_left
+                                        } else {
+                                            R.string.settings_side_right
+                                        },
+                                    ),
+                                )
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1850,12 +1868,12 @@ private fun SettingsScreen(
             }
 
             // 4b. Touch control options
-            SettingsSection(title = "Touch control options") {
+            SettingsSection(title = stringResource(R.string.settings_touch_section)) {
                 Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     // Every slider shows its value and its own scale, and the three
                     // share one shape instead of three slightly different ones.
                     SettingsSlider(
-                        label = "Button size",
+                        label = stringResource(R.string.settings_button_size),
                         valueLabel = touchButtonSize.toStringAsMultiple(),
                         value = touchButtonSize,
                         onValueChange = onTouchButtonSizeChanged,
@@ -1863,7 +1881,7 @@ private fun SettingsScreen(
                         steps = 3,
                     )
                     SettingsSlider(
-                        label = "Button opacity",
+                        label = stringResource(R.string.settings_button_opacity),
                         valueLabel = touchButtonOpacity.toStringAsPercent(),
                         value = touchButtonOpacity,
                         onValueChange = onTouchButtonOpacityChanged,
@@ -1871,7 +1889,7 @@ private fun SettingsScreen(
                         steps = 9,
                     )
                     SettingsSlider(
-                        label = "Joystick dead zone",
+                        label = stringResource(R.string.settings_joystick_dead_zone),
                         valueLabel = touchJoystickDeadZone.toStringAsPercent(),
                         value = touchJoystickDeadZone,
                         onValueChange = onTouchJoystickDeadZoneChanged,
@@ -1879,7 +1897,7 @@ private fun SettingsScreen(
                         steps = 7,
                     )
                     Text(
-                        text = "Bigger buttons are easier to hit. A smaller dead zone makes the stick react to smaller movements. These apply the next time a game starts.",
+                        text = stringResource(R.string.settings_touch_options_detail),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -1890,7 +1908,7 @@ private fun SettingsScreen(
             // The built-in names come first so the list is usable before the server
             // answers; discovery only adds languages this build has not heard of.
             val languages = (availableLanguages + TranslationLanguages.catalogue).distinct()
-            SettingsSection(title = "Translation language") {
+            SettingsSection(title = stringResource(R.string.settings_translation_section)) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     when {
                         isTranslationDiscoveryInProgress -> {
@@ -1906,7 +1924,7 @@ private fun SettingsScreen(
                                     strokeWidth = 2.dp,
                                 )
                                 Text(
-                                    text = "Asking Touhou Patch Center which languages exist…",
+                                    text = stringResource(R.string.settings_translation_discovering),
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -1975,7 +1993,7 @@ private fun SettingsScreen(
                                 onClick = onDiscoverLanguages,
                                 enabled = !isTranslationDiscoveryInProgress,
                             ) {
-                                Text("Refresh the list from Touhou Patch Center")
+                                Text(stringResource(R.string.settings_translation_refresh))
                             }
                         }
                     }
@@ -2001,14 +2019,21 @@ private fun SettingsScreen(
             // button passed the language code to the install path where a game id
             // belonged, and every press was refused as an unsupported title.
             val patchableTitles = TranslationLanguages.installableGames(titles, installedMap, translationLanguage)
-            SettingsSection(title = "Install ${TranslationLanguages.displayName(translationLanguage)} patch") {
+            SettingsSection(
+                title = stringResource(
+                    R.string.settings_install_patch_title,
+                    TranslationLanguages.displayName(translationLanguage),
+                ),
+            ) {
                 if (patchableTitles.isEmpty()) {
                     Text(
                         text = if (TranslationLanguages.installableGames(titles, installedMap).isEmpty()) {
-                            "No imported title can take a language patch yet. Import a game first."
+                            stringResource(R.string.settings_translation_no_titles)
                         } else {
-                            "No imported title can show ${TranslationLanguages.displayName(translationLanguage)}. " +
-                                "TH08 only takes the built-in English pack; pick English to include it."
+                            stringResource(
+                                R.string.settings_translation_none_can_show,
+                                TranslationLanguages.displayName(translationLanguage),
+                            )
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -2044,7 +2069,7 @@ private fun SettingsScreen(
                                             overflow = TextOverflow.Ellipsis,
                                         )
                                         Text(
-                                            text = if (patched) "Patch installed" else "No patch installed",
+                                            text = if (patched) stringResource(R.string.settings_patch_installed) else stringResource(R.string.settings_no_patch),
                                             style = MaterialTheme.typography.bodySmall,
                                             color = if (patched) {
                                                 palette.readyContent
@@ -2060,9 +2085,9 @@ private fun SettingsScreen(
                                     ) {
                                         Text(
                                             when {
-                                                busy -> "Installing…"
-                                                patched -> "Update"
-                                                else -> "Install"
+                                                busy -> stringResource(R.string.settings_action_installing)
+                                                patched -> stringResource(R.string.settings_action_update)
+                                                else -> stringResource(R.string.settings_action_install)
                                             }
                                         )
                                     }
@@ -2118,10 +2143,10 @@ private fun SettingsScreen(
                                     )
                                     Text(
                                         text = when {
-                                            !ready -> "Not imported"
+                                            !ready -> stringResource(R.string.stage_not_imported)
                                             patched -> "Ready · ${TranslationLanguages.displayName(translationLanguage)} patch"
-                                            hasFont -> "Ready · Japanese font"
-                                            else -> "Ready · Bundled font"
+                                            hasFont -> stringResource(R.string.settings_ready_japanese_font)
+                                            else -> stringResource(R.string.settings_ready_bundled_font)
                                         },
                                         style = MaterialTheme.typography.bodySmall,
                                         color = if (ready) palette.readyContent else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -2146,7 +2171,7 @@ private fun SettingsScreen(
             }
 
             // 7. App updates
-            SettingsSection(title = "App updates") {
+            SettingsSection(title = stringResource(R.string.settings_updates_section)) {
                 Surface(
                     shape = RoundedCornerShape(14.dp),
                     color = palette.cardElevated,
@@ -2164,15 +2189,19 @@ private fun SettingsScreen(
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             Text(
-                                text = "Version $installedVersionName",
+                                text = stringResource(R.string.settings_version, installedVersionName),
                                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
                             val statusText = when (updateState) {
-                                UpdateUiState.Checking -> "Checking GitHub Releases…"
-                                is UpdateUiState.UpToDate -> "You are on the latest stable release."
-                                is UpdateUiState.Available -> "Update v${updateState.release.version} is available."
-                                else -> "Stable updates are verified with SHA-256 and signing certificate checks."
+                                UpdateUiState.Checking -> stringResource(R.string.settings_update_checking_releases)
+                                is UpdateUiState.UpToDate -> stringResource(R.string.settings_update_latest)
+                                is UpdateUiState.Available ->
+                                    stringResource(
+                                        R.string.settings_update_available,
+                                        updateState.release.version,
+                                    ),
+                                else -> stringResource(R.string.settings_update_note)
                             }
                             Text(
                                 text = statusText,
@@ -2188,14 +2217,14 @@ private fun SettingsScreen(
                                 updateState !is UpdateUiState.Verifying,
                             shape = RoundedCornerShape(10.dp),
                         ) {
-                            Text(if (updateState is UpdateUiState.Checking) "Checking…" else "Check")
+                            Text(if (updateState is UpdateUiState.Checking) stringResource(R.string.settings_update_checking) else stringResource(R.string.settings_update_check))
                         }
                     }
                 }
             }
 
             // 8. Storage & game files
-            SettingsSection(title = "Storage & game files") {
+            SettingsSection(title = stringResource(R.string.settings_storage_section)) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -2208,7 +2237,7 @@ private fun SettingsScreen(
                             modifier = Modifier.size(20.dp),
                         )
                         Text(
-                            text = "Imported game files, saves, replays, and settings stay inside private app storage. No copyrighted Touhou game files are bundled with this launcher.",
+                            text = stringResource(R.string.settings_storage_note),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -2227,11 +2256,11 @@ private fun SettingsScreen(
                                 modifier = Modifier.size(18.dp),
                             )
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Browse data folder")
+                            Text(stringResource(R.string.settings_browse_data_folder))
                         }
                     }
                     Text(
-                        text = "Open a folder on this device to export save files and replays, or import translation and mod data files into your games.",
+                        text = stringResource(R.string.settings_data_folder_note),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -2249,7 +2278,7 @@ private fun SettingsScreen(
                                 modifier = Modifier.size(18.dp),
                             )
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Export saves")
+                            Text(stringResource(R.string.settings_export_saves))
                         }
                         OutlinedButton(
                             onClick = onImportSaves,
@@ -2262,7 +2291,7 @@ private fun SettingsScreen(
                                 modifier = Modifier.size(18.dp),
                             )
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Import saves")
+                            Text(stringResource(R.string.settings_import_saves))
                         }
                     }
                     if (saveNotice.isNotBlank()) {
@@ -2290,7 +2319,7 @@ private fun SettingsScreen(
                         }
                     }
                     Text(
-                        text = "Export writes every title's scores, profiles and replays into one zip you pick the place for. Import reads such a zip back; saves with the same names are replaced.",
+                        text = stringResource(R.string.settings_saves_note),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -2298,7 +2327,7 @@ private fun SettingsScreen(
             }
 
             // 9. Credits: this app
-            SettingsSection(title = "Credits: this app") {
+            SettingsSection(title = stringResource(R.string.settings_credits_app)) {
                 CreditListCard(
                     entries = CreditsCatalog.appCredits,
                     onOpenUrl = { url -> runCatching { uriHandler.openUri(url) } },
@@ -2306,7 +2335,7 @@ private fun SettingsScreen(
             }
 
             // 10. Credits: game engines
-            SettingsSection(title = "Credits: game engines (TH06-TH20)") {
+            SettingsSection(title = stringResource(R.string.settings_credits_engines)) {
                 CreditListCard(
                     entries = CreditsCatalog.engineCredits,
                     onOpenUrl = { url -> runCatching { uriHandler.openUri(url) } },
@@ -2314,7 +2343,7 @@ private fun SettingsScreen(
             }
 
             // 11. Credits: libraries, fonts & translations
-            SettingsSection(title = "Credits: libraries, fonts & translations") {
+            SettingsSection(title = stringResource(R.string.settings_credits_libraries)) {
                 CreditListCard(
                     entries = CreditsCatalog.libraryCredits,
                     onOpenUrl = { url -> runCatching { uriHandler.openUri(url) } },
@@ -2353,7 +2382,7 @@ private fun SettingsScreen(
                         .clearAndSetSemantics {
                             role = Role.Button
                             contentDescription = if (developerMode) {
-                                "Developer mode unlocked. Tap version text again to dismiss, or tap repository link to open GitHub."
+                                stringResource(R.string.settings_developer_unlocked)
                             } else {
                                 "Tap version text ${7 - developerTapCount} more time(s) to unlock developer mode. Opens ${CreditsCatalog.PROJECT_NAME} repository on GitHub."
                             }

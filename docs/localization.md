@@ -65,6 +65,18 @@ Extracted so far — each one a whole unit, with Japanese and Simplified Chinese
   the action deck (`Ready` / `Not imported`, the import/translation progress line,
   `Log`, `Play THxx` / `Import files`, `Manage`), and the cover strip's spoken state
   (`ready to play` / `not imported`).
+- **Settings screen**: every section title, every row label and description, every
+  explanatory paragraph, the app-update state line, the storage and save notes, the
+  credits headings, and the arrow-pad help. `Play`/`Export`/`Import` and the rest of the
+  Settings copy therefore follow the chosen language.
+
+Sentences that used to be concatenated in Kotlin are format strings now
+(`%1$s` / `%1$d`), which is what lets word order change per language: `Export writes
+every title's scores...`, `Install %1$s patch`, `Edit layout (%1$d changed)`, and the
+arrow-pad descriptions. One of them — "No imported title can show %1$s. TH08 only
+takes the built-in English pack..." — was two resources joined by a trailing space;
+it is one string now, because a translation that trims or moves the space would have
+silently glued two sentences together.
 
 Two of those look like details and are not: the accessibility strings are built in
 `semantics { }` blocks, which are not composable, so the translated text is resolved in
@@ -94,7 +106,7 @@ screen cannot be half-extracted and shipped silently.
 The per-file literal counts, top of the list first:
 
 ```
-LauncherScreens.kt      183 (Settings 74, app shell 50, title sheet 11, font setup 10, ...)
+LauncherScreens.kt       96 (app shell 50, title sheet 11, font setup 10, ...)
 MainActivity.kt         178
 AppUpdater.kt           128
 FolderGameImporter.kt    90
