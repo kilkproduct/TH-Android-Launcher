@@ -488,7 +488,6 @@ internal fun TouhouApp(
                 CoverArtStageScreen(
                     titles = titles,
                     pagerState = pagerState,
-                    buildLabel = installedVersionName,
                     installedMap = installedMap,
                     fontMap = fontMap,
                     patchedMap = patchedMap,
@@ -628,8 +627,6 @@ internal fun TouhouApp(
 private fun CoverArtStageScreen(
     titles: List<TitleMeta>,
     pagerState: androidx.compose.foundation.pager.PagerState,
-    /** Version and commit of the running build, shown on the top bar. */
-    buildLabel: String,
     installedMap: Map<String, Boolean>,
     fontMap: Map<String, Boolean>,
     patchedMap: Map<String, Boolean>,
@@ -781,10 +778,6 @@ private fun CoverArtStageScreen(
                 readyCount = readyCount,
                 totalCount = titles.size,
                 hasErrorReport = hasErrorReport,
-                // On the first screen, not only in Settings: which build is installed is
-                // the question a tester asks first, and burying it behind three taps is
-                // how "nothing changed" gets reported about a build that did change.
-                buildLabel = buildLabel,
                 onOpenSettings = onOpenSettings,
             )
 
@@ -834,7 +827,6 @@ private fun StageTopBar(
     readyCount: Int,
     totalCount: Int,
     hasErrorReport: Boolean,
-    buildLabel: String,
     onOpenSettings: () -> Unit,
 ) {
     // Resolved here, in composition: the semantics block below is not composable, so
@@ -874,18 +866,6 @@ private fun StageTopBar(
                     shadow = TopBarShadow,
                 ),
                 color = DeckInkSecondary,
-            )
-            // The build, small and out of the way, under the counter.
-            Text(
-                text = buildLabel,
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontFeatureSettings = "tnum",
-                    shadow = TopBarShadow,
-                ),
-                color = DeckInkMuted,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false),
             )
         }
 
@@ -1667,26 +1647,52 @@ private fun SettingsScreen(
 
             // 2b. The launcher's own language.
             //
-            // Rows rather than a dropdown: there are as many languages as the build
-            // ships, each one is named in its own script, and a row shows all of them
-            // at once. The list comes from AppLanguage.supported, so a new language is
-            // a resource folder plus one entry there — this screen does not change.
+            // Closed by default and showing the language in force: the build ships fifteen
+            // of them, and a list that long pushes the rest of Settings off the screen every
+            // time the page is opened. Tapping the row unfolds it; picking a language folds
+            // it back, because the answer has been given.
+            //
+            // The list comes from AppLanguage.supported, so adding a language is a resource
+            // folder plus one entry there — this screen does not change.
             SettingsSection(title = stringResource(R.string.settings_language)) {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    SettingsChoiceRow(
-                        label = stringResource(R.string.settings_language_system),
-                        description = stringResource(R.string.settings_language_description),
-                        selected = AppLanguage.isSystem(appLanguage),
-                        onSelect = { onAppLanguageChanged(AppLanguage.SYSTEM) },
-                    )
-                    AppLanguage.supported.forEach { option ->
+                var languageExpanded by rememberSaveable { mutableStateOf(false) }
+                val currentLanguage = if (AppLanguage.isSystem(appLanguage)) {
+                    stringResource(R.string.settings_language_system)
+                } else {
+                    AppLanguage.supported
+                        .firstOrNull { it.qualifier == AppLanguage.normalize(appLanguage) }
+                        ?.nativeName
+                        ?: AppLanguage.supported.first().nativeName
+                }
+                SettingsExpandRow(
+                    label = stringResource(R.string.settings_language),
+                    current = currentLanguage,
+                    expanded = languageExpanded,
+                    onToggle = { languageExpanded = !languageExpanded },
+                )
+                if (languageExpanded) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         SettingsChoiceRow(
-                            label = option.nativeName,
-                            description = "",
-                            selected = !AppLanguage.isSystem(appLanguage) &&
-                                AppLanguage.normalize(appLanguage) == option.qualifier,
-                            onSelect = { onAppLanguageChanged(option.qualifier) },
+                            label = stringResource(R.string.settings_language_system),
+                            description = stringResource(R.string.settings_language_description),
+                            selected = AppLanguage.isSystem(appLanguage),
+                            onSelect = {
+                                onAppLanguageChanged(AppLanguage.SYSTEM)
+                                languageExpanded = false
+                            },
                         )
+                        AppLanguage.supported.forEach { option ->
+                            SettingsChoiceRow(
+                                label = option.nativeName,
+                                description = "",
+                                selected = !AppLanguage.isSystem(appLanguage) &&
+                                    AppLanguage.normalize(appLanguage) == option.qualifier,
+                                onSelect = {
+                                    onAppLanguageChanged(option.qualifier)
+                                    languageExpanded = false
+                                },
+                            )
+                        }
                     }
                 }
             }
@@ -2592,6 +2598,50 @@ private fun CreditListCard(
  * and the whole row is the touch target (role RadioButton, so TalkBack announces the
  * choice and whether it is selected) instead of a third of a thin bar.
  */
+/**
+ * A settings row that opens a list instead of choosing a value itself.
+ *
+ * The current value stays visible while the list is closed, so a folded row still
+ * answers "what is this set to?" without being opened.
+ */
+@Composable
+private fun SettingsExpandRow(
+    label: String,
+    current: String,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .selectable(selected = expanded, role = Role.Button, onClick = onToggle)
+            .padding(vertical = 6.dp, horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                text = current,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        // A glyph rather than a drawn icon: it reads in every script and needs no
+        // asset for a control this small.
+        Text(
+            text = if (expanded) "\u25B4" else "\u25BE",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
 @Composable
 private fun SettingsChoiceRow(
     label: String,
