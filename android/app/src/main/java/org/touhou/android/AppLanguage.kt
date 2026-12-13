@@ -60,8 +60,20 @@ internal object AppLanguage {
      */
     val supported: List<Option> = listOf(
         Option(DEFAULT_QUALIFIER, "English"),
-        Option("ja", "日本語"),
         Option("zh-CN", "简体中文"),
+        Option("es", "Español"),
+        Option("pt-BR", "Português (Brasil)"),
+        Option("ru", "Русский"),
+        Option("ja", "日本語"),
+        Option("de", "Deutsch"),
+        Option("fr", "Français"),
+        Option("ko", "한국어"),
+        Option("it", "Italiano"),
+        Option("tr", "Türkçe"),
+        Option("vi", "Tiếng Việt"),
+        Option("id", "Bahasa Indonesia"),
+        Option("pl", "Polski"),
+        Option("zh-TW", "繁體中文"),
     )
 
     /**

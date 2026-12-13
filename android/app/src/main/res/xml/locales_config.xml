@@ -1,15 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  The launcher's own UI languages, as Android's per-app language screen (API 33+)
-  reads them. Keep in step with AppLanguage.supported: a locale listed here but not
-  there cannot be chosen inside the app, and one listed there but not here is missing
-  from the system settings page. AppLanguageTest asserts the two agree.
-
-  Adding a language: add `res/values-<qualifier>/strings.xml` with every key from
-  `res/values/strings.xml`, one <locale> line here, and one row in AppLanguage.supported.
+  What Android's own per-app language screen (API 33+) offers. Must list exactly the
+  languages in AppLanguage.supported; AppLanguageTest fails if the two drift apart.
 -->
 <locale-config xmlns:android="http://schemas.android.com/apk/res/android">
     <locale android:name="en" />
-    <locale android:name="ja" />
     <locale android:name="zh-CN" />
+    <locale android:name="es" />
+    <locale android:name="hi" />
+    <locale android:name="ar" />
+    <locale android:name="pt-BR" />
+    <locale android:name="ru" />
+    <locale android:name="ja" />
+    <locale android:name="de" />
+    <locale android:name="fr" />
+    <locale android:name="ko" />
+    <locale android:name="it" />
+    <locale android:name="tr" />
+    <locale android:name="vi" />
+    <locale android:name="id" />
+    <locale android:name="pl" />
+    <locale android:name="zh-TW" />
 </locale-config>
