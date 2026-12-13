@@ -93,7 +93,7 @@ You can update in three ways:
 - **Missing or broken Japanese glyphs:** the app bundles M PLUS 1p automatically. If a title still shows missing characters, check Font setup in **Settings** or provide a copy of `msgothic.ttc`.
 
 ## Contributions
-![lookatmydevbro](screenshots/caption-20.jpg)
+![lookatmydevbro](screenshots/caption-10.jpg)
 
 ## Licensing and third-party acknowledgements
 
