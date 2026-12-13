@@ -488,6 +488,7 @@ internal fun TouhouApp(
                 CoverArtStageScreen(
                     titles = titles,
                     pagerState = pagerState,
+                    buildLabel = installedVersionName,
                     installedMap = installedMap,
                     fontMap = fontMap,
                     patchedMap = patchedMap,
@@ -627,6 +628,8 @@ internal fun TouhouApp(
 private fun CoverArtStageScreen(
     titles: List<TitleMeta>,
     pagerState: androidx.compose.foundation.pager.PagerState,
+    /** Version and commit of the running build, shown on the top bar. */
+    buildLabel: String,
     installedMap: Map<String, Boolean>,
     fontMap: Map<String, Boolean>,
     patchedMap: Map<String, Boolean>,
@@ -781,7 +784,7 @@ private fun CoverArtStageScreen(
                 // On the first screen, not only in Settings: which build is installed is
                 // the question a tester asks first, and burying it behind three taps is
                 // how "nothing changed" gets reported about a build that did change.
-                buildLabel = installedVersionName,
+                buildLabel = buildLabel,
                 onOpenSettings = onOpenSettings,
             )
 
