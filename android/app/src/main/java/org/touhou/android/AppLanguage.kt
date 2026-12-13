@@ -60,24 +60,48 @@ internal object AppLanguage {
      */
     val supported: List<Option> = listOf(
         Option(DEFAULT_QUALIFIER, "English"),
-        Option("ja", "日本語"),
         Option("zh-CN", "简体中文"),
+        Option("es", "Español"),
+        Option("pt-BR", "Português (Brasil)"),
+        Option("ru", "Русский"),
+        Option("ja", "日本語"),
+        Option("de", "Deutsch"),
+        Option("fr", "Français"),
+        Option("ko", "한국어"),
+        Option("it", "Italiano"),
+        Option("tr", "Türkçe"),
+        Option("vi", "Tiếng Việt"),
+        Option("id", "Bahasa Indonesia"),
+        Option("pl", "Polski"),
+        Option("zh-TW", "繁體中文"),
     )
 
     /**
      * The stored value, made safe to use.
      *
-     * A value this build does not ship (an older install, a locale that was removed,
-     * a hand-edited preference file) becomes [SYSTEM] rather than an empty-looking UI.
+     * The launcher ships in English, so an install that has never chosen a language is
+     * English whatever the device is set to: the same text in the same place on every
+     * phone, which is what makes a bug report readable. Following the device is a choice
+     * a player makes, not the default.
+     *
+     * A value this build does not ship (an older install, a locale that was removed, a
+     * hand-edited preferences file) falls back to English for the same reason, rather
+     * than to the device.
      */
     fun normalize(stored: String?): String {
         val value = stored?.trim().orEmpty()
-        if (value.isEmpty()) return SYSTEM
-        return supported.firstOrNull { it.qualifier.equals(value, ignoreCase = true) }?.qualifier ?: SYSTEM
+        if (value.isEmpty()) return DEFAULT_QUALIFIER
+        return supported.firstOrNull { it.qualifier.equals(value, ignoreCase = true) }?.qualifier
+            ?: DEFAULT_QUALIFIER
     }
 
-    /** True when [stored] means "follow the device". */
-    fun isSystem(stored: String?): Boolean = normalize(stored) == SYSTEM
+    /**
+     * True when [stored] explicitly means "follow the device".
+     *
+     * Only the stored [SYSTEM] sentinel counts: an absent or unrecognised value is
+     * English, not the device.
+     */
+    fun isSystem(stored: String?): Boolean = stored?.trim() == SYSTEM
 
     /** The [Locale] a qualifier names, or null for [SYSTEM]. */
     fun localeFor(qualifier: String): Locale? {
@@ -94,12 +118,16 @@ internal object AppLanguage {
      * it did before this setting existed.
      */
     fun wrap(base: Context, stored: String?): Context {
-        val locale = localeFor(stored ?: SYSTEM) ?: return base
+        // "" is the sentinel for the device's own language; anything else, including an
+        // unset preference, is a shipped language and resolves to its locale.
+        val value = stored ?: return base
+        if (value.trim() == SYSTEM) return base
+        val locale = localeFor(value) ?: return base
         val configuration = Configuration(base.resources.configuration)
         configuration.setLocales(LocaleList(locale))
         return base.createConfigurationContext(configuration)
     }
 
     /** The stored choice, read without an activity (the preference file is app-wide). */
-    fun read(preferences: SharedPreferences): String = normalize(preferences.getString(KEY, SYSTEM))
+    fun read(preferences: SharedPreferences): String = normalize(preferences.getString(KEY, null))
 }

@@ -47,6 +47,16 @@ android {
             ?: computedVersionCode.toString()).toString().trim().toInteger()
         versionCode resolvedVersionCode
         versionName resolvedVersionName
+
+        // Which commit produced this build, shown in Settings next to the version.
+        //
+        // A CI APK installs over the previous one without changing the version, so
+        // without this there is no way to tell a fresh install from a failed one: the
+        // phone keeps the old app and the version string reads the same. CI passes the
+        // commit it built; a local build says so.
+        def buildSha = (System.getenv('APP_BUILD_SHA') ?: 'local').trim().take(7)
+        buildConfigField 'String', 'BUILD_SHA', '"' + buildSha + '"'
+
         // Integrated native engines are built and verified for ARM64 in CI.
         // -PthalAbi selects the published variant (see top of this file); the
         // default keeps the historical ARM64-only behaviour.
@@ -108,6 +118,7 @@ android {
             outputFileName = thalOutputFileName
         }
     }
+    buildFeatures { buildConfig true }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = '17' }
     externalNativeBuild { cmake { path file('src/main/cpp/CMakeLists.txt'); version '3.22.1' } }

@@ -136,6 +136,12 @@ internal object TouchPreferences {
     /** Arrow-key movement: four directional buttons move forward/left/right/backward. */
     const val CONTROL_METHOD_ARROW_KEYS = "arrow_keys"
 
+    /**
+     * Integrated d-pad movement: one square under the thumb that reports the direction
+     * the thumb sits in, like a touch keyboard's pad.
+     */
+    const val CONTROL_METHOD_DPAD = "dpad"
+
     /** Default control method. */
     const val CONTROL_METHOD_DEFAULT = CONTROL_METHOD_REGULAR
 
@@ -144,6 +150,7 @@ internal object TouchPreferences {
     fun controlMethod(prefs: android.content.SharedPreferences): String =
         prefs.getString(CONTROL_METHOD, CONTROL_METHOD_DEFAULT)?.let { when (it) {
             CONTROL_METHOD_ARROW_KEYS -> it
+            CONTROL_METHOD_DPAD -> it
             else -> CONTROL_METHOD_REGULAR
         } } ?: CONTROL_METHOD_REGULAR
 

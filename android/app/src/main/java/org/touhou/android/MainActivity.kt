@@ -722,7 +722,11 @@ class MainActivity : ComponentActivity() {
                 packageManager.getPackageInfo(packageName, 0)
             }
         }.getOrNull()
-        val versionName = pkgInfo?.versionName?.takeIf { it.isNotBlank() } ?: "1.1.0"
+        // The commit is part of what Settings shows, because a CI build installs over
+        // the last one without changing its version: "did the new APK actually install?"
+        // is otherwise unanswerable on the phone.
+        val versionName = (pkgInfo?.versionName?.takeIf { it.isNotBlank() } ?: "1.1.0") +
+            " (" + BuildConfig.BUILD_SHA + ")"
         val versionCode = if (pkgInfo != null) {
             if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
                 pkgInfo.longVersionCode

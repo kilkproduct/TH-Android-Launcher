@@ -59,7 +59,61 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Everything a plain `ci.yml` used to check runs here instead, before the release
+  # build: the release path is now the only path, and a dry run is what a branch uses
+  # to get an installable APK. Verification that only exists on the release path is
+  # verification that runs when it matters.
+  verify:
+    name: Contract tests, static checks and host native tests
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          # No submodules: the static precheck walks the tree it is given, and the
+          # pinned engines' vendored sources are not this repo's code to lint.
+
+      - name: Python contract tests
+        run: |
+          set -euo pipefail
+          python3 -m unittest -v \
+            scripts/test_workflow_policy.py \
+            scripts/test_release_asset_names.py \
+            scripts/test_settings_plumbing.py \
+            scripts/test_report_gradle_failure.py \
+            scripts/test_kotlin_java_constructors.py \
+            scripts/test_publish_release.py \
+            scripts/test_build_update_manifest.py \
+            scripts/test_update_download_stats.py \
+            scripts/test_ci_build_version.py
+
+      - name: Kotlin static precheck
+        run: python3 scripts/kotlin_compilation_check.py
+
+      - name: Shell script syntax
+        run: |
+          set -euo pipefail
+          bash -n scripts/*.sh
+
+  # The host C++ tests need the pinned engines, and the static checks must not see
+  # them, so they are separate jobs rather than one checkout with two rules.
+  native:
+    name: Host native tests (CTest)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          submodules: true
+
+      - name: Configure, build and run
+        run: |
+          set -euo pipefail
+          cmake -S native -B build-host -DCMAKE_BUILD_TYPE=Debug
+          cmake --build build-host --parallel "$(nproc)"
+          ctest --test-dir build-host --output-on-failure
+
   release:
+    needs: [verify, native]
     runs-on: ubuntu-24.04
     env:
       # Names the three APK variants are published under.
@@ -366,6 +420,7 @@ jobs:
         env:
           APP_VERSION_NAME: ${{ steps.version.outputs.version_name }}
           APP_VERSION_CODE: ${{ steps.version.outputs.version_code }}
+          APP_BUILD_SHA: ${{ github.sha }}
           ANDROID_KEYSTORE_FILE: ${{ steps.signing.outputs.mode == 'release' && steps.signing.outputs.keystore_path || '' }}
           ANDROID_KEYSTORE_PASSWORD: ${{ env.VERIFIED_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ steps.signing.outputs.key_alias }}
@@ -469,6 +524,52 @@ jobs:
           cp "$out_dir/THAL Universal.apk" "../dist/$UNIVERSAL_ASSET_NAME"
 
       # ── 12. Verify all three APKs ──
+      # The APK is the only artifact a tester sees, so prove the code is in it: the
+      # resource names of the localization layer and the preference key the language
+      # picker writes must be inside the file that was just built. A build that quietly
+      # packaged an older tree passes every other check in this workflow and fails here.
+      - name: Prove the new code is inside the APK
+        run: |
+          set -euo pipefail
+          python3 - <<'PROOF'
+          import pathlib, sys, zipfile
+
+          markers = [
+              b"settings_language_description",   # a resource name from this branch
+              b"app_language",                    # the preference the picker writes
+              b"BUILD_SHA",                       # the build identity field
+          ]
+          apks = sorted(pathlib.Path("dist").glob("*.apk"))
+          if not apks:
+              sys.exit("::error title=No APK to inspect::dist has no .apk")
+          for apk in apks:
+              with zipfile.ZipFile(apk) as bundle:
+                  blob = b"".join(bundle.read(n) for n in bundle.namelist()
+                                  if n in ("resources.arsc",) or n.startswith("classes"))
+              missing = [m.decode() for m in markers if m not in blob]
+              if missing:
+                  sys.exit(f"::error title=Stale APK::{apk.name} is missing {missing}; "
+                           f"it was built from a tree without this branch's code")
+              print(f"{apk.name}: contains {', '.join(m.decode() for m in markers)}")
+          PROOF
+
+      - name: Summarise the dry run
+        if: ${{ env.DRY_RUN == 'true' }}
+        run: |
+          set -euo pipefail
+          {
+            echo "### Dry run: installable APKs"
+            echo
+            echo "Nothing was published. These are signed builds of"
+            echo "${{ github.sha }} at versionName ${{ steps.version.outputs.version_name }}"
+            echo "(versionCode ${{ steps.version.outputs.version_code }}), so they install"
+            echo "over the release already on a phone."
+            echo
+            echo "Download release-dry-run-apks, unzip it, then install the ARM64 or"
+            echo "Universal APK. Settings shows the commit beside the version, so the"
+            echo "installed app can be matched to the run that produced it."
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Upload the verified APKs (dry run only)
         if: ${{ env.DRY_RUN == 'true' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
