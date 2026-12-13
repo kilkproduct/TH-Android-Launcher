@@ -778,6 +778,10 @@ private fun CoverArtStageScreen(
                 readyCount = readyCount,
                 totalCount = titles.size,
                 hasErrorReport = hasErrorReport,
+                // On the first screen, not only in Settings: which build is installed is
+                // the question a tester asks first, and burying it behind three taps is
+                // how "nothing changed" gets reported about a build that did change.
+                buildLabel = installedVersionName,
                 onOpenSettings = onOpenSettings,
             )
 
@@ -827,6 +831,7 @@ private fun StageTopBar(
     readyCount: Int,
     totalCount: Int,
     hasErrorReport: Boolean,
+    buildLabel: String,
     onOpenSettings: () -> Unit,
 ) {
     // Resolved here, in composition: the semantics block below is not composable, so
@@ -866,6 +871,18 @@ private fun StageTopBar(
                     shadow = TopBarShadow,
                 ),
                 color = DeckInkSecondary,
+            )
+            // The build, small and out of the way, under the counter.
+            Text(
+                text = buildLabel,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontFeatureSettings = "tnum",
+                    shadow = TopBarShadow,
+                ),
+                color = DeckInkMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
             )
         }
 

@@ -524,6 +524,35 @@ jobs:
           cp "$out_dir/THAL Universal.apk" "../dist/$UNIVERSAL_ASSET_NAME"
 
       # ── 12. Verify all three APKs ──
+      # The APK is the only artifact a tester sees, so prove the code is in it: the
+      # resource names of the localization layer and the preference key the language
+      # picker writes must be inside the file that was just built. A build that quietly
+      # packaged an older tree passes every other check in this workflow and fails here.
+      - name: Prove the new code is inside the APK
+        run: |
+          set -euo pipefail
+          python3 - <<'PROOF'
+          import pathlib, sys, zipfile
+
+          markers = [
+              b"settings_language_description",   # a resource name from this branch
+              b"app_language",                    # the preference the picker writes
+              b"BUILD_SHA",                       # the build identity field
+          ]
+          apks = sorted(pathlib.Path("dist").glob("*.apk"))
+          if not apks:
+              sys.exit("::error title=No APK to inspect::dist has no .apk")
+          for apk in apks:
+              with zipfile.ZipFile(apk) as bundle:
+                  blob = b"".join(bundle.read(n) for n in bundle.namelist()
+                                  if n in ("resources.arsc",) or n.startswith("classes"))
+              missing = [m.decode() for m in markers if m not in blob]
+              if missing:
+                  sys.exit(f"::error title=Stale APK::{apk.name} is missing {missing}; "
+                           f"it was built from a tree without this branch's code")
+              print(f"{apk.name}: contains {', '.join(m.decode() for m in markers)}")
+          PROOF
+
       - name: Summarise the dry run
         if: ${{ env.DRY_RUN == 'true' }}
         run: |
