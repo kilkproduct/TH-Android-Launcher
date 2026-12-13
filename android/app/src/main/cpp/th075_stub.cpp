@@ -35,8 +35,9 @@ Java_org_touhou_android_Th075Native_setStoragePaths(JNIEnv* env, jobject,
 JNIEXPORT jstring JNICALL
 Java_org_touhou_android_Th075Native_lastLaunchFailure(JNIEnv* env, jobject) {
     return env->NewStringUTF(
-        "TH07.5 engine sources are not bundled. Import Goan114/th075 into "
-        "th075-upstream/ and rebuild.");
+        "This build has no TH07.5 engine. Unlike TH06-TH20, no playable "
+        "Immaterial and Missing Power engine is bundled yet, so TH07.5 cannot "
+        "start in this version. The other titles are unaffected.");
 }
 
 JNIEXPORT jstring JNICALL
