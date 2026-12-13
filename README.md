@@ -92,6 +92,9 @@ You can update in three ways:
 - **Game exits immediately back to the launcher:** open **Settings** to view and copy the captured launch error report and engine log, then attach it to a GitHub issue along with your Android version, device model, and title code.
 - **Missing or broken Japanese glyphs:** the app bundles M PLUS 1p automatically. If a title still shows missing characters, check Font setup in **Settings** or provide a copy of `msgothic.ttc`.
 
+## Contributions
+![lookatmydevbro](screenshots/caption-20.jpg)
+
 ## Licensing and third-party acknowledgements
 
 This repository is licensed under the **GNU General Public License v3.0** ([LICENSE](LICENSE)).
