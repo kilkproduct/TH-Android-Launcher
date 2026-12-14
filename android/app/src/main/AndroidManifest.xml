@@ -75,6 +75,21 @@
             android:screenOrientation="sensorLandscape"
             android:configChanges="layoutDirection|locale|fontScale|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation"
             android:preferMinimalPostProcessing="true" />
+        <!--
+          Hosts the launcher's own Rust engines (TH07.5, TH19, TH20). Each engine is one
+          shared library exporting SDL_main; the extra selects which. A separate process
+          keeps a native crash in one engine out of the launcher, as TH08 and TH19 already
+          do for the same reason.
+        -->
+        <activity
+            android:name=".RustEngineActivity"
+            android:exported="false"
+            android:process=":rust"
+            android:alwaysRetainTaskState="true"
+            android:screenOrientation="sensorLandscape"
+            android:theme="@android:style/Theme.NoTitleBar.Fullscreen"
+            android:configChanges="layoutDirection|locale|fontScale|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation|density|colorMode|mcc|mnc|touchscreen"
+            android:preferMinimalPostProcessing="true" />
         <activity
             android:name=".Th08GameActivity"
             android:exported="false"

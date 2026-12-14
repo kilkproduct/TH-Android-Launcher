@@ -1,0 +1,742 @@
+//! Screens, the run loop and the `Game` contract.
+//!
+//! ```text
+//! Title ──▶ Shot mode ──▶ Stones ──▶ Play (six stages) ──▶ Result ──▶ Title
+//!                                    ▲      │
+//!                                    └ pause ┘
+//! ```
+//!
+//! The run is a single player against six stages. Before it starts the player picks a
+//! shot mode and two anomaly stones; during it, the mode can be changed and the gauge
+//! can be spent on a stone burst. The best score is kept in the engine's config file,
+//! which is written atomically by `tha_core::config`.
+
+use tha_core::audio::{Mixer, MusicTrack, Scale, ToneSpec, Wave};
+use tha_core::canvas::Canvas;
+use tha_core::config::Config;
+use tha_core::game::{EnginePaths, Game, StepResult};
+use tha_core::input::{button, InputSet, KeyMap, MenuFrame, MenuInput};
+use tha_core::{engine_log, engine_error};
+
+use crate::hud;
+use crate::render::{self, FieldView};
+use crate::stage;
+use crate::stones::{AnomalyStone, Kit, ShotMode};
+use crate::ui;
+use crate::world::{Run, RunEnd, RunInput, Sound};
+
+/// The engine's framebuffer: a tall field plus a HUD panel.
+pub const CANVAS_WIDTH: u32 = 760;
+pub const CANVAS_HEIGHT: u32 = 480;
+pub const FRAME_RATE: u32 = 60;
+
+/// Which screen is showing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Screen {
+    Title,
+    ShotMode,
+    Stones,
+    Play,
+    Pause,
+    Result,
+}
+
+/// The engine.
+pub struct Engine {
+    seed: u64,
+    screen: Screen,
+    mode_cursor: usize,
+    stone_cursor: usize,
+    /// 0 is the main slot, 1 the support slot.
+    stone_slot: usize,
+    main_stone: AnomalyStone,
+    support_stone: AnomalyStone,
+    run: Option<Run>,
+    menu: MenuInput,
+    mixer: Mixer,
+    key_map_p1: KeyMap,
+    key_map_p2: KeyMap,
+    config: Option<Config>,
+    config_path: Option<std::path::PathBuf>,
+    warnings: Vec<String>,
+    best_score: u64,
+    last_end: Option<RunEnd>,
+    paused: bool,
+    frame: u64,
+}
+
+impl Engine {
+    /// Builds an engine; `paths` may be `None` in tests, which keeps the file system out
+    /// of the picture.
+    pub fn new(paths: Option<&EnginePaths>, seed: u64) -> Engine {
+        let mut config = paths.and_then(|paths| match Config::load(paths.config_file()) {
+            Ok(config) => Some(config),
+            Err(_) => {
+                let mut config = Config::new();
+                config.set_path(paths.config_file());
+                Some(config)
+            }
+        });
+        let mut warnings = Vec::new();
+        if let Some(config) = config.as_ref() {
+            for warning in config.warnings() {
+                warnings.push(warning.to_string());
+            }
+        }
+        let mode_cursor = config
+            .as_mut()
+            .map(|config| config.get_i32_clamped("tha20.mode", 0, 0, 3) as usize)
+            .unwrap_or(0)
+            .min(ShotMode::ALL.len() - 1);
+        let main_index = config
+            .as_mut()
+            .map(|config| config.get_i32_clamped("tha20.main_stone", 0, 0, 7) as usize)
+            .unwrap_or(0)
+            .min(AnomalyStone::ALL.len() - 1);
+        let support_index = config
+            .as_mut()
+            .map(|config| config.get_i32_clamped("tha20.support_stone", 5, 0, 7) as usize)
+            .unwrap_or(5)
+            .min(AnomalyStone::ALL.len() - 1);
+        let best_score = config
+            .as_mut()
+            .map(|config| config.get_i32_clamped("tha20.best_score", 0, 0, i32::MAX) as u64)
+            .unwrap_or(0);
+        let mut mixer = Mixer::new();
+        if let Some(config) = config.as_mut() {
+            mixer.set_master_volume(config.get_f32_clamped("tha20.volume", 0.7, 0.0, 1.0));
+        }
+        mixer.play_music(title_theme());
+        Engine {
+            seed,
+            screen: Screen::Title,
+            mode_cursor,
+            stone_cursor: main_index,
+            stone_slot: 0,
+            main_stone: AnomalyStone::ALL[main_index],
+            support_stone: AnomalyStone::ALL[support_index],
+            run: None,
+            menu: MenuInput::new(),
+            mixer,
+            key_map_p1: KeyMap::shooter_default(),
+            key_map_p2: KeyMap::fighting_default_player2(),
+            config,
+            config_path: paths.map(|paths| paths.config_file()),
+            warnings,
+            best_score,
+            last_end: None,
+            paused: false,
+            frame: 0,
+        }
+    }
+
+    pub fn screen(&self) -> Screen {
+        self.screen
+    }
+
+    pub fn mode_cursor(&self) -> usize {
+        self.mode_cursor
+    }
+
+    pub fn stones(&self) -> (AnomalyStone, AnomalyStone) {
+        (self.main_stone, self.support_stone)
+    }
+
+    pub fn best_score(&self) -> u64 {
+        self.best_score
+    }
+
+    pub fn run_state(&self) -> Option<&Run> {
+        self.run.as_ref()
+    }
+
+    /// The kit the menus are building.
+    pub fn kit(&self) -> Kit {
+        Kit::with(
+            self.main_stone,
+            self.support_stone,
+            ShotMode::ALL[self.mode_cursor.min(ShotMode::ALL.len() - 1)],
+        )
+    }
+
+    fn play(&mut self, sound: Sound) {
+        let spec = match sound {
+            Sound::Shot => ToneSpec::new(Wave::Square, 1200.0, 0.03).with_volume(0.06),
+            Sound::EnemyHit => ToneSpec::new(Wave::Square, 420.0, 0.03).with_volume(0.05),
+            Sound::EnemyKill => ToneSpec::new(Wave::Triangle, 320.0, 0.08).with_sweep(200.0).with_volume(0.12),
+            Sound::BossAppear => ToneSpec::new(Wave::Saw, 120.0, 0.6).with_sweep(260.0).with_volume(0.26),
+            Sound::BossKill => ToneSpec::new(Wave::Saw, 240.0, 0.5).with_sweep(60.0).with_volume(0.26),
+            Sound::PlayerHit => ToneSpec::new(Wave::Noise, 180.0, 0.3).with_volume(0.3),
+            Sound::Death => ToneSpec::new(Wave::Saw, 300.0, 0.4).with_sweep(90.0).with_volume(0.24),
+            Sound::Graze => ToneSpec::new(Wave::Sine, 1500.0, 0.02).with_volume(0.05),
+            Sound::Burst => ToneSpec::new(Wave::Noise, 90.0, 0.5).with_sweep(40.0).with_volume(0.32),
+            Sound::ModeSwitch => ToneSpec::new(Wave::Square, 700.0, 0.05).with_volume(0.1),
+            Sound::StageClear => ToneSpec::new(Wave::Triangle, 523.0, 0.5).with_sweep(1046.0).with_volume(0.26),
+            Sound::GameOver => ToneSpec::new(Wave::Saw, 220.0, 0.7).with_sweep(70.0).with_volume(0.26),
+            Sound::Item => ToneSpec::new(Wave::Sine, 990.0, 0.03).with_volume(0.07),
+        };
+        self.mixer.play(spec);
+    }
+
+    fn start_run(&mut self) {
+        let kit = self.kit();
+        let run = Run::new(kit, self.seed);
+        engine_log!(
+            "tha20: run started with {} on seed {}",
+            run.kit.label(),
+            self.seed
+        );
+        self.run = Some(run);
+        self.screen = Screen::Play;
+        self.mixer.play_music(stage_theme(1));
+    }
+
+    fn finish_run(&mut self, end: RunEnd) {
+        self.last_end = Some(end);
+        let score = self.run.as_ref().map(|run| run.score).unwrap_or(0);
+        if score > self.best_score {
+            self.best_score = score;
+            if let Some(config) = self.config.as_mut() {
+                config.set("tha20.best_score", self.best_score.to_string());
+            }
+        }
+        self.screen = Screen::Result;
+        self.paused = false;
+        self.play(match end {
+            RunEnd::Cleared => Sound::StageClear,
+            RunEnd::GameOver => Sound::GameOver,
+        });
+        self.mixer.stop_music();
+        engine_log!("tha20: run ended with {:?} and score {}", end, score);
+    }
+
+    fn step_play(&mut self, inputs: &InputSet) {
+        if inputs.p1.pressed(button::PAUSE) {
+            self.paused = true;
+            self.screen = Screen::Pause;
+            return;
+        }
+        let input = RunInput::from_state(&inputs.p1);
+        let mut sounds = Vec::new();
+        let mut end = None;
+        let mut next_stage = None;
+        if let Some(run) = self.run.as_mut() {
+            let before = run.stage_number;
+            run.step(&input);
+            sounds = run.sounds.clone();
+            end = run.end;
+            if run.stage_number != before && end.is_none() {
+                next_stage = Some(run.stage_number);
+            }
+        }
+        if let Some(stage_number) = next_stage {
+            // The next stage gets its own music.
+            self.mixer.play_music(stage_theme(stage_number));
+        }
+        for sound in sounds {
+            self.play(sound);
+        }
+        if let Some(end) = end {
+            self.finish_run(end);
+        }
+    }
+
+    fn step_stones(&mut self, menu: &MenuFrame, was_confirm: bool) {
+        // The grid is four columns wide, two rows deep.
+        let columns = 4i32;
+        let cursor = self.stone_cursor as i32;
+        if menu.left && cursor % columns > 0 {
+            self.stone_cursor = (cursor - 1) as usize;
+        }
+        if menu.right && cursor % columns + 1 < columns {
+            self.stone_cursor = (cursor + 1) as usize;
+        }
+        if menu.up && cursor >= columns {
+            self.stone_cursor = (cursor - columns) as usize;
+        }
+        if menu.down && cursor + columns < AnomalyStone::ALL.len() as i32 {
+            self.stone_cursor = (cursor + columns) as usize;
+        }
+        self.stone_cursor = self.stone_cursor.min(AnomalyStone::ALL.len() - 1);
+        if was_confirm {
+            let stone = AnomalyStone::ALL[self.stone_cursor];
+            if self.stone_slot == 0 {
+                self.main_stone = stone;
+                // Never carry the same stone twice: flip the other slot if it clashes.
+                if self.support_stone == stone {
+                    self.support_stone = AnomalyStone::ALL
+                        .iter()
+                        .copied()
+                        .find(|candidate| *candidate != stone)
+                        .unwrap_or(AnomalyStone::Moon);
+                }
+                self.stone_slot = 1;
+            } else {
+                self.support_stone = stone;
+                if self.main_stone == stone {
+                    self.main_stone = AnomalyStone::ALL
+                        .iter()
+                        .copied()
+                        .find(|candidate| *candidate != stone)
+                        .unwrap_or(AnomalyStone::Flame);
+                }
+                self.stone_slot = 0;
+                self.start_run();
+            }
+        }
+    }
+
+    fn save_config(&mut self) {
+        let Some(config) = self.config.as_mut() else {
+            return;
+        };
+        config.set("tha20.mode", self.mode_cursor.to_string());
+        config.set("tha20.main_stone", stone_index(self.main_stone).to_string());
+        config.set(
+            "tha20.support_stone",
+            stone_index(self.support_stone).to_string(),
+        );
+        config.set("tha20.best_score", self.best_score.to_string());
+        config.set("tha20.volume", format!("{:.2}", self.mixer.master_volume()));
+        let path = self.config_path.clone();
+        if let Err(error) = config.save(path.as_deref()) {
+            engine_error!("tha20: could not save settings: {}", error.headline());
+        }
+    }
+}
+
+fn stone_index(stone: AnomalyStone) -> i32 {
+    AnomalyStone::ALL
+        .iter()
+        .position(|candidate| *candidate == stone)
+        .map(|index| index as i32)
+        .unwrap_or(0)
+}
+
+/// The title theme.
+pub fn title_theme() -> MusicTrack {
+    MusicTrack {
+        bpm: 92.0,
+        root_midi: 55,
+        scale: Scale::Hirajoshi,
+        seed: 0x20_0001,
+        lead_wave: Wave::Triangle,
+        bass_wave: Wave::Sine,
+        drums: 0.0,
+        melody: 0.2,
+        bass: 0.22,
+    }
+}
+
+/// A stage theme, different for each of the six stages and the same every time.
+pub fn stage_theme(stage_number: u8) -> MusicTrack {
+    MusicTrack {
+        bpm: 132.0 + f32::from(stage_number.min(6)) * 6.0,
+        root_midi: 50 + i32::from(stage_number.min(6)),
+        scale: Scale::Pentatonic,
+        seed: 0x20_1000 + u32::from(stage_number),
+        lead_wave: Wave::Square,
+        bass_wave: Wave::Saw,
+        drums: 0.14,
+        melody: 0.18,
+        bass: 0.2,
+    }
+}
+
+impl Game for Engine {
+    fn step(&mut self, inputs: &InputSet) -> StepResult {
+        self.frame += 1;
+        let menu = self.menu.update(&inputs.p1);
+        match self.screen {
+            Screen::Title => {
+                if menu.any() {
+                    self.screen = Screen::ShotMode;
+                }
+            }
+            Screen::ShotMode => {
+                if menu.up {
+                    self.mode_cursor = self.mode_cursor.saturating_sub(1);
+                }
+                if menu.down && self.mode_cursor + 1 < ShotMode::ALL.len() {
+                    self.mode_cursor += 1;
+                }
+                if menu.cancel {
+                    self.screen = Screen::Title;
+                }
+                if menu.confirm {
+                    self.screen = Screen::Stones;
+                    self.stone_slot = 0;
+                    self.stone_cursor = stone_index(self.main_stone).max(0) as usize;
+                }
+            }
+            Screen::Stones => {
+                if menu.cancel {
+                    self.screen = Screen::ShotMode;
+                } else {
+                    self.step_stones(&menu, menu.confirm);
+                }
+            }
+            Screen::Play => self.step_play(inputs),
+            Screen::Pause => {
+                if menu.cancel || menu.confirm {
+                    self.paused = false;
+                    self.screen = Screen::Play;
+                }
+            }
+            Screen::Result => {
+                if menu.any() {
+                    self.run = None;
+                    self.screen = Screen::Title;
+                    self.mixer.play_music(title_theme());
+                }
+            }
+        }
+        StepResult::Continue
+    }
+
+    fn render(&mut self, canvas: &mut Canvas) {
+        canvas.clear(ui::SKY_TOP);
+        match self.screen {
+            Screen::Title => hud::draw_title(canvas),
+            Screen::ShotMode => hud::draw_mode_menu(canvas, self.mode_cursor),
+            Screen::Stones => hud::draw_stone_menu(
+                canvas,
+                self.main_stone,
+                self.support_stone,
+                self.stone_cursor,
+                self.stone_slot,
+            ),
+            Screen::Play | Screen::Pause => {
+                if let Some(run) = self.run.as_ref() {
+                    let view = FieldView::standard(canvas.width(), canvas.height());
+                    render::draw_field(canvas, &view, run.stage().color);
+                    render::draw_run(canvas, run, &view);
+                    render::draw_overlays(canvas, run, &view);
+                    hud::draw_panel(canvas, run, &view);
+                    if self.screen == Screen::Pause {
+                        canvas.dim(0.5);
+                        hud::draw_menu(
+                            canvas,
+                            "PAUSED",
+                            "the run is frozen, nothing is lost",
+                            &["RESUME".to_string()],
+                            0,
+                            "Z or X to resume",
+                        );
+                    }
+                }
+            }
+            Screen::Result => {
+                let mut lines = Vec::new();
+                if let Some(run) = self.run.as_ref() {
+                    lines.push(format!("{}", run.kit.label()));
+                    lines.push(format!("SCORE {}", run.score));
+                    lines.push(format!(
+                        "STAGE {}/{}",
+                        run.stage_number,
+                        stage::stage_count()
+                    ));
+                    lines.push(format!("GRAZE {}  CANCELLED {}", run.player.graze, run.cancelled));
+                    lines.push(format!("BEST {}", self.best_score.max(run.score)));
+                    lines.push(format!("seed {}", run.seed));
+                }
+                hud::draw_result(
+                    canvas,
+                    match self.last_end {
+                        Some(RunEnd::Cleared) => "RUN CLEARED",
+                        _ => "GAME OVER",
+                    },
+                    &lines,
+                    "Z to return to the title",
+                );
+            }
+        }
+        let _ = CANVAS_WIDTH;
+    }
+
+    fn audio(&mut self) -> &mut Mixer {
+        &mut self.mixer
+    }
+
+    fn on_pause(&mut self) {
+        if self.screen == Screen::Play {
+            self.paused = true;
+            self.screen = Screen::Pause;
+        }
+    }
+
+    fn on_resume(&mut self) {
+        // Nothing to catch up: the run only advances inside `step`.
+    }
+
+    fn shutdown(&mut self) {
+        self.save_config();
+    }
+
+    fn canvas_size(&self) -> (u32, u32) {
+        (CANVAS_WIDTH, CANVAS_HEIGHT)
+    }
+
+    fn key_maps(&self) -> (&KeyMap, &KeyMap) {
+        (&self.key_map_p1, &self.key_map_p2)
+    }
+
+    fn take_config_warnings(&mut self) -> Option<Vec<String>> {
+        if self.warnings.is_empty() {
+            None
+        } else {
+            Some(std::mem::take(&mut self.warnings))
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tha_core::input::STICK_DEADZONE;
+    use tha_core::game::EnginePaths;
+
+    fn engine() -> Engine {
+        Engine::new(None, 0x20_2020)
+    }
+
+    /// Presses a button for one frame and releases it on the next.
+    fn press(engine: &mut Engine, button_mask: u32) {
+        let mut inputs = InputSet::new();
+        inputs.p1.update(button_mask, 0.0, 0.0, STICK_DEADZONE);
+        engine.step(&inputs);
+        inputs.p1.clear_edges();
+        inputs.p1.update(0, 0.0, 0.0, STICK_DEADZONE);
+        engine.step(&inputs);
+    }
+
+    #[test]
+    fn the_engine_starts_on_the_title_with_six_stages() {
+        let engine = engine();
+        assert_eq!(engine.screen(), Screen::Title);
+        assert_eq!(engine.canvas_size(), (CANVAS_WIDTH, CANVAS_HEIGHT));
+        assert_eq!(stage::stage_count(), 6);
+    }
+
+    #[test]
+    fn the_menu_walks_from_the_title_into_a_run() {
+        let mut engine = engine();
+        press(&mut engine, button::A);
+        assert_eq!(engine.screen(), Screen::ShotMode);
+        press(&mut engine, button::A);
+        assert_eq!(engine.screen(), Screen::Stones);
+        // First confirm picks the main stone, second picks the support stone and starts.
+        press(&mut engine, button::A);
+        assert_eq!(engine.screen(), Screen::Stones);
+        press(&mut engine, button::A);
+        assert_eq!(engine.screen(), Screen::Play);
+        assert!(engine.run_state().is_some());
+    }
+
+    #[test]
+    fn the_shot_mode_menu_moves_and_wraps_nowhere() {
+        let mut engine = engine();
+        press(&mut engine, button::A);
+        assert_eq!(engine.mode_cursor(), 0);
+        press(&mut engine, button::UP);
+        assert_eq!(engine.mode_cursor(), 0, "the list does not wrap upwards");
+        for _ in 0..6 {
+            press(&mut engine, button::DOWN);
+        }
+        assert_eq!(engine.mode_cursor(), ShotMode::ALL.len() - 1);
+    }
+
+    #[test]
+    fn the_stone_picker_never_duplicates_a_stone() {
+        let mut engine = engine();
+        engine.screen = Screen::Stones;
+        engine.stone_slot = 0;
+        engine.main_stone = AnomalyStone::Flame;
+        engine.support_stone = AnomalyStone::Flame;
+        engine.stone_cursor = stone_index(AnomalyStone::Flame) as usize;
+        press(&mut engine, button::A);
+        let (main, support) = engine.stones();
+        assert_ne!(main, support, "the same stone cannot fill both slots");
+    }
+
+    #[test]
+    fn the_mode_cycle_takes_effect_during_a_run() {
+        let mut engine = engine();
+        engine.screen = Screen::Stones;
+        press(&mut engine, button::A);
+        press(&mut engine, button::A);
+        assert_eq!(engine.screen(), Screen::Play);
+        let before = engine.run_state().unwrap().kit.mode;
+        press(&mut engine, button::D);
+        let after = engine.run_state().unwrap().kit.mode;
+        assert_ne!(before, after);
+        assert_eq!(after, before.next());
+    }
+
+    #[test]
+    fn pausing_freezes_the_run_and_resumes() {
+        let mut engine = engine();
+        engine.screen = Screen::Stones;
+        press(&mut engine, button::A);
+        press(&mut engine, button::A);
+        let frames = engine.run_state().unwrap().frames;
+        press(&mut engine, button::PAUSE);
+        assert_eq!(engine.screen(), Screen::Pause);
+        assert_eq!(engine.run_state().unwrap().frames, frames);
+        press(&mut engine, button::A);
+        assert_eq!(engine.screen(), Screen::Play);
+    }
+
+    #[test]
+    fn a_background_switch_pauses_a_run() {
+        let mut engine = engine();
+        engine.screen = Screen::Stones;
+        press(&mut engine, button::A);
+        press(&mut engine, button::A);
+        engine.on_pause();
+        assert_eq!(engine.screen(), Screen::Pause);
+    }
+
+    #[test]
+    fn a_lost_run_shows_the_result_and_returns_to_the_title() {
+        let mut engine = engine();
+        engine.screen = Screen::Stones;
+        press(&mut engine, button::A);
+        press(&mut engine, button::A);
+        if let Some(run) = engine.run.as_mut() {
+            run.player.lives = 0;
+            run.end = Some(RunEnd::GameOver);
+        }
+        press(&mut engine, button::LEFT);
+        assert_eq!(engine.screen(), Screen::Result);
+        press(&mut engine, button::A);
+        assert_eq!(engine.screen(), Screen::Title);
+        assert!(engine.run.is_none());
+    }
+
+    #[test]
+    fn the_best_score_is_kept_and_beaten() {
+        let mut engine = engine();
+        engine.best_score = 5_000;
+        engine.screen = Screen::Stones;
+        press(&mut engine, button::A);
+        press(&mut engine, button::A);
+        if let Some(run) = engine.run.as_mut() {
+            run.score = 12_000;
+            run.end = Some(RunEnd::Cleared);
+        }
+        press(&mut engine, button::LEFT);
+        assert_eq!(engine.best_score, 12_000);
+    }
+
+    #[test]
+    fn every_sound_can_be_played() {
+        let mut engine = engine();
+        for sound in [
+            Sound::Shot,
+            Sound::EnemyHit,
+            Sound::EnemyKill,
+            Sound::BossAppear,
+            Sound::BossKill,
+            Sound::PlayerHit,
+            Sound::Death,
+            Sound::Graze,
+            Sound::Burst,
+            Sound::ModeSwitch,
+            Sound::StageClear,
+            Sound::GameOver,
+            Sound::Item,
+        ] {
+            engine.play(sound);
+        }
+        assert!(engine.audio().active_voices() > 0);
+    }
+
+    #[test]
+    fn each_stage_has_its_own_theme_and_the_same_one_every_time() {
+        let first = stage_theme(1);
+        let sixth = stage_theme(6);
+        assert_ne!(first.seed, sixth.seed);
+        assert_ne!(first.bpm, sixth.bpm);
+        assert_eq!(stage_theme(3).seed, stage_theme(3).seed);
+        assert_eq!(title_theme().bpm, 92.0);
+    }
+
+    #[test]
+    fn settings_round_trip_through_the_config_file() {
+        let dir = std::env::temp_dir().join(format!("tha20-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let paths = EnginePaths::from_internal_storage(&dir, "tha20");
+        paths.ensure_save_dir().unwrap();
+        {
+            let mut engine = Engine::new(Some(&paths), 1);
+            engine.mode_cursor = 2;
+            engine.main_stone = AnomalyStone::Water;
+            engine.support_stone = AnomalyStone::Star;
+            engine.best_score = 4_242;
+            engine.shutdown();
+        }
+        let reloaded = Engine::new(Some(&paths), 1);
+        assert_eq!(reloaded.mode_cursor, 2);
+        assert_eq!(reloaded.stones(), (AnomalyStone::Water, AnomalyStone::Star));
+        assert_eq!(reloaded.best_score, 4_242);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn every_screen_renders() {
+        let mut engine = engine();
+        let mut canvas = Canvas::new(CANVAS_WIDTH, CANVAS_HEIGHT);
+        engine.render(&mut canvas);
+        engine.screen = Screen::ShotMode;
+        engine.render(&mut canvas);
+        engine.screen = Screen::Stones;
+        engine.render(&mut canvas);
+        engine.screen = Screen::Stones;
+        press(&mut engine, button::A);
+        press(&mut engine, button::A);
+        // The run produced a drawable field and panel.
+        engine.render(&mut canvas);
+        let blank = Canvas::new(CANVAS_WIDTH, CANVAS_HEIGHT);
+        assert_ne!(canvas.pixels(), blank.pixels());
+        engine.screen = Screen::Pause;
+        engine.render(&mut canvas);
+        engine.screen = Screen::Result;
+        engine.last_end = Some(RunEnd::GameOver);
+        engine.render(&mut canvas);
+    }
+
+    #[test]
+    fn a_run_can_be_played_for_a_thousand_frames_without_panicking() {
+        let mut engine = engine();
+        engine.screen = Screen::Stones;
+        press(&mut engine, button::A);
+        press(&mut engine, button::A);
+        let mut canvas = Canvas::new(CANVAS_WIDTH, CANVAS_HEIGHT);
+        let mut inputs = InputSet::new();
+        inputs
+            .p1
+            .update(button::A | button::LEFT, 0.0, 0.0, STICK_DEADZONE);
+        for frame in 0..1_000 {
+            if frame % 300 == 0 {
+                inputs.p1.clear_edges();
+                inputs
+                    .p1
+                    .update(button::A | button::RIGHT, 0.0, 0.0, STICK_DEADZONE);
+            }
+            if engine.screen() == Screen::Play {
+                engine.step(&inputs);
+            }
+            engine.render(&mut canvas);
+        }
+        // The run either survived the thousand frames or ended and moved to its result
+        // screen; both are correct, so the test asserts one of them rather than one number.
+        let played = engine.run_state().map(|run| run.frames).unwrap_or(0);
+        assert!(
+            played > 600 || engine.screen() == Screen::Result,
+            "the run made no progress: {played} frames, screen {:?}",
+            engine.screen()
+        );
+    }
+}

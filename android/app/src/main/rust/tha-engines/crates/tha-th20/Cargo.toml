@@ -1,0 +1,15 @@
+[package]
+name = "tha-th20"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Independent Touhou 20 engine (Stone God Resurrection): six-stage danmaku run, four shot modes, eight anomaly stones, renderer, HUD and Android entry point."
+
+[dependencies]
+tha-core = { workspace = true }
+tha-platform = { workspace = true }
+
+[lib]
+name = "tha20"
+crate-type = ["cdylib", "rlib"]

@@ -1,0 +1,13 @@
+[package]
+name = "tha-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Shared simulation, rendering, audio, input, config and save primitives for the independent Touhou engines in this launcher."
+
+[dependencies]
+
+[lib]
+name = "tha_core"
+path = "src/lib.rs"

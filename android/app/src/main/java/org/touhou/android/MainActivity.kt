@@ -1330,6 +1330,13 @@ class MainActivity : ComponentActivity() {
             return
         }
         if (gameId == "th19") {
+            // The launcher's own Rust engine needs no imported data and has its own
+            // multiplayer; use it when this build carries it, and fall back to the
+            // existing engine otherwise.
+            RustEngineActivity.intentFor(this, RustEngine.TH19)?.let {
+                startActivity(it)
+                return
+            }
             val dataDir = File(filesDir, Th19LaunchConfig.DATA_RELATIVE_DIR)
             val validation = Th19InstallValidation.inspect(dataDir)
             if (validation is Th19InstallValidation.Outcome.Rejected) {
@@ -1347,6 +1354,10 @@ class MainActivity : ComponentActivity() {
             return
         }
         if (gameId == "th20") {
+            RustEngineActivity.intentFor(this, RustEngine.TH20)?.let {
+                startActivity(it)
+                return
+            }
             val dataDir = File(filesDir, Th20LaunchConfig.DATA_RELATIVE_DIR)
             val validation = Th20InstallValidation.inspect(dataDir)
             if (validation is Th20InstallValidation.Outcome.Rejected) {
@@ -1361,6 +1372,13 @@ class MainActivity : ComponentActivity() {
             return
         }
         if (gameId == "th075") {
+            // TH07.5's C++ engine shipped without a `SDL_main`, which aborted the
+            // process the moment Play was pressed. The Rust engine replaces it; the old
+            // Activity stays in the tree for builds that still package libth075.so.
+            RustEngineActivity.intentFor(this, RustEngine.TH075)?.let {
+                startActivity(it)
+                return
+            }
             val dataDir = File(filesDir, Th075LaunchConfig.DATA_RELATIVE_DIR)
             val validation = Th075InstallValidation.inspect(dataDir)
             if (validation is Th075InstallValidation.Outcome.Rejected) {

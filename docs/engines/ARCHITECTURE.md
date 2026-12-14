@@ -1,0 +1,114 @@
+# The launcher's independent Rust engines
+
+The launcher shows Touhou 06–20. Most titles are played through their original engine
+or through a C/C++ port; three titles — **TH07.5 (Immaterial and Missing Power)**,
+**TH19 (Unfinished Dream of All Living Ghost)** and **TH20 (Stone God Resurrection)** —
+are played by engines written for this repository in Rust.
+
+Those engines are not emulators and not ports. They are games: they implement the
+title's rules from the documented mechanics, they read no game data, they draw every
+pixel from primitives, and they synthesise every sound. Copying in a game's own data
+would be both a licensing problem and a user-facing lie ("downloaded but broken"), so
+none of it is needed or used.
+
+## What exists
+
+| crate | library | title | tests |
+|---|---|---|---|
+| `tha-core` | — (rlib) | shared engine support: input, canvas, audio, save, config | 97 |
+| `tha-platform` | — (rlib) | SDL2 host: window, texture, audio device, 60 Hz loop | 7 |
+| `tha-th075` | `libtha075.so` | TH07.5 — 2D fighting game | 98 + 4 integration |
+| `tha-th19` | `libtha19.so` | TH19 — versus danmaku, with launcher-to-launcher multiplayer | 113 |
+| `tha-th20` | `libtha20.so` | TH20 — six-stage danmaku run | 72 |
+
+All of it lives in `android/app/src/main/rust/tha-engines`, is **std-only** (no crates
+from crates.io, so an offline build works), and is licensed GPL-3.0-or-later like the
+rest of the repository.
+
+## Layers
+
+```
+┌──────────────────────────────────────────────────────────────┐
+│ launcher (Kotlin, Compose)                                   │
+│   MainActivity → RustEngineActivity (one per title)          │
+└───────────────┬──────────────────────────────────────────────┘
+                │ System.loadLibrary("tha19")   getMainFunction() = "SDL_main"
+┌───────────────▼──────────────────────────────────────────────┐
+│ org.libsdl.app.sdl2 (Java glue bundled with the app)         │
+│   nativeRunMain(library, function, arguments)                │
+└───────────────┬──────────────────────────────────────────────┘
+                │ JNI, on the SDL thread
+┌───────────────▼──────────────────────────────────────────────┐
+│ engine cdylib: #[no_mangle] extern "C" fn SDL_main           │
+│   android.rs → host::run(Engine, HostConfig)                 │
+├──────────────────────────────────────────────────────────────┤
+│ tha-platform: dlopen/dlsym SDL2, window, texture, audio      │
+│   fixed 60 Hz loop, lifecycle events, pause mapping          │
+├──────────────────────────────────────────────────────────────┤
+│ tha-core: InputState/KeyMap, Canvas, Mixer, Config, saves    │
+├──────────────────────────────────────────────────────────────┤
+│ game crate: simulation, renderer, HUD, menus                 │
+└──────────────────────────────────────────────────────────────┘
+```
+
+### Why SDL2 is loaded at runtime
+
+The engines do not link against SDL2 at build time. `tha-platform` resolves the symbols
+it needs with `dlopen`/`dlsym`, which means:
+
+* the Android build only needs Cargo and the NDK's linker, not the SDL2 headers or
+  static libraries, so the engines build in the same pass as everything else;
+* a build where SDL2 is missing produces a readable error in the log instead of a
+  dynamic-link failure that Android reports as "library not found";
+* the same crate also builds for the host, so the simulation can be tested without a
+  device.
+
+### Threading and lifecycle
+
+Each engine runs on the thread SDL creates for `SDL_main`. Nothing in the game loop
+blocks: input is polled, one simulation step runs, one frame is drawn, audio is queued.
+`on_pause`/`on_resume` map to SDL's background events and to the Activity's lifecycle,
+and every engine freezes its simulation while paused — a run is never advanced by time
+spent in the background.
+
+`RustEngineActivity` runs in its own `:rust` process, so a crash in an engine cannot
+take the launcher's library screen with it, and two titles never share SDL's global
+state.
+
+### Testability
+
+The whole simulation is a library. `cargo test` runs the engines against synthetic
+input with no window, no audio device and no device at all; the host loop, SDL calls and
+the JNI boundary are the only parts that need hardware. That is why the test counts
+above are possible on a machine with no Android SDK.
+
+## Adding an engine
+
+1. Add a crate to the workspace with `[lib] name = "tha<id>"`, `crate-type = ["cdylib",
+   "rlib"]`, depending on `tha-core` and `tha-platform`.
+2. Implement `tha_core::game::Game` (`step`, `render`, `audio`, `canvas_size`,
+   `key_maps`, plus the optional lifecycle hooks).
+3. Copy the shape of an existing `android.rs` for the entry point: it parses `--root`,
+   `--seed`, resolves the files directory, sets up logging, and calls `host::run`.
+4. Add the engine to `scripts/build-rust-engines.py`'s `ENGINES` table (crate name →
+   library name); the Gradle tasks drive that script, so nothing else changes.
+5. Add the title to `RustEngineActivity`'s enum and branch to it from `MainActivity`.
+6. Write the rules documentation next to the other engines in this directory, and say
+   in it which numbers are documented and which are this repository's tuning.
+
+## Verification status
+
+Verified in this repository, on the host:
+
+* `cargo test` for all five crates (391 tests across the workspace at the time of
+  writing);
+* `cargo build --release` for each engine, producing a `.so` that exports `SDL_main`
+  (`nm -D` is the check);
+* `cargo check --target aarch64-linux-android` for the whole workspace, using the
+  Android standard library from the Rust 1.88.0 distribution.
+
+**Not verified here:** nothing in this directory has been run on a device or an
+emulator. There is no Android SDK, NDK, JDK or Gradle in the environment this was
+written in, so the Gradle wiring (`buildRustEngines*` → `merge*JniLibFolders`), the
+Kotlin `RustEngineActivity`, and the packaged APK are unverified end to end. Treat them
+as reviewed-but-untested until someone builds the APK and plays a round.

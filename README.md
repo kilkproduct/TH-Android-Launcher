@@ -92,6 +92,23 @@ You can update in three ways:
 - **Game exits immediately back to the launcher:** open **Settings** to view and copy the captured launch error report and engine log, then attach it to a GitHub issue along with your Android version, device model, and title code.
 - **Missing or broken Japanese glyphs:** the app bundles M PLUS 1p automatically. If a title still shows missing characters, check Font setup in **Settings** or provide a copy of `msgothic.ttc`.
 
+## Engines written for this repository (TH07.5, TH19, TH20)
+
+Three of the fifteen engines are not ports: they are Rust engines written here, against
+the documented mechanics of their titles, with no game data required. They run in their
+own process, draw from primitives and synthesise their own audio, so they start even when
+no import exists.
+
+| title | engine | notes |
+|---|---|---|
+| TH07.5 *Immaterial and Missing Power* | `libtha075.so` | arcade / versus / training, eleven characters, spirit gauge and spell declarations |
+| TH19 *Unfinished Dream of All Living Ghost* | `libtha19.so` | four charge levels, nineteen characters, ability cards, and the launcher's own two-device multiplayer |
+| TH20 *Stone God Resurrection* | `libtha20.so` | six stages, four shot modes, eight anomaly stones |
+
+* [docs/engines/ARCHITECTURE.md](docs/engines/ARCHITECTURE.md) — how the engines are built, hosted and tested
+* [docs/engines/TH075.md](docs/engines/TH075.md), [TH19.md](docs/engines/TH19.md), [TH20.md](docs/engines/TH20.md) — the rules each one implements, and which numbers are documented versus tuned here
+* [docs/engines/TH19_PROTOCOL.md](docs/engines/TH19_PROTOCOL.md) — the multiplayer wire format, lockstep rules and reconnect behaviour
+
 ## Contributions
 ![lookatmydevbro](screenshots/caption-10.jpg)
 

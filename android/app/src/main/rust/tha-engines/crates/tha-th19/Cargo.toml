@@ -1,0 +1,15 @@
+[package]
+name = "tha-th19"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Independent Touhou 19 engine (Unfinished Dream of All Living Ghost): versus danmaku simulation, charge levels, spirits, ability cards, CPU opponent, launcher-to-launcher multiplayer, renderer, HUD and Android entry point."
+
+[dependencies]
+tha-core = { workspace = true }
+tha-platform = { workspace = true }
+
+[lib]
+name = "tha19"
+crate-type = ["cdylib", "rlib"]

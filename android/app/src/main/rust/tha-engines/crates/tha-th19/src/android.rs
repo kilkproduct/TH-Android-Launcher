@@ -1,0 +1,282 @@
+//! The Android entry point.
+//!
+//! The launcher's SDL2 Java glue (`org.libsdl.app.sdl2.SDLActivity`) loads this
+//! library with `System.loadLibrary("tha19")` and calls the C symbol `SDL_main`
+//! through `nativeRunMain`. Everything after that point is
+//! [`tha_platform::host::run`]: it resolves SDL2 with `dlopen`/`dlsym`, creates the
+//! window, texture and audio device, and pumps a fixed 60 Hz loop.
+//!
+//! Where the files directory comes from, in priority order:
+//!
+//! 1. `--root=/path` or `--root /path` in the arguments the Activity supplies through
+//!    `SDLActivity.getArguments()`;
+//! 2. a bare absolute path as the first argument;
+//! 3. the `THA_ROOT` environment variable, which the Activity sets with
+//!    `SDLActivity.nativeSetenv("THA_ROOT", filesDir.absolutePath)` before starting the
+//!    thread — this is the path the launcher's own Activities use;
+//! 4. the standard internal-storage directory for this package.
+//!
+//! `--seed=N` forces the deterministic generator's seed; without it the seed comes from
+//! the clock, and a run's seed is written to the log so a reported bug can be replayed.
+//! `--net-host=PORT` and `--net-join=HOST:PORT` set up the launcher's own two-device
+//! versus match; both are optional and a match without either plays locally.
+
+use std::ffi::CStr;
+use std::os::raw::c_char;
+use tha_core::game::EnginePaths;
+use tha_core::log_file;
+use tha_core::{engine_log, rng::Rng};
+use tha_platform::host::{self, HostConfig};
+
+use crate::game::Engine;
+use crate::{ENGINE_ID, VERSION, WINDOW_TITLE};
+
+/// Fallback files directory for this app's package, used when nothing else is given.
+pub const DEFAULT_ROOT: &str = "/data/user/0/org.touhou.android/files";
+
+/// Parsed command line.
+#[derive(Clone, Debug, Default)]
+pub struct Args {
+    pub root: Option<String>,
+    pub seed: Option<u64>,
+    /// Port to listen on for a network match.
+    pub net_host: Option<u16>,
+    /// Address of the peer to connect to for a network match.
+    pub net_join: Option<String>,
+}
+
+/// Parses the arguments the Java glue passes to `SDL_main`.
+///
+/// This is untrusted input in the sense that it comes from outside the engine, so it is
+/// only ever used as a path or an integer and never interpreted as anything else. An
+/// argument that does not parse is ignored rather than fatal.
+pub fn parse_args<I, S>(arguments: I) -> Args
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<str>,
+{
+    let mut args = Args::default();
+    let mut wants_root = false;
+    let mut first = true;
+    for argument in arguments {
+        let text = argument.as_ref();
+        if first {
+            // argv[0] is the program name; SDL passes "SDL_app".
+            first = false;
+            if !text.starts_with('/') && !text.starts_with("--") {
+                continue;
+            }
+        }
+        if wants_root {
+            wants_root = false;
+            if args.root.is_none() {
+                args.root = Some(text.to_string());
+            }
+            continue;
+        }
+        if text == "--root" {
+            wants_root = true;
+        } else if let Some(value) = text.strip_prefix("--root=") {
+            args.root = Some(value.to_string());
+        } else if let Some(value) = text.strip_prefix("--seed=") {
+            args.seed = value.trim().parse::<u64>().ok();
+        } else if let Some(value) = text.strip_prefix("--net-host=") {
+            // A port is a number in 1..=65535; anything else is ignored rather than
+            // fatal, because this is untrusted input from outside the engine.
+            args.net_host = value.trim().parse::<u16>().ok().filter(|port| *port > 0);
+        } else if let Some(value) = text.strip_prefix("--net-join=") {
+            let address = value.trim();
+            // Only a host:port pair is accepted; the address is handed to the resolver
+            // and never used as a path or a command.
+            if !address.is_empty()
+                && address.len() <= 64
+                && address.contains(':')
+                && address
+                    .chars()
+                    .all(|character| character.is_ascii_alphanumeric() || ".:-[]".contains(character))
+            {
+                args.net_join = Some(address.to_string());
+            }
+        } else if args.root.is_none() && text.starts_with('/') {
+            args.root = Some(text.to_string());
+        }
+    }
+    args
+}
+
+/// Resolves the files directory from the parsed arguments, the environment, or the
+/// package default.
+pub fn resolve_root(args: &Args) -> String {
+    if let Some(root) = &args.root {
+        return root.clone();
+    }
+    if let Ok(root) = std::env::var("THA_ROOT") {
+        if root.starts_with('/') && root.len() > 1 {
+            return root;
+        }
+    }
+    DEFAULT_ROOT.to_string()
+}
+
+/// Seed for this session: the parsed value, or the wall clock.
+pub fn resolve_seed(args: &Args) -> u64 {
+    match args.seed {
+        Some(seed) => seed,
+        None => {
+            let nanos = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|duration| duration.as_nanos())
+                .unwrap_or(0x5EED);
+            Rng::seed_from_time(nanos)
+        }
+    }
+}
+
+/// Runs one engine session and returns the process exit code.
+pub fn run_engine(args: Args) -> i32 {
+    let root = resolve_root(&args);
+    let seed = resolve_seed(&args);
+    let paths = EnginePaths::from_internal_storage(&root, ENGINE_ID);
+    if let Err(error) = paths.ensure_save_dir() {
+        // The host reports this properly; make sure the log location exists first is
+        // not possible, so print through stderr, which Android routes to logcat.
+        eprintln!("tha19: cannot create save directory: {}", error.headline());
+        return 1;
+    }
+    log_file::set_log_file(paths.log_file());
+    engine_log!(
+        "tha19 {} starting (root={}, seed={})",
+        VERSION,
+        root,
+        seed
+    );
+    let mut engine = Engine::new(Some(&paths), seed);
+    engine.net_host = args.net_host;
+    engine.net_join = args.net_join.clone();
+    if let Some(port) = args.net_host {
+        engine_log!("tha19: network host on port {}", port);
+    }
+    if let Some(address) = &args.net_join {
+        engine_log!("tha19: network join {}", address);
+    }
+    host::run(
+        engine,
+        HostConfig {
+            title: WINDOW_TITLE,
+            paths: &paths,
+        },
+    )
+}
+
+/// Collects `argv` into owned strings.
+///
+/// # Safety
+///
+/// `argc`/`argv` must be the parameters SDL hands to `SDL_main`: `argv` points to
+/// `argc` NUL-terminated strings. Entries that are null or not valid UTF-8 are skipped.
+unsafe fn collect_args(argc: i32, argv: *const *const c_char) -> Vec<String> {
+    let mut out = Vec::new();
+    if argv.is_null() || argc <= 0 {
+        return out;
+    }
+    let limit = argc.min(32) as usize;
+    for index in 0..limit {
+        let pointer = *argv.add(index);
+        if pointer.is_null() {
+            continue;
+        }
+        match CStr::from_ptr(pointer).to_str() {
+            Ok(text) => out.push(text.to_string()),
+            Err(_) => continue,
+        }
+    }
+    out
+}
+
+/// The symbol the launcher's SDL2 Java glue calls on the game thread.
+///
+/// # Safety
+///
+/// Called by SDL with its own `argc`/`argv`; the pointers are only read inside
+/// [`collect_args`].
+#[no_mangle]
+pub unsafe extern "C" fn SDL_main(argc: i32, argv: *const *const c_char) -> i32 {
+    let arguments = collect_args(argc, argv);
+    let args = parse_args(arguments);
+    run_engine(args)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse(list: &[&str]) -> Args {
+        parse_args(list.iter().copied())
+    }
+
+    #[test]
+    fn the_program_name_is_not_a_path() {
+        let args = parse(&["SDL_app"]);
+        assert!(args.root.is_none());
+    }
+
+    #[test]
+    fn root_can_be_given_either_way() {
+        assert_eq!(parse(&["SDL_app", "--root=/data/x"]).root.as_deref(), Some("/data/x"));
+        assert_eq!(parse(&["SDL_app", "--root", "/data/y"]).root.as_deref(), Some("/data/y"));
+    }
+
+    #[test]
+    fn a_bare_absolute_path_is_the_root() {
+        assert_eq!(
+            parse(&["SDL_app", "/data/user/0/org.touhou.android/files"]).root.as_deref(),
+            Some("/data/user/0/org.touhou.android/files")
+        );
+    }
+
+    #[test]
+    fn a_seed_parses_and_garbage_is_ignored() {
+        assert_eq!(parse(&["SDL_app", "--seed=42"]).seed, Some(42));
+        assert_eq!(parse(&["SDL_app", "--seed=notanumber"]).seed, None);
+        assert!(parse(&["SDL_app", "--seed="]).seed.is_none());
+    }
+
+    #[test]
+    fn network_arguments_are_parsed_and_bounded() {
+        assert_eq!(parse(&["SDL_app", "--net-host=7777"]).net_host, Some(7777));
+        assert_eq!(parse(&["SDL_app", "--net-host=0"]).net_host, None);
+        assert_eq!(parse(&["SDL_app", "--net-host=nope"]).net_host, None);
+        assert_eq!(
+            parse(&["SDL_app", "--net-join=192.168.1.5:7777"]).net_join.as_deref(),
+            Some("192.168.1.5:7777")
+        );
+        // A bare host name is not enough: the port has to be there.
+        assert!(parse(&["SDL_app", "--net-join=192.168.1.5"]).net_join.is_none());
+        // An address with a slash or a space is refused rather than passed on.
+        assert!(parse(&["SDL_app", "--net-join=/etc/passwd:1"]).net_join.is_none());
+        assert!(parse(&["SDL_app", "--net-join=host name:1"]).net_join.is_none());
+    }
+
+    #[test]
+    fn garbage_arguments_do_not_panic() {
+        let args = parse(&["SDL_app", "hello", "--root", "", "--unknown=1", "", "--"]);
+        assert!(args.root.is_none() || args.root.as_deref() == Some(""));
+    }
+
+    #[test]
+    fn the_default_root_is_the_package_files_directory() {
+        let args = Args::default();
+        // The environment variable is not set in the test process on CI.
+        if std::env::var("THA_ROOT").is_err() {
+            assert_eq!(resolve_root(&args), DEFAULT_ROOT);
+        }
+        assert_ne!(resolve_seed(&args), 0);
+    }
+
+    #[test]
+    fn a_null_argv_yields_no_arguments() {
+        // SAFETY: passing a null pointer and a zero count is the documented guard path.
+        let arguments = unsafe { collect_args(0, std::ptr::null()) };
+        assert!(arguments.is_empty());
+    }
+}

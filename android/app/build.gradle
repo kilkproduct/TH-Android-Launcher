@@ -68,6 +68,9 @@ android {
     sourceSets {
         main {
             jniLibs.srcDirs += [layout.buildDirectory.dir('th08-jniLibs')]
+            // The independent Rust engines (TH07.5, TH19, TH20) are cross-compiled by
+            // scripts/build-rust-engines.py and packaged from this directory.
+            jniLibs.srcDirs += [layout.buildDirectory.dir('rust-engines-jniLibs')]
         }
     }
     def stableDebugKeystore = System.getenv('ANDROID_DEBUG_KEYSTORE_FILE')
@@ -206,6 +209,47 @@ tasks.register('buildTh08Native') {
     dependsOn(th08AbiBuildTasks)
 }
 
+// ── Independent Rust engines (TH07.5, TH19, TH20) ─────────────────────────────
+// One Cargo workspace, one shared library per title; see
+// scripts/build-rust-engines.py and docs/engines/ARCHITECTURE.md.
+def rustEnginesScript = rootProject.file('../scripts/build-rust-engines.py')
+def rustEnginesWorkspace = file('src/main/rust/tha-engines')
+def rustEnginesTargetDir = layout.buildDirectory.dir('rust-engines-target')
+def rustEnginesJniLibsDir = layout.buildDirectory.dir('rust-engines-jniLibs')
+
+def rustEngineAbiTasks = thalAbis.collect { abi ->
+    tasks.register(abi == 'arm64-v8a' ? 'buildRustEnginesArm64' : 'buildRustEnginesArmv7', Exec) {
+        description = "Cross-compile libtha075/libtha19/libtha20.so (${abi}) with the Android NDK."
+        inputs.file(rustEnginesScript)
+        inputs.dir(rustEnginesWorkspace)
+        outputs.dir(rustEnginesJniLibsDir.map { it.dir(abi) })
+        doFirst {
+            commandLine(
+                'python3',
+                rustEnginesScript.absolutePath,
+                '--workspace', rustEnginesWorkspace.absolutePath,
+                '--target-dir', rustEnginesTargetDir.get().asFile.absolutePath,
+                '--out-dir', rustEnginesJniLibsDir.get().asFile.absolutePath,
+                '--ndk', android.ndkDirectory.absolutePath,
+                '--min-sdk', "${android.defaultConfig.minSdk}",
+                '--profile', 'release',
+                '--abi', abi
+            )
+        }
+    }
+}
+// Both ABIs share a Cargo target directory; build them one at a time so the second
+// reuses what the first compiled instead of racing it.
+if (thalAbis.containsAll(['arm64-v8a', 'armeabi-v7a'])) {
+    tasks.matching { it.name == 'buildRustEnginesArmv7' }.configureEach {
+        mustRunAfter('buildRustEnginesArm64')
+    }
+}
+tasks.register('buildRustEngines') {
+    dependsOn(rustEngineAbiTasks)
+}
+
 tasks.matching { it.name.startsWith('merge') && it.name.endsWith('JniLibFolders') }.configureEach {
     dependsOn('buildTh08Native')
+    dependsOn('buildRustEngines')
 }

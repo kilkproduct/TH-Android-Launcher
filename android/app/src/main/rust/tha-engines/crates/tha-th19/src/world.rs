@@ -1,0 +1,1562 @@
+//! One player's lane: the player, the enemies, the bullets, the spirits and the phase
+//! progression.
+//!
+//! A versus match in *Unfinished Dream of All Living Ghost* is two of these running at
+//! the same time, with the attacks one side charges up being sent across. The rules the
+//! engine implements are the documented ones (see `docs/engines/TH19.md`):
+//!
+//! * the shot is automatic while the shot button is held; holding it builds a charge
+//!   that releases at L1, L2, L3 or L4 depending on how long it was held;
+//! * L1 and L2 land on the shooter's own field, L3 and L4 are sent to the opponent as
+//!   well — the mechanic the whole versus mode is built around;
+//! * the four-segment gauge pays for spirits and for surviving hits; grazing fills it;
+//! * spirits (wolf, otter, eagle) attack on their own, and a kill made by a spirit
+//!   spawns an EX attack at the opponent;
+//! * chains reward killing quickly; a chain of five or more releases a bonus attack;
+//! * a story run is a sequence of phases. The last phase is the boss; phases freeze
+//!   while a boss is alive, and the run is cleared by finishing the last one.
+
+use crate::characters::{AbilityCard, CharacterId, SpiritType};
+use tha_core::input::{button, InputState};
+use tha_core::math::Vec2;
+use tha_core::rng::Rng;
+
+/// Lane size in pixels. Both players see a lane of this size, side by side.
+pub const LANE_WIDTH: f32 = 384.0;
+pub const LANE_HEIGHT: f32 = 448.0;
+/// The player's movement box: the classic shooter play area.
+pub const FIELD_LEFT: f32 = 16.0;
+pub const FIELD_RIGHT: f32 = LANE_WIDTH - 16.0;
+pub const FIELD_TOP: f32 = 20.0;
+pub const FIELD_BOTTOM: f32 = LANE_HEIGHT - 24.0;
+/// Player collision radius when focused (the visible hitbox).
+pub const HITBOX_RADIUS: f32 = 3.0;
+/// Gauge segments.
+pub const GAUGE_MAX: f32 = 4.0;
+/// Frames of invulnerability after a hit.
+pub const RESPAWN_FRAMES: u32 = 90;
+/// Charge thresholds, in frames held, for releasing at L1..L4.
+pub const CHARGE_L1: u32 = 18;
+pub const CHARGE_L2: u32 = 42;
+pub const CHARGE_L3: u32 = 72;
+pub const CHARGE_L4: u32 = 108;
+/// Kills needed to advance a non-boss phase.
+pub const KILLS_PER_PHASE: u32 = 18;
+/// Number of phases in a story run; the last one is a boss.
+pub const PHASES: u8 = 4;
+/// Frames a chain survives without a kill.
+pub const CHAIN_WINDOW: u32 = 78;
+/// Chain length that releases a bonus attack.
+pub const CHAIN_BONUS: u32 = 5;
+
+/// Bullet shapes, which only affect drawing and a couple of behaviours.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BulletKind {
+    /// Round pellet.
+    Pellet,
+    /// Elongated shot.
+    Rice,
+    /// Large slow orb.
+    Orb,
+    /// Fast laser segment.
+    Laser,
+    /// A spirit's own projectile.
+    SpiritShot,
+}
+
+/// One bullet on the lane.
+#[derive(Clone, Copy, Debug)]
+pub struct Bullet {
+    pub position: Vec2,
+    pub velocity: Vec2,
+    pub radius: f32,
+    pub damage: i32,
+    pub kind: BulletKind,
+    pub color: u32,
+    /// Frames left before it leaves on its own.
+    pub life: u32,
+    /// Grazing this bullet fills the gauge.
+    pub grazable: bool,
+    /// The player it came from, for sent attacks (`None` for stage enemies).
+    pub source: Option<usize>,
+    /// True for bullets the *other* player sent: these can be cancelled.
+    pub sent: bool,
+    /// True for anything that can hurt this lane's player. The player's own shots are
+    /// not hostile, which is what keeps them from grazing their owner.
+    pub hostile: bool,
+}
+
+impl Bullet {
+    pub fn new(position: Vec2, velocity: Vec2, damage: i32) -> Bullet {
+        Bullet {
+            position,
+            velocity,
+            radius: 5.0,
+            damage,
+            kind: BulletKind::Pellet,
+            color: crate::ui::WHITE,
+            life: 600,
+            grazable: true,
+            source: None,
+            sent: false,
+            hostile: false,
+        }
+    }
+
+    /// Marks the bullet as belonging to the other side of the fight.
+    pub fn hostile(mut self) -> Bullet {
+        self.hostile = true;
+        self
+    }
+
+    pub fn with_radius(mut self, radius: f32) -> Bullet {
+        self.radius = radius;
+        self
+    }
+
+    pub fn with_kind(mut self, kind: BulletKind) -> Bullet {
+        self.kind = kind;
+        self
+    }
+
+    pub fn with_color(mut self, color: u32) -> Bullet {
+        self.color = color;
+        self
+    }
+
+    pub fn sent_by(mut self, player: usize) -> Bullet {
+        self.source = Some(player);
+        self.sent = true;
+        self
+    }
+}
+
+/// An enemy drifting down the lane.
+#[derive(Clone, Copy, Debug)]
+pub struct Enemy {
+    pub position: Vec2,
+    pub velocity: Vec2,
+    pub health: i32,
+    pub radius: f32,
+    pub color: u32,
+    /// Frames until it fires; zero means it does not.
+    pub fire_timer: u32,
+    /// Frames between volleys.
+    pub fire_rate: u32,
+    /// Score awarded on death.
+    pub score: i32,
+    /// True for the phase boss.
+    pub boss: bool,
+    /// Set when the enemy was killed by a spirit, which spawns an EX attack.
+    pub killed_by_spirit: bool,
+}
+
+/// One of the spirits a player summons.
+#[derive(Clone, Copy, Debug)]
+pub struct Spirit {
+    pub position: Vec2,
+    pub velocity: Vec2,
+    pub kind: SpiritType,
+    pub life: u32,
+    /// Frames between its own shots.
+    pub fire_timer: u32,
+}
+
+/// A collectable dropped by a kill.
+#[derive(Clone, Copy, Debug)]
+pub struct Item {
+    pub position: Vec2,
+    pub velocity: Vec2,
+    pub kind: ItemKind,
+    pub life: u32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ItemKind {
+    /// Adds score.
+    Point,
+    /// Refills part of the gauge.
+    Gauge,
+}
+
+/// What the lane asks of the match after a frame.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LaneEvent {
+    /// A charged attack at this level should be mirrored to the opponent.
+    SendAttack { level: u8, count: u8, damage: i32 },
+    /// An EX attack spawned by a spirit kill.
+    SendEx { damage: i32 },
+    /// A chain bonus.
+    SendBonus { damage: i32 },
+    /// A bomb was used; the opponent sees a burst.
+    SendBomb { damage: i32 },
+    /// The player was hit.
+    PlayerHit { from_opponent: bool },
+    /// The phase advanced (or a boss appeared / died).
+    PhaseChanged { phase: u8, boss: bool },
+    /// The boss of the final phase died: the run is cleared.
+    Cleared,
+    /// The player ran out of lives.
+    GameOver,
+}
+
+/// Which input buttons a lane reads.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LaneInput {
+    /// Shot (Z).
+    pub shot: bool,
+    /// Scope / focus (X).
+    pub scope: bool,
+    /// Bomb / spirit attack (C).
+    pub spirit: bool,
+    /// Movement.
+    pub up: bool,
+    pub down: bool,
+    pub left: bool,
+    pub right: bool,
+}
+
+impl LaneInput {
+    pub fn from_state(state: &InputState) -> LaneInput {
+        LaneInput {
+            shot: state.held(button::A),
+            scope: state.held(button::B),
+            spirit: state.pressed(button::C),
+            up: state.held(button::UP),
+            down: state.held(button::DOWN),
+            left: state.held(button::LEFT),
+            right: state.held(button::RIGHT),
+        }
+    }
+
+    /// Packs the lane's buttons into the mask the network sends.
+    pub fn to_mask(self) -> u32 {
+        let mut mask = 0;
+        if self.shot {
+            mask |= button::A;
+        }
+        if self.scope {
+            mask |= button::B;
+        }
+        if self.spirit {
+            mask |= button::C;
+        }
+        if self.up {
+            mask |= button::UP;
+        }
+        if self.down {
+            mask |= button::DOWN;
+        }
+        if self.left {
+            mask |= button::LEFT;
+        }
+        if self.right {
+            mask |= button::RIGHT;
+        }
+        mask
+    }
+
+    /// Unpacks the mask the peer sent.
+    pub fn from_mask(mask: u32) -> LaneInput {
+        LaneInput {
+            shot: mask & button::A != 0,
+            scope: mask & button::B != 0,
+            spirit: mask & button::C != 0,
+            up: mask & button::UP != 0,
+            down: mask & button::DOWN != 0,
+            left: mask & button::LEFT != 0,
+            right: mask & button::RIGHT != 0,
+        }
+    }
+
+    pub fn idle() -> LaneInput {
+        LaneInput {
+            shot: false,
+            scope: false,
+            spirit: false,
+            up: false,
+            down: false,
+            left: false,
+            right: false,
+        }
+    }
+}
+
+/// The player's state in one lane.
+#[derive(Clone, Copy, Debug)]
+pub struct Player {
+    pub character: CharacterId,
+    pub card: AbilityCard,
+    pub position: Vec2,
+    pub lives: u8,
+    /// 0..=GAUGE_MAX.
+    pub gauge: f32,
+    /// Frames the shot button has been held, for the charge.
+    pub charge_frames: u32,
+    /// Frames until the next main shot.
+    pub shot_timer: u32,
+    /// Invulnerability frames left.
+    pub invulnerable: u32,
+    /// True while scoped: slower, tighter, smaller hitbox drawn.
+    pub scoped: bool,
+    /// Frames of spirit cooldown, so one press cannot summon an army.
+    pub spirit_cooldown: u32,
+    pub graze: u32,
+    pub hit_count: u32,
+}
+
+impl Player {
+    pub fn new(character: CharacterId, card: AbilityCard) -> Player {
+        Player {
+            character,
+            card,
+            position: Vec2::new(LANE_WIDTH * 0.5, FIELD_BOTTOM - 12.0),
+            lives: character.profile().lives,
+            gauge: 2.0,
+            charge_frames: 0,
+            shot_timer: 0,
+            invulnerable: 90,
+            scoped: false,
+            spirit_cooldown: 0,
+            graze: 0,
+            hit_count: 0,
+        }
+    }
+
+    fn speed(&self) -> f32 {
+        let profile = self.character.profile();
+        let base = if self.scoped {
+            profile.focus_speed
+        } else {
+            profile.speed
+        };
+        base * self.card.speed()
+    }
+}
+
+/// One lane of a match.
+pub struct Lane {
+    pub index: usize,
+    pub player: Player,
+    pub enemies: Vec<Enemy>,
+    pub bullets: Vec<Bullet>,
+    pub spirits: Vec<Spirit>,
+    pub items: Vec<Item>,
+    pub phase: u8,
+    pub kills_this_phase: u32,
+    pub boss_active: bool,
+    pub cleared: bool,
+    pub game_over: bool,
+    pub score: u64,
+    pub chain: u32,
+    pub chain_timer: u32,
+    pub best_chain: u32,
+    pub kills: u32,
+    pub graze_total: u32,
+    pub phase_banner: u32,
+    pub flash: u32,
+    pub rng: Rng,
+    /// Attacks the opponent sent that have not landed yet.
+    incoming: Vec<PendingAttack>,
+    /// Set for one frame after a rule change that the session should see.
+    pub events: Vec<LaneEvent>,
+    /// Phase timer, used to pace enemy waves.
+    pub phase_frames: u32,
+}
+
+/// An attack queued by the other player, applied when its delay expires.
+#[derive(Clone, Copy, Debug)]
+struct PendingAttack {
+    frames: u32,
+    count: u8,
+    damage: i32,
+    kind: PendingKind,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PendingKind {
+    Volley,
+    Ex,
+    Bomb,
+}
+
+impl Lane {
+    pub fn new(index: usize, character: CharacterId, card: AbilityCard, seed: u64) -> Lane {
+        debug_assert!(card == character.profile().cards[0] || card == character.profile().cards[1]);
+        Lane {
+            index,
+            player: Player::new(character, card),
+            enemies: Vec::with_capacity(32),
+            bullets: Vec::with_capacity(256),
+            spirits: Vec::with_capacity(8),
+            items: Vec::with_capacity(16),
+            phase: 1,
+            kills_this_phase: 0,
+            boss_active: false,
+            cleared: false,
+            game_over: false,
+            score: 0,
+            chain: 0,
+            chain_timer: 0,
+            best_chain: 0,
+            kills: 0,
+            graze_total: 0,
+            phase_banner: 90,
+            flash: 0,
+            rng: Rng::new(seed ^ (index as u64).wrapping_mul(0x9E37_79B9)),
+            incoming: Vec::with_capacity(8),
+            events: Vec::with_capacity(8),
+            phase_frames: 0,
+        }
+    }
+
+    // ── One frame ─────────────────────────────────────────────────────────────
+
+    /// Advances the lane. `opponent` is only used for aim assist on sent attacks.
+    pub fn step(&mut self, input: &LaneInput, opponent_position: Vec2) -> &[LaneEvent] {
+        self.events.clear();
+        self.phase_banner = self.phase_banner.saturating_sub(1);
+        self.flash = self.flash.saturating_sub(1);
+        if self.game_over || self.cleared {
+            self.step_bullets_only();
+            return &self.events;
+        }
+        self.phase_frames = self.phase_frames.saturating_add(1);
+        self.step_player(input);
+        self.step_charge(input);
+        self.step_spirits();
+        self.step_enemies();
+        self.step_incoming(opponent_position);
+        self.step_bullets();
+        self.step_items();
+        self.step_chain();
+        self.step_phase();
+        &self.events
+    }
+
+    fn step_player(&mut self, input: &LaneInput) {
+        let speed = self.player.speed();
+        let mut delta = Vec2::ZERO;
+        if input.left {
+            delta.x -= 1.0;
+        }
+        if input.right {
+            delta.x += 1.0;
+        }
+        if input.up {
+            delta.y -= 1.0;
+        }
+        if input.down {
+            delta.y += 1.0;
+        }
+        if delta.length_sq() > 1.0 {
+            delta = delta.normalized();
+        }
+        let position = self.player.position + delta * speed;
+        self.player.position = Vec2::new(
+            position.x.clamp(FIELD_LEFT, FIELD_RIGHT),
+            position.y.clamp(FIELD_TOP, FIELD_BOTTOM),
+        );
+        self.player.scoped = input.scope;
+        self.player.invulnerable = self.player.invulnerable.saturating_sub(1);
+        self.player.spirit_cooldown = self.player.spirit_cooldown.saturating_sub(1);
+        self.player.shot_timer = self.player.shot_timer.saturating_sub(1);
+
+        if input.shot && self.player.shot_timer == 0 {
+            self.fire_main_shot();
+            self.player.shot_timer = self.player.character.profile().shot.rate;
+        }
+        if input.spirit && self.player.spirit_cooldown == 0 && self.player.gauge >= 1.0 {
+            self.summon_spirits();
+        }
+    }
+
+    fn step_charge(&mut self, input: &LaneInput) {
+        if input.shot {
+            self.player.charge_frames = self.player.charge_frames.saturating_add(1);
+        } else if self.player.charge_frames > 0 {
+            let frames = self.player.charge_frames;
+            self.player.charge_frames = 0;
+            if frames >= CHARGE_L1 {
+                let level = charge_level(frames);
+                self.release_charge(level);
+            }
+        }
+    }
+
+    fn charge(&self) -> u32 {
+        self.player.charge_frames
+    }
+
+    /// The level a release would produce right now, for the HUD.
+    pub fn charge_level(&self) -> u8 {
+        charge_level(self.charge())
+    }
+
+    // ── The player's own bullets ──────────────────────────────────────────────
+
+    fn fire_main_shot(&mut self) {
+        let profile = self.player.character.profile();
+        let shot = profile.shot;
+        // Scoping narrows the spread, which is the whole point of the button.
+        let spread_scale: f32 = if self.player.scoped { 0.35 } else { 1.0 };
+        let base = spread_scale.min(1.0) * shot.spread[0];
+        let count = if self.player.scoped {
+            shot.count[0].max(1)
+        } else {
+            shot.count[0] + 1
+        };
+        let damage = (shot.damage[0] as f32 * self.player.card.shot_damage()).round() as i32;
+        let origin = self.player.position + Vec2::new(0.0, -10.0);
+        let face = self.player.character.profile().color;
+        for index in 0..count {
+            let offset = index as f32 - (count as f32 - 1.0) * 0.5;
+            let angle = -90.0 + offset * base;
+            self.push_player_bullet(origin, angle, 9.0, damage, face, BulletKind::Rice);
+        }
+    }
+
+    fn push_player_bullet(
+        &mut self,
+        origin: Vec2,
+        angle_degrees: f32,
+        speed: f32,
+        damage: i32,
+        color: u32,
+        kind: BulletKind,
+    ) {
+        if self.bullets.len() >= 320 {
+            return;
+        }
+        let angle = angle_degrees.to_radians();
+        let velocity = Vec2::new(angle.cos(), angle.sin()) * speed;
+        self.bullets.push(
+            Bullet::new(origin, velocity, damage)
+                .with_radius(4.0)
+                .with_kind(kind)
+                .with_color(color),
+        );
+    }
+
+    /// Releases the charge: L1/L2 stay local, L3/L4 are also sent to the opponent.
+    fn release_charge(&mut self, level: u8) {
+        let profile = self.player.character.profile();
+        let shot = profile.shot;
+        let index = (level.max(1) - 1) as usize;
+        let count = shot.count[index.min(3)];
+        let damage = (shot.damage[index.min(3)] as f32 * self.player.card.shot_damage()).round() as i32;
+        let spread = shot.spread[index.min(3)];
+        let origin = self.player.position + Vec2::new(0.0, -12.0);
+        let color = profile.color;
+        for bullet in 0..count {
+            let offset = bullet as f32 - (count as f32 - 1.0) * 0.5;
+            let angle = -90.0 + offset * spread.max(2.0) / count.max(1) as f32;
+            self.push_player_bullet(origin, angle, 11.0, damage, color, BulletKind::Orb);
+        }
+        // The Echo card also clones a level-3 or level-4 attack onto this field.
+        if level >= 3 {
+            let cloned = if self.player.card == AbilityCard::Echo { count } else { 0 };
+            for bullet in 0..cloned {
+                let offset = bullet as f32 - (cloned as f32 - 1.0) * 0.5;
+                let angle = -110.0 + offset * 6.0;
+                self.push_player_bullet(origin, angle, 6.0, damage / 2, color, BulletKind::Rice);
+            }
+            self.events.push(LaneEvent::SendAttack {
+                level,
+                count,
+                damage,
+            });
+        }
+    }
+
+    fn summon_spirits(&mut self) {
+        let kind = self.player.character.profile().spirit;
+        self.player.gauge -= 1.0;
+        self.player.spirit_cooldown = 24;
+        let count = kind.count();
+        for index in 0..count {
+            let offset = index as f32 - (count as f32 - 1.0) * 0.5;
+            let position = self.player.position + Vec2::new(offset * 26.0, -20.0);
+            let velocity = Vec2::new(offset * 0.6, -kind.speed());
+            self.spirits.push(Spirit {
+                position,
+                velocity,
+                kind,
+                life: 150,
+                fire_timer: 6 + index as u32 * 3,
+            });
+        }
+        self.flash = 12;
+    }
+
+    // ── Spirits ───────────────────────────────────────────────────────────────
+
+    fn step_spirits(&mut self) {
+        let mut shots: Vec<(Vec2, Vec2, i32, SpiritType)> = Vec::new();
+        for spirit in self.spirits.iter_mut() {
+            spirit.position += spirit.velocity;
+            spirit.life = spirit.life.saturating_sub(1);
+            // Otters zigzag; eagles accelerate; wolves go straight.
+            match spirit.kind {
+                SpiritType::Otter => {
+                    let sway = ((self.phase_frames + 7) as f32 * 0.09).sin() * 2.4;
+                    spirit.position.x += sway;
+                }
+                SpiritType::Eagle => {
+                    spirit.velocity.y -= 0.04;
+                    spirit.velocity.x += if spirit.velocity.x >= 0.0 { 0.03 } else { -0.03 };
+                }
+                SpiritType::Wolf => {}
+            }
+            spirit.fire_timer = spirit.fire_timer.saturating_sub(1);
+            if spirit.fire_timer == 0 {
+                spirit.fire_timer = 26;
+                let spread = match spirit.kind {
+                    SpiritType::Wolf => 0.0,
+                    SpiritType::Otter => 16.0,
+                    SpiritType::Eagle => 30.0,
+                };
+                for direction in [-1.0f32, 1.0] {
+                    let angle = (-90.0 + direction * spread).to_radians();
+                    let velocity = Vec2::new(angle.cos(), angle.sin()) * 8.5;
+                    shots.push((spirit.position, velocity, 55, spirit.kind));
+                }
+            }
+        }
+        for (position, velocity, damage, kind) in shots {
+            if self.bullets.len() >= 320 {
+                break;
+            }
+            self.bullets.push(
+                Bullet::new(position, velocity, damage)
+                    .with_radius(6.0)
+                    .with_kind(BulletKind::SpiritShot)
+                    .with_color(kind.color()),
+            );
+        }
+        self.spirits
+            .retain(|spirit| spirit.life > 0 && spirit.position.y > -40.0);
+    }
+
+    // ── Enemies ───────────────────────────────────────────────────────────────
+
+    fn step_enemies(&mut self) {
+        if !self.boss_active && self.enemies.len() < 8 {
+            let spawn_interval = if self.phase >= 3 { 26 } else { 34 };
+            if self.phase_frames % spawn_interval == 0 {
+                self.spawn_enemy();
+            }
+        }
+        let mut fired: Vec<(Vec2, f32, i32)> = Vec::new();
+        for enemy in self.enemies.iter_mut() {
+            enemy.position += enemy.velocity;
+            if enemy.position.y > FIELD_BOTTOM - 40.0 {
+                enemy.position.y = FIELD_BOTTOM - 40.0;
+                enemy.velocity.y = -enemy.velocity.y.abs();
+            }
+            if enemy.position.y < FIELD_TOP + 30.0 {
+                enemy.position.y = FIELD_TOP + 30.0;
+                enemy.velocity.y = enemy.velocity.y.abs();
+            }
+            enemy.position.x = enemy.position.x.clamp(FIELD_LEFT + 10.0, FIELD_RIGHT - 10.0);
+            if enemy.fire_rate > 0 {
+                enemy.fire_timer = enemy.fire_timer.saturating_sub(1);
+                if enemy.fire_timer == 0 {
+                    enemy.fire_timer = enemy.fire_rate;
+                    let aim = 90.0 + (enemy.position.x - LANE_WIDTH * 0.5) * 0.12;
+                    fired.push((enemy.position, aim, if enemy.boss { 26 } else { 18 }));
+                }
+            }
+        }
+        for (position, angle, damage) in fired {
+            let kind = if self.phase >= 3 {
+                BulletKind::Orb
+            } else {
+                BulletKind::Pellet
+            };
+            let spread = if self.phase >= 3 { [-18.0f32, 0.0, 18.0] } else { [0.0; 3] };
+            for offset in spread {
+                let angle = (angle + offset).to_radians();
+                let velocity = Vec2::new(angle.cos(), angle.sin()) * (3.4 + self.phase as f32 * 0.3);
+                if self.bullets.len() < 320 {
+                    self.bullets.push(
+                        Bullet::new(position, velocity, damage)
+                            .with_radius(if kind == BulletKind::Orb { 7.0 } else { 5.0 })
+                            .with_kind(kind)
+                            .with_color(crate::ui::ENEMY)
+                            .hostile(),
+                    );
+                }
+            }
+        }
+    }
+
+    fn spawn_enemy(&mut self) {
+        let boss = self.phase == PHASES;
+        let health = if boss {
+            2_600
+        } else {
+            120 + self.phase as i32 * 55
+        };
+        let x = self.rng.range_f32(FIELD_LEFT + 30.0, FIELD_RIGHT - 30.0);
+        let velocity = Vec2::new(
+            if boss { 0.5 } else { self.rng.range_f32(-0.7, 0.7) },
+            if boss { 0.35 } else { self.rng.range_f32(0.35, 0.9) },
+        );
+        self.enemies.push(Enemy {
+            position: Vec2::new(x, FIELD_TOP + 12.0),
+            velocity,
+            health,
+            radius: if boss { 26.0 } else { 12.0 },
+            color: if boss {
+                crate::ui::BOSS
+            } else {
+                crate::ui::ENEMY
+            },
+            fire_timer: if boss { 40 } else { 60 + self.rng.range_i32(0, 40) as u32 },
+            fire_rate: if boss { 34 } else { 90 },
+            score: if boss { 20_000 } else { 350 * self.phase as i32 },
+            boss,
+            killed_by_spirit: false,
+        });
+        if boss {
+            self.boss_active = true;
+            self.phase_banner = 120;
+            self.events.push(LaneEvent::PhaseChanged {
+                phase: self.phase,
+                boss: true,
+            });
+        }
+    }
+
+    // ── Bullets and collisions ───────────────────────────────────────────────
+
+    fn step_bullets_only(&mut self) {
+        self.step_bullets();
+    }
+
+    fn step_bullets(&mut self) {
+        let player_position = self.player.position;
+        let mut grazed = 0u32;
+        for bullet in self.bullets.iter_mut() {
+            bullet.position += bullet.velocity;
+            bullet.life = bullet.life.saturating_sub(1);
+        }
+        // Player bullets hit enemies.
+        let mut enemy_hits: Vec<(usize, i32, bool)> = Vec::new();
+        for bullet in self.bullets.iter() {
+            if bullet.hostile {
+                continue;
+            }
+            for (index, enemy) in self.enemies.iter().enumerate() {
+                if bullet.position.distance(enemy.position) <= enemy.radius + bullet.radius {
+                    enemy_hits.push((index, bullet.damage, bullet.kind == BulletKind::SpiritShot));
+                    break;
+                }
+            }
+        }
+        // Enemy and sent bullets hit the player.
+        let mut player_hit = false;
+        let mut hit_from_opponent = false;
+        if self.player.invulnerable == 0 {
+            for bullet in self.bullets.iter() {
+                if bullet.hostile {
+                    let distance = bullet.position.distance(player_position);
+                    if distance <= bullet.radius + HITBOX_RADIUS {
+                        player_hit = true;
+                        hit_from_opponent = bullet.sent;
+                        break;
+                    }
+                }
+            }
+        }
+        // Grazing: close passes on player-side bullets.
+        if !self.player.scoped {
+            for bullet in self.bullets.iter() {
+                if bullet.grazable && bullet.hostile {
+                    let distance = bullet.position.distance(player_position);
+                    if distance < 22.0 && distance > HITBOX_RADIUS + bullet.radius {
+                        grazed += 1;
+                    }
+                }
+            }
+        }
+
+        // Apply enemy damage.
+        for (index, damage, by_spirit) in enemy_hits {
+            if let Some(enemy) = self.enemies.get_mut(index) {
+                enemy.health -= damage;
+                if by_spirit {
+                    enemy.killed_by_spirit = true;
+                }
+            }
+        }
+        // Remove player bullets that hit something.
+        self.bullets.retain(|bullet| {
+            if bullet.hostile {
+                return true;
+            }
+            let hit = self
+                .enemies
+                .iter()
+                .any(|enemy| bullet.position.distance(enemy.position) <= enemy.radius + bullet.radius);
+            !hit
+        });
+
+        // Take the dead out in one pass: removing by index while the list shifts is how
+        // a kill ends up deleting the wrong enemy.
+        let mut dead: Vec<Enemy> = Vec::new();
+        let mut alive: Vec<Enemy> = Vec::with_capacity(self.enemies.len());
+        for enemy in self.enemies.drain(..) {
+            if enemy.health <= 0 {
+                dead.push(enemy);
+            } else {
+                alive.push(enemy);
+            }
+        }
+        self.enemies = alive;
+        for enemy in dead {
+            let by_spirit = enemy.killed_by_spirit;
+            self.on_enemy_kill(enemy, by_spirit);
+        }
+
+        if grazed > 0 {
+            self.player.graze = self.player.graze.saturating_add(grazed);
+            self.graze_total = self.graze_total.saturating_add(grazed);
+            let gain = 0.02 * grazed as f32 * self.player.card.graze_gain();
+            self.add_gauge(gain);
+            self.score += grazed as u64 * 12;
+        }
+
+        if player_hit && self.player.lives > 0 {
+            self.take_hit(hit_from_opponent);
+        }
+
+        // Off-field bullets are dropped.
+        self.bullets.retain(|bullet| {
+            bullet.life > 0
+                && bullet.position.y > -30.0
+                && bullet.position.y < LANE_HEIGHT + 30.0
+                && bullet.position.x > -30.0
+                && bullet.position.x < LANE_WIDTH + 30.0
+        });
+    }
+
+    fn on_enemy_kill(&mut self, enemy: Enemy, by_spirit: bool) {
+        self.kills = self.kills.saturating_add(1);
+        self.chain = self.chain.saturating_add(1);
+        self.best_chain = self.best_chain.max(self.chain);
+        self.chain_timer = CHAIN_WINDOW;
+        let multiplier = 1 + self.chain.min(20) / 4;
+        self.score += (enemy.score as u64) * multiplier as u64;
+        self.kills_this_phase = self.kills_this_phase.saturating_add(1);
+        if by_spirit {
+            self.events.push(LaneEvent::SendEx {
+                damage: if enemy.boss { 260 } else { 120 },
+            });
+        }
+        if self.chain > 0 && self.chain % CHAIN_BONUS == 0 {
+            self.events.push(LaneEvent::SendBonus {
+                damage: 90 + self.chain as i32 * 12,
+            });
+        }
+        // Drops: bosses give a lot, ordinary enemies a couple.
+        let drops = if enemy.boss { 8 } else { 2 };
+        for index in 0..drops {
+            self.items.push(Item {
+                position: enemy.position + Vec2::new(index as f32 * 7.0 - 7.0, 0.0),
+                velocity: Vec2::new(self.rng.signed(0.6), 1.2),
+                kind: if index % 3 == 0 {
+                    ItemKind::Gauge
+                } else {
+                    ItemKind::Point
+                },
+                life: 240,
+            });
+        }
+        if enemy.boss {
+            self.boss_active = false;
+            // A boss kill must not also count towards the next phase's kill quota.
+            self.kills_this_phase = 0;
+            if self.phase >= PHASES {
+                self.cleared = true;
+                self.events.push(LaneEvent::Cleared);
+            } else {
+                self.phase += 1;
+                self.kills_this_phase = 0;
+                self.phase_banner = 120;
+                self.enemies.clear();
+                self.bullets.clear();
+                self.events.push(LaneEvent::PhaseChanged {
+                    phase: self.phase,
+                    boss: false,
+                });
+            }
+        }
+        self.step_phase();
+    }
+
+    fn take_hit(&mut self, from_opponent: bool) {
+        self.player.hit_count = self.player.hit_count.saturating_add(1);
+        self.player.invulnerable = RESPAWN_FRAMES;
+        self.flash = 20;
+        self.chain = 0;
+        self.chain_timer = 0;
+        let loss = 1.0 * self.player.card.hit_gauge_loss();
+        self.player.gauge = (self.player.gauge - loss).max(0.0);
+        // Clearing nearby bullets is the genre's standard mercy after a hit.
+        self.bullets.retain(|bullet| bullet.sent
+            || bullet.position.distance(self.player.position) > 70.0);
+        if self.player.gauge <= 0.01 {
+            if self.player.lives > 1 {
+                self.player.lives -= 1;
+                self.player.gauge = GAUGE_MAX * 0.5;
+                self.player.position =
+                    Vec2::new(LANE_WIDTH * 0.5, FIELD_BOTTOM - 12.0);
+            } else {
+                self.player.lives = 0;
+                self.game_over = true;
+                self.events.push(LaneEvent::GameOver);
+            }
+        }
+        self.events.push(LaneEvent::PlayerHit { from_opponent });
+    }
+
+    // ── Sent attacks from the other lane ─────────────────────────────────────
+
+    /// Queues an attack from the opponent. L3/L4 volleys arrive as aimed bullets.
+    pub fn receive_attack(&mut self, kind: PendingKindPublic, count: u8, damage: i32) {
+        let kind = match kind {
+            PendingKindPublic::Volley => PendingKind::Volley,
+            PendingKindPublic::Ex => PendingKind::Ex,
+            PendingKindPublic::Bomb => PendingKind::Bomb,
+        };
+        let delay = match kind {
+            PendingKind::Volley => 70,
+            PendingKind::Ex => 45,
+            PendingKind::Bomb => 25,
+        };
+        self.incoming.push(PendingAttack {
+            frames: delay,
+            count,
+            damage: (damage as f32 * self.player.card.sent_attack_scale()).round() as i32,
+            kind,
+        });
+        if self.incoming.len() > 12 {
+            self.incoming.remove(0);
+        }
+    }
+
+    fn step_incoming(&mut self, _opponent_position: Vec2) {
+        let mut fired: Vec<(PendingKind, u8, i32)> = Vec::new();
+        for attack in self.incoming.iter_mut() {
+            attack.frames = attack.frames.saturating_sub(1);
+            if attack.frames == 0 {
+                fired.push((attack.kind, attack.count, attack.damage));
+            }
+        }
+        self.incoming.retain(|attack| attack.frames > 0);
+        for (kind, count, damage) in fired {
+            let source = Some(self.index);
+            match kind {
+                PendingKind::Volley => {
+                    // A cone from the top of the lane, aimed at where the player is.
+                    let origin = Vec2::new(LANE_WIDTH * 0.5, FIELD_TOP);
+                    let count = count.max(3);
+                    for index in 0..count {
+                        let offset = index as f32 - (count as f32 - 1.0) * 0.5;
+                        let angle = (95.0 + offset * 13.0).to_radians();
+                        let velocity = Vec2::new(angle.cos(), angle.sin()) * 4.6;
+                        if self.bullets.len() < 320 {
+                            self.bullets.push(
+                                Bullet::new(origin, velocity, damage)
+                                    .with_radius(7.0)
+                                    .with_kind(BulletKind::Orb)
+                                    .with_color(crate::ui::SENT)
+                                    .hostile()
+                                    .sent_by(source.unwrap_or(1)),
+                            );
+                        }
+                    }
+                }
+                PendingKind::Ex => {
+                    let origin = Vec2::new(FIELD_LEFT + 24.0, FIELD_TOP + 8.0);
+                    for index in 0..4 {
+                        let angle = (60.0 + index as f32 * 20.0).to_radians();
+                        let velocity = Vec2::new(angle.cos(), angle.sin()) * 6.2;
+                        if self.bullets.len() < 320 {
+                            self.bullets.push(
+                                Bullet::new(origin, velocity, damage)
+                                    .with_radius(9.0)
+                                    .with_kind(BulletKind::Laser)
+                                    .with_color(crate::ui::EX)
+                                    .hostile()
+                                    .sent_by(source.unwrap_or(1)),
+                            );
+                        }
+                    }
+                }
+                PendingKind::Bomb => {
+                    let origin = Vec2::new(FIELD_RIGHT - 24.0, FIELD_TOP + 8.0);
+                    for index in 0..10 {
+                        let angle = (index as f32 * 36.0).to_radians();
+                        let velocity = Vec2::new(angle.cos(), angle.sin()) * 3.2;
+                        if self.bullets.len() < 320 {
+                            self.bullets.push(
+                                Bullet::new(origin, velocity, damage)
+                                    .with_radius(6.0)
+                                    .with_kind(BulletKind::Pellet)
+                                    .with_color(crate::ui::BOMB)
+                                    .hostile()
+                                    .sent_by(source.unwrap_or(1)),
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // ── Items, chains, phases ────────────────────────────────────────────────
+
+    fn step_items(&mut self) {
+        let collection_radius = if self.player.scoped { 60.0 } else { 26.0 };
+        let player_position = self.player.position;
+        let appetite = self.player.card == AbilityCard::Appetite;
+        let mut collected: [u8; 2] = [0, 0];
+        for item in self.items.iter_mut() {
+            item.position += item.velocity;
+            item.velocity.y = (item.velocity.y + 0.05).min(2.4);
+            item.life = item.life.saturating_sub(1);
+            if item.position.distance(player_position) < collection_radius {
+                item.life = 0;
+                match item.kind {
+                    ItemKind::Point => collected[0] += 1,
+                    ItemKind::Gauge => collected[1] += 1,
+                }
+            }
+        }
+        for _ in 0..collected[0] {
+            self.score += 120;
+            if appetite {
+                self.add_gauge(0.05);
+                self.score += 80;
+            }
+        }
+        for _ in 0..collected[1] {
+            self.add_gauge(0.12);
+        }
+        self.items
+            .retain(|item| item.life > 0 && item.position.y < LANE_HEIGHT + 20.0);
+    }
+
+    fn step_chain(&mut self) {
+        if self.chain_timer > 0 {
+            self.chain_timer -= 1;
+            if self.chain_timer == 0 {
+                self.chain = 0;
+            }
+        }
+    }
+
+    fn step_phase(&mut self) {
+        if self.boss_active || self.cleared || self.game_over {
+            return;
+        }
+        if self.phase < PHASES && self.kills_this_phase >= KILLS_PER_PHASE {
+            self.phase += 1;
+            self.kills_this_phase = 0;
+            self.phase_banner = 120;
+            self.events.push(LaneEvent::PhaseChanged {
+                phase: self.phase,
+                boss: false,
+            });
+            if self.phase == PHASES {
+                self.spawn_enemy();
+            }
+        }
+    }
+
+    fn add_gauge(&mut self, amount: f32) {
+        let gain = amount * self.player.card.charge_gain();
+        self.player.gauge = (self.player.gauge + gain).min(GAUGE_MAX);
+    }
+
+    // ── Views used by the renderer and the HUD ───────────────────────────────
+
+    pub fn gauge_segments(&self) -> [f32; 4] {
+        let mut segments = [0.0f32; 4];
+        for (index, segment) in segments.iter_mut().enumerate() {
+            let filled = (self.player.gauge - index as f32).clamp(0.0, 1.0);
+            *segment = filled;
+        }
+        segments
+    }
+
+    pub fn incoming_count(&self) -> usize {
+        self.incoming.len()
+    }
+
+    /// A short digest of the whole lane, used by the multiplayer session to detect a
+    /// desync between the two peers.
+    pub fn checksum(&self) -> u32 {
+        let mut hash = 2_166_136_261u32;
+        let mut mix = |value: u32| {
+            hash ^= value;
+            hash = hash.wrapping_mul(16_777_619);
+        };
+        mix(self.player.position.x.round() as u32);
+        mix(self.player.position.y.round() as u32);
+        mix((self.player.gauge * 1000.0) as u32);
+        mix(self.player.lives as u32);
+        mix(self.phase as u32);
+        mix(self.kills);
+        mix(self.bullets.len() as u32);
+        mix(self.enemies.len() as u32);
+        mix(self.score as u32);
+        mix(self.chain);
+        for bullet in self.bullets.iter().take(64) {
+            mix(bullet.position.x.round() as u32);
+            mix(bullet.position.y.round() as u32);
+        }
+        for enemy in self.enemies.iter().take(16) {
+            mix(enemy.health.max(0) as u32);
+            mix(enemy.position.x.round() as u32);
+        }
+        hash
+    }
+}
+
+/// Public mirror of the private pending-attack kinds, so the match can queue one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PendingKindPublic {
+    Volley,
+    Ex,
+    Bomb,
+}
+
+/// The charge level for a number of held frames.
+pub fn charge_level(frames: u32) -> u8 {
+    if frames >= CHARGE_L4 {
+        4
+    } else if frames >= CHARGE_L3 {
+        3
+    } else if frames >= CHARGE_L2 {
+        2
+    } else if frames >= CHARGE_L1 {
+        1
+    } else {
+        0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::characters::CharacterId;
+
+    fn lane() -> Lane {
+        Lane::new(
+            0,
+            CharacterId::Reimu,
+            CharacterId::Reimu.profile().cards[0],
+            1234,
+        )
+    }
+
+    #[test]
+    fn a_new_lane_is_ready_to_play() {
+        let lane = lane();
+        assert_eq!(lane.phase, 1);
+        assert_eq!(lane.player.lives, 3);
+        assert!(lane.player.gauge > 0.0);
+        assert!(lane.query_position_inside_field());
+    }
+
+    impl Lane {
+        fn query_position_inside_field(&self) -> bool {
+            self.player.position.x >= FIELD_LEFT
+                && self.player.position.x <= FIELD_RIGHT
+                && self.player.position.y >= FIELD_TOP
+                && self.player.position.y <= FIELD_BOTTOM
+        }
+    }
+
+    #[test]
+    fn shooting_spawns_bullets_and_costs_nothing() {
+        let mut lane = lane();
+        let before = lane.player.gauge;
+        lane.step(
+            &LaneInput {
+                shot: true,
+                ..LaneInput::idle()
+            },
+            Vec2::ZERO,
+        );
+        assert!(!lane.bullets.is_empty());
+        assert_eq!(lane.player.gauge, before);
+    }
+
+    #[test]
+    fn charge_levels_follow_the_thresholds() {
+        assert_eq!(charge_level(0), 0);
+        assert_eq!(charge_level(CHARGE_L1), 1);
+        assert_eq!(charge_level(CHARGE_L2), 2);
+        assert_eq!(charge_level(CHARGE_L3), 3);
+        assert_eq!(charge_level(CHARGE_L4), 4);
+        assert_eq!(charge_level(9999), 4);
+    }
+
+    #[test]
+    fn holding_the_shot_builds_a_charge_and_releasing_sends_high_levels() {
+        let mut lane = lane();
+        for _ in 0..CHARGE_L3 + 2 {
+            lane.step(
+                &LaneInput {
+                    shot: true,
+                    ..LaneInput::idle()
+                },
+                Vec2::ZERO,
+            );
+        }
+        assert_eq!(lane.charge_level(), 3);
+        lane.step(&LaneInput::idle(), Vec2::ZERO);
+        assert!(
+            lane.events
+                .iter()
+                .any(|event| matches!(event, LaneEvent::SendAttack { level: 3, .. })),
+            "a level-3 release must be sent to the opponent: {:?}",
+            lane.events
+        );
+        // The release also put ordinary bullets on this field.
+        assert!(lane.bullets.iter().any(|bullet| !bullet.sent));
+    }
+
+    #[test]
+    fn low_charge_stays_local() {
+        let mut lane = lane();
+        for _ in 0..CHARGE_L1 + 2 {
+            lane.step(
+                &LaneInput {
+                    shot: true,
+                    ..LaneInput::idle()
+                },
+                Vec2::ZERO,
+            );
+        }
+        lane.step(&LaneInput::idle(), Vec2::ZERO);
+        assert!(!lane
+            .events
+            .iter()
+            .any(|event| matches!(event, LaneEvent::SendAttack { .. })));
+    }
+
+    #[test]
+    fn spirits_cost_a_gauge_segment_and_shoot() {
+        let mut lane = lane();
+        let gauge = lane.player.gauge;
+        lane.step(
+            &LaneInput {
+                spirit: true,
+                ..LaneInput::idle()
+            },
+            Vec2::ZERO,
+        );
+        assert!(lane.player.gauge < gauge);
+        assert!(!lane.spirits.is_empty());
+        for _ in 0..30 {
+            lane.step(&LaneInput::idle(), Vec2::ZERO);
+        }
+        assert!(lane
+            .bullets
+            .iter()
+            .any(|bullet| bullet.kind == BulletKind::SpiritShot));
+    }
+
+    #[test]
+    fn a_spirit_cannot_be_summoned_without_gauge() {
+        let mut lane = lane();
+        lane.player.gauge = 0.5;
+        lane.step(
+            &LaneInput {
+                spirit: true,
+                ..LaneInput::idle()
+            },
+            Vec2::ZERO,
+        );
+        assert!(lane.spirits.is_empty());
+    }
+
+    #[test]
+    fn grazing_fills_the_gauge_and_scores() {
+        let mut lane = lane();
+        lane.player.gauge = 0.0;
+        lane.player.invulnerable = 0;
+        lane.bullets.push(
+            Bullet::new(
+                lane.player.position + Vec2::new(10.0, 0.0),
+                Vec2::new(0.0, 0.1),
+                10,
+            )
+            .with_radius(2.0)
+            .hostile(),
+        );
+        let score = lane.score;
+        lane.step(&LaneInput::idle(), Vec2::ZERO);
+        assert!(lane.player.gauge > 0.0);
+        assert!(lane.score > score);
+    }
+
+    #[test]
+    fn a_sent_bullet_hurts_and_costs_gauge() {
+        let mut lane = lane();
+        lane.player.invulnerable = 0;
+        lane.player.gauge = 3.0;
+        let position = lane.player.position;
+        lane.bullets.push(
+            Bullet::new(position, Vec2::new(0.0, 0.0), 30)
+                .with_radius(6.0)
+                .hostile()
+                .sent_by(1),
+        );
+        lane.step(&LaneInput::idle(), Vec2::ZERO);
+        assert!(lane.player.gauge < 3.0);
+        assert!(lane
+            .events
+            .iter()
+            .any(|event| matches!(event, LaneEvent::PlayerHit { from_opponent: true })));
+    }
+
+    #[test]
+    fn losing_all_lives_ends_the_run() {
+        let mut lane = lane();
+        lane.player.lives = 1;
+        lane.player.gauge = 0.2;
+        lane.player.invulnerable = 0;
+        let position = lane.player.position;
+        lane.bullets
+            .push(Bullet::new(position, Vec2::new(0.0, 0.0), 30).hostile().sent_by(1));
+        lane.step(&LaneInput::idle(), Vec2::ZERO);
+        assert!(lane.game_over || lane.player.lives == 0);
+    }
+
+    #[test]
+    fn kills_advance_the_phase_and_the_last_phase_is_a_boss() {
+        let mut lane = lane();
+        for _ in 0..KILLS_PER_PHASE {
+            lane.on_enemy_kill(
+                Enemy {
+                    position: Vec2::ZERO,
+                    velocity: Vec2::ZERO,
+                    health: 1,
+                    radius: 8.0,
+                    color: 0,
+                    fire_timer: 0,
+                    fire_rate: 0,
+                    score: 100,
+                    boss: false,
+                    killed_by_spirit: false,
+                },
+                false,
+            );
+        }
+        assert_eq!(lane.phase, 2);
+        while lane.phase < PHASES {
+            for _ in 0..KILLS_PER_PHASE {
+                lane.on_enemy_kill(
+                    Enemy {
+                        position: Vec2::ZERO,
+                        velocity: Vec2::ZERO,
+                        health: 1,
+                        radius: 8.0,
+                        color: 0,
+                        fire_timer: 0,
+                        fire_rate: 0,
+                        score: 100,
+                        boss: false,
+                        killed_by_spirit: false,
+                    },
+                    false,
+                );
+            }
+        }
+        assert_eq!(lane.phase, PHASES);
+        assert!(lane.boss_active, "the final phase must start a boss");
+    }
+
+    #[test]
+    fn killing_the_final_boss_clears_the_run() {
+        let mut lane = lane();
+        lane.phase = PHASES;
+        lane.boss_active = true;
+        lane.on_enemy_kill(
+            Enemy {
+                position: Vec2::ZERO,
+                velocity: Vec2::ZERO,
+                health: 1,
+                radius: 26.0,
+                color: 0,
+                fire_timer: 0,
+                fire_rate: 0,
+                score: 20_000,
+                boss: true,
+                killed_by_spirit: false,
+            },
+            true,
+        );
+        assert!(lane.cleared);
+        assert!(!lane.boss_active);
+        assert!(lane
+            .events
+            .iter()
+            .any(|event| matches!(event, LaneEvent::Cleared)));
+    }
+
+    #[test]
+    fn spirit_kills_spawn_an_ex_attack() {
+        let mut lane = lane();
+        lane.on_enemy_kill(
+            Enemy {
+                position: Vec2::ZERO,
+                velocity: Vec2::ZERO,
+                health: 1,
+                radius: 8.0,
+                color: 0,
+                fire_timer: 0,
+                fire_rate: 0,
+                score: 100,
+                boss: false,
+                killed_by_spirit: true,
+            },
+            true,
+        );
+        assert!(lane
+            .events
+            .iter()
+            .any(|event| matches!(event, LaneEvent::SendEx { .. })));
+    }
+
+    #[test]
+    fn chains_multiply_score_and_reset_after_the_window() {
+        let mut lane = lane();
+        let base = lane.score;
+        for _ in 0..CHAIN_BONUS {
+            lane.on_enemy_kill(
+                Enemy {
+                    position: Vec2::ZERO,
+                    velocity: Vec2::ZERO,
+                    health: 1,
+                    radius: 8.0,
+                    color: 0,
+                    fire_timer: 0,
+                    fire_rate: 0,
+                    score: 100,
+                    boss: false,
+                    killed_by_spirit: false,
+                },
+                false,
+            );
+        }
+        assert_eq!(lane.chain, CHAIN_BONUS);
+        assert!(lane.score > base);
+        assert!(lane
+            .events
+            .iter()
+            .any(|event| matches!(event, LaneEvent::SendBonus { .. })));
+        for _ in 0..CHAIN_WINDOW + 2 {
+            lane.step_chain_for_test();
+        }
+        assert_eq!(lane.chain, 0);
+    }
+
+    impl Lane {
+        fn step_chain_for_test(&mut self) {
+            self.step_chain();
+        }
+
+        fn first_incoming_damage(&self) -> i32 {
+            self.incoming.first().map(|attack| attack.damage).unwrap_or(0)
+        }
+    }
+
+    #[test]
+    fn an_incoming_attack_arrives_after_its_delay() {
+        let mut lane = lane();
+        lane.player.invulnerable = 999;
+        lane.receive_attack(PendingKindPublic::Volley, 4, 40);
+        for _ in 0..80 {
+            lane.step(&LaneInput::idle(), Vec2::ZERO);
+        }
+        assert!(lane.bullets.iter().any(|bullet| bullet.sent));
+    }
+
+    #[test]
+    fn the_contract_card_weakens_sent_attacks() {
+        let mut normal = Lane::new(0, CharacterId::Reimu, AbilityCard::GrazeGauge, 1);
+        let mut guarded = Lane::new(0, CharacterId::Yachie, AbilityCard::Contract, 1);
+        normal.receive_attack(PendingKindPublic::Volley, 4, 100);
+        guarded.receive_attack(PendingKindPublic::Volley, 4, 100);
+        assert!(guarded.first_incoming_damage() < normal.first_incoming_damage());
+    }
+
+    #[test]
+    fn the_checksum_tracks_the_simulation() {
+        let mut lane = lane();
+        let before = lane.checksum();
+        for _ in 0..30 {
+            lane.step(
+                &LaneInput {
+                    shot: true,
+                    ..LaneInput::idle()
+                },
+                Vec2::ZERO,
+            );
+        }
+        assert_ne!(before, lane.checksum());
+    }
+
+    #[test]
+    fn two_lanes_with_the_same_seed_stay_identical() {
+        let mut first = lane();
+        let mut second = lane();
+        for _ in 0..400 {
+            let input = LaneInput {
+                shot: true,
+                left: true,
+                ..LaneInput::idle()
+            };
+            first.step(&input, Vec2::ZERO);
+            second.step(&input, Vec2::ZERO);
+        }
+        assert_eq!(first.checksum(), second.checksum());
+    }
+
+    #[test]
+    fn the_player_cannot_leave_the_field() {
+        let mut lane = lane();
+        for _ in 0..200 {
+            lane.step(
+                &LaneInput {
+                    left: true,
+                    up: true,
+                    ..LaneInput::idle()
+                },
+                Vec2::ZERO,
+            );
+        }
+        assert!(lane.player.position.x >= FIELD_LEFT);
+        assert!(lane.player.position.y >= FIELD_TOP);
+        for _ in 0..400 {
+            lane.step(
+                &LaneInput {
+                    right: true,
+                    down: true,
+                    ..LaneInput::idle()
+                },
+                Vec2::ZERO,
+            );
+        }
+        assert!(lane.player.position.x <= FIELD_RIGHT);
+        assert!(lane.player.position.y <= FIELD_BOTTOM);
+    }
+}

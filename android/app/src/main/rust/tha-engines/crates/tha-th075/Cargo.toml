@@ -1,0 +1,19 @@
+[package]
+name = "tha-th075"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Independent Touhou 07.5 engine (Immaterial and Missing Power): 2D fighting game simulation, CPU opponent, renderer, HUD and Android entry point."
+
+[dependencies]
+tha-core = { workspace = true }
+tha-platform = { workspace = true }
+
+[lib]
+name = "tha075"
+crate-type = ["cdylib", "rlib"]
+
+[[test]]
+name = "rules"
+path = "tests/rules.rs"

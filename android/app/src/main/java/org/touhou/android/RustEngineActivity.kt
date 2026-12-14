@@ -1,0 +1,173 @@
+package org.touhou.android
+
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import android.os.Bundle
+import android.view.View
+import android.view.ViewGroup
+import android.widget.RelativeLayout
+import java.io.File
+import java.util.zip.ZipFile
+import org.libsdl.app.sdl2.SDLActivity
+
+/**
+ * Which of the launcher's own Rust engines a screen runs.
+ *
+ * The three engines are separate Cargo crates that each export `SDL_main` and are
+ * packaged as one shared library per title:
+ *
+ *  * [TH075] — 2D fighting game, four attack buttons, one plane;
+ *  * [TH19] — competitive versus danmaku, including the launcher's own multiplayer;
+ *  * [TH20] — vertical danmaku with the Anomaly Stone equipment system.
+ *
+ * They are not ports of the original executables: they are written against the
+ * documented mechanics and draw everything from primitives. The APK therefore ships
+ * no Touhou assets for them, and they never read a player's imported data files.
+ */
+enum class RustEngine(
+    val id: String,
+    val title: String,
+    val library: String,
+) {
+    TH075("tha075", "TH07.5", "tha075"),
+    TH19("tha19", "TH19", "tha19"),
+    TH20("tha20", "TH20", "tha20");
+
+    /**
+     * True when this build actually carries the engine's shared library.
+     *
+     * SDLActivity resolves the entry point from the APK's `lib/<abi>/` entries, so the
+     * APK is what gets asked. A build without the engine then says so on the launcher
+     * screen rather than starting a game thread that cannot exist.
+     */
+    fun isBundled(context: Context): Boolean {
+        val apk = File(context.applicationInfo.sourceDir)
+        if (!apk.isFile) return false
+        val entry = "lib/" + abi(context) + "/lib" + library + ".so"
+        return runCatching {
+            ZipFile(apk).use { zip -> zip.getEntry(entry) != null }
+        }.getOrDefault(false)
+    }
+
+    private fun abi(context: Context): String {
+        val supported = Build.SUPPORTED_ABIS
+        val packaged = context.applicationInfo.nativeLibraryDir ?: ""
+        // Prefer the ABI the installer actually extracted for this device.
+        for (abi in supported) {
+            if (packaged.contains(abi)) return abi
+        }
+        return supported.firstOrNull() ?: "arm64-v8a"
+    }
+
+    companion object {
+        fun fromId(id: String?): RustEngine? = entries.firstOrNull { it.id == id }
+    }
+}
+
+/**
+ * Hosts one of the launcher's Rust engines.
+ *
+ * The Activity is thin on purpose: SDL2's Java glue creates the surface, loads the
+ * libraries and calls the library's `SDL_main` on a game thread; everything after that
+ * — simulation, rendering into a software framebuffer, audio, input mapping, pause and
+ * resume — happens inside Rust (see `tha-platform`). Kotlin keeps the Android-specific
+ * parts it already owned: lifecycle, the touch board, settings, and telling the engine
+ * where its files directory is.
+ *
+ * The files directory reaches the engine twice, because either path can be the one that
+ * works on a given device: as `THA_ROOT` in the environment (set before the game thread
+ * starts) and as `--root=<path>` in the engine's arguments.
+ */
+class RustEngineActivity : SDLActivity() {
+
+    private lateinit var engine: RustEngine
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        val requested = RustEngine.fromId(intent.getStringExtra(EXTRA_ENGINE))
+        engine = requested ?: RustEngine.TH075
+        // Both of these have to be in place before SDLActivity starts the game thread,
+        // which happens inside super.onCreate.
+        runCatching { SDLActivity.nativeSetenv("THA_ROOT", filesDir.absolutePath) }
+        runCatching { File(filesDir, "saves/" + engine.id).mkdirs() }
+        super.onCreate(savedInstanceState)
+        if (SDLActivity.mBrokenLibraries) {
+            reportFailure("The " + engine.title + " engine's libraries could not be loaded.")
+            return
+        }
+        runCatching { SDLActivity.setWindowStyle(true) }
+        attachTouchBoard()
+    }
+
+    override fun getLibraries(): Array<String> = arrayOf("SDL2", engine.library)
+
+    override fun getMainFunction(): String = "SDL_main"
+
+    override fun getArguments(): Array<String> = arrayOf("--root=" + filesDir.absolutePath)
+
+    private fun attachTouchBoard() {
+        val root = SDLActivity.mLayout ?: return
+        val prefs = getSharedPreferences(TouchPreferences.FILE, MODE_PRIVATE)
+        val board = RustTouchBoard(
+            this,
+            engine,
+            handedness(),
+            buttonSize = TouchPreferences.buttonSize(prefs),
+            buttonOpacity = TouchPreferences.buttonOpacity(prefs),
+            joystickDeadZone = TouchPreferences.joystickDeadZone(prefs),
+            controlMethod = TouchPreferences.controlMethod(prefs),
+            arrowPadSide = TouchPreferences.arrowPadSide(prefs),
+        )
+        board.id = View.generateViewId()
+        root.addView(
+            board,
+            RelativeLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
+    }
+
+    private fun handedness(): TouchBoard.Handedness {
+        val stored = getSharedPreferences(TouchPreferences.FILE, MODE_PRIVATE)
+            .getString(TouchPreferences.HANDEDNESS, null)
+        return if (TouchPreferences.isLeftHanded(stored)) {
+            TouchBoard.Handedness.LEFT
+        } else {
+            TouchBoard.Handedness.RIGHT
+        }
+    }
+
+    private fun reportFailure(reason: String) {
+        startActivity(
+            Intent(this, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                .putExtra(MainActivity.EXTRA_LAUNCH_FAILURE_TITLE, engine.title)
+                .putExtra(MainActivity.EXTRA_LAUNCH_FAILURE_REASON, reason)
+        )
+        finish()
+    }
+
+    override fun onPause() {
+        releaseTouchKeys()
+        super.onPause()
+    }
+
+    private fun releaseTouchKeys() {
+        val root = SDLActivity.mLayout ?: return
+        for (index in 0 until root.childCount) {
+            (root.getChildAt(index) as? TouchBoardView)?.releaseAll()
+        }
+    }
+
+    companion object {
+        const val EXTRA_ENGINE = "org.touhou.android.extra.RUST_ENGINE"
+
+        /** The intent that starts [engine], or null when this build lacks it. */
+        fun intentFor(context: Context, engine: RustEngine): Intent? {
+            if (!engine.isBundled(context)) return null
+            return Intent(context, RustEngineActivity::class.java)
+                .putExtra(EXTRA_ENGINE, engine.id)
+        }
+    }
+}

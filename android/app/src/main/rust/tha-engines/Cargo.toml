@@ -1,0 +1,54 @@
+# Independent Rust game engines for the TH Android Launcher.
+#
+# This workspace contains three engines written from scratch for this launcher:
+#
+#   tha-th075  Touhou 07.5 — Immaterial and Missing Power (2D fighting game)
+#   tha-th19   Touhou 19   — Unfinished Dream of All Living Ghost (versus danmaku)
+#   tha-th20   Touhou 20   — Fossilized Wonders (vertical danmaku)
+#
+# and two support crates:
+#
+#   tha-core      simulation, rendering, audio, input, config and save primitives
+#   tha-platform  Android/SDL2 host (dynamic SDL loading, fixed-step loop, audio out)
+#
+# Deliberate constraint: **no external crates**. The engines build with only the
+# Rust standard library, so a build never depends on crates.io reachability and
+# the licence inventory stays at "Rust standard library (MIT/Apache-2.0) plus the
+# SDL2 already shipped by this app (zlib)". Platform access (windowing, input,
+# audio) goes through the SDL2 shared library this APK already ships, resolved at
+# run time with dlopen/dlsym (see crates/tha-platform/src/sdl.rs).
+#
+# Target layout follows the rest of the repository: the engines are compiled into
+# `libtha075.so`, `libtha19.so` and `libtha20.so` for arm64-v8a and
+# armeabi-v7a only, through scripts/build-rust-engines.py invoked from Gradle.
+
+[workspace]
+resolver = "2"
+members = [
+    "crates/tha-core",
+    "crates/tha-platform",
+    "crates/tha-th075",
+    "crates/tha-th19",
+    "crates/tha-th20",
+]
+
+[workspace.package]
+version = "1.0.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+rust-version = "1.75"
+authors = ["TH Android Launcher contributors"]
+
+[workspace.dependencies]
+tha-core = { path = "crates/tha-core" }
+tha-platform = { path = "crates/tha-platform" }
+
+# Host builds (`cargo test`) are optimised lightly; Android builds are release.
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+panic = "abort"
+overflow-checks = true
+debug = false
+strip = "symbols"

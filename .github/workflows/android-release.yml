@@ -351,7 +351,7 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             ~/.rustup/toolchains
-          key: cargo-release-${{ runner.os }}-${{ hashFiles('android/app/src/main/rust/th08-upstream/Cargo.lock', 'android/app/src/main/rust/th08-upstream/Cargo.toml') }}
+          key: cargo-release-${{ runner.os }}-${{ hashFiles('android/app/src/main/rust/th08-upstream/Cargo.lock', 'android/app/src/main/rust/th08-upstream/Cargo.toml', 'android/app/src/main/rust/tha-engines/Cargo.lock') }}
           restore-keys: |
             cargo-release-${{ runner.os }}-
 
@@ -362,6 +362,14 @@ jobs:
           rustup default 1.98.0
           rustc --version
           cargo --version
+
+      # The launcher's own Rust engines (TH07.5, TH19, TH20) are host-testable: this
+      # runs their whole suite without a device, a window or an audio output.
+      - name: Test the launcher's Rust engines
+        run: |
+          set -euo pipefail
+          cd android/app/src/main/rust/tha-engines
+          cargo test --locked
 
       # ── 9. Gradle ──
       - name: Cache Gradle (release)
