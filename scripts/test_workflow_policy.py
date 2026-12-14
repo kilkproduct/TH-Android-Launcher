@@ -35,6 +35,27 @@ def uses_lines(body: str) -> list[str]:
     return [line.strip() for line in body.splitlines() if line.strip().startswith("uses:")]
 
 
+def step_body(body: str, name: str) -> str:
+    """One step's YAML block, from `- name: <name>` to the next step.
+
+    Assertions about *which* steps run are assertions about a step's own keys, so
+    they have to be read from that step rather than from the whole file: `DRY_RUN`
+    appears in eight places and "Armv7" in five, and a `assertIn` over the file
+    passes whichever of them happens to still be there.
+    """
+    marker = f"- name: {name}"
+    start = body.index(marker)
+    rest = body[start + len(marker):]
+    following = re.search(r"\n      - ", rest)
+    return rest[: following.start()] if following else rest
+
+
+def step_gate(step: str) -> str:
+    """A step's `if:` expression, or "" when it is unconditional."""
+    match = re.search(r"\n        if: (.+)", step)
+    return match.group(1).strip() if match else ""
+
+
 class ActionPinningTest(unittest.TestCase):
     """Every third-party action has to be pinned to a commit.
 
@@ -287,12 +308,86 @@ class TriggerTest(unittest.TestCase):
         self.assertIn("kotlin_compilation_check.py", body)
         self.assertIn("ctest", body)
         self.assertIn("testDebugUnitTest", body)
+        # The localisation contract runs here too: the Kotlin copy of it lives inside
+        # the Gradle step, so a language-list mismatch used to surface ten minutes
+        # into a run, as a unit-test failure with nothing to do with the branch.
+        self.assertIn("test_app_languages.py", body)
         # And the build waits for it.
         self.assertIn("needs: [verify, native]", body)
 
     def test_no_separate_ci_workflow_is_left_behind(self) -> None:
         self.assertFalse((WORKFLOWS / "ci.yml").exists(),
                          "ci.yml is gone; the release workflow owns building and testing")
+
+
+class DryRunBuildTest(unittest.TestCase):
+    """A dry run builds the one APK a tester installs, and nothing else.
+
+    It used to build all three ABIs, which is three full Gradle invocations and
+    roughly three times the wait before a branch's build could be downloaded. The
+    arm64-v8a APK is the one every tester installs, so a dry run is arm64 only and
+    a real release still publishes all three.
+
+    These assertions are step-scoped on purpose: a whole-file `assertIn` cannot tell
+    "the ARMv7 step is skipped" from "the string ARM7 appears somewhere".
+    """
+
+    def setUp(self) -> None:
+        self.body = text(RELEASE)
+
+    def test_only_the_release_path_builds_the_other_two_abis(self) -> None:
+        for name in (
+            "Build signed ARMv7 APK",
+            "Build signed Universal APK (arm64-v8a + armeabi-v7a)",
+        ):
+            with self.subTest(step=name):
+                self.assertIn(
+                    "env.DRY_RUN != 'true'",
+                    step_gate(step_body(self.body, name)),
+                    f"'{name}' still runs on a dry run; a dry run must build only "
+                    "the arm64 APK",
+                )
+
+    def test_the_arm64_build_is_not_gated(self) -> None:
+        step = step_body(self.body, "Run unit tests, lint, and build signed ARM64 APK")
+        self.assertEqual(
+            "", step_gate(step),
+            "the ARM64 build is the dry run's product, so it must stay unconditional",
+        )
+        self.assertIn("-PthalAbi=arm64-v8a", step)
+
+    def test_verification_checks_exactly_the_apks_that_were_built(self) -> None:
+        step = step_body(self.body, "Verify APKs, signatures, ABI contents, and 16 KiB alignment")
+        self.assertIn("env.DRY_RUN", step, "verification ignores whether this is a dry run")
+        # The dry-run branch is the first ABIS=( ... ) assignment; the release branch
+        # follows it. Only the arm64 entry may be in the former.
+        branches = re.findall(r"ABIS=\((.*?)\)", step, re.S)
+        self.assertEqual(2, len(branches), f"expected a dry-run and a release ABIS list, got {branches}")
+        dry, release = branches
+        self.assertIn("ARM64_ASSET_NAME", dry)
+        self.assertNotIn("ARM7_ASSET_NAME", dry)
+        self.assertNotIn("UNIVERSAL_ASSET_NAME", dry)
+        for variable in ("ARM64_ASSET_NAME", "ARM7_ASSET_NAME", "UNIVERSAL_ASSET_NAME"):
+            self.assertIn(variable, release, f"the release verification dropped {variable}")
+        # And the checksum file follows the same list, so it cannot name an APK the
+        # run did not build.
+        self.assertIn('sha256sum "${names[@]}"', step)
+
+    def test_the_dry_run_uploads_only_what_it_built(self) -> None:
+        step = step_body(self.body, "Upload the verified APKs (dry run only)")
+        self.assertIn("env.DRY_RUN == 'true'", step_gate(step))
+        self.assertIn("ARM64_ASSET_NAME", step)
+        self.assertNotIn("ARM7_ASSET_NAME", step,
+                         "the dry-run artifact must not name the ARMv7 APK")
+        self.assertNotIn("UNIVERSAL_ASSET_NAME", step,
+                         "the dry-run artifact must not name the Universal APK")
+
+    def test_the_dry_run_summary_names_no_apk_it_does_not_build(self) -> None:
+        step = step_body(self.body, "Summarise the dry run")
+        self.assertNotIn("Universal APK", step,
+                         "the summary tells testers to install an APK a dry run no longer builds")
+        self.assertNotIn("ARMv7", step)
+        self.assertIn("ARM64", step)
 
 
 if __name__ == "__main__":

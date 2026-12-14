@@ -57,9 +57,6 @@ internal class RustTouchBoard(
      */
     override fun suppressStickDirectionKeys(): Boolean = false
 
-    override fun specialActionLabel(): String = when (engine) {
-        RustEngine.TH075 -> "Spell"
-        RustEngine.TH19 -> "Ability"
-        RustEngine.TH20 -> "Stone"
-    }
+    /** "Spell" / "Ability" / "Stone": the engine carries its own caption. */
+    override fun specialActionLabel(): String = engine.specialActionLabel
 }

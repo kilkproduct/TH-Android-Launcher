@@ -42,9 +42,11 @@ on:
         required: false
         type: string
       dry_run:
-        # Builds and verifies the three APKs and then stops, so the release path
+        # Builds and verifies the arm64 APK and then stops, so the release path
         # can be exercised from a branch without creating a release or a tag.
-        description: 'Build and verify only: do not create a release'
+        # A dry run is a phone-installable build of this branch, and arm64 is the
+        # one every tester installs; the other two ABIs are for the real release.
+        description: 'Build and verify only (arm64): do not create a release'
         required: false
         default: false
         type: boolean
@@ -80,6 +82,7 @@ jobs:
             scripts/test_workflow_policy.py \
             scripts/test_release_asset_names.py \
             scripts/test_settings_plumbing.py \
+            scripts/test_app_languages.py \
             scripts/test_report_gradle_failure.py \
             scripts/test_kotlin_java_constructors.py \
             scripts/test_publish_release.py \
@@ -152,6 +155,7 @@ jobs:
             scripts/test_publish_release.py \
             scripts/test_build_update_manifest.py \
             scripts/test_settings_plumbing.py \
+            scripts/test_app_languages.py \
             scripts/test_report_gradle_failure.py \
             scripts/test_kotlin_java_constructors.py
 
@@ -469,7 +473,13 @@ jobs:
           mkdir -p ../dist
           cp "$out_dir/THAL ARM64-v8a.apk" "../dist/$ARM64_ASSET_NAME"
 
+      # A dry run builds and verifies the one APK a tester installs, arm64-v8a.
+      # The ARMv7 and Universal APKs are what a *release* publishes, and each is
+      # a full extra Gradle invocation: a dry run that built all three ran the
+      # build three times to hand a tester one file. A real release still builds
+      # and verifies all three.
       - name: Build signed ARMv7 APK
+        if: ${{ env.DRY_RUN != 'true' }}
         env:
           APP_VERSION_NAME: ${{ steps.version.outputs.version_name }}
           APP_VERSION_CODE: ${{ steps.version.outputs.version_code }}
@@ -501,6 +511,7 @@ jobs:
           cp "$out_dir/THAL ARMv7.apk" "../dist/$ARM7_ASSET_NAME"
 
       - name: Build signed Universal APK (arm64-v8a + armeabi-v7a)
+        if: ${{ env.DRY_RUN != 'true' }}
         env:
           APP_VERSION_NAME: ${{ steps.version.outputs.version_name }}
           APP_VERSION_CODE: ${{ steps.version.outputs.version_code }}
@@ -573,9 +584,10 @@ jobs:
             echo "(versionCode ${{ steps.version.outputs.version_code }}), so they install"
             echo "over the release already on a phone."
             echo
-            echo "Download release-dry-run-apks, unzip it, then install the ARM64 or"
-            echo "Universal APK. Settings shows the commit beside the version, so the"
-            echo "installed app can be matched to the run that produced it."
+            echo "Download release-dry-run-apks, unzip it, then install the ARM64 APK"
+            echo "(arm64-v8a; the only ABI a dry run builds). Settings shows the commit"
+            echo "beside the version, so the installed app can be matched to the run"
+            echo "that produced it."
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload the verified APKs (dry run only)
@@ -583,10 +595,10 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: release-dry-run-apks
+          # One APK, because a dry run builds one. The workflow policy test fails
+          # if this list grows back to the release's three names.
           path: |
             dist/${{ env.ARM64_ASSET_NAME }}
-            dist/${{ env.ARM7_ASSET_NAME }}
-            dist/${{ env.UNIVERSAL_ASSET_NAME }}
             dist/SHA256SUMS.txt
           if-no-files-found: error
 
@@ -598,17 +610,30 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist
-          for apk in "dist/$ARM64_ASSET_NAME" "dist/$ARM7_ASSET_NAME" "dist/$UNIVERSAL_ASSET_NAME"; do
+          # Exactly the APKs this run built: a dry run makes one (arm64), a
+          # release makes three. Checking a fixed list would either fail a dry
+          # run on files it deliberately does not build, or let a release ship
+          # with a missing ABI.
+          if [[ "${{ env.DRY_RUN }}" == "true" ]]; then
+            ABIS=("dist/$ARM64_ASSET_NAME:arm64-v8a")
+          else
+            ABIS=(
+              "dist/$ARM64_ASSET_NAME:arm64-v8a"
+              "dist/$ARM7_ASSET_NAME:armeabi-v7a"
+              "dist/$UNIVERSAL_ASSET_NAME:arm64-v8a,armeabi-v7a"
+            )
+          fi
+          for entry in "${ABIS[@]}"; do
+            apk="${entry%%:*}"
             test -f "$apk" || { echo "Missing staged APK: $apk" >&2; exit 1; }
+            bash scripts/check-apk.sh "$apk" "${entry##*:}"
           done
-          bash scripts/check-apk.sh "dist/$ARM64_ASSET_NAME" arm64-v8a
-          bash scripts/check-apk.sh "dist/$ARM7_ASSET_NAME" armeabi-v7a
-          bash scripts/check-apk.sh "dist/$UNIVERSAL_ASSET_NAME" arm64-v8a,armeabi-v7a
           sdk_root=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}
           test -n "$sdk_root"
           apksigner=$(find "$sdk_root/build-tools" -type f -name apksigner | sort -V | tail -1)
           test -x "$apksigner"
-          for apk in "dist/$ARM64_ASSET_NAME" "dist/$ARM7_ASSET_NAME" "dist/$UNIVERSAL_ASSET_NAME"; do
+          for entry in "${ABIS[@]}"; do
+            apk="${entry%%:*}"
             cert_info=$("$apksigner" verify --verbose --print-certs "$apk")
             printf '%s\n' "$cert_info"
             "$apksigner" verify "$apk"
@@ -616,7 +641,14 @@ jobs:
             actual_cert=$(printf '%s\n' "$cert_info" | awk '/certificate SHA-256 digest:/ {print $NF; exit}' | tr -d ':' | tr '[:lower:]' '[:upper:]')
             [[ -n "$actual_cert" && "$actual_cert" == "$expected_cert" ]] || { echo "APK signer certificate mismatch for $apk (expected=${expected_cert:-empty}, actual=${actual_cert:-empty})" >&2; exit 1; }
           done
-          (cd dist && sha256sum "$ARM64_ASSET_NAME" "$ARM7_ASSET_NAME" "$UNIVERSAL_ASSET_NAME" > SHA256SUMS.txt)
+          # The checksum file lists what was verified, nothing else: an entry for
+          # an APK this run did not build is a download that 404s.
+          names=()
+          for entry in "${ABIS[@]}"; do
+            names+=("$(basename "${entry%%:*}")")
+          done
+          (cd dist && sha256sum "${names[@]}" > SHA256SUMS.txt)
+          cat dist/SHA256SUMS.txt
 
       # ── 13. Release notes ──
       # One step decides the notes. Two steps used to: one wrote the default

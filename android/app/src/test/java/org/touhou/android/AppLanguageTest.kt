@@ -34,12 +34,22 @@ class AppLanguageTest {
         assertEquals("en", AppLanguage.normalize(null))
         assertEquals("en", AppLanguage.normalize(""))
         assertEquals("en", AppLanguage.normalize("   "))
-        assertEquals("en", AppLanguage.normalize("it"))
         assertEquals("en", AppLanguage.normalize("xx-YY"))
+        // A language this build does not ship falls back to English, never to the
+        // device. Hindi and Arabic are the live examples: neither has a
+        // `values-hi/` or `values-ar/` folder, so neither is offered. (This assertion
+        // used to name Italian, which then became a shipped language and turned the
+        // test red on a branch that had not touched localisation at all — assert the
+        // languages with no folder, not whichever one happens to be newest.)
+        assertEquals("en", AppLanguage.normalize("hi"))
+        assertEquals("en", AppLanguage.normalize("ar"))
+        assertEquals("en", AppLanguage.normalize("HI"))
         // A shipped language is returned as it is spelled in the option list, so a
         // stored "JA" still selects Japanese.
         assertEquals("ja", AppLanguage.normalize("ja"))
         assertEquals("ja", AppLanguage.normalize("JA"))
+        assertEquals("it", AppLanguage.normalize("it"))
+        assertEquals("it", AppLanguage.normalize("IT"))
         assertEquals("zh-CN", AppLanguage.normalize("zh-CN"))
         assertEquals("zh-CN", AppLanguage.normalize("zh-cn"))
     }

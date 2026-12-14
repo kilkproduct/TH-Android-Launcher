@@ -29,10 +29,18 @@ enum class RustEngine(
     val id: String,
     val title: String,
     val library: String,
+    /**
+     * The caption of the touch board's special button.
+     *
+     * Each engine names its own mechanic — TH07.5 a spell, TH19 an ability card, TH20
+     * an anomaly stone — so the word lives here beside the engine instead of in a
+     * `when` in the touch board that has to be extended for every new engine.
+     */
+    val specialActionLabel: String,
 ) {
-    TH075("tha075", "TH07.5", "tha075"),
-    TH19("tha19", "TH19", "tha19"),
-    TH20("tha20", "TH20", "tha20");
+    TH075("tha075", "TH07.5", "tha075", "Spell"),
+    TH19("tha19", "TH19", "tha19", "Ability"),
+    TH20("tha20", "TH20", "tha20", "Stone");
 
     /**
      * True when this build actually carries the engine's shared library.

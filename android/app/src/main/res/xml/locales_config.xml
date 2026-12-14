@@ -2,13 +2,19 @@
 <!--
   What Android's own per-app language screen (API 33+) offers. Must list exactly the
   languages in AppLanguage.supported; AppLanguageTest fails if the two drift apart.
+
+  Every entry here is a language with a `res/values-<qualifier>/strings.xml` folder.
+  Hindi (`hi`) and Arabic (`ar`) were removed because no such folder ships: listing
+  them offered the language in Android's per-app screen and then drew the launcher in
+  English, which reads as a broken translation rather than a language this build does
+  not have yet. To add one back, add the folder *and* the AppLanguage.supported row
+  in the same commit — scripts/test_app_languages.py checks the three together
+  without needing a JDK.
 -->
 <locale-config xmlns:android="http://schemas.android.com/apk/res/android">
     <locale android:name="en" />
     <locale android:name="zh-CN" />
     <locale android:name="es" />
-    <locale android:name="hi" />
-    <locale android:name="ar" />
     <locale android:name="pt-BR" />
     <locale android:name="ru" />
     <locale android:name="ja" />
