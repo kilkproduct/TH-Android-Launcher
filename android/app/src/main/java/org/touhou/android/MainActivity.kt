@@ -576,7 +576,7 @@ class MainActivity : ComponentActivity() {
                     onToggleDeveloperMonitor = {
                         if (developerMonitorShown) stopSystemMonitor() else startSystemMonitor()
                     },
-                    onToggleDeveloperMode = ::setDeveloperMode,
+                    onToggleDeveloperMode = ::applyDeveloperMode,
                     onExportDiagnostics = ::requestDiagnosticsExport,
                     diagnosticsNotice = diagnosticsNotice,
                 )
@@ -718,7 +718,7 @@ class MainActivity : ComponentActivity() {
      * inside [DiagnosticsExport] fails even before this screen recomposes, and the export
      * controls disappear with the state.
      */
-    private fun setDeveloperMode(enabled: Boolean) {
+    private fun applyDeveloperMode(enabled: Boolean) {
         DeveloperMode.setEnabled(this, enabled)
         developerMode = enabled
         if (!enabled) {

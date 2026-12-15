@@ -311,6 +311,142 @@ def check_settings_screen_params(files: list[str]) -> list[str]:
     return issues
 
 
+def check_jvm_signature_clash(files: list[str]) -> list[str]:
+    """Report declarations that share a JVM signature.
+
+    Kotlin properties generate accessors, so `var developerMode` compiles to
+    `getDeveloperMode()`/`setDeveloperMode(Z)V`. A hand-written
+    `fun setDeveloperMode(enabled: Boolean)` in the same class therefore collides with the
+    generated setter and fails `:app:compileReleaseKotlin` with "Platform declaration
+    clash" -- which this script let through on a release build. The same holds for a `val`
+    and a matching getter.
+
+    Two declarations only clash when they are **members of the same class**, so a
+    `getInstance()` in a companion object and a `var instance` on the class are fine. The
+    enclosing declaration and the indentation both have to match; a local `val` inside a
+    function body is therefore left alone.
+    """
+    scope_pattern = re.compile(
+        r"^\s*"
+        r"(?:(?:private|internal|public|protected|open|abstract|sealed|data|enum|annotation|value|inner|"
+        r"companion)\s+)*"
+        r"(?:class|object|interface)\s+([A-Za-z_][A-Za-z0-9_]*)",
+        re.MULTILINE,
+    )
+    declaration = re.compile(
+        r"^(\s*)((?:(?:private|internal|public|protected|override|lateinit|const|"
+        r"open|abstract|final|synchronized|inline|suspend|operator|infix|external)\s+)*)"
+        r"(var|val|fun)\s+([A-Za-z_][A-Za-z0-9_]*)",
+        re.MULTILINE,
+    )
+
+    def parameter_count(content: str, name_end: int) -> int:
+        """How many parameters a function declaration takes (0 for a property)."""
+        opening = content.find("(", name_end)
+        if opening < 0 or content[name_end:opening].strip():
+            return 0
+        depth = 0
+        for index in range(opening, len(content)):
+            character = content[index]
+            if character == "(":
+                depth += 1
+            elif character == ")":
+                depth -= 1
+                if depth == 0:
+                    body = content[opening + 1:index].strip()
+                    return 0 if not body else body.count(",") + 1
+            elif character == "\n" and depth == 0:
+                break
+        return 0
+
+    issues = []
+    for fpath in files:
+        with open(fpath, encoding="utf-8") as f:
+            content = f.read()
+
+        scopes = [(match.start(), match.group(1)) for match in scope_pattern.finditer(content)]
+
+        def enclosing(position: int) -> str:
+            name = "<file>"
+            for start, candidate in scopes:
+                if start > position:
+                    break
+                name = candidate
+            return name
+
+        # name, kind, position, indent, is_private
+        properties: list[tuple[str, str, int, int, bool]] = []
+        # name, position, indent, parameter count
+        functions: list[tuple[str, int, int, int]] = []
+        for match in declaration.finditer(content):
+            indent = len(match.group(1))
+            modifiers = match.group(2)
+            kind, name = match.group(3), match.group(4)
+            if kind == "fun":
+                functions.append((name, match.start(), indent, parameter_count(content, match.end())))
+            else:
+                # `var x = y` followed by `private set` has a private accessor, which Kotlin
+                # compiles to field access rather than a method — so it cannot clash with a
+                # hand-written `fun setX(...)`.
+                tail = content[match.end():match.end() + 200]
+                head = tail.split("\n\n")[0]
+                private_accessor = "private set" in head
+                # A delegated property (`by mutableStateOf(...)`) always gets accessor
+                # methods, even when the property itself is private -- which is exactly how
+                # the release build failed.
+                delegated = " by " in tail.split("\n")[0]
+                private_accessor = private_accessor and not delegated
+                properties.append(
+                    (
+                        name,
+                        kind,
+                        match.start(),
+                        indent,
+                        ("private" in modifiers.split() or private_accessor) and not delegated,
+                    )
+                )
+
+        for name, position, indent, parameters in functions:
+            prefix = None
+            if name.startswith("set") and len(name) > 3:
+                prefix = name[3:]
+            elif name.startswith("get") and len(name) > 3:
+                prefix = name[3:]
+            elif name.startswith("is") and len(name) > 2:
+                prefix = name[2:]
+            if prefix is None:
+                continue
+            # Only a parameterless getter and a one-parameter setter share a JVM signature
+            # with an accessor; `isMusicFile(name: String)` never clashes with `getMusicFile()`.
+            if name.startswith("set"):
+                if parameters != 1:
+                    continue
+            elif parameters != 0:
+                continue
+            for property_name, kind, property_position, property_indent, property_private in properties:
+                if property_name.lower() != prefix.lower():
+                    continue
+                if property_indent != indent:
+                    continue
+                # A private property inlined to field access generates no accessor at all,
+                # which is why the existing `private var scale` + `fun setScale(Float)`
+                # pairs compile.
+                if property_private:
+                    continue
+                if enclosing(property_position) != enclosing(position):
+                    continue
+                if name.startswith("set") and kind != "var":
+                    continue
+                line = content[:position].count("\n") + 1
+                issues.append(
+                    f"  {fpath}:{line}: 'fun {name}()' clashes with the accessor generated "
+                    f"for '{kind} {property_name}' (JVM signature clash); rename one of them"
+                )
+                break
+
+    return issues
+
+
 def check_unused_imports(files: list[str]) -> list[str]:
     """Check for imports that are never used in the file (info-level, not errors)."""
     info = []
@@ -362,21 +498,24 @@ def main():
 
     all_issues = []
 
-    print("\n[1/6] Checking brace/paren/bracket balance...")
+    print("\n[1/7] Checking brace/paren/bracket balance...")
     all_issues.extend(check_brace_balance(kt_files))
     all_issues.extend(check_paren_balance(kt_files))
     all_issues.extend(check_bracket_balance(kt_files))
 
-    print("[2/6] Checking `when` expressions for missing `else`...")
+    print("[2/7] Checking `when` expressions for missing `else`...")
     all_issues.extend(check_when_missing_else(kt_files))
 
-    print("[3/6] Checking for removed/renamed APIs...")
+    print("[3/7] Checking for removed/renamed APIs...")
     all_issues.extend(check_removed_apis(kt_files))
 
-    print("[4/6] Checking TouhouApp() → SettingsScreen parameter completeness...")
+    print("[4/7] Checking TouhouApp() → SettingsScreen parameter completeness...")
     all_issues.extend(check_settings_screen_params(kt_files))
 
-    print("[5/6] Checking for unused imports...")
+    print("[6/7] Checking for JVM signature clashes (property accessors)...")
+    all_issues.extend(check_jvm_signature_clash(kt_files))
+
+    print("[7/7] Checking for unused imports...")
     import_info = check_unused_imports(kt_files)
 
     # --- Report ---

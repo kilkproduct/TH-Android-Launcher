@@ -306,7 +306,16 @@ class LauncherContractTest(unittest.TestCase):
 
     def test_disabling_the_mode_is_immediate(self) -> None:
         source = self.source("MainActivity.kt")
-        body = source[source.index("private fun setDeveloperMode("):]
+        # `var developerMode by mutableStateOf(...)` already compiles to
+        # setDeveloperMode(Z)V, so a function with that name fails the release build with
+        # "Platform declaration clash". The handler is named for what it does instead, and
+        # this assertion is the regression guard for that build failure.
+        self.assertNotIn(
+            "fun setDeveloperMode(",
+            source,
+            "a function named setDeveloperMode clashes with the generated property setter",
+        )
+        body = source[source.index("private fun applyDeveloperMode("):]
         body = body[:body.index("private fun requestDiagnosticsExport")]
         # The preference is written first, then the screen state follows.
         self.assertLess(body.index("DeveloperMode.setEnabled"), body.index("developerMode = enabled"))
