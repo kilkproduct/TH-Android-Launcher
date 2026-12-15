@@ -27,7 +27,7 @@ What the data layer does and does not reach today:
 |---|---|---|---|
 | `tha-core` | — (rlib) | shared engine support: input, canvas, audio, save, config | 97 |
 | `tha-platform` | — (rlib) | SDL2 host: window, texture, audio device, 60 Hz loop | 7 |
-| `tha-data` | — (rlib) | the player's game files: containers, LZSS, PNG, WAV, music, manifests | 61 |
+| `tha-data` | — (rlib) | the player's game files: containers, LZSS, PNG, WAV, music, manifests, diagnostic reports | 75 |
 | `tha-th075` | `libtha075.so` | TH07.5 — 2D fighting game | 98 + 4 integration |
 | `tha-th19` | `libtha19.so` | TH19 — versus danmaku, with launcher-to-launcher multiplayer | 113 |
 | `tha-th20` | `libtha20.so` | TH20 — six-stage danmaku run | 72 |

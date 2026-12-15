@@ -49,6 +49,9 @@ class MainActivity : ComponentActivity() {
     /** Where an exported save archive is written, and the archive being exported. */
     private var pendingSaveExport: List<SaveArchive.Entry> = emptyList()
     private lateinit var saveExportPicker: ActivityResultLauncher<String>
+
+    /** The document picker a diagnostic report is written through. */
+    private lateinit var diagnosticsExportPicker: ActivityResultLauncher<String>
     private lateinit var saveImportPicker: ActivityResultLauncher<Array<String>>
     // Developer mode overlay permission
     private lateinit var overlayPermissionLauncher: ActivityResultLauncher<Intent>
@@ -148,6 +151,15 @@ class MainActivity : ComponentActivity() {
     /** Human-readable progress message during translation install. */
     private var translationProgressMessage by mutableStateOf("")
     private var announcement by mutableStateOf(STARTER_ANNOUNCEMENT)
+
+    /**
+     * What the last diagnostic export did, shown beside the button.
+     *
+     * "" means "nothing attempted since the screen opened"; a refusal, a missing report and
+     * a written file each say which they were, because a button that looks like it did
+     * nothing is the failure mode this screen already fixed once for save exports.
+     */
+    private var diagnosticsNotice by mutableStateOf("")
     private var darkTheme by mutableStateOf(true)
     /**
      * Which side the in-game buttons go on. Read by Th06GameActivity.
@@ -288,6 +300,14 @@ class MainActivity : ComponentActivity() {
                 // alternative is a button that looks like it did nothing.
                 pendingSaveExport = emptyList()
                 announcement = "Export cancelled. Nothing was written."
+            }
+        }
+        // A report is plain UTF-8 JSON, so the picker offers that type and a .json name.
+        diagnosticsExportPicker = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+            if (uri == null) {
+                diagnosticsNotice = "Export cancelled. Nothing was written."
+            } else {
+                writeDiagnosticsReport(uri)
             }
         }
         saveImportPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -556,6 +576,9 @@ class MainActivity : ComponentActivity() {
                     onToggleDeveloperMonitor = {
                         if (developerMonitorShown) stopSystemMonitor() else startSystemMonitor()
                     },
+                    onToggleDeveloperMode = ::setDeveloperMode,
+                    onExportDiagnostics = ::requestDiagnosticsExport,
+                    diagnosticsNotice = diagnosticsNotice,
                 )
             }
         }
@@ -685,6 +708,70 @@ class MainActivity : ComponentActivity() {
             developerMode = true
             prefs.edit().putBoolean(TouchPreferences.DEVELOPER_MODE, true).apply()
             announcement = "Developer mode unlocked."
+        }
+    }
+
+    /**
+     * Turns Developer Mode on or off from the settings switch.
+     *
+     * Off is immediate: the preference is rewritten first, so the next `requireEnabled`
+     * inside [DiagnosticsExport] fails even before this screen recomposes, and the export
+     * controls disappear with the state.
+     */
+    private fun setDeveloperMode(enabled: Boolean) {
+        DeveloperMode.setEnabled(this, enabled)
+        developerMode = enabled
+        if (!enabled) {
+            developerTapCount = 0
+            developerMonitorShown = false
+            diagnosticsNotice = ""
+            announcement = "Developer mode disabled."
+        } else {
+            developerTapCount = TouchPreferences.DEVELOPER_MODE_TAPS_REQUIRED
+            announcement = "Developer mode enabled."
+        }
+    }
+
+    /**
+     * Opens the picker for a diagnostic report.
+     *
+     * Refuses before doing anything when Developer Mode is off — the button is hidden in
+     * that case, so this is the second line rather than the only one.
+     */
+    private fun requestDiagnosticsExport() {
+        if (!DeveloperMode.isEnabled(this)) {
+            diagnosticsNotice = "Developer Mode is off, so no report can be exported."
+            return
+        }
+        val newest = DiagnosticsExport.newest(this)
+        if (newest == null) {
+            diagnosticsNotice =
+                "No report yet. Turn on Developer Mode, start the title once, then export."
+            return
+        }
+        diagnosticsNotice = "Report from " + newest.first.title + ", ready to save."
+        diagnosticsExportPicker.launch(
+            DiagnosticsExport.suggestedName(newest.first, saveStamp())
+        )
+    }
+
+    /** Writes the report the picker chose a destination for, and says what happened. */
+    private fun writeDiagnosticsReport(uri: android.net.Uri) {
+        val outcome = runCatching {
+            contentResolver.openOutputStream(uri)?.let { stream -> DiagnosticsExport.export(this, stream) }
+                ?: DiagnosticsExport.Outcome.Failed("The chosen file could not be opened for writing.")
+        }.getOrElse { error ->
+            DiagnosticsExport.Outcome.Failed(
+                error.message ?: error.javaClass.simpleName
+            )
+        }
+        diagnosticsNotice = when (outcome) {
+            is DiagnosticsExport.Outcome.Written ->
+                "Saved " + outcome.bytes + " bytes of diagnostics for " + outcome.engine.title + "."
+            is DiagnosticsExport.Outcome.Refused -> outcome.reason
+            is DiagnosticsExport.Outcome.Failed -> outcome.reason
+            DiagnosticsExport.Outcome.NoReport ->
+                "No report yet. Turn on Developer Mode, start the title once, then export."
         }
     }
 

@@ -7,22 +7,43 @@
 //! tha-data-probe <games-dir>            # every game directory below it
 //! tha-data-probe <games-dir> th20       # one title
 //! tha-data-probe --inventory <games-dir> # names and sizes only, no image decoding
+//! tha-data-probe --json <path> --developer-mode <games-dir> [th20]  # the JSON report
 //! ```
+//!
+//! `--json` writes the same diagnostic document the engines write on a phone
+//! (`tha_data::report`), so a bug report can be reproduced on a desktop with the same
+//! schema, the same size cap and the same privacy rules. It refuses to write anything
+//! without `--developer-mode`: the gate is in the generator, not only in the launcher.
 //!
 //! Exit status: 0 when every game it examined has its required files, 1 when one does
 //! not, 2 on a usage error. This is the same code the engines run in the app, so a probe
 //! that reports a title as complete is reporting what the engine will find.
 
+use std::path::PathBuf;
 use std::process::ExitCode;
 
 use tha_data::manifest::{self, Game, ScanOptions};
+use tha_data::report::{self, Environment, Request};
 
 fn main() -> ExitCode {
     let mut arguments: Vec<String> = std::env::args().skip(1).collect();
     let mut options = ScanOptions::default();
-    if let Some(position) = arguments.iter().position(|argument| argument == "--inventory") {
-        arguments.remove(position);
-        options = ScanOptions::inventory_only();
+    let mut json: Option<String> = None;
+    let mut developer_mode = false;
+    while let Some(position) = arguments.iter().position(|argument| argument == "--inventory" || argument == "--json" || argument == "--developer-mode") {
+        let flag = arguments.remove(position);
+        match flag.as_str() {
+            "--inventory" => options = ScanOptions::inventory_only(),
+            "--developer-mode" => developer_mode = true,
+            "--json" => {
+                if arguments.is_empty() {
+                    eprintln!("--json needs a path");
+                    return ExitCode::from(2);
+                }
+                json = Some(arguments.remove(0));
+            }
+            _ => unreachable!("the loop only matches the three flags"),
+        }
     }
     if arguments.is_empty() || arguments[0] == "--help" || arguments[0] == "-h" {
         eprintln!(
@@ -32,7 +53,14 @@ fn main() -> ExitCode {
         );
         return ExitCode::from(2);
     }
-    let root = std::path::PathBuf::from(&arguments[0]);
+    let root = PathBuf::from(&arguments[0]);
+    if json.is_some() && !developer_mode {
+        eprintln!(
+            "refusing to write a diagnostic report: --developer-mode was not given.\n\
+             The report is only produced while Developer Mode is enabled."
+        );
+        return ExitCode::from(2);
+    }
 
     let manifests = match arguments.get(1) {
         Some(id) => match Game::from_id(id) {
@@ -51,6 +79,10 @@ fn main() -> ExitCode {
         },
     };
 
+    if let (Some(path), Some(game)) = (&json, arguments.get(1).and_then(|id| Game::from_id(id))) {
+        return write_json(std::path::Path::new(path), &root, game, &manifests[0]);
+    }
+
     let mut complete = true;
     for manifest in &manifests {
         println!("{}", manifest.to_text());
@@ -63,4 +95,58 @@ fn main() -> ExitCode {
     } else {
         ExitCode::from(1)
     }
+}
+
+/// Write the diagnostic document for one game.
+fn write_json(path: &std::path::Path, root: &std::path::Path, game: Game, _manifest: &manifest::Manifest) -> ExitCode {
+    let mut environment = Environment {
+        platform: "host".into(),
+        engine_id: "tha-data-probe".into(),
+        engine_version: env!("CARGO_PKG_VERSION").into(),
+        app_version: std::env::var(report::variables::APP_VERSION).ok(),
+        android_release: None,
+        android_sdk: None,
+        device_model: None,
+        abis: vec![std::env::consts::ARCH.to_string()],
+        selected_game: Some(game.id().to_string()),
+    };
+    if environment.app_version.is_none() {
+        environment.app_version = Some(env!("CARGO_PKG_VERSION").into());
+    }
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_secs())
+        .unwrap_or(0);
+    // The engine's own log, when this probe is run against a pulled save directory.
+    let log_path = root
+        .parent()
+        .map(|parent| parent.join("saves"))
+        .map(|saves| saves.join(format!("tha{}", game.id().trim_start_matches("th"))))
+        .map(|directory| directory.join("engine.log"));
+    let log_text = log_path.and_then(|path| std::fs::read_to_string(path).ok());
+
+    let mut request = Request::new(environment, game, root);
+    request.developer_mode = true;
+    request.generated_at_unix_seconds = now;
+    request.log_text = log_text;
+    let document = match report::build(&request) {
+        Ok(document) => document,
+        Err(error) => {
+            eprintln!("{error}");
+            return ExitCode::from(1);
+        }
+    };
+    let bytes = document.as_bytes();
+    if let Err(error) = std::fs::write(path, bytes) {
+        eprintln!("cannot write {}: {error}", path.display());
+        return ExitCode::from(1);
+    }
+    println!(
+        "wrote {} ({} bytes, {} of {} allowed)",
+        path.display(),
+        bytes.len(),
+        bytes.len(),
+        report::MAX_REPORT_BYTES
+    );
+    ExitCode::SUCCESS
 }

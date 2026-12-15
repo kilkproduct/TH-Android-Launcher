@@ -43,6 +43,14 @@ enum class RustEngine(
     TH20("tha20", "TH20", "tha20", "Stone");
 
     /**
+     * The launcher's id for the *game* this engine plays (`th075`, `th19`, `th20`).
+     *
+     * The engine's own id names its save directory; the game's id names the imported data
+     * and what the diagnostic report calls the selected title. They differ by the `a`.
+     */
+    val gameId: String get() = "th" + id.removePrefix("tha")
+
+    /**
      * True when this build actually carries the engine's shared library.
      *
      * SDLActivity resolves the entry point from the APK's `lib/<abi>/` entries, so the
@@ -97,6 +105,21 @@ class RustEngineActivity : SDLActivity() {
         // Both of these have to be in place before SDLActivity starts the game thread,
         // which happens inside super.onCreate.
         runCatching { SDLActivity.nativeSetenv("THA_ROOT", filesDir.absolutePath) }
+        // The diagnostic report's environment section, and the gate it obeys. Set here so
+        // the engine reads the switch at the moment of launch: disabling Developer Mode and
+        // starting the title again is enough to stop reports being written.
+        runCatching { SDLActivity.nativeSetenv("THA_DEVELOPER_MODE", if (developerModeEnabled()) "1" else "0") }
+        runCatching { SDLActivity.nativeSetenv("THA_APP_VERSION", installedVersionName()) }
+        runCatching { SDLActivity.nativeSetenv("THA_ANDROID_RELEASE", android.os.Build.VERSION.RELEASE ?: "") }
+        runCatching { SDLActivity.nativeSetenv("THA_ANDROID_SDK", android.os.Build.VERSION.SDK_INT.toString()) }
+        runCatching { SDLActivity.nativeSetenv("THA_DEVICE_MODEL", android.os.Build.MODEL ?: "") }
+        runCatching {
+            SDLActivity.nativeSetenv(
+                "THA_ABIS",
+                (android.os.Build.SUPPORTED_ABIS ?: emptyArray()).joinToString(","),
+            )
+        }
+        runCatching { SDLActivity.nativeSetenv("THA_SELECTED_GAME", engine.gameId) }
         runCatching { File(filesDir, "saves/" + engine.id).mkdirs() }
         super.onCreate(savedInstanceState)
         if (SDLActivity.mBrokenLibraries) {
@@ -112,6 +135,16 @@ class RustEngineActivity : SDLActivity() {
     override fun getMainFunction(): String = "SDL_main"
 
     override fun getArguments(): Array<String> = arrayOf("--root=" + filesDir.absolutePath)
+
+    /** Re-reads the developer switch, so a stale activity cannot enable reports. */
+    private fun developerModeEnabled(): Boolean =
+        DeveloperMode.isEnabled(getSharedPreferences(TouchPreferences.FILE, MODE_PRIVATE))
+
+    /** The launcher's own version, for the report's environment section. */
+    @Suppress("DEPRECATION")
+    private fun installedVersionName(): String = runCatching {
+        packageManager.getPackageInfo(packageName, 0).versionName ?: ""
+    }.getOrDefault("")
 
     private fun attachTouchBoard() {
         val root = SDLActivity.mLayout ?: return

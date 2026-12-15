@@ -371,6 +371,11 @@ internal fun TouhouApp(
     developerMonitorShown: Boolean = false,
     onVersionTap: () -> Unit = {},
     onToggleDeveloperMonitor: () -> Unit = {},
+    // Developer Mode's other half: the diagnostic report. The controls below are only
+    // composed while the switch is on, and the export path re-checks it independently.
+    onToggleDeveloperMode: (Boolean) -> Unit = {},
+    onExportDiagnostics: () -> Unit = {},
+    diagnosticsNotice: String = "",
 ) {
     if (fontSetup?.visible == true) {
         FontSetupScreen(
@@ -561,6 +566,9 @@ internal fun TouhouApp(
                     developerMonitorShown = developerMonitorShown,
                     onVersionTap = onVersionTap,
                     onToggleDeveloperMonitor = onToggleDeveloperMonitor,
+                    onToggleDeveloperMode = onToggleDeveloperMode,
+                    onExportDiagnostics = onExportDiagnostics,
+                    diagnosticsNotice = diagnosticsNotice,
                 )
             }
             LauncherRoute.TouchLayout -> {
@@ -1497,6 +1505,9 @@ private fun SettingsScreen(
     developerMonitorShown: Boolean = false,
     onVersionTap: () -> Unit = {},
     onToggleDeveloperMonitor: () -> Unit = {},
+    onToggleDeveloperMode: (Boolean) -> Unit = {},
+    onExportDiagnostics: () -> Unit = {},
+    diagnosticsNotice: String = "",
 ) {
     val palette = LocalTouhouPalette.current
     val uriHandler = LocalUriHandler.current
@@ -2443,6 +2454,9 @@ private fun SettingsScreen(
                     DeveloperSection(
                         monitorShown = developerMonitorShown,
                         onToggleMonitor = onToggleDeveloperMonitor,
+                        onToggleDeveloperMode = onToggleDeveloperMode,
+                        onExportDiagnostics = onExportDiagnostics,
+                        diagnosticsNotice = diagnosticsNotice,
                     )
                 }
             }
@@ -2458,10 +2472,78 @@ private fun SettingsScreen(
 private fun DeveloperSection(
     monitorShown: Boolean,
     onToggleMonitor: () -> Unit,
+    onToggleDeveloperMode: (Boolean) -> Unit = {},
+    onExportDiagnostics: () -> Unit = {},
+    diagnosticsNotice: String = "",
 ) {
     val palette = LocalTouhouPalette.current
     SettingsSection(title = "Developer") {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            // The switch itself. Composed only while the mode is on, so turning it off is
+            // the one action that removes this whole section — including the export
+            // controls below — and the tap-count starts over.
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = "Developer mode",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = "Adds diagnostics to Settings. Turning it off removes them immediately.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(
+                    checked = true,
+                    onCheckedChange = { enabled -> onToggleDeveloperMode(enabled) },
+                )
+            }
+            HorizontalDivider(color = palette.hairline)
+            // Diagnostic report. Only reachable while the switch above is on: the export
+            // function re-reads the same preference, so this is presentation, not the gate.
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "Diagnostic report",
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = "Saved as UTF-8 JSON, at most 2 MiB, written by the engine when a title starts. " +
+                        "It contains no game assets, music, fonts or account details.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                DiagnosticsExport.DISCLOSURE.forEach { line ->
+                    Text(
+                        text = "•  " + line,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Button(
+                    onClick = onExportDiagnostics,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                ) {
+                    Text("Export diagnostic report")
+                }
+                if (diagnosticsNotice.isNotEmpty()) {
+                    Text(
+                        text = diagnosticsNotice,
+                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
+            HorizontalDivider(color = palette.hairline)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,

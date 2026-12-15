@@ -115,6 +115,7 @@ and exactly what has been verified against a real file are described in
 * [docs/engines/TH075.md](docs/engines/TH075.md), [TH19.md](docs/engines/TH19.md), [TH20.md](docs/engines/TH20.md) — the rules each one implements, and which numbers are documented versus tuned here
 * [docs/engines/TH19_PROTOCOL.md](docs/engines/TH19_PROTOCOL.md) — the multiplayer wire format, lockstep rules and reconnect behaviour
 * [docs/engines/GAME_DATA_FORMATS.md](docs/engines/GAME_DATA_FORMATS.md) — the archive, image and music formats these engines read, the files you must import, and what is still unverified
+* [docs/engines/DIAGNOSTICS.md](docs/engines/DIAGNOSTICS.md) — the developer-only diagnostic report: schema, 2 MiB cap, Developer Mode gate and privacy rules
 
 ## Contributions
 ![lookatmydevbro](screenshots/caption-10.jpg)

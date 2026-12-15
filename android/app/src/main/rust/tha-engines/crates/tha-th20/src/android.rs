@@ -154,6 +154,22 @@ pub fn run_engine(args: Args) -> i32 {
         eprintln!("tha20: {}", detail);
         return EXIT_DATA_MISSING;
     }
+    // Developer Mode, when the launcher enabled it, also asks for a diagnostic report: it
+    // is written here, at startup, so what the player exports describes the launch that
+    // actually happened. With the switch off nothing is written and this is a no-op.
+    match tha_data::report::write_startup_report(
+        tha_data::manifest::Game::Th20,
+        Path::new(&root),
+        &paths.save,
+        ENGINE_ID,
+        VERSION,
+        None,
+    ) {
+        Ok(Some(path)) => engine_log!("diagnostic report: {}", path.display()),
+        Ok(None) => {}
+        Err(error) => engine_log!("diagnostic report not written: {}", error),
+    }
+
 
 let engine = Engine::new(Some(&paths), seed);
     host::run(

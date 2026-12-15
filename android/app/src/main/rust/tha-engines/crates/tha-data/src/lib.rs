@@ -48,6 +48,7 @@ pub mod inflate;
 pub mod lzss;
 pub mod manifest;
 pub mod png;
+pub mod report;
 pub mod wav;
 
 use core::fmt;
@@ -76,6 +77,9 @@ pub enum DataError {
     /// The structure was readable but internally inconsistent (an offset past the end
     /// of the file, a cycle in an animation, an entry list that does not add up).
     Corrupt(String),
+    /// The caller asked for something it is not allowed to have — a diagnostic report
+    /// while Developer Mode is off, for instance.
+    NotAuthorized(String),
 }
 
 impl fmt::Display for DataError {
@@ -88,6 +92,7 @@ impl fmt::Display for DataError {
             }
             Self::Unsupported(what) => write!(f, "not implemented: {what}"),
             Self::Corrupt(what) => write!(f, "inconsistent data: {what}"),
+            Self::NotAuthorized(what) => write!(f, "not permitted: {what}"),
         }
     }
 }
