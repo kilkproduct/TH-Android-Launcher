@@ -238,13 +238,22 @@ parser in the meantime.
 
 ## Refusing, and saying why
 
-`Engine::new` is not reached unless the import is complete. Each engine, in
+`Engine::new` is not reached unless the **game archive** can be read. Each engine, in
 `android.rs::run_engine`:
 
 1. points `EnginePaths::data` at `games/<game id>` (not the engine's own id);
-2. scans the import with `manifest::scan` and writes the report to `engine.log`;
-3. if anything is missing or unreadable, writes `last_error.txt` with the report — which
+2. writes the diagnostic report first, when Developer Mode is on, so a launch that stops
+   here still leaves something to export;
+3. scans the import with `manifest::scan` and writes the manifest to `engine.log`;
+4. if the archive is missing or unreadable, writes `last_error.txt` with the report — which
    the launcher shows — and returns exit code **3** without drawing a frame.
+
+Music is **reported, not required**. The launcher's Play button appears as soon as a
+title's archive is imported (`GameRegistry` asks the import rules, not the soundtrack), so
+a gate that also demanded `thbgm.dat` turned a working import into a title that would not
+start. `Manifest::is_playable` is the archive-only answer the engine gates on;
+`Manifest::is_complete` is the stricter one the diagnostics and the probe report, so a
+missing soundtrack is visible as `music_validation: failed` instead of silently absent.
 
 `tha-data-probe` does the same on a desktop:
 

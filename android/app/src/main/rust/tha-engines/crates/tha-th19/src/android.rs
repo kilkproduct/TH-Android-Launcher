@@ -161,22 +161,7 @@ pub fn run_engine(args: Args) -> i32 {
         root,
         seed
     );
-        // What the player imported, stated before anything is drawn. If the archives are not
-    // there, this stops here and names them: an engine that cannot read TH19's own data
-    // has nothing authentic to run.
-    let data = tha_data::manifest::scan(
-        &root,
-        tha_data::manifest::Game::Th19,
-        tha_data::manifest::ScanOptions::inventory_only(),
-    );
-    engine_log!("{}", data.to_text());
-    if !data.is_complete() {
-        let detail = data.to_text();
-        paths.write_last_error("The original TH19 game data is not imported", &detail);
-        eprintln!("tha19: {}", detail);
-        return EXIT_DATA_MISSING;
-    }
-    // Developer Mode, when the launcher enabled it, also asks for a diagnostic report: it
+        // Developer Mode, when the launcher enabled it, also asks for a diagnostic report: it
     // is written here, at startup, so what the player exports describes the launch that
     // actually happened. With the switch off nothing is written and this is a no-op.
     match tha_data::report::write_startup_report(
@@ -192,6 +177,26 @@ pub fn run_engine(args: Args) -> i32 {
         Err(error) => engine_log!("diagnostic report not written: {}", error),
     }
 
+    // What the player imported, stated before anything is drawn. If the archives are not
+    // there, this stops here and names them: an engine that cannot read TH19's own data
+    // has nothing authentic to run.
+    let data = tha_data::manifest::scan(
+        &root,
+        tha_data::manifest::Game::Th19,
+        tha_data::manifest::ScanOptions::inventory_only(),
+    );
+    engine_log!("{}", data.to_text());
+    // Music is reported, not required: the launcher offers Play on the archive alone.
+    if !data.is_complete() {
+        engine_log!("tha19: the soundtrack is incomplete; the game will run silently");
+    }
+    if !data.is_playable() {
+        let detail = data.to_text();
+        paths.write_last_error("The original TH19 game data is not imported", &detail);
+        engine_log!("tha19: not starting, the game archive is not usable");
+        eprintln!("tha19: {}", detail);
+        return EXIT_DATA_MISSING;
+    }
 
 let mut engine = Engine::new(Some(&paths), seed);
     engine.net_host = args.net_host;

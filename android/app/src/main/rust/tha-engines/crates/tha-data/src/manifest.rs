@@ -576,15 +576,31 @@ impl Manifest {
     /// True when every file this title needs — its archive **and** its music — is present
     /// and readable.
     ///
-    /// Music counts. All three titles ship their soundtrack alongside the archive, and an
-    /// engine that started silently would be running without one of the things the game is
-    /// made of; the directive for these engines is original data or a clear refusal, not a
-    /// quiet downgrade.
+    /// This is the *strict* answer, for diagnostics and for the probe: a report should say
+    /// that a soundtrack is missing. It is deliberately not what an engine gates on; see
+    /// [`Manifest::is_playable`].
     pub fn is_complete(&self) -> bool {
+        self.is_playable()
+            && self
+                .game
+                .music()
+                .iter()
+                .all(|name| self.files.iter().any(|file| file.name == *name && file.ok()))
+    }
+
+    /// True when the game itself can start: its own archive is present and readable.
+    ///
+    /// Music is **not** part of this. The launcher's Play button appears as soon as the
+    /// archive is imported — `GameRegistry` asks a title's import rules, not the soundtrack —
+    /// so an engine that also insisted on `thbgm.dat` turned a working import into a title
+    /// that would not launch. Missing music is reported (in the log, in the manifest and in
+    /// the diagnostic report) and the engine runs without it rather than refusing to start:
+    /// nothing is substituted, nothing is invented, and the gap is stated where the player
+    /// and a bug report can see it.
+    pub fn is_playable(&self) -> bool {
         self.game
             .required()
             .iter()
-            .chain(self.game.music())
             .all(|name| self.files.iter().any(|file| file.name == *name && file.ok()))
     }
 }
@@ -745,6 +761,34 @@ mod tests {
             .find(|file| file.name == "th20.dat")
             .expect("th20.dat is in the list");
         assert!(!status.ok(), "the file is present but unusable");
+        assert!(!manifest.is_complete());
+    }
+
+    #[test]
+    fn music_alone_does_not_stop_a_title_from_being_playable() {
+        let root = scratch("music-missing");
+        let games = root.join("th19");
+        fs::create_dir_all(&games).unwrap();
+        write_file(&games.join("th19.dat"), &th19_archive(&[("a.png", &small_png(1, 1))]));
+
+        let manifest = scan(&root, Game::Th19, ScanOptions::inventory_only());
+        // The archive is there, so the launcher offers Play and the engine may start...
+        assert!(manifest.is_playable(), "{:?}", manifest.problems);
+        // ...but it is not *complete*: the soundtrack is missing and the report says so.
+        assert!(!manifest.is_complete());
+        assert!(
+            manifest.problems.iter().any(|problem| problem.contains("thbgm.dat")),
+            "{:?}",
+            manifest.problems
+        );
+    }
+
+    #[test]
+    fn an_empty_archive_still_blocks_play() {
+        let root = scratch("no-archive");
+        fs::create_dir_all(root.join("th19")).unwrap();
+        let manifest = scan(&root, Game::Th19, ScanOptions::inventory_only());
+        assert!(!manifest.is_playable());
         assert!(!manifest.is_complete());
     }
 

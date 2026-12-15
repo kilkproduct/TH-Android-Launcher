@@ -100,8 +100,9 @@ the documented mechanics of their titles. They run in their own process and they
 engine unpacks sprites, soundtracks and the font from the archives you supplied. No game
 data is bundled: the APK ships none, and nothing is downloaded.
 
-If the import is incomplete the engine names the missing files in the launch error report
-and stops, rather than running a look-alike without them. The containers, the music formats
+If the game archive is not usable the engine names the missing files in the launch error
+report and stops, rather than running a look-alike without them; a missing soundtrack is
+reported the same way and the game runs without it. The containers, the music formats
 and exactly what has been verified against a real file are described in
 [docs/engines/GAME_DATA_FORMATS.md](docs/engines/GAME_DATA_FORMATS.md).
 

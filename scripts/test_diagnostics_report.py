@@ -166,6 +166,16 @@ class DiagnosticReportTest(unittest.TestCase):
         parsers = {entry["name"]: entry for entry in document["sections"]["parsers"]}
         self.assertEqual(parsers["wav+smpl"]["status"], "passed")
 
+    def test_a_title_without_its_music_is_playable_but_reported_incomplete(self) -> None:
+        # TH20 in the generated tree has its archive and no soundtrack. The launcher offers
+        # Play on the archive alone, so the engine must start; the report still has to say
+        # the music is missing instead of calling the import complete.
+        document = self.report("th20")
+        game = document["sections"]["game"]
+        self.assertEqual(game["validation"], "passed")
+        self.assertEqual(game["music_validation"], "failed")
+        self.assertIn("thbgm.dat", game["missing"])
+
     def test_the_probe_refuses_to_write_anything_without_developer_mode(self) -> None:
         directory = Path(tempfile.mkdtemp())
         path = directory / "report.json"
@@ -271,6 +281,33 @@ class DiagnosticReportTest(unittest.TestCase):
                 self.assertIs(privacy[claim], False, claim)
 
 
+class EngineStartupContractTest(unittest.TestCase):
+    """The engines' startup order, read from source: the report comes before the gate."""
+
+    ENGINES = REPO / "android/app/src/main/rust/tha-engines/crates"
+
+    def test_each_engine_writes_its_report_before_it_may_refuse_to_start(self) -> None:
+        for crate in ("tha-th075", "tha-th19", "tha-th20"):
+            source = (self.ENGINES / crate / "src" / "android.rs").read_text(encoding="utf-8")
+            report = source.index("write_startup_report")
+            gate = source.index("is_playable()")
+            self.assertLess(
+                report,
+                gate,
+                f"{crate}: a launch that stops at the gate must still leave a report",
+            )
+            # Music is reported, never a reason to refuse: the launcher's Play button
+            # appears on the archive alone.
+            self.assertIn("data.is_complete()", source, crate)
+            self.assertNotIn("!data.is_complete() {\n        let detail", source, crate)
+
+    def test_the_manifest_separates_playable_from_complete(self) -> None:
+        source = (self.ENGINES / "tha-data" / "src" / "manifest.rs").read_text(encoding="utf-8")
+        self.assertIn("pub fn is_playable", source)
+        self.assertIn("pub fn is_complete", source)
+        self.assertIn("Music is **not** part of this", source)
+
+
 class LauncherContractTest(unittest.TestCase):
     """The Kotlin half, checked by reading it: there is no JDK in this environment."""
 
@@ -283,8 +320,10 @@ class LauncherContractTest(unittest.TestCase):
         source = self.source("DiagnosticsExport.kt")
         export_body = source[source.index("fun export("):]
         gate = export_body.index("DeveloperMode.isEnabled")
-        read = export_body.index("readBytes()")
-        self.assertLess(gate, read, "the gate must be checked before the file is read")
+        # The gate comes before *any* file is stat'ed or read — including through the
+        # document lookup that can build the fallback.
+        read = export_body.index("documentToExport(context)")
+        self.assertLess(gate, read, "the gate must be checked before anything is read")
         self.assertIn("Outcome.Refused", export_body)
 
     def test_the_gate_is_its_own_re_readable_switch(self) -> None:
@@ -319,6 +358,45 @@ class LauncherContractTest(unittest.TestCase):
         body = body[:body.index("private fun requestDiagnosticsExport")]
         # The preference is written first, then the screen state follows.
         self.assertLess(body.index("DeveloperMode.setEnabled"), body.index("developerMode = enabled"))
+
+    def test_the_preview_and_the_export_come_from_the_same_document(self) -> None:
+        source = self.source("DiagnosticsExport.kt")
+        # One code path, so the preview cannot promise what the export then refuses.
+        self.assertIn("fun preview(context: Context): Preview", source)
+        self.assertIn("fun documentToExport(", source)
+        export_body = source[source.index("fun export("):source.index("private fun write(")]
+        self.assertIn("documentToExport(context)", export_body)
+
+    def test_a_launch_that_never_reached_the_engine_is_still_exportable(self) -> None:
+        source = self.source("DiagnosticsExport.kt")
+        # A schema-valid document built by the launcher, labelled as such, with every parser
+        # unverified: the alternative is an export button that refuses exactly when the
+        # engine died before writing anything.
+        self.assertIn("fun fallbackDocument(", source)
+        self.assertIn("\"detail_level\", \"launcher-fallback\"", source.replace("'", "\""))
+        self.assertIn("SOURCE_LAUNCHER", source)
+        # Every parser in the fallback is unverified: nothing was run, so nothing is claimed.
+        self.assertIn('"unverified"', source)
+        self.assertIn("not run: the engine did not start", source)
+
+    def test_the_settings_screen_shows_the_preview_and_hides_the_button_without_one(self) -> None:
+        source = self.source("LauncherScreens.kt")
+        section = source[source.index("private fun DeveloperSection("):]
+        section = section[:section.index("private fun CreditListCard(")]
+        self.assertIn("diagnosticsPreview", section)
+        self.assertIn("enabled = diagnosticsPreview != null", section)
+
+    def test_a_failed_engine_launch_is_reported_to_the_player(self) -> None:
+        source = self.source("MainActivity.kt")
+        body = source[source.index("private fun reportRustEngineError("):]
+        body = body[:body.index("private fun refreshDiagnosticsPreview")]
+        self.assertIn("last_error.txt", body)
+        self.assertIn("publishLaunchReport", body)
+        # And it runs on resume, which is when a player returns from a failed launch.
+        resume = source[source.index("override fun onResume()"):]
+        resume = resume[:resume.index("refreshGameStates()")]
+        self.assertIn("reportRustEngineError()", resume)
+        self.assertIn("refreshDiagnosticsPreview()", resume)
 
     def test_the_report_is_written_by_the_engine_and_read_by_the_launcher(self) -> None:
         source = self.source("DiagnosticsExport.kt")

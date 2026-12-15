@@ -56,6 +56,280 @@ internal object DiagnosticsExport {
         "Nothing is uploaded: the file exists only after you choose where to save it.",
     )
 
+    /** What the settings screen shows before the player exports anything. */
+    data class Preview(
+        /** Where the text came from: an engine's own report, or this launcher. */
+        val source: String,
+        /** The engine it describes, when one is known. */
+        val engine: RustEngine?,
+        /** A few lines of the document, so "there is something to export" is visible. */
+        val lines: List<String>,
+        /** Size of the document that would be exported, in bytes. */
+        val bytes: Int,
+        /** True when the document had to be built by the launcher (no engine report). */
+        val synthesized: Boolean,
+    )
+
+    /**
+     * A short summary of the report that would be exported, for the settings screen.
+     *
+     * Deliberately reads the same document [export] would write — including the fallback
+     * below — so the preview cannot promise something the export then refuses.
+     */
+    fun preview(context: Context): Preview {
+        val engine = newest(context)?.first
+        val document = runCatching { documentToExport(context) }.getOrElse { null }
+            ?: return Preview(
+                source = "none",
+                engine = engine,
+                lines = listOf(
+                    "No report yet.",
+                    "Turn on Developer Mode, start a title once, then come back.",
+                ),
+                bytes = 0,
+                synthesized = false,
+            )
+        return Preview(
+            source = document.first,
+            engine = document.second.first,
+            lines = summarise(document.second.second),
+            bytes = document.second.second.toByteArray(Charsets.UTF_8).size,
+            synthesized = document.first == SOURCE_LAUNCHER,
+        )
+    }
+
+    /** Where a document came from. */
+    private const val SOURCE_ENGINE = "engine"
+
+    /** The marker the launcher-written fallback carries. */
+    private const val SOURCE_LAUNCHER = "launcher"
+
+    /**
+     * The bytes [export] would write: the newest engine report, or a launcher-built one.
+     *
+     * A title that dies before its engine can write anything — a missing archive, a failed
+     * library load — still has to leave the player something exportable, or the feature is
+     * useless exactly when it is needed. The fallback says `source: "launcher"`, marks
+     * every parser `unverified` and carries the engine's `last_error.txt` and log tail, so
+     * it is a smaller and more honest document rather than a worse one.
+     */
+    private fun documentToExport(context: Context): Pair<String, Pair<RustEngine, String>>? {
+        val newest = newest(context)
+        if (newest != null) {
+            val text = runCatching { newest.second.readText(Charsets.UTF_8) }.getOrNull()
+            if (text != null && validate(text.toByteArray(Charsets.UTF_8)) == null) {
+                return SOURCE_ENGINE to (newest.first to text)
+            }
+        }
+        val engine = newestEngineDirectory(context) ?: newest?.first ?: return null
+        val document = fallbackDocument(context, engine)
+        return SOURCE_LAUNCHER to (engine to document)
+    }
+
+    /**
+     * The engine whose files changed most recently, for the fallback's `engine` section.
+     *
+     * Looks at every file an engine leaves behind, not just the report: a launch that
+     * failed wrote `last_error.txt` and `engine.log` and nothing else.
+     */
+    private fun newestEngineDirectory(context: Context): RustEngine? =
+        RustEngine.entries
+            .mapNotNull { engine ->
+                val directory = File(context.filesDir, "saves/" + engine.id)
+                val newest = directory.listFiles()?.filter { it.isFile }?.maxOfOrNull { it.lastModified() }
+                if (newest == null || newest == 0L) null else engine to newest
+            }
+            .maxByOrNull { (_, stamp) -> stamp }
+            ?.first
+
+    /** A schema-valid report built from what the launcher can see without the engine. */
+    internal fun fallbackDocument(context: Context, engine: RustEngine, now: Long = System.currentTimeMillis()): String {
+        val saveDirectory = File(context.filesDir, "saves/" + engine.id)
+        val dataDirectory = File(context.filesDir, "games/" + engine.gameId)
+        val lastError = readCapped(File(saveDirectory, "last_error.txt"), 4_000)
+        val logTail = tail(readCapped(File(saveDirectory, "engine.log"), 8_000), 40)
+        val files = dataDirectory.listFiles()?.filter { it.isFile }?.sortedBy { it.name }.orEmpty()
+
+        val document = JSONObject()
+        document.put("schema", SCHEMA)
+        document.put("schema_version", SCHEMA_VERSION)
+        document.put("generated_at_unix", now / 1000)
+        document.put("report_size_limit_bytes", MAX_BYTES)
+        document.put("truncated", false)
+        document.put("truncation_reason", JSONObject.NULL)
+        document.put("detail_level", "launcher-fallback")
+        document.put("source", SOURCE_LAUNCHER)
+
+        val sections = JSONObject()
+        val environment = JSONObject()
+        environment.put("platform", "android")
+        environment.put("engine_id", engine.id)
+        environment.put("app_version", appVersion(context))
+        environment.put("android_release", android.os.Build.VERSION.RELEASE ?: JSONObject.NULL)
+        environment.put("android_sdk", android.os.Build.VERSION.SDK_INT)
+        environment.put("device_model", android.os.Build.MODEL ?: JSONObject.NULL)
+        environment.put(
+            "abis",
+            org.json.JSONArray((android.os.Build.SUPPORTED_ABIS ?: emptyArray()).toList()),
+        )
+        environment.put("unverified", org.json.JSONArray(listOf("game data was not scanned")))
+        sections.put("environment", environment)
+
+        val game = JSONObject()
+        game.put("id", engine.gameId)
+        game.put("title", engine.title)
+        game.put("import_root", "<files>/games/" + engine.gameId)
+        game.put("import_present", dataDirectory.isDirectory)
+        game.put("validation", "unverified")
+        game.put("music_validation", "unverified")
+        val fileList = org.json.JSONArray()
+        for (file in files.take(200)) {
+            fileList.put(
+                JSONObject()
+                    .put("name", file.name)
+                    .put("size", file.length())
+                    .put("problem", JSONObject.NULL),
+            )
+        }
+        game.put("files", fileList)
+        game.put(
+            "note",
+            "Listed by the launcher. The engine did not write a report, so no archive was parsed.",
+        )
+        sections.put("game", game)
+
+        sections.put("archives", org.json.JSONArray())
+        val parsers = org.json.JSONArray()
+        for (name in listOf("archive-container", "entry-transform+lzss", "png", "wav", "thbgm", "font")) {
+            parsers.put(
+                JSONObject()
+                    .put("name", name)
+                    .put("status", "unverified")
+                    .put("checked", 0)
+                    .put("failed", 0)
+                    .put(
+                        "detail",
+                        "not run: the engine did not start, so nothing was parsed",
+                    ),
+            )
+        }
+        sections.put("parsers", parsers)
+
+        val errors = JSONObject()
+        val items = org.json.JSONArray()
+        if (lastError != null && lastError.isNotBlank()) {
+            items.put(
+                JSONObject()
+                    .put("code", "THA-ENGINE-001")
+                    .put("source", "last_error.txt")
+                    .put("message", lastError.trim()),
+            )
+        } else {
+            items.put(
+                JSONObject()
+                    .put("code", "THA-ENGINE-002")
+                    .put("source", "launcher")
+                    .put("message", "The engine left no error text for the last launch."),
+            )
+        }
+        errors.put("count", items.length())
+        errors.put("items", items)
+        errors.put("status", "failed")
+        sections.put("errors", errors)
+
+        val engineSection = JSONObject()
+        engineSection.put("id", engine.id)
+        engineSection.put("version", "unknown to the launcher")
+        engineSection.put("log_present", if (logTail.isEmpty()) "no" else "yes")
+        engineSection.put("log_tail", org.json.JSONArray(logTail))
+        sections.put("engine", engineSection)
+
+        document.put("sections", sections)
+
+        val privacy = JSONObject()
+        for (claim in listOf(
+            "contains_game_assets",
+            "contains_audio",
+            "contains_fonts",
+            "contains_device_identifiers",
+            "contains_absolute_paths",
+            "contains_credentials",
+        )) {
+            privacy.put(claim, false)
+        }
+        privacy.put("notes", org.json.JSONArray(listOf("file names and sizes only; no content")))
+        document.put("privacy", privacy)
+        return document.toString(2) + "\n"
+    }
+
+    private fun appVersion(context: Context): String = runCatching {
+        @Suppress("DEPRECATION")
+        context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: ""
+    }.getOrDefault("")
+
+    private fun readCapped(file: File, limit: Int): String? {
+        if (!file.isFile) return null
+        return runCatching {
+            val bytes = file.readBytes()
+            String(bytes, 0, minOf(bytes.size, limit), Charsets.UTF_8)
+        }.getOrNull()
+    }
+
+    /** The last `lines` lines of a text, so a log's tail is what gets exported. */
+    private fun tail(text: String?, lines: Int): List<String> {
+        if (text == null) return emptyList()
+        val all = text.split("\n").filter { it.isNotBlank() }
+        return all.takeLast(lines)
+    }
+
+    /** A handful of human-readable lines from a document, for the preview. */
+    internal fun summarise(text: String): List<String> {
+        val document = runCatching { JSONObject(text) }.getOrNull()
+            ?: return listOf("The report could not be read as JSON.")
+        val sections = document.optJSONObject("sections") ?: JSONObject()
+        val lines = mutableListOf<String>()
+        lines += "schema " + document.optString("schema", "?") +
+            " v" + document.optInt("schema_version", -1) +
+            (if (document.optString("source", "engine") == SOURCE_LAUNCHER) " (built by the launcher)" else "")
+        val game = sections.optJSONObject("game") ?: JSONObject()
+        lines += "game: " + game.optString("id", "?") +
+            " — validation " + game.optString("validation", "?") +
+            ", music " + game.optString("music_validation", "?")
+        val archives = sections.optJSONArray("archives")
+        if (archives != null && archives.length() > 0) {
+            val first = archives.optJSONObject(0)
+            lines += "archive: " + first.optString("file", "?") +
+                " (" + first.optString("format", "not recognised") + "), " +
+                first.optInt("entries_total", 0) + " entries"
+        } else {
+            lines += "archive: none parsed"
+        }
+        val parsers = sections.optJSONArray("parsers")
+        if (parsers != null) {
+            val described = (0 until parsers.length()).mapNotNull { index ->
+                parsers.optJSONObject(index)?.let {
+                    it.optString("name", "?") + "=" + it.optString("status", "?")
+                }
+            }
+            if (described.isNotEmpty()) lines += "parsers: " + described.joinToString(", ")
+        }
+        val errors = sections.optJSONObject("errors")
+        val count = errors?.optInt("count", 0) ?: 0
+        lines += "errors: $count"
+        val items = errors?.optJSONArray("items")
+        if (items != null) {
+            for (index in 0 until minOf(items.length(), 3)) {
+                val item = items.optJSONObject(index) ?: continue
+                val message = item.optString("message", "").lineSequence().firstOrNull().orEmpty()
+                lines += "  " + item.optString("code", "?") + ": " + message.take(140)
+            }
+        }
+        if (document.optBoolean("truncated", false)) {
+            lines += "truncated: " + document.optString("truncation_reason", "yes")
+        }
+        return lines
+    }
+
     /** The outcome of one export attempt. */
     sealed interface Outcome {
         /** The report was written to the destination. */
@@ -98,10 +372,11 @@ internal object DiagnosticsExport {
         if (!DeveloperMode.isEnabled(context)) {
             return Outcome.Refused("Developer Mode is off, so diagnostic reports cannot be exported.")
         }
-        val (engine, file) = newest(context) ?: return Outcome.NoReport
-        val bytes = runCatching { file.readBytes() }.getOrElse { error ->
-            return Outcome.Failed("The report could not be read: ${error.message ?: error.javaClass.simpleName}")
-        }
+        // The engine's own report or the launcher's fallback: after this point they are the
+        // same thing — bytes that must be under the cap and must validate.
+        val described = documentToExport(context) ?: return Outcome.NoReport
+        val (engine, text) = described.second
+        val bytes = text.toByteArray(Charsets.UTF_8)
         if (bytes.size > MAX_BYTES) {
             return Outcome.Failed(
                 "The report is ${bytes.size} bytes, above the $MAX_BYTES-byte limit, so it was not exported."
@@ -111,13 +386,17 @@ internal object DiagnosticsExport {
         if (problem != null) {
             return Outcome.Failed(problem)
         }
-        return runCatching {
+        return write(sink, bytes, engine)
+    }
+
+    /** Write the bytes and report what happened, in the player's terms. */
+    private fun write(sink: OutputStream, bytes: ByteArray, engine: RustEngine): Outcome =
+        runCatching {
             sink.use { it.write(bytes) }
             Outcome.Written(bytes.size, engine)
         }.getOrElse { error ->
             Outcome.Failed("The report could not be written: ${error.message ?: error.javaClass.simpleName}")
         }
-    }
 
     /**
      * Null when the bytes are a report this build understands, otherwise why not.

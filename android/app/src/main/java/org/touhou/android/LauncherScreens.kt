@@ -376,6 +376,7 @@ internal fun TouhouApp(
     onToggleDeveloperMode: (Boolean) -> Unit = {},
     onExportDiagnostics: () -> Unit = {},
     diagnosticsNotice: String = "",
+    diagnosticsPreview: DiagnosticsExport.Preview? = null,
 ) {
     if (fontSetup?.visible == true) {
         FontSetupScreen(
@@ -569,6 +570,7 @@ internal fun TouhouApp(
                     onToggleDeveloperMode = onToggleDeveloperMode,
                     onExportDiagnostics = onExportDiagnostics,
                     diagnosticsNotice = diagnosticsNotice,
+                    diagnosticsPreview = diagnosticsPreview,
                 )
             }
             LauncherRoute.TouchLayout -> {
@@ -1508,6 +1510,7 @@ private fun SettingsScreen(
     onToggleDeveloperMode: (Boolean) -> Unit = {},
     onExportDiagnostics: () -> Unit = {},
     diagnosticsNotice: String = "",
+    diagnosticsPreview: DiagnosticsExport.Preview? = null,
 ) {
     val palette = LocalTouhouPalette.current
     val uriHandler = LocalUriHandler.current
@@ -2457,6 +2460,7 @@ private fun SettingsScreen(
                         onToggleDeveloperMode = onToggleDeveloperMode,
                         onExportDiagnostics = onExportDiagnostics,
                         diagnosticsNotice = diagnosticsNotice,
+                        diagnosticsPreview = diagnosticsPreview,
                     )
                 }
             }
@@ -2475,6 +2479,7 @@ private fun DeveloperSection(
     onToggleDeveloperMode: (Boolean) -> Unit = {},
     onExportDiagnostics: () -> Unit = {},
     diagnosticsNotice: String = "",
+    diagnosticsPreview: DiagnosticsExport.Preview? = null,
 ) {
     val palette = LocalTouhouPalette.current
     SettingsSection(title = "Developer") {
@@ -2529,8 +2534,54 @@ private fun DeveloperSection(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+                // What would be exported, in a few lines. Without it the button is blind:
+                // after a title fails to start, the player has no way to tell whether
+                // anything was captured.
+                if (diagnosticsPreview != null) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                        border = BorderStroke(1.dp, palette.hairline),
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            Text(
+                                text = if (diagnosticsPreview.synthesized) {
+                                    "Report preview — built by the launcher"
+                                } else {
+                                    "Report preview — " + (diagnosticsPreview.engine?.title ?: "engine")
+                                },
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            diagnosticsPreview.lines.forEach { line ->
+                                Text(
+                                    text = line,
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Text(
+                                text = diagnosticsPreview.bytes.toString() + " bytes, exportable",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    }
+                } else {
+                    Text(
+                        text = "Nothing captured yet. Start a title once, then return here.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 Button(
                     onClick = onExportDiagnostics,
+                    enabled = diagnosticsPreview != null,
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                 ) {
                     Text("Export diagnostic report")

@@ -85,11 +85,44 @@ The format is plain UTF-8 JSON with two-space indentation: readable by a person,
 * The `privacy` block states these claims in machine-readable form so a reader can check
   them, and the settings screen lists the same points before the picker opens.
 
+## Preview, and what happens when there is no report
+
+The settings screen shows the first lines of the document that would be exported: schema,
+game, archive format and entry count, one status per parser, the error count and the first
+error. The preview and the export read the **same** bytes through one function
+(`DiagnosticsExport.documentToExport`), so the preview cannot promise a file the export then
+refuses.
+
+Two sources, in this order:
+
+1. **the engine's report** — `saves/tha{075,19,20}/diagnostics/report.json`, written at
+   startup when Developer Mode is on. It is the real document: archives, entries, parsers,
+   errors;
+2. **a launcher-built fallback** — when no engine report exists or it cannot be read (the
+   engine died before writing, or the library never loaded). It carries the files the
+   launcher can see, the engine's `last_error.txt` and `engine.log` tail, `source:
+   "launcher"`, `detail_level: "launcher-fallback"`, and every parser `unverified` with the
+   reason `not run: the engine did not start`. A title that fails before its first frame is
+   exactly when diagnostics matter, so the button still works.
+
+The report is written **before** the data gate, so a title that refuses to start because
+its archive is not imported still leaves a full engine report, with
+`validation: failed`, the missing files named and `THA-IMPORT-001` in `errors`.
+
+The launch-time report does not decode sprite sheets — it counts them and reports `png:
+unverified`, with the reason — so generating diagnostics can never be what makes a launch
+slow or memory-hungry.
+
 ## Using it
 
 On a phone: **Settings → developer section** (seven taps on the version text to unlock) →
-**Export diagnostic report**. The report describes the newest launch; if none has happened
-since the mode was enabled, the switch reports that instead of exporting nothing.
+read the preview, then **Export diagnostic report**. The report describes the newest
+launch. If nothing has been captured yet the button is disabled and says so rather than
+opening a picker for a file that cannot be written.
+
+When a title fails to start, the launcher also reads `saves/<engine>/last_error.txt` on
+resume and shows it as the launch report — engine failures used to return to the library in
+silence.
 
 On a desktop, against a pulled import tree:
 
@@ -105,9 +138,9 @@ an agent can drive.
 
 | what | where |
 |---|---|
-| schema, gate, truncation, timestamps, escaping, privacy, budget at/below/above | `crates/tha-data/src/report.rs` (Rust, 14 tests) |
+| schema, gate, truncation, timestamps, escaping, privacy, budget at/below/above, failed import still reportable, playable-without-music | `crates/tha-data/src/report.rs` (Rust, 18 tests) |
 | the document a real run produces, end to end | `scripts/test_diagnostics_report.py` (17 checks: schema and sections, archive entries and offsets, parser statuses, TH07.5 loop metadata, gate refusal, malformed archive, empty tree, 4,000-entry truncation, no content or path leaks) |
-| the launcher's half, by reading its source | `LauncherContractTest` in the same suite: gate before read, switch re-read, controls only inside the developer branch, immediate disable, no network use, no provider for the report |
+| the launcher's half, by reading its source | `LauncherContractTest` and `EngineStartupContractTest` in the same suite: gate before read, switch re-read, controls only inside the developer branch, immediate disable, preview and export sharing one document, the launcher fallback, the failed-launch report, report-before-gate in all three engines, no network use, no provider for the report |
 
 Not covered here, because this environment has no JDK or device: that the Kotlin compiles
 beyond `scripts/kotlin_compilation_check.py`, that the picker writes where the player

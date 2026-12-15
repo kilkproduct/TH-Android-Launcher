@@ -159,7 +159,18 @@ class MainActivity : ComponentActivity() {
      * a written file each say which they were, because a button that looks like it did
      * nothing is the failure mode this screen already fixed once for save exports.
      */
+    /** When this launcher session began, so only new engine failures are reported. */
+    private val sessionStartedAt: Long = System.currentTimeMillis()
+
     private var diagnosticsNotice by mutableStateOf("")
+
+    /**
+     * The first lines of the report that would be exported.
+     *
+     * Recomputed when the launcher resumes and after every export or toggle, so the player
+     * can see that a failed launch left something behind without pressing Export blindly.
+     */
+    private var diagnosticsPreview by mutableStateOf<DiagnosticsExport.Preview?>(null)
     private var darkTheme by mutableStateOf(true)
     /**
      * Which side the in-game buttons go on. Read by Th06GameActivity.
@@ -365,6 +376,8 @@ class MainActivity : ComponentActivity() {
         }
         initAppUpdater(preferences)
         listener = WeakReference(this)
+        reportRustEngineError()
+        refreshDiagnosticsPreview()
         refreshGameStates()
         backfillFonts()
         discoverTranslationLanguages()
@@ -579,6 +592,7 @@ class MainActivity : ComponentActivity() {
                     onToggleDeveloperMode = ::applyDeveloperMode,
                     onExportDiagnostics = ::requestDiagnosticsExport,
                     diagnosticsNotice = diagnosticsNotice,
+                    diagnosticsPreview = diagnosticsPreview,
                 )
             }
         }
@@ -730,6 +744,7 @@ class MainActivity : ComponentActivity() {
             developerTapCount = TouchPreferences.DEVELOPER_MODE_TAPS_REQUIRED
             announcement = "Developer mode enabled."
         }
+        refreshDiagnosticsPreview()
     }
 
     /**
@@ -765,6 +780,7 @@ class MainActivity : ComponentActivity() {
                 error.message ?: error.javaClass.simpleName
             )
         }
+        refreshDiagnosticsPreview()
         diagnosticsNotice = when (outcome) {
             is DiagnosticsExport.Outcome.Written ->
                 "Saved " + outcome.bytes + " bytes of diagnostics for " + outcome.engine.title + "."
@@ -1078,6 +1094,8 @@ class MainActivity : ComponentActivity() {
         if (launchReport == null) {
             launchReport = LaunchReport.last(filesDir)
         }
+        reportRustEngineError()
+        refreshDiagnosticsPreview()
         refreshGameStates()
         backfillFonts()
     }
@@ -1231,6 +1249,40 @@ class MainActivity : ComponentActivity() {
     }
 
     /** Reports a startup or runtime failure written by the isolated `:th20` process. */
+    /**
+     * Surfaces the last failure of one of the launcher's own Rust engines.
+     *
+     * Those engines run in a `:rust` process and cannot hand a result back through an
+     * activity result, so they leave `last_error.txt` beside their saves — which is also
+     * what the diagnostic report quotes. Without this a title that refused to start (the
+     * archive is not imported) just blinked back to the library.
+     */
+    private fun reportRustEngineError() {
+        for (engine in RustEngine.entries) {
+            val file = File(filesDir, "saves/" + engine.id + "/" + "last_error.txt")
+            if (!file.isFile) continue
+            if (file.lastModified() < sessionStartedAt) continue
+            val text = runCatching { file.readText() }.getOrNull()?.trim().orEmpty()
+            if (text.isEmpty()) continue
+            runCatching { file.delete() }
+            publishLaunchReport(
+                title = engine.title,
+                reason = text.lineSequence().firstOrNull().orEmpty(),
+                crashNote = text,
+            )
+            return
+        }
+    }
+
+    /** Recomputes the diagnostics preview the settings screen shows. */
+    private fun refreshDiagnosticsPreview() {
+        diagnosticsPreview = if (DeveloperMode.isEnabled(this)) {
+            runCatching { DiagnosticsExport.preview(this) }.getOrNull()
+        } else {
+            null
+        }
+    }
+
     private fun reportTh20Error() {
         val saveDir = File(filesDir, Th20LaunchConfig.SAVE_RELATIVE_DIR)
         val errorText = Th20LaunchConfig.consumeLastError(saveDir) ?: return

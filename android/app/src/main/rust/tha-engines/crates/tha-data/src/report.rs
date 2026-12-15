@@ -103,6 +103,13 @@ pub struct Request<'a> {
     pub last_error: Option<String>,
     /// The budget. Never above [`MAX_REPORT_BYTES`]; a caller may ask for less.
     pub max_bytes: usize,
+    /// Decode a few sprite sheets to prove the PNG parser works.
+    ///
+    /// The engines set this to `false` at launch: decoding sheets for a report must never
+    /// be the reason a title takes seconds to start or runs out of memory on a phone. With
+    /// it off the sheets are still counted and the PNG row says `unverified` instead of
+    /// claiming a pass it did not earn.
+    pub decode_images: bool,
 }
 
 impl<'a> Request<'a> {
@@ -117,6 +124,7 @@ impl<'a> Request<'a> {
             log_text: None,
             last_error: None,
             max_bytes: MAX_REPORT_BYTES,
+            decode_images: true,
         }
     }
 }
@@ -220,6 +228,8 @@ pub fn write_startup_report(
     request.generated_at_unix_seconds = now;
     request.log_text = log_text.map(|text| text.to_string());
     request.last_error = last_error;
+    // A launch must not wait on a report: count the sheets, decode none.
+    request.decode_images = false;
 
     let document = build(&request)?;
     let directory = save_directory.join("diagnostics");
@@ -328,6 +338,7 @@ struct Facts {
     music: Option<MusicFacts>,
     errors: Vec<ErrorFacts>,
     import_ok: bool,
+    music_ok: bool,
     detected: Vec<String>,
 }
 
@@ -408,10 +419,15 @@ impl Facts {
     fn gather(request: &Request<'_>) -> Facts {
         let root = request.root;
         // Decoding is on: a check that never ran cannot honestly say "passed".
+        // Eight sheets is enough to exercise the decoder; the scan stays bounded either way.
         let manifest = manifest::scan(
             root,
             request.game,
-            ScanOptions { decode_images: true, max_images: 256, read_music: true },
+            ScanOptions {
+                decode_images: request.decode_images,
+                max_images: if request.decode_images { 8 } else { 0 },
+                read_music: true,
+            },
         );
         let directory = root.join(request.game.id());
 
@@ -439,7 +455,8 @@ impl Facts {
                 });
             }
         }
-        facts.import_ok = manifest.is_complete();
+        facts.import_ok = manifest.is_playable();
+        facts.music_ok = manifest.is_complete();
 
         for report in &manifest.archives {
             facts.detected.push(format!("{}: {}", report.file, report.kind));
@@ -501,18 +518,29 @@ impl Facts {
 
         facts.parsers.push(ParserFacts {
             name: "png",
-            status: match (manifest.images.sheets, manifest.images.decoded) {
-                (0, _) => Status::Unverified,
-                (_, 0) => Status::Failed,
-                _ if manifest.images.failures.is_empty() => Status::Passed,
-                _ => Status::Failed,
+            status: if !request.decode_images {
+                Status::Unverified
+            } else {
+                match (manifest.images.sheets, manifest.images.decoded) {
+                    (0, _) => Status::Unverified,
+                    (_, 0) => Status::Failed,
+                    _ if manifest.images.failures.is_empty() => Status::Passed,
+                    _ => Status::Failed,
+                }
             },
             checked: manifest.images.sheets as u32,
             failed: manifest.images.failures.len() as u32,
-            detail: format!(
-                "{} sheets, {} decoded, {} pixels",
-                manifest.images.sheets, manifest.images.decoded, manifest.images.pixels
-            ),
+            detail: if request.decode_images {
+                format!(
+                    "{} sheets, {} decoded, {} pixels",
+                    manifest.images.sheets, manifest.images.decoded, manifest.images.pixels
+                )
+            } else {
+                format!(
+                    "{} sheets found; none decoded in this report (launch-time scans stay cheap)",
+                    manifest.images.sheets
+                )
+            },
         });
 
         let music_present = request
@@ -856,6 +884,15 @@ fn render_game(out: &mut String, request: &Request<'_>, facts: &Facts) {
         3,
         "validation",
         if facts.import_ok { "passed" } else { "failed" },
+        true,
+    );
+    // The archive can be complete while the soundtrack is not; the engine starts either
+    // way, so the two answers are reported separately instead of as false/true.
+    field_str(
+        out,
+        3,
+        "music_validation",
+        if facts.music_ok { "passed" } else { "failed" },
         true,
     );
 
@@ -1361,6 +1398,34 @@ mod tests {
         assert!(!developer_mode_enabled(|name| {
             (name == variables::DEVELOPER_MODE).then(|| "0".to_string())
         }));
+    }
+
+    #[test]
+    fn a_failed_import_still_yields_an_exportable_report() {
+        // The launcher writes a report *before* the data gate now, because a title whose
+        // archive is not imported is exactly the case a bug report is about. This test
+        // pins the document that path produces.
+        let root = scratch("failed-import");
+        let request = request(&root, Game::Th20);
+        let document = build(&request).expect("an empty import is reportable");
+        assert!(document.contains("\"id\": \"th20\""));
+        assert!(document.contains("\"validation\": \"failed\""));
+        assert!(document.contains("\"music_validation\": \"failed\""));
+        assert!(document.contains("THA-IMPORT-001"));
+        // Nothing was parsed, so nothing may claim to have been.
+        assert!(document.contains("\"name\": \"archive-container\", \"status\": \"unverified\""));
+        assert!(document.contains("\"name\": \"png\", \"status\": \"unverified\""));
+    }
+
+    #[test]
+    fn an_archive_without_its_music_is_playable_but_not_complete() {
+        let root = scratch("playable");
+        let archive = th075_archive(&[("TH075\\DATA\\FACE.TEX", b"tex")]);
+        write(&root, "th075.dat", &archive);
+        let request = request(&root, Game::Th075);
+        let document = build(&request).expect("builds");
+        assert!(document.contains("\"validation\": \"passed\""));
+        assert!(document.contains("\"music_validation\": \"failed\""));
     }
 
     #[test]
