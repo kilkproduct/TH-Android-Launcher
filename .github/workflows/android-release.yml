@@ -374,6 +374,11 @@ jobs:
           set -euo pipefail
           cd android/app/src/main/rust/tha-engines
           cargo test --locked
+          # The archive readers are also checked against archives they did not write:
+          # the generator below implements the containers independently in Python, and
+          # the probe has to read what it produced. This is the only check that catches a
+          # misreading shared by the readers and their own fixtures.
+          python3 "$(git rev-parse --show-toplevel)/scripts/test_game_data_formats.py" -v
 
       # ── 9. Gradle ──
       - name: Cache Gradle (release)

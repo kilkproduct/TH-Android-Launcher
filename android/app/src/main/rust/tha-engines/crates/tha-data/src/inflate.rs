@@ -1,0 +1,543 @@
+//! zlib / DEFLATE decompression, which is how every PNG sprite sheet is stored.
+//!
+//! PNG files in the archives are ordinary PNGs: the image data is one zlib stream made
+//! of DEFLATE blocks. A sprite sheet has to be decodable without a C library, so this is
+//! a complete DEFLATE reader — stored, fixed-Huffman and dynamic-Huffman blocks — plus the
+//! zlib wrapper's header check and Adler-32 checksum.
+//!
+//! Decoding follows RFC 1951 with the "puff" strategy for canonical Huffman codes: walk
+//! the code bit by bit and compare against the counts per length. That is slower than a
+//! table, and it is what keeps this file short enough to be auditable — a sprite sheet is
+//! decoded once when it is first drawn, not per frame.
+//!
+//! Everything here is bounds-checked and every malformed input produces an error: a
+//! damaged sprite must fail to load, not produce a plausible-looking image.
+
+use crate::{DataError, Result};
+
+/// Largest output this module will produce for one call.
+///
+/// A sprite sheet is measured in megabytes. The cap exists so a corrupt (or hostile)
+/// header cannot ask for an unbounded allocation; it is far above any real PNG this
+/// launcher loads.
+const MAX_OUTPUT: usize = 256 << 20;
+
+/// Decompress a zlib stream (`0x78 ..` header, DEFLATE body, Adler-32 trailer).
+pub fn zlib_decompress(input: &[u8]) -> Result<Vec<u8>> {
+    if input.len() < 6 {
+        return Err(DataError::Truncated("zlib stream"));
+    }
+    let cmf = input[0];
+    let flg = input[1];
+    if cmf & 0x0f != 8 {
+        return Err(DataError::Unsupported(format!(
+            "zlib compression method {} (only DEFLATE is used by PNG)",
+            cmf & 0x0f
+        )));
+    }
+    if (u16::from(cmf) * 256 + u16::from(flg)) % 31 != 0 {
+        return Err(DataError::corrupt("zlib header check bits are wrong"));
+    }
+    if flg & 0x20 != 0 {
+        return Err(DataError::Unsupported(
+            "a zlib stream with a preset dictionary".into(),
+        ));
+    }
+    // The trailer is the last four bytes; the body between the header and it.
+    let body_end = input.len() - 4;
+    let output = inflate(&input[2..body_end])?;
+
+    let expected = u32::from_be_bytes([
+        input[body_end],
+        input[body_end + 1],
+        input[body_end + 2],
+        input[body_end + 3],
+    ]);
+    let actual = adler32(&output);
+    if expected != actual {
+        return Err(DataError::corrupt(format!(
+            "zlib checksum mismatch: the stream says {expected:08x}, the data is {actual:08x}"
+        )));
+    }
+    Ok(output)
+}
+
+/// Decompress a raw DEFLATE stream (no zlib wrapper).
+pub fn inflate(input: &[u8]) -> Result<Vec<u8>> {
+    let mut reader = BitReader::new(input);
+    let mut output = Vec::new();
+    loop {
+        let final_block = reader.bits(1)? == 1;
+        match reader.bits(2)? {
+            0 => stored_block(&mut reader, &mut output)?,
+            1 => {
+                let (literals, distances) = fixed_tables();
+                compressed_block(&mut reader, &mut output, &literals, &distances)?;
+            }
+            2 => {
+                let (literals, distances) = dynamic_tables(&mut reader)?;
+                compressed_block(&mut reader, &mut output, &literals, &distances)?;
+            }
+            other => {
+                return Err(DataError::corrupt(format!(
+                    "DEFLATE block type {other} is reserved"
+                )))
+            }
+        }
+        if final_block {
+            break;
+        }
+        if output.len() > MAX_OUTPUT {
+            return Err(DataError::corrupt("decompressed data exceeds the size limit"));
+        }
+    }
+    Ok(output)
+}
+
+/// Adler-32, as the zlib trailer requires.
+fn adler32(data: &[u8]) -> u32 {
+    const MOD: u32 = 65_521;
+    let mut a: u32 = 1;
+    let mut b: u32 = 0;
+    for chunk in data.chunks(5_552) {
+        for byte in chunk {
+            a += u32::from(*byte);
+            b += a;
+        }
+        a %= MOD;
+        b %= MOD;
+    }
+    (b << 16) | a
+}
+
+/// Least-significant-bit-first bit reader, which is DEFLATE's order.
+#[derive(Debug)]
+struct BitReader<'a> {
+    data: &'a [u8],
+    byte: usize,
+    accumulator: u32,
+    available: u32,
+}
+
+impl<'a> BitReader<'a> {
+    fn new(data: &'a [u8]) -> Self {
+        Self { data, byte: 0, accumulator: 0, available: 0 }
+    }
+
+    fn bits(&mut self, count: u32) -> Result<u32> {
+        debug_assert!(count <= 24);
+        while self.available < count {
+            let byte = *self
+                .data
+                .get(self.byte)
+                .ok_or(DataError::Truncated("DEFLATE stream"))?;
+            self.byte += 1;
+            self.accumulator |= u32::from(byte) << self.available;
+            self.available += 8;
+        }
+        let value = self.accumulator & ((1u32 << count) - 1);
+        self.accumulator >>= count;
+        self.available -= count;
+        Ok(value)
+    }
+
+    /// Discard the bits of the current byte, as a stored block requires.
+    fn align_to_byte(&mut self) {
+        let drop = self.available % 8;
+        self.accumulator >>= drop;
+        self.available -= drop;
+    }
+
+    /// Read bytes directly, for a stored block.
+    fn bytes(&mut self, count: usize) -> Result<Vec<u8>> {
+        self.align_to_byte();
+        // Anything still buffered came from bytes already consumed.
+        let mut out = Vec::with_capacity(count);
+        while self.available >= 8 {
+            out.push((self.accumulator & 0xff) as u8);
+            self.accumulator >>= 8;
+            self.available -= 8;
+        }
+        let remaining = count.saturating_sub(out.len());
+        let end = self
+            .byte
+            .checked_add(remaining)
+            .ok_or_else(|| DataError::corrupt("stored block length overflows"))?;
+        let slice = self
+            .data
+            .get(self.byte..end)
+            .ok_or(DataError::Truncated("DEFLATE stored block"))?;
+        out.extend_from_slice(slice);
+        self.byte = end;
+        Ok(out)
+    }
+}
+
+fn stored_block(reader: &mut BitReader<'_>, output: &mut Vec<u8>) -> Result<()> {
+    // A stored block starts on a byte boundary: the three header bits are padded out, and
+    // LEN follows. Reading LEN without that padding shifts every length by up to five
+    // bits, which is how the first version of this decoded every stored block as corrupt.
+    reader.align_to_byte();
+    let length = reader.bits(16)? as usize;
+    let complement = reader.bits(16)? as usize;
+    if length != (!complement & 0xffff) {
+        return Err(DataError::corrupt(
+            "a stored DEFLATE block's length does not match its complement",
+        ));
+    }
+    let bytes = reader.bytes(length)?;
+    if output.len() + bytes.len() > MAX_OUTPUT {
+        return Err(DataError::corrupt("decompressed data exceeds the size limit"));
+    }
+    output.extend_from_slice(&bytes);
+    Ok(())
+}
+
+/// A canonical Huffman table: the number of codes of each length, and the symbols in
+/// code order.
+#[derive(Debug)]
+struct Huffman {
+    counts: [u16; 16],
+    symbols: Vec<u16>,
+}
+
+impl Huffman {
+    fn new(lengths: &[u8]) -> Result<Self> {
+        let mut counts = [0u16; 16];
+        for length in lengths {
+            if *length > 15 {
+                return Err(DataError::corrupt("a Huffman code is longer than 15 bits"));
+            }
+            counts[usize::from(*length)] += 1;
+        }
+        counts[0] = 0; // lengths of zero are "unused", not a code length
+        let mut offsets = [0u16; 16];
+        for length in 1..16 {
+            offsets[length] = offsets[length - 1] + counts[length - 1];
+        }
+        let mut symbols = vec![0u16; lengths.len()];
+        for (symbol, length) in lengths.iter().enumerate() {
+            if *length != 0 {
+                let index = offsets[usize::from(*length)] as usize;
+                symbols[index] = symbol as u16;
+                offsets[usize::from(*length)] += 1;
+            }
+        }
+        Ok(Self { counts, symbols })
+    }
+
+    /// Decode one symbol, or report an invalid code.
+    fn decode(&self, reader: &mut BitReader<'_>) -> Result<u16> {
+        let mut code: i32 = 0;
+        let mut first: i32 = 0;
+        let mut index: usize = 0;
+        for length in 1..16 {
+            code |= reader.bits(1)? as i32;
+            let count = i32::from(self.counts[length]);
+            if code - first < count {
+                return self
+                    .symbols
+                    .get((index + (code - first) as usize) as usize)
+                    .copied()
+                    .ok_or_else(|| DataError::corrupt("Huffman symbol out of range"));
+            }
+            index += count as usize;
+            first = (first + count) << 1;
+            code <<= 1;
+        }
+        Err(DataError::corrupt("invalid Huffman code"))
+    }
+}
+
+/// The fixed tables of RFC 1951 §3.2.6.
+fn fixed_tables() -> (Huffman, Huffman) {
+    let mut literal_lengths = [0u8; 288];
+    for (symbol, length) in literal_lengths.iter_mut().enumerate() {
+        *length = match symbol {
+            0..=143 => 8,
+            144..=255 => 9,
+            256..=279 => 7,
+            _ => 8,
+        };
+    }
+    let distance_lengths = [5u8; 30];
+    (
+        Huffman::new(&literal_lengths).expect("fixed literal table is valid"),
+        Huffman::new(&distance_lengths).expect("fixed distance table is valid"),
+    )
+}
+
+/// Read the code-length code's order, then both dynamic tables.
+fn dynamic_tables(reader: &mut BitReader<'_>) -> Result<(Huffman, Huffman)> {
+    const ORDER: [usize; 19] = [
+        16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15,
+    ];
+    let literal_count = reader.bits(5)? as usize + 257;
+    let distance_count = reader.bits(5)? as usize + 1;
+    let code_count = reader.bits(4)? as usize + 4;
+    if literal_count > 286 || distance_count > 30 {
+        return Err(DataError::corrupt(format!(
+            "a dynamic block declares {literal_count} literal and {distance_count} \
+             distance codes"
+        )));
+    }
+    let mut code_lengths = [0u8; 19];
+    for index in 0..code_count {
+        code_lengths[ORDER[index]] = reader.bits(3)? as u8;
+    }
+    let code_table = Huffman::new(&code_lengths)?;
+
+    let mut lengths = Vec::with_capacity(literal_count + distance_count);
+    while lengths.len() < literal_count + distance_count {
+        let symbol = code_table.decode(reader)?;
+        match symbol {
+            0..=15 => lengths.push(symbol as u8),
+            16 => {
+                let previous = *lengths
+                    .last()
+                    .ok_or_else(|| DataError::corrupt("a repeat code has nothing to repeat"))?;
+                let repeat = 3 + reader.bits(2)? as usize;
+                for _ in 0..repeat {
+                    lengths.push(previous);
+                }
+            }
+            17 => {
+                let repeat = 3 + reader.bits(3)? as usize;
+                lengths.extend(std::iter::repeat(0u8).take(repeat));
+            }
+            18 => {
+                let repeat = 11 + reader.bits(7)? as usize;
+                lengths.extend(std::iter::repeat(0u8).take(repeat));
+            }
+            other => {
+                return Err(DataError::corrupt(format!(
+                    "code-length symbol {other} is not defined"
+                )))
+            }
+        }
+        if lengths.len() > literal_count + distance_count {
+            return Err(DataError::corrupt(
+                "a repeat code overruns the declared code counts",
+            ));
+        }
+    }
+    let literals = Huffman::new(&lengths[..literal_count])?;
+    let distances = Huffman::new(&lengths[literal_count..])?;
+    Ok((literals, distances))
+}
+
+/// Length and distance bases and their extra bits, RFC 1951 §3.2.5.
+const LENGTH_BASE: [u16; 29] = [
+    3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115,
+    131, 163, 195, 227, 258,
+];
+const LENGTH_EXTRA: [u8; 29] = [
+    0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0,
+];
+const DISTANCE_BASE: [u16; 30] = [
+    1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025,
+    1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577,
+];
+const DISTANCE_EXTRA: [u8; 30] = [
+    0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12,
+    12, 13, 13,
+];
+
+fn compressed_block(
+    reader: &mut BitReader<'_>,
+    output: &mut Vec<u8>,
+    literals: &Huffman,
+    distances: &Huffman,
+) -> Result<()> {
+    loop {
+        let symbol = literals.decode(reader)?;
+        match symbol {
+            0..=255 => {
+                if output.len() >= MAX_OUTPUT {
+                    return Err(DataError::corrupt("decompressed data exceeds the size limit"));
+                }
+                output.push(symbol as u8);
+            }
+            256 => return Ok(()),
+            257..=285 => {
+                let index = usize::from(symbol - 257);
+                let length = u32::from(LENGTH_BASE[index]) + reader.bits(u32::from(LENGTH_EXTRA[index]))?;
+                let distance_symbol = distances.decode(reader)?;
+                if distance_symbol >= 30 {
+                    return Err(DataError::corrupt(format!(
+                        "distance symbol {distance_symbol} is not defined"
+                    )));
+                }
+                let distance_index = usize::from(distance_symbol);
+                let distance = u32::from(DISTANCE_BASE[distance_index])
+                    + reader.bits(u32::from(DISTANCE_EXTRA[distance_index]))?;
+                if distance == 0 || distance as usize > output.len() {
+                    return Err(DataError::corrupt(format!(
+                        "a back-reference points {distance} bytes back, before the start"
+                    )));
+                }
+                if output.len() + length as usize > MAX_OUTPUT {
+                    return Err(DataError::corrupt("decompressed data exceeds the size limit"));
+                }
+                let start = output.len() - distance as usize;
+                // Overlapping copies must go byte by byte: the reference may include
+                // bytes this very copy is producing, which is how runs are encoded.
+                for step in 0..length as usize {
+                    let byte = output[start + step];
+                    output.push(byte);
+                }
+            }
+            other => {
+                return Err(DataError::corrupt(format!(
+                    "literal/length symbol {other} is not defined"
+                )))
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Streams produced by zlib itself (Python's `zlib.compress`), so the decoder is
+    /// checked against an encoder it did not write.
+    struct Case {
+        name: &'static str,
+        compressed: &'static [u8],
+        expected: &'static [u8],
+    }
+
+    const CASES: &[Case] = &[
+        Case {
+            name: "dynamic Huffman, repeated words",
+            compressed: &[
+                0x78, 0x9c, 0xcb, 0x48, 0xcd, 0xc9, 0xc9, 0x57, 0xc8, 0x40, 0x27, 0x01, 0x68,
+                0x03, 0x08, 0xb1,
+            ],
+            expected: b"hello hello hello hello",
+        },
+        Case {
+            name: "a long run squeezes to eleven bytes",
+            compressed: &[
+                0x78, 0xda, 0x4b, 0x4c, 0x1c, 0x05, 0xa3, 0x60, 0x14, 0x0c, 0x77, 0x00, 0x00,
+                0xf9, 0xd8, 0x7a, 0xf8,
+            ],
+            expected: &[b'a'; 1000],
+        },
+        Case {
+            name: "stored block",
+            compressed: &[
+                0x78, 0x01, 0x01, 0x81, 0x00, 0x7e, 0xff, 0x74, 0x68, 0x65, 0x20, 0x71, 0x75,
+                0x69, 0x63, 0x6b, 0x20, 0x62, 0x72, 0x6f, 0x77, 0x6e, 0x20, 0x66, 0x6f, 0x78,
+                0x20, 0x6a, 0x75, 0x6d, 0x70, 0x73, 0x20, 0x6f, 0x76, 0x65, 0x72, 0x20, 0x74,
+                0x68, 0x65, 0x20, 0x6c, 0x61, 0x7a, 0x79, 0x20, 0x64, 0x6f, 0x67, 0x74, 0x68,
+                0x65, 0x20, 0x71, 0x75, 0x69, 0x63, 0x6b, 0x20, 0x62, 0x72, 0x6f, 0x77, 0x6e,
+                0x20, 0x66, 0x6f, 0x78, 0x20, 0x6a, 0x75, 0x6d, 0x70, 0x73, 0x20, 0x6f, 0x76,
+                0x65, 0x72, 0x20, 0x74, 0x68, 0x65, 0x20, 0x6c, 0x61, 0x7a, 0x79, 0x20, 0x64,
+                0x6f, 0x67, 0x74, 0x68, 0x65, 0x20, 0x71, 0x75, 0x69, 0x63, 0x6b, 0x20, 0x62,
+                0x72, 0x6f, 0x77, 0x6e, 0x20, 0x66, 0x6f, 0x78, 0x20, 0x6a, 0x75, 0x6d, 0x70,
+                0x73, 0x20, 0x6f, 0x76, 0x65, 0x72, 0x20, 0x74, 0x68, 0x65, 0x20, 0x6c, 0x61,
+                0x7a, 0x79, 0x20, 0x64, 0x6f, 0x67, 0x30, 0xb4, 0x2f, 0xec,
+            ],
+            expected: b"the quick brown fox jumps over the lazy dogthe quick brown fox jumps over the lazy dogthe quick brown fox jumps over the lazy dog",
+        },
+        Case {
+            name: "a single byte",
+            compressed: &[0x78, 0x9c, 0xab, 0x00, 0x00, 0x00, 0x79, 0x00, 0x79],
+            expected: b"x",
+        },
+    ];
+
+    #[test]
+    fn zlib_streams_from_an_encoder_this_code_did_not_write_decode_exactly() {
+        for case in CASES {
+            with_subtest(case.name, || {
+                let decoded = zlib_decompress(case.compressed).unwrap();
+                assert_eq!(decoded, case.expected, "{}", case.name);
+            });
+        }
+    }
+
+    #[test]
+    fn the_mixed_stream_decodes_to_the_bytes_it_was_built_from() {
+        // 300 bytes of a pattern with no long runs: fixed-Huffman territory, and the one
+        // case above that is long enough to exercise the length/distance tables.
+        const COMPRESSED: &[u8] = &[
+            0x78, 0x01, 0xe3, 0x36, 0x08, 0xad, 0x9a, 0x7f, 0xe4, 0x25, 0x9f, 0x71, 0x44, 0xed,
+            0xa2, 0xe3, 0x6f, 0x04, 0xcd, 0xa2, 0x1b, 0x96, 0x9e, 0x7a, 0x2f, 0x62, 0x19, 0xd7,
+            0xbc, 0xe2, 0xec, 0x27, 0x71, 0x9b, 0xc4, 0xb6, 0xd5, 0x17, 0xbe, 0x4a, 0xd9, 0xa7,
+            0x74, 0xae, 0xbb, 0xfc, 0x43, 0xd6, 0x29, 0xbd, 0x67, 0xe3, 0xb5, 0xdf, 0x0a, 0xae,
+            0x59, 0xfd, 0x5b, 0x6e, 0xfe, 0x53, 0xf6, 0xc8, 0x9d, 0xb4, 0xfd, 0x0e, 0xa3, 0x9a,
+            0x77, 0xc1, 0xd4, 0x5d, 0xf7, 0x59, 0x34, 0xfd, 0x8a, 0x67, 0xec, 0x7d, 0xc4, 0xae,
+            0x13, 0x58, 0x36, 0xfb, 0xc0, 0x53, 0x2e, 0xfd, 0x90, 0xca, 0x79, 0x87, 0x5f, 0xf0,
+            0x1a, 0x85, 0xd7, 0x2c, 0x3c, 0xf6, 0x5a, 0xc0, 0x34, 0xaa, 0x7e, 0xc9, 0xc9, 0x77,
+            0xc2, 0x16, 0xb1, 0x4d, 0xcb, 0xcf, 0x7c, 0x14, 0xb3, 0x4e, 0x68, 0x5d, 0x75, 0xfe,
+            0x8b, 0xa4, 0x5d, 0x72, 0xc7, 0xda, 0x4b, 0xdf, 0x65, 0x1c, 0xd3, 0xba, 0x37, 0x5c,
+            0xfd, 0x25, 0xef, 0x92, 0xd9, 0xb7, 0xf9, 0xc6, 0x5f, 0x25, 0xf7, 0x9c, 0x89, 0xdb,
+            0x6e, 0x33, 0xa8, 0x7a, 0xe5, 0x4f, 0xd9, 0x79, 0x8f, 0x59, 0xc3, 0xb7, 0x68, 0xfa,
+            0x9e, 0x87, 0x6c, 0xda, 0x01, 0xa5, 0xb3, 0xf6, 0x3f, 0xe1, 0xd4, 0x0b, 0xae, 0x98,
+            0x7b, 0xe8, 0x39, 0x8f, 0x61, 0x58, 0xf5, 0x82, 0xa3, 0xaf, 0xf8, 0x4d, 0x22, 0xeb,
+            0x16, 0x9f, 0x78, 0x2b, 0x64, 0x1e, 0xd3, 0xb8, 0xec, 0xf4, 0x07, 0x51, 0xab, 0xf8,
+            0x96, 0x95, 0xe7, 0x3e, 0x4b, 0xd8, 0x26, 0xb5, 0xaf, 0xb9, 0xf8, 0x4d, 0xda, 0x21,
+            0xb5, 0x6b, 0xfd, 0x95, 0x9f, 0x72, 0xce, 0x19, 0xbd, 0x9b, 0xae, 0xff, 0x51, 0x74,
+            0xcb, 0x9e, 0xb0, 0xf5, 0xd6, 0x7f, 0x15, 0xcf, 0xbc, 0xc9, 0x3b, 0xee, 0x32, 0xa9,
+            0xfb, 0x14, 0x4e, 0xdb, 0xfd, 0x80, 0x55, 0xcb, 0xbf, 0x64, 0xe6, 0xbe, 0xc7, 0x1c,
+            0xba, 0x41, 0xe5, 0x73, 0x0e, 0x3e, 0xe3, 0x26, 0xc1, 0xff, 0x00, 0x5b, 0xb5, 0x95,
+            0x1f,
+        ];
+        let expected: Vec<u8> = (0..300).map(|index| ((index * 37 + 11) & 0xff) as u8).collect();
+        assert_eq!(zlib_decompress(COMPRESSED).unwrap(), expected);
+    }
+
+    #[test]
+    fn a_corrupted_checksum_is_caught() {
+        let mut corrupted = CASES[0].compressed.to_vec();
+        let last = corrupted.len() - 1;
+        corrupted[last] ^= 0xff;
+        assert!(matches!(
+            zlib_decompress(&corrupted),
+            Err(DataError::Corrupt(message)) if message.contains("checksum mismatch")
+        ));
+    }
+
+    #[test]
+    fn a_bad_zlib_header_is_caught_before_decoding() {
+        // 0x78 0x9d is not a multiple of 31 in the header check.
+        let mut broken = CASES[0].compressed.to_vec();
+        broken[1] = 0x9d;
+        assert!(matches!(
+            zlib_decompress(&broken),
+            Err(DataError::Corrupt(message)) if message.contains("check bits")
+        ));
+    }
+
+    #[test]
+    fn a_stream_that_ends_early_is_reported_not_padded() {
+        let truncated = &CASES[0].compressed[..6];
+        assert!(matches!(
+            zlib_decompress(truncated),
+            Err(DataError::Truncated(_))
+        ));
+    }
+
+    #[test]
+    fn adler32_matches_the_reference_value_for_a_known_vector() {
+        // "Wikipedia" has a documented Adler-32 of 0x11E60398.
+        assert_eq!(adler32(b"Wikipedia"), 0x11E6_0398);
+        assert_eq!(adler32(b""), 1);
+    }
+
+    /// `unittest`-style subtests, so one failing case names itself.
+    fn with_subtest(name: &str, body: impl FnOnce()) {
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(body));
+        if let Err(payload) = result {
+            let message = payload
+                .downcast_ref::<String>()
+                .cloned()
+                .or_else(|| payload.downcast_ref::<&str>().map(|text| text.to_string()))
+                .unwrap_or_default();
+            panic!("case {name}: {message}");
+        }
+    }
+}

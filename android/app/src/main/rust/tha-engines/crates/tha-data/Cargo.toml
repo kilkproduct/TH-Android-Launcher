@@ -1,0 +1,17 @@
+[package]
+name = "tha-data"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Readers for the original Touhou game data this launcher's engines consume: TH07.5/TH19/TH20 archives, images, music and sprite scripts."
+
+[dependencies]
+
+[lib]
+name = "tha_data"
+path = "src/lib.rs"
+
+[[bin]]
+name = "tha-data-probe"
+path = "src/bin/probe.rs"

@@ -2,14 +2,24 @@
 
 The launcher shows Touhou 06–20. Most titles are played through their original engine
 or through a C/C++ port; three titles — **TH07.5 (Immaterial and Missing Power)**,
-**TH19 (Unfinished Dream of All Living Ghost)** and **TH20 (Stone God Resurrection)** —
-are played by engines written for this repository in Rust.
+**TH19 (Unfinished Dream of All Living Ghost)** and **TH20 (Fossilized Wonders)** — are
+played by engines written for this repository in Rust.
 
-Those engines are not emulators and not ports. They are games: they implement the
-title's rules from the documented mechanics, they read no game data, they draw every
-pixel from primitives, and they synthesise every sound. Copying in a game's own data
-would be both a licensing problem and a user-facing lie ("downloaded but broken"), so
-none of it is needed or used.
+Those engines are not emulators and not ports. They implement the title's rules from the
+documented mechanics, and they run on the **player's own copy of the game**: the archives,
+soundtracks and font the launcher's importer copies into app storage are read at runtime by
+`tha-data` (see `GAME_DATA_FORMATS.md`). No game data is bundled — the APK ships none and
+the repository contains none, which is both the licensing answer and the only honest one.
+
+What the data layer does and does not reach today:
+
+* **read**: the v75 and `THA1` containers, per-entry transforms, LZSS, PNG images, RIFF
+  WAVs with `smpl` loops, `thbgm.fmt`/`thbgm.dat` music;
+* **required**: an engine refuses to start without a complete import, names the missing
+  files, and exits with code 3 instead of substituting generated content;
+* **not yet**: `.anm` animations, `.ecl`/`.msg`/`.std` scripts and spell-card tables. Those
+  remain the engines' own data, tuned to the documented rules and labelled as such in each
+  title's document. They are not stubbed with a fake parser.
 
 ## What exists
 
@@ -17,6 +27,7 @@ none of it is needed or used.
 |---|---|---|---|
 | `tha-core` | — (rlib) | shared engine support: input, canvas, audio, save, config | 97 |
 | `tha-platform` | — (rlib) | SDL2 host: window, texture, audio device, 60 Hz loop | 7 |
+| `tha-data` | — (rlib) | the player's game files: containers, LZSS, PNG, WAV, music, manifests | 61 |
 | `tha-th075` | `libtha075.so` | TH07.5 — 2D fighting game | 98 + 4 integration |
 | `tha-th19` | `libtha19.so` | TH19 — versus danmaku, with launcher-to-launcher multiplayer | 113 |
 | `tha-th20` | `libtha20.so` | TH20 — six-stage danmaku run | 72 |

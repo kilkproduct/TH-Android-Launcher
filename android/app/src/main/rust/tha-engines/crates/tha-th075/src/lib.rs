@@ -46,6 +46,13 @@ pub use game::{Engine, Mode, Screen};
 
 /// Save-directory name, matching the launcher's `saves/<id>` convention.
 pub const ENGINE_ID: &str = "tha075";
+
+/// The launcher's directory name for the *original* game this engine serves.
+///
+/// The importer writes `<filesDir>/games/th075`, `th19` and `th20`, so that is where the
+/// game data is. The save directory stays [[`ENGINE_ID`]] — the engine's own files are
+/// this engine's, not the game's.
+pub const GAME_ID: &str = "th075";
 /// Title shown in the Android recent-apps card.
 pub const WINDOW_TITLE: &str = "Touhou 07.5 - Immaterial and Missing Power";
 /// Version of this engine, reported in the log and on the title screen.

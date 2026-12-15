@@ -26,6 +26,7 @@
 resolver = "2"
 members = [
     "crates/tha-core",
+    "crates/tha-data",
     "crates/tha-platform",
     "crates/tha-th075",
     "crates/tha-th19",
@@ -41,6 +42,7 @@ authors = ["TH Android Launcher contributors"]
 
 [workspace.dependencies]
 tha-core = { path = "crates/tha-core" }
+tha-data = { path = "crates/tha-data" }
 tha-platform = { path = "crates/tha-platform" }
 
 # Host builds (`cargo test`) are optimised lightly; Android builds are release.

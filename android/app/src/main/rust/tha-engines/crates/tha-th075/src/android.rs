@@ -20,6 +20,7 @@
 //! the clock, and a run's seed is written to the log so a reported bug can be replayed.
 
 use std::ffi::CStr;
+use std::path::Path;
 use std::os::raw::c_char;
 use tha_core::game::EnginePaths;
 use tha_core::log_file;
@@ -27,10 +28,17 @@ use tha_core::{engine_log, rng::Rng};
 use tha_platform::host::{self, HostConfig};
 
 use crate::game::Engine;
-use crate::{ENGINE_ID, VERSION, WINDOW_TITLE};
+use crate::{ENGINE_ID, GAME_ID, VERSION, WINDOW_TITLE};
 
 /// Fallback files directory for this app's package, used when nothing else is given.
 pub const DEFAULT_ROOT: &str = "/data/user/0/org.touhou.android/files";
+
+/// Exit code used when the player's own copy of the game is not imported.
+///
+/// The engine does not fall back to generated content: without the original archives there
+/// is nothing here that the game is made of, and a playable-looking substitute is worse than
+/// a clear refusal. The launcher shows the `last_error.txt` this exit leaves behind.
+pub const EXIT_DATA_MISSING: i32 = 3;
 
 /// Parsed command line.
 #[derive(Clone, Debug, Default)]
@@ -113,7 +121,12 @@ pub fn resolve_seed(args: &Args) -> u64 {
 pub fn run_engine(args: Args) -> i32 {
     let root = resolve_root(&args);
     let seed = resolve_seed(&args);
-    let paths = EnginePaths::from_internal_storage(&root, ENGINE_ID);
+    let mut paths = EnginePaths::from_internal_storage(&root, ENGINE_ID);
+    // The importer writes the player's files under the *game's* id (`games/th075`,
+    // `games/th19`, `games/th20`), while this engine's own config, saves and log stay
+    // under its own id. Before this distinction the engine looked for its data in
+    // `games/{ENGINE_ID}`, which is where nothing is ever imported.
+    paths.data = Path::new(&root).join("games").join(GAME_ID);
     if let Err(error) = paths.ensure_save_dir() {
         // The host reports this properly; make sure the log location exists first is
         // not possible, so print through stderr, which Android routes to logcat.
@@ -127,6 +140,25 @@ pub fn run_engine(args: Args) -> i32 {
         root,
         seed
     );
+    // What the player imported, stated before anything is drawn. If the archives are not
+    // there, this stops here and names them: an engine that cannot read TH07.5's own data
+    // has nothing authentic to run.
+    let data = tha_data::manifest::scan(
+        &root,
+        tha_data::manifest::Game::Th075,
+        tha_data::manifest::ScanOptions::inventory_only(),
+    );
+    engine_log!("{}", data.to_text());
+    if !data.is_complete() {
+        let detail = data.to_text();
+        paths.write_last_error(
+            "The original TH07.5 game data is not imported",
+            &detail,
+        );
+        eprintln!("tha075: {}", detail);
+        return EXIT_DATA_MISSING;
+    }
+
     let engine = Engine::new(&paths, seed);
     host::run(
         engine,

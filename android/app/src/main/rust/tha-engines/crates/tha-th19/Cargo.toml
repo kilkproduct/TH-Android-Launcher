@@ -7,6 +7,7 @@ rust-version.workspace = true
 description = "Independent Touhou 19 engine (Unfinished Dream of All Living Ghost): versus danmaku simulation, charge levels, spirits, ability cards, CPU opponent, launcher-to-launcher multiplayer, renderer, HUD and Android entry point."
 
 [dependencies]
+tha-data = { workspace = true }
 tha-core = { workspace = true }
 tha-platform = { workspace = true }
 

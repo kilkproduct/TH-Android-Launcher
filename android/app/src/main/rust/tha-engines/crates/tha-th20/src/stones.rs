@@ -1,6 +1,6 @@
 //! Shot modes and the eight anomaly stones.
 //!
-//! *Stone God Resurrection* is built around collecting stones that change how you
+//! *Fossilized Wonders* is built around collecting stones that change how you
 //! shoot, and around four shot modes you switch between with the scope button. This
 //! module is the whole rule set for both: a [`ShotMode`] says how the main shot behaves
 //! and how fast the player moves, an [`AnomalyStone`] says what the stone you are

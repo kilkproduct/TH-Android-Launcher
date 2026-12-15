@@ -7,6 +7,10 @@ name = "tha-core"
 version = "1.0.0"
 
 [[package]]
+name = "tha-data"
+version = "1.0.0"
+
+[[package]]
 name = "tha-platform"
 version = "1.0.0"
 dependencies = [
@@ -18,6 +22,7 @@ name = "tha-th075"
 version = "1.0.0"
 dependencies = [
  "tha-core",
+ "tha-data",
  "tha-platform",
 ]
 
@@ -26,6 +31,7 @@ name = "tha-th19"
 version = "1.0.0"
 dependencies = [
  "tha-core",
+ "tha-data",
  "tha-platform",
 ]
 
@@ -34,5 +40,6 @@ name = "tha-th20"
 version = "1.0.0"
 dependencies = [
  "tha-core",
+ "tha-data",
  "tha-platform",
 ]

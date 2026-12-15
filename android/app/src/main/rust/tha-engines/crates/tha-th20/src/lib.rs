@@ -1,4 +1,4 @@
-//! Independent Rust engine for *Touhou 20 — Stone God Resurrection*.
+//! Independent Rust engine for *Touhou 20 — Fossilized Wonders*.
 //!
 //! A six-stage vertical danmaku game. Before a run the player picks one of four shot
 //! modes and two of the eight anomaly stones; the mode can be changed mid-stage, and
@@ -26,7 +26,14 @@ pub use world::Run;
 
 /// Save-directory name, matching the launcher's `saves/<id>` convention.
 pub const ENGINE_ID: &str = "tha20";
+
+/// The launcher's directory name for the *original* game this engine serves.
+///
+/// The importer writes `<filesDir>/games/th075`, `th19` and `th20`, so that is where the
+/// game data is. The save directory stays [[`ENGINE_ID`]] — the engine's own files are
+/// this engine's, not the game's.
+pub const GAME_ID: &str = "th20";
 /// Title shown in the Android recent-apps card.
-pub const WINDOW_TITLE: &str = "Touhou 20 - Stone God Resurrection";
+pub const WINDOW_TITLE: &str = "Touhou 20 - Fossilized Wonders";
 /// Version of this engine.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

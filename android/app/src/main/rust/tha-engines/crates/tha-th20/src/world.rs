@@ -1,6 +1,6 @@
 //! The run: player, bullets, enemies, bosses, items and the six-stage progression.
 //!
-//! *Stone God Resurrection* is a single-player vertical danmaku game. One lane, six
+//! *Fossilized Wonders* is a single-player vertical danmaku game. One lane, six
 //! stages, a mid-stage wave table and an end-of-stage boss. The player picks a shot mode
 //! and two anomaly stones before the run; the mode can be switched mid-stage, which is
 //! the decision the game is built around.
