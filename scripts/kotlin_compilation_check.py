@@ -498,24 +498,24 @@ def main():
 
     all_issues = []
 
-    print("\n[1/7] Checking brace/paren/bracket balance...")
+    print("\n[1/6] Checking brace/paren/bracket balance...")
     all_issues.extend(check_brace_balance(kt_files))
     all_issues.extend(check_paren_balance(kt_files))
     all_issues.extend(check_bracket_balance(kt_files))
 
-    print("[2/7] Checking `when` expressions for missing `else`...")
+    print("[2/6] Checking `when` expressions for missing `else`...")
     all_issues.extend(check_when_missing_else(kt_files))
 
-    print("[3/7] Checking for removed/renamed APIs...")
+    print("[3/6] Checking for removed/renamed APIs...")
     all_issues.extend(check_removed_apis(kt_files))
 
-    print("[4/7] Checking TouhouApp() → SettingsScreen parameter completeness...")
+    print("[4/6] Checking TouhouApp() → SettingsScreen parameter completeness...")
     all_issues.extend(check_settings_screen_params(kt_files))
 
-    print("[6/7] Checking for JVM signature clashes (property accessors)...")
+    print("[5/6] Checking for JVM signature clashes (property accessors)...")
     all_issues.extend(check_jvm_signature_clash(kt_files))
 
-    print("[7/7] Checking for unused imports...")
+    print("[6/6] Checking for unused imports...")
     import_info = check_unused_imports(kt_files)
 
     # --- Report ---
