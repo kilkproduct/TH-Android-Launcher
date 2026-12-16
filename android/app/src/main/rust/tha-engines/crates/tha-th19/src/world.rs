@@ -2278,9 +2278,12 @@ mod tests {
         let mut lane = lane();
         let before = lane.checksum();
         for _ in 0..30 {
+            // The charge is held for the whole run, so the aura is open on every frame:
+            // that is the expensive case, and the one worth measuring.
             lane.step(
                 &LaneInput {
                     shot: true,
+                    charge: true,
                     ..LaneInput::idle()
                 },
                 Vec2::ZERO,
