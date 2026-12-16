@@ -2,7 +2,8 @@
 //!
 //! A six-stage vertical danmaku game. Before a run the player picks one of four shot
 //! modes and two of the eight anomaly stones; the mode can be changed mid-stage, and
-//! grazing fills a gauge that pays for a screen-clearing stone burst.
+//! grazing scores, bombs clear a corner, and fragments towards the next life and bomb
+//! come out of the enemies the player kills.
 //!
 //! The engine is written from the documented shape of the game (see
 //! `docs/engines/TH20.md`) — six stages, four shot modes, eight stones — and not from
@@ -12,16 +13,20 @@
 #![deny(clippy::float_cmp)]
 
 pub mod android;
+pub mod bombs;
 pub mod game;
+pub mod progress;
+pub mod shot;
 pub mod hud;
 pub mod render;
 pub mod stage;
 pub mod stones;
+pub mod weapons;
 pub mod ui;
 pub mod world;
 
 pub use game::Engine;
-pub use stones::{AnomalyStone, Kit, ShotMode};
+pub use stones::{Stone, Kit, ShotMode};
 pub use world::Run;
 
 /// Save-directory name, matching the launcher's `saves/<id>` convention.

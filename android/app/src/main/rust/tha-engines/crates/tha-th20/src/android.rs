@@ -223,6 +223,24 @@ pub fn run_engine(args: Args) -> i32 {
     }
 
     let mut engine = Engine::new(Some(&paths), seed);
+
+    // The player's own shot tables, one per character. A missing table is not fatal: the
+    // run keeps the engine's cadence and the log says so, because a game whose shots were
+    // invented would look right and play wrong.
+    for character in crate::bombs::Character::ALL {
+        match crate::shot::load(std::path::Path::new(&paths.data), character) {
+            Ok(Some(loaded)) => engine.use_shot_table(character, loaded),
+            Ok(None) => engine_log!(
+                "tha20: no {} shot table in the archive; using the engine's cadence",
+                character.label()
+            ),
+            Err(error) => engine_log!(
+                "tha20: the {} shot table could not be read: {error}",
+                character.label()
+            ),
+        }
+    }
+
     engine.use_imported_music(soundtrack);
     let code = host::run(
         engine,

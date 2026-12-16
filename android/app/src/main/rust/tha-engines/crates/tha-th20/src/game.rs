@@ -7,10 +7,12 @@
 //! ```
 //!
 //! The run is a single player against six stages. Before it starts the player picks a
-//! shot mode and two anomaly stones; during it, the mode can be changed and the gauge
-//! can be spent on a stone burst. The best score is kept in the engine's config file,
+//! shot mode and two Incident Stones; during it, the mode can be changed and bombs can be
+//! dropped. The best score is kept in the engine's config file,
 //! which is written atomically by `tha_core::config`.
 
+use crate::bombs::Character;
+use crate::shot::LoadedShot;
 use tha_core::audio::{Mixer, ToneSpec, Wave};
 use tha_core::canvas::Canvas;
 use tha_core::config::Config;
@@ -22,7 +24,7 @@ use tha_platform::music::ImportedSoundtrack;
 use crate::hud;
 use crate::render::{self, FieldView};
 use crate::stage;
-use crate::stones::{AnomalyStone, Kit, ShotMode};
+use crate::stones::{Stone, Kit, ShotMode};
 use crate::ui;
 use crate::world::{Run, RunEnd, RunInput, Sound};
 
@@ -35,6 +37,7 @@ pub const FRAME_RATE: u32 = 60;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Screen {
     Title,
+    Character,
     ShotMode,
     Stones,
     Play,
@@ -47,13 +50,18 @@ pub struct Engine {
     seed: u64,
     screen: Screen,
     mode_cursor: usize,
+    character_cursor: usize,
     stone_cursor: usize,
     /// 0 is the main slot, 1 the support slot.
     stone_slot: usize,
-    main_stone: AnomalyStone,
-    support_stone: AnomalyStone,
+    main_stone: Stone,
+    support_stone: Stone,
     run: Option<Run>,
     menu: MenuInput,
+    /// The player's own shot tables, one per character, when the archive had them.
+    shots: [Option<LoadedShot>; 2],
+    /// Bombs dropped this run, for the log line at the end of it.
+    bombs_used: u32,
     mixer: Mixer,
     key_map_p1: KeyMap,
     key_map_p2: KeyMap,
@@ -96,12 +104,12 @@ impl Engine {
             .as_mut()
             .map(|config| config.get_i32_clamped("tha20.main_stone", 0, 0, 7) as usize)
             .unwrap_or(0)
-            .min(AnomalyStone::ALL.len() - 1);
+            .min(Stone::ALL.len() - 1);
         let support_index = config
             .as_mut()
             .map(|config| config.get_i32_clamped("tha20.support_stone", 5, 0, 7) as usize)
             .unwrap_or(5)
-            .min(AnomalyStone::ALL.len() - 1);
+            .min(Stone::ALL.len() - 1);
         let best_score = config
             .as_mut()
             .map(|config| config.get_i32_clamped("tha20.best_score", 0, 0, i32::MAX) as u64)
@@ -114,12 +122,15 @@ impl Engine {
             seed,
             screen: Screen::Title,
             mode_cursor,
+            character_cursor: 0,
             stone_cursor: main_index,
             stone_slot: 0,
-            main_stone: AnomalyStone::ALL[main_index],
-            support_stone: AnomalyStone::ALL[support_index],
+            main_stone: Stone::ALL[main_index],
+            support_stone: Stone::ALL[support_index],
             run: None,
             menu: MenuInput::new(),
+            shots: [None, None],
+            bombs_used: 0,
             mixer,
             key_map_p1: KeyMap::shooter_default(),
             key_map_p2: KeyMap::fighting_default_player2(),
@@ -142,7 +153,11 @@ impl Engine {
         self.mode_cursor
     }
 
-    pub fn stones(&self) -> (AnomalyStone, AnomalyStone) {
+    pub fn character_cursor(&self) -> usize {
+        self.character_cursor
+    }
+
+    pub fn stones(&self) -> (Stone, Stone) {
         (self.main_stone, self.support_stone)
     }
 
@@ -184,15 +199,40 @@ impl Engine {
 
     fn start_run(&mut self) {
         let kit = self.kit();
-        let run = Run::new(kit, self.seed);
+        let character = Character::ALL[self.character_cursor.min(Character::ALL.len() - 1)];
+        let mut run = Run::new(kit, self.seed).with_character(character);
+        let index = self.character_cursor.min(Character::ALL.len() - 1);
+        if let Some(loaded) = self.shots[index].as_ref() {
+            run = run.with_shot_table(loaded.table.clone(), 0);
+        }
         engine_log!(
-            "tha20: run started with {} on seed {}",
+            "tha20: run started with {} playing {} on seed {} ({})",
             run.kit.label(),
-            self.seed
+            run.character.label(),
+            self.seed,
+            if run.shot.is_some() {
+                "the game's own shots"
+            } else {
+                "the engine's cadence"
+            }
         );
         self.run = Some(run);
+        self.bombs_used = 0;
         self.screen = Screen::Play;
         self.start_music();
+    }
+
+    /// Hands the engine the shot table read out of the player's own archive.
+    ///
+    /// A game with no shot table keeps the engine's built-in cadence, and the log says
+    /// which of the two the run is using.
+    pub fn use_shot_table(&mut self, character: Character, shot: LoadedShot) {
+        let index = Character::ALL
+            .iter()
+            .position(|candidate| *candidate == character)
+            .unwrap_or(0);
+        engine_log!("tha20: {} shot table: {}", character.label(), shot.describe());
+        self.shots[index] = Some(shot);
     }
 
     /// Hands the engine the player's own soundtrack and starts it.
@@ -234,7 +274,16 @@ impl Engine {
             RunEnd::GameOver => Sound::GameOver,
         });
         self.mixer.stop_music();
-        engine_log!("tha20: run ended with {:?} and score {}", end, score);
+        // What the run did, including the rows the engine could not honour: a player can
+        // read this and know whether the game's lasers were among the shots they saw.
+        engine_log!(
+            "tha20: run ended with {:?} and score {} ({} bombs used, {} grazes, {} laser rows not modelled)",
+            end,
+            score,
+            self.bombs_used,
+            self.run.as_ref().map(|run| run.player.graze).unwrap_or(0),
+            self.run.as_ref().map(|run| run.unsupported_rows).unwrap_or(0),
+        );
     }
 
     fn step_play(&mut self, inputs: &InputSet) {
@@ -249,7 +298,11 @@ impl Engine {
         let mut next_stage = None;
         if let Some(run) = self.run.as_mut() {
             let before = run.stage_number;
+            let bombing = run.bomb.is_some();
             run.step(&input);
+            if !bombing && run.bomb.is_some() {
+                self.bombs_used += 1;
+            }
             sounds = run.sounds.clone();
             end = run.end;
             if run.stage_number != before && end.is_none() {
@@ -281,31 +334,31 @@ impl Engine {
         if menu.up && cursor >= columns {
             self.stone_cursor = (cursor - columns) as usize;
         }
-        if menu.down && cursor + columns < AnomalyStone::ALL.len() as i32 {
+        if menu.down && cursor + columns < Stone::ALL.len() as i32 {
             self.stone_cursor = (cursor + columns) as usize;
         }
-        self.stone_cursor = self.stone_cursor.min(AnomalyStone::ALL.len() - 1);
+        self.stone_cursor = self.stone_cursor.min(Stone::ALL.len() - 1);
         if was_confirm {
-            let stone = AnomalyStone::ALL[self.stone_cursor];
+            let stone = Stone::ALL[self.stone_cursor];
             if self.stone_slot == 0 {
                 self.main_stone = stone;
                 // Never carry the same stone twice: flip the other slot if it clashes.
                 if self.support_stone == stone {
-                    self.support_stone = AnomalyStone::ALL
+                    self.support_stone = Stone::ALL
                         .iter()
                         .copied()
                         .find(|candidate| *candidate != stone)
-                        .unwrap_or(AnomalyStone::Moon);
+                        .unwrap_or(Stone::Yellow);
                 }
                 self.stone_slot = 1;
             } else {
                 self.support_stone = stone;
                 if self.main_stone == stone {
-                    self.main_stone = AnomalyStone::ALL
+                    self.main_stone = Stone::ALL
                         .iter()
                         .copied()
                         .find(|candidate| *candidate != stone)
-                        .unwrap_or(AnomalyStone::Flame);
+                        .unwrap_or(Stone::FocusBoost);
                 }
                 self.stone_slot = 0;
                 self.start_run();
@@ -332,8 +385,8 @@ impl Engine {
     }
 }
 
-fn stone_index(stone: AnomalyStone) -> i32 {
-    AnomalyStone::ALL
+fn stone_index(stone: Stone) -> i32 {
+    Stone::ALL
         .iter()
         .position(|candidate| *candidate == stone)
         .map(|index| index as i32)
@@ -347,6 +400,20 @@ impl Game for Engine {
         match self.screen {
             Screen::Title => {
                 if menu.any() {
+                    self.screen = Screen::Character;
+                }
+            }
+            Screen::Character => {
+                if menu.up {
+                    self.character_cursor = self.character_cursor.saturating_sub(1);
+                }
+                if menu.down && self.character_cursor + 1 < Character::ALL.len() {
+                    self.character_cursor += 1;
+                }
+                if menu.cancel {
+                    self.screen = Screen::Title;
+                }
+                if menu.confirm {
                     self.screen = Screen::ShotMode;
                 }
             }
@@ -358,7 +425,7 @@ impl Game for Engine {
                     self.mode_cursor += 1;
                 }
                 if menu.cancel {
-                    self.screen = Screen::Title;
+                    self.screen = Screen::Character;
                 }
                 if menu.confirm {
                     self.screen = Screen::Stones;
@@ -395,6 +462,7 @@ impl Game for Engine {
         canvas.clear(ui::SKY_TOP);
         match self.screen {
             Screen::Title => hud::draw_title(canvas),
+            Screen::Character => hud::draw_character_menu(canvas, self.character_cursor),
             Screen::ShotMode => hud::draw_mode_menu(canvas, self.mode_cursor),
             Screen::Stones => hud::draw_stone_menu(
                 canvas,
@@ -519,6 +587,8 @@ mod tests {
     fn the_menu_walks_from_the_title_into_a_run() {
         let mut engine = engine();
         press(&mut engine, button::A);
+        assert_eq!(engine.screen(), Screen::Character);
+        press(&mut engine, button::A);
         assert_eq!(engine.screen(), Screen::ShotMode);
         press(&mut engine, button::A);
         assert_eq!(engine.screen(), Screen::Stones);
@@ -531,9 +601,36 @@ mod tests {
     }
 
     #[test]
+    fn the_character_chosen_reaches_the_run_and_its_bomb() {
+        let mut engine = engine();
+        engine.screen = Screen::Character;
+        press(&mut engine, button::DOWN);
+        assert_eq!(engine.character_cursor(), 1, "Marisa is second");
+        engine.screen = Screen::Stones;
+        engine.stone_slot = 1;
+        press(&mut engine, button::A);
+        assert_eq!(engine.screen(), Screen::Play);
+        let run = engine.run_state().expect("a run");
+        assert_eq!(run.character, Character::Marisa);
+        assert_eq!(run.bomb_kind(), crate::bombs::BombKind::Beam);
+    }
+
+    #[test]
+    fn the_character_menu_does_not_wrap_past_the_roster() {
+        let mut engine = engine();
+        engine.screen = Screen::Character;
+        for _ in 0..6 {
+            press(&mut engine, button::DOWN);
+        }
+        assert_eq!(engine.character_cursor(), Character::ALL.len() - 1);
+        press(&mut engine, button::B);
+        assert_eq!(engine.screen(), Screen::Title, "cancel goes back to the title");
+    }
+
+    #[test]
     fn the_shot_mode_menu_moves_and_wraps_nowhere() {
         let mut engine = engine();
-        press(&mut engine, button::A);
+        engine.screen = Screen::ShotMode;
         assert_eq!(engine.mode_cursor(), 0);
         press(&mut engine, button::UP);
         assert_eq!(engine.mode_cursor(), 0, "the list does not wrap upwards");
@@ -548,9 +645,9 @@ mod tests {
         let mut engine = engine();
         engine.screen = Screen::Stones;
         engine.stone_slot = 0;
-        engine.main_stone = AnomalyStone::Flame;
-        engine.support_stone = AnomalyStone::Flame;
-        engine.stone_cursor = stone_index(AnomalyStone::Flame) as usize;
+        engine.main_stone = Stone::FocusBoost;
+        engine.support_stone = Stone::FocusBoost;
+        engine.stone_cursor = stone_index(Stone::FocusBoost) as usize;
         press(&mut engine, button::A);
         let (main, support) = engine.stones();
         assert_ne!(main, support, "the same stone cannot fill both slots");
@@ -601,7 +698,7 @@ mod tests {
         press(&mut engine, button::A);
         press(&mut engine, button::A);
         if let Some(run) = engine.run.as_mut() {
-            run.player.lives = 0;
+            run.player.set_lives(0);
             run.end = Some(RunEnd::GameOver);
         }
         press(&mut engine, button::LEFT);
@@ -671,14 +768,14 @@ mod tests {
         {
             let mut engine = Engine::new(Some(&paths), 1);
             engine.mode_cursor = 2;
-            engine.main_stone = AnomalyStone::Water;
-            engine.support_stone = AnomalyStone::Star;
+            engine.main_stone = Stone::FlagBoost;
+            engine.support_stone = Stone::Cloud;
             engine.best_score = 4_242;
             engine.shutdown();
         }
         let reloaded = Engine::new(Some(&paths), 1);
         assert_eq!(reloaded.mode_cursor, 2);
-        assert_eq!(reloaded.stones(), (AnomalyStone::Water, AnomalyStone::Star));
+        assert_eq!(reloaded.stones(), (Stone::FlagBoost, Stone::Cloud));
         assert_eq!(reloaded.best_score, 4_242);
         let _ = std::fs::remove_dir_all(&dir);
     }

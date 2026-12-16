@@ -19,6 +19,7 @@ pub mod game;
 pub mod hud;
 pub mod render;
 pub mod net;
+pub mod taming;
 pub mod ui;
 pub mod world;
 

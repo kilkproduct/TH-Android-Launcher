@@ -96,16 +96,20 @@ pub fn draw_run(canvas: &mut Canvas, run: &Run, view: &FieldView) {
         draw_bullet(canvas, bullet, view);
     }
     draw_player(canvas, run, view);
-    if run.player.burst_flash > 0 {
+    if run.player.bomb_flash > 0 {
         let (x, y, width, height) = view.rect();
-        canvas.fill_rect(x, y, width, height, fade(ui::GAUGE, 0.16));
+        canvas.fill_rect(x, y, width, height, fade(ui::GREEN, 0.16));
     }
 }
 
 fn draw_item(canvas: &mut Canvas, item: &Item, view: &FieldView) {
     let (x, y) = view.px(item.position);
     let size = view.len(5.0).max(2.0);
-    let color = if item.gauge { ui::GAUGE } else { ui::GOLD };
+    let color = match item.kind {
+        crate::world::ItemKind::Point => ui::GOLD,
+        crate::world::ItemKind::BombFragment => ui::GREEN,
+        crate::world::ItemKind::LifeFragment => ui::RED,
+    };
     canvas.fill_rect(x - size * 0.5, y - size * 0.5, size, size, color);
 }
 

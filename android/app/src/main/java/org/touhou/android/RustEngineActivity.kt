@@ -19,7 +19,7 @@ import org.libsdl.app.sdl2.SDLActivity
  *
  *  * [TH075] — 2D fighting game, four attack buttons, one plane;
  *  * [TH19] — competitive versus danmaku, including the launcher's own multiplayer;
- *  * [TH20] — vertical danmaku with the Anomaly Stone equipment system.
+ *  * [TH20] — vertical danmaku with the Incident Stone equipment system.
  *
  * They are not ports of the original executables: they are written against the
  * documented mechanics and draw everything from primitives. The APK therefore ships no
@@ -37,7 +37,7 @@ enum class RustEngine(
      * The caption of the touch board's special button.
      *
      * Each engine names its own mechanic — TH07.5 a spell, TH19 an ability card, TH20
-     * an anomaly stone — so the word lives here beside the engine instead of in a
+     * the Incident Stones — so the word lives here beside the engine instead of in a
      * `when` in the touch board that has to be extended for every new engine.
      */
     val specialActionLabel: String,

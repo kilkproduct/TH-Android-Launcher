@@ -910,7 +910,21 @@ impl Engine {
         };
         self.play(sound);
         self.mixer.stop_music();
-        engine_log!("tha19: match finished with {:?} after {} frames", outcome, self.frame);
+        let beasts = self
+            .match_state
+            .as_ref()
+            .map(|state| {
+                let lane = state.local();
+                (lane.ledger.tamed(), lane.ledger.level())
+            })
+            .unwrap_or((0, 0));
+        engine_log!(
+            "tha19: match finished with {:?} after {} frames ({} beast spirits tamed, level {})",
+            outcome,
+            self.frame,
+            beasts.0,
+            beasts.1
+        );
     }
 
     fn save_config(&mut self) {

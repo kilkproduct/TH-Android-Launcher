@@ -13,8 +13,11 @@ use tha_core::input::{button, InputState};
 use tha_core::math::Vec2;
 use tha_core::rng::Rng;
 
+use crate::bombs::{self, Bomb, Character};
+use tha_data::sht::Sht;
+use crate::progress::Progress;
 use crate::stage::{self, FirePattern, Motion, StageDef};
-use crate::stones::{AnomalyStone, Kit, ShotMode};
+use crate::stones::{Stone, Kit, ShotMode};
 
 /// Play field size, the same as the other engines in the launcher.
 pub const FIELD_WIDTH: f32 = 384.0;
@@ -29,8 +32,6 @@ pub const HITBOX_RADIUS: f32 = 3.0;
 pub const STARTING_LIVES: u8 = 3;
 /// Frames of invulnerability after a death.
 pub const RESPAWN_FRAMES: u32 = 120;
-/// Gauge needed for a stone burst.
-pub const BURST_GAUGE: f32 = 1.0;
 /// Score for a single graze.
 pub const GRAZE_SCORE: u64 = 30;
 
@@ -51,6 +52,10 @@ pub struct Bullet {
     pub homing: bool,
     /// True once it has already hit something (used when piercing).
     pub spent: bool,
+    /// The shot table's laser group, or -1. Lasers keep one live instance per group.
+    pub group: i32,
+    /// The shot table's emitter index, or -1.
+    pub source: i8,
 }
 
 impl Bullet {
@@ -66,6 +71,8 @@ impl Bullet {
             piercing: false,
             homing: false,
             spent: false,
+            group: -1,
+            source: -1,
         }
     }
 
@@ -81,6 +88,8 @@ impl Bullet {
             piercing: false,
             homing: false,
             spent: false,
+            group: -1,
+            source: -1,
         }
     }
 }
@@ -120,44 +129,68 @@ impl Enemy {
     }
 }
 
-/// A fallen enemy's point item or gauge item.
+/// A fallen enemy's drop: a point item, or a fragment towards a bomb or a life.
 #[derive(Clone, Copy, Debug)]
 pub struct Item {
     pub position: Vec2,
     pub velocity: Vec2,
-    pub gauge: bool,
+    pub kind: ItemKind,
     pub life: u32,
+}
+
+/// What a drop gives when it is collected.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ItemKind {
+    /// Score.
+    Point,
+    /// One step towards the next bomb.
+    BombFragment,
+    /// One step towards the next life.
+    LifeFragment,
 }
 
 /// The player.
 #[derive(Clone, Copy, Debug)]
 pub struct Player {
     pub position: Vec2,
-    pub lives: u8,
-    /// 0..=1; a full gauge pays for one stone burst.
-    pub gauge: f32,
+    /// Lives, bombs and the fragments towards each.
+    pub progress: Progress,
     pub invulnerable: u32,
     /// True when the scope button is held: slower, tighter, small hitbox.
     pub focused: bool,
     pub shot_timer: u32,
     pub graze: u32,
     pub deaths: u8,
-    /// Frames the burst flash lasts.
-    pub burst_flash: u32,
+    /// Frames the bomb flash lasts.
+    pub bomb_flash: u32,
 }
 
 impl Player {
+    /// Lives left.
+    pub fn lives(&self) -> u8 {
+        self.progress.lives()
+    }
+
+    /// Sets the life count, for a death or a test.
+    pub fn set_lives(&mut self, lives: u8) {
+        self.progress.set_lives(lives);
+    }
+
+    /// Bombs left.
+    pub fn bombs(&self) -> u8 {
+        self.progress.bombs()
+    }
+
     pub fn new(extra_lives: u8) -> Player {
         Player {
             position: Vec2::new(FIELD_WIDTH * 0.5, PLAY_BOTTOM - 20.0),
-            lives: STARTING_LIVES + extra_lives,
-            gauge: 0.0,
+            progress: Progress::new(extra_lives),
             invulnerable: 90,
             focused: false,
             shot_timer: 0,
             graze: 0,
             deaths: 0,
-            burst_flash: 0,
+            bomb_flash: 0,
         }
     }
 }
@@ -167,8 +200,8 @@ impl Player {
 pub struct RunInput {
     pub shot: bool,
     pub focus: bool,
-    /// Pressed to spend a full gauge on a stone burst.
-    pub burst: bool,
+    /// Pressed to drop a bomb.
+    pub bomb: bool,
     /// Pressed to cycle the shot mode.
     pub switch_mode: bool,
     pub up: bool,
@@ -182,7 +215,7 @@ impl RunInput {
         RunInput {
             shot: state.held(button::A),
             focus: state.held(button::B),
-            burst: state.pressed(button::C),
+            bomb: state.pressed(button::C),
             switch_mode: state.pressed(button::D) || state.pressed(button::FOCUS),
             up: state.held(button::UP),
             down: state.held(button::DOWN),
@@ -195,7 +228,7 @@ impl RunInput {
         RunInput {
             shot: false,
             focus: false,
-            burst: false,
+            bomb: false,
             switch_mode: false,
             up: false,
             down: false,
@@ -239,8 +272,20 @@ pub struct Run {
     /// Set for one frame when the stage advances, for the intermission banner.
     pub stage_banner: u32,
     pub sounds: Vec<Sound>,
-    /// Best chain… not a chain game: this counts bullets cancelled by a burst.
+    /// Best chain… not a chain game: this counts bullets cancelled by a bomb.
     pub cancelled: u32,
+    /// The bomb in flight, if one is running.
+    pub bomb: Option<Bomb>,
+    /// Which character is being played; it decides the bomb.
+    pub character: Character,
+    /// The player's own shot table, when the imported data had one.
+    pub shot: Option<Sht>,
+    /// Which pattern in the table the current shot mode uses.
+    pub shot_pattern: usize,
+    /// Frames of shooting, for the table's periods.
+    pub shot_frame: u32,
+    /// Rows the table asked for that this engine cannot honour yet (player lasers).
+    pub unsupported_rows: u32,
 }
 
 /// Sounds the run asks for.
@@ -284,7 +329,98 @@ impl Run {
             stage_banner: 120,
             sounds: Vec::new(),
             cancelled: 0,
+            bomb: None,
+            character: Character::Reimu,
+            shot: None,
+            shot_pattern: 0,
+            shot_frame: 0,
+            unsupported_rows: 0,
         }
+    }
+
+    /// Picks the character, which decides the bomb as well as the shot.
+    pub fn with_character(mut self, character: Character) -> Run {
+        self.character = character;
+        self
+    }
+
+    /// Gives the run the player's own shot table and the pattern to start with.
+    ///
+    /// The table replaces the built-in cadence: the rows decide when each shot
+    /// fires, its angle, offset, speed and damage. An empty table is ignored so a
+    /// malformed file cannot leave the player unable to shoot.
+    pub fn with_shot_table(mut self, shot: Sht, pattern: usize) -> Run {
+        if !shot.is_empty() {
+            self.shot_pattern = pattern;
+            self.shot = Some(shot);
+        }
+        self
+    }
+
+    /// Fires whatever the shot table says fires on this shooting frame.
+    ///
+    /// `type == 2` rows are lasers: the game keeps one live instance per group,
+    /// and this engine does not model a beam's shape yet, so they are counted in
+    /// `unsupported_rows` instead of being drawn as ordinary bullets.
+    fn fire_from_table(&mut self) {
+        // Taken out of `self` so the rows can be read while bullets are pushed;
+        // putting it back is free and keeps this allocation-free.
+        let Some(shot) = self.shot.take() else {
+            return;
+        };
+        // Pattern 0 is the unfocused shot and pattern 1 the focused one; if the table
+        // has no focused pattern the unfocused rows are used while focusing.
+        let wanted = if self.player.focused {
+            self.shot_pattern + 1
+        } else {
+            self.shot_pattern
+        };
+        let rows = match shot.pattern(wanted).or_else(|| shot.pattern(self.shot_pattern)) {
+            Some(rows) => rows,
+            None => {
+                self.shot = Some(shot);
+                return;
+            }
+        };
+        let frame = self.shot_frame;
+        let origin = self.player.position;
+        let tint = self.kit.tint();
+        let focus_scale = if self.player.focused { 0.7 } else { 1.0 };
+        for row in rows {
+            if !row.fires(frame, frame) {
+                continue;
+            }
+            if row.kind == 2 {
+                self.unsupported_rows = self.unsupported_rows.saturating_add(1);
+                continue;
+            }
+            if row.group >= 0
+                && self.bullets.iter().any(|bullet| {
+                    !bullet.hostile && bullet.group == row.group && bullet.source == row.source
+                })
+            {
+                continue;
+            }
+            let position =
+                origin + Vec2::new(row.offset.0, row.offset.1) * focus_scale;
+            let speed = row.speed;
+            let velocity = Vec2::new(row.angle.cos(), row.angle.sin()) * speed;
+            let radius = row.size.0.max(row.size.1).max(2.0) * 0.5;
+            let mut bullet = Bullet::player_shot(position, velocity, i32::from(row.damage), tint);
+            bullet.radius = radius;
+            bullet.life = 90;
+            bullet.piercing = self.kit.piercing();
+            bullet.group = row.group;
+            bullet.source = row.source;
+            self.push_bullet(bullet);
+        }
+        self.shot_frame = self.shot_frame.wrapping_add(1);
+        self.shot = Some(shot);
+    }
+
+    /// Which bomb this run's character drops.
+    pub fn bomb_kind(&self) -> bombs::BombKind {
+        self.character.bomb_kind()
     }
 
     /// The stage being played.
@@ -306,63 +442,99 @@ impl Run {
         self.frames += 1;
         self.stage_frame += 1;
         self.stage_banner = self.stage_banner.saturating_sub(1);
-        self.player.burst_flash = self.player.burst_flash.saturating_sub(1);
+        self.player.bomb_flash = self.player.bomb_flash.saturating_sub(1);
 
         self.step_input(input);
         self.step_player(input);
         self.step_spawning();
         self.step_enemies();
+        self.step_bomb(input);
         self.step_bullets();
         self.step_items();
         self.step_progress();
     }
 
     fn step_input(&mut self, input: &RunInput) {
-        // On a phone there is one special button (labelled with the current stone), so it
-        // does the thing that makes sense: spend a full gauge, and otherwise change the
-        // shot mode. A keyboard keeps the two separate (D switches, C bursts).
+        // The special button drops a bomb, as it does in the game. Cycling the shot mode
+        // keeps its own button.
         if input.switch_mode {
             self.cycle_mode();
-        } else if input.burst {
-            if self.player.gauge >= BURST_GAUGE {
-                self.stone_burst();
-            } else {
-                self.cycle_mode();
+        }
+        if input.bomb {
+            self.trigger_bomb();
+        }
+    }
+
+    /// Drops a bomb if the stock, the field and the character allow it.
+    pub fn trigger_bomb(&mut self) -> bool {
+        let enemies_present = !self.enemies.is_empty();
+        if !bombs::can_trigger(
+            self.player.bombs(),
+            self.bomb.is_some(),
+            enemies_present,
+        ) {
+            return false;
+        }
+        if !self.player.progress.spend_bomb() {
+            return false;
+        }
+        self.bomb = Some(Bomb::start(self.character, self.player.position));
+        self.player.bomb_flash = 30;
+        self.sounds.push(Sound::Burst);
+        true
+    }
+
+    /// Runs the bomb for one frame: its damage regions hurt enemies, its cancels remove
+    /// bullets, and it keeps the player invulnerable while it lasts.
+    fn step_bomb(&mut self, input: &RunInput) {
+        let Some(mut bomb) = self.bomb.take() else {
+            return;
+        };
+        let horizontal = match (input.left, input.right) {
+            (true, false) => -1.0,
+            (false, true) => 1.0,
+            _ => 0.0,
+        };
+        let enemy_positions: Vec<Vec2> = self.enemies.iter().map(|enemy| enemy.position).collect();
+        let effects = bomb.update(self.player.position, horizontal, &enemy_positions);
+        for region in effects.cancel() {
+            let centre = region.center;
+            let radius = region.radius;
+            let mut cancelled = 0;
+            self.bullets.retain(|bullet| {
+                if bullet.hostile && bullet.position.distance(centre) <= radius + bullet.radius {
+                    cancelled += 1;
+                    false
+                } else {
+                    true
+                }
+            });
+            self.cancelled += cancelled;
+            self.score += u64::from(cancelled) * 10;
+        }
+        for region in effects.damage() {
+            let centre = region.center;
+            let radius = region.radius;
+            let damage = region.damage;
+            for enemy in self.enemies.iter_mut() {
+                if enemy.position.distance(centre) <= radius + 16.0 {
+                    enemy.health -= damage;
+                }
             }
+        }
+        if effects.invulnerable > self.player.invulnerable {
+            self.player.invulnerable = effects.invulnerable;
+        }
+        if bomb.finished() {
+            self.player.bomb_flash = 0;
+        } else {
+            self.bomb = Some(bomb);
         }
     }
 
     fn cycle_mode(&mut self) {
         self.kit.mode = self.kit.mode.next();
         self.sounds.push(Sound::ModeSwitch);
-    }
-
-    fn stone_burst(&mut self) {
-        self.player.gauge = 0.0;
-        self.player.burst_flash = 30;
-        self.sounds.push(Sound::Burst);
-        let centre = self.player.position;
-        // Every hostile bullet on the field turns into score; that is what a stone burst
-        // is for, and it is why the gauge is worth grazing for.
-        let mut cancelled = 0;
-        self.bullets.retain(|bullet| {
-            if bullet.hostile {
-                cancelled += 1;
-                false
-            } else {
-                true
-            }
-        });
-        self.cancelled += cancelled;
-        self.score += u64::from(cancelled) * (120.0 * self.kit.score_multiplier()) as u64;
-        // Heavy damage to everything on the field, bosses included.
-        let damage = (600.0 * self.kit.score_multiplier()) as i32;
-        for enemy in self.enemies.iter_mut() {
-            let distance = enemy.position.distance(centre);
-            if distance < 260.0 {
-                enemy.health -= (damage as f32 * (1.0 - distance / 300.0)) as i32;
-            }
-        }
     }
 
     fn step_player(&mut self, input: &RunInput) {
@@ -392,6 +564,19 @@ impl Run {
         self.player.invulnerable = self.player.invulnerable.saturating_sub(1);
         self.player.shot_timer = self.player.shot_timer.saturating_sub(1);
 
+        if self.shot.is_some() {
+            if input.shot {
+                self.fire_from_table();
+                self.sounds.push(Sound::Shot);
+            } else {
+                self.shot_frame = 0;
+            }
+            if self.kit.mode.satellites() > 0 && self.frames % 12 == 0 {
+                self.fire_satellites();
+            }
+            return;
+        }
+
         if input.shot && self.player.shot_timer == 0 {
             self.fire();
             self.player.shot_timer = self.kit.rate();
@@ -400,19 +585,54 @@ impl Run {
         if self.kit.mode.satellites() > 0 && self.frames % 12 == 0 {
             self.fire_satellites();
         }
+        self.clear_with_shield(input.shot);
+    }
+
+    /// The shield stone's passive: while it is active, enemy bullets close to the player
+    /// are cancelled. This is this engine's reading of the overlay, kept small so it
+    /// cannot stand in for a bomb: 40 px, and only while shooting.
+    fn clear_with_shield(&mut self, shooting: bool) {
+        let radius = self
+            .kit
+            .clear_radius(self.player.focused, shooting);
+        if radius <= 0.0 {
+            return;
+        }
+        let center = self.player.position;
+        let mut cleared = 0;
+        self.bullets.retain(|bullet| {
+            if bullet.hostile && center.distance(bullet.position) <= radius {
+                cleared += 1;
+                false
+            } else {
+                true
+            }
+        });
+        self.cancelled += cleared;
     }
 
     fn fire(&mut self) {
-        let count = self.kit.mode.count();
-        let damage = self.kit.damage();
-        let spread = self.kit.mode.spread() * if self.player.focused { 0.4 } else { 1.0 };
+        let focused = self.player.focused;
+        // The stone's passive can add shots and damage; the mode and the stones set the base.
+        let count = self.kit.mode.count() + self.kit.active_extra_shots(focused, true);
+        let bonus = 1.0 + self.kit.active_damage_bonus(focused, true);
+        let damage = ((self.kit.damage() as f32) * bonus).round().max(1.0) as i32;
+        let radius = 3.0 * self.kit.shot_size();
+        let pierce = self.kit.piercing();
+        let tint = self.kit.tint();
+        let spread = self.kit.mode.spread() * if focused { 0.4 } else { 1.0 };
         let origin = self.player.position + Vec2::new(0.0, -8.0);
         for index in 0..count {
             let offset = index as f32 - (f32::from(count) - 1.0) * 0.5;
             let angle = (-90.0 + offset * spread).to_radians();
-            let mut bullet =
-                Bullet::player_shot(origin, Vec2::new(angle.cos(), angle.sin()) * 11.0, damage, self.kit.tint());
-            bullet.piercing = self.kit.piercing();
+            let mut bullet = Bullet::player_shot(
+                origin,
+                Vec2::new(angle.cos(), angle.sin()) * 11.0,
+                damage,
+                tint,
+            );
+            bullet.radius = radius;
+            bullet.piercing = pierce;
             bullet.homing = false;
             self.push_bullet(bullet);
         }
@@ -717,8 +937,6 @@ impl Run {
         }
         if grazed > 0 {
             self.player.graze = self.player.graze.saturating_add(grazed);
-            let gain = self.kit.gauge_per_graze() * grazed as f32;
-            self.player.gauge = (self.player.gauge + gain).min(BURST_GAUGE);
             self.score += (GRAZE_SCORE * grazed as u64)
                 * (self.kit.score_multiplier() as u64).max(1);
             self.sounds.push(Sound::Graze);
@@ -739,16 +957,15 @@ impl Run {
     fn kill_player(&mut self) {
         self.sounds.push(Sound::PlayerHit);
         self.player.deaths = self.player.deaths.saturating_add(1);
-        self.player.lives = self.player.lives.saturating_sub(1);
+        let alive = self.player.progress.lose_life();
         self.player.invulnerable = RESPAWN_FRAMES;
-        self.player.gauge = 0.0;
         self.player.position = Vec2::new(FIELD_WIDTH * 0.5, PLAY_BOTTOM - 20.0);
         self.cancelled += 1;
         // Clear nearby bullets so a death is not immediately followed by another one.
         self.bullets.retain(|bullet| {
             !bullet.hostile || bullet.position.distance(self.player.position) > 90.0
         });
-        if self.player.lives == 0 {
+        if !alive {
             self.end = Some(RunEnd::GameOver);
             self.sounds.push(Sound::GameOver);
         } else {
@@ -759,28 +976,34 @@ impl Run {
     fn step_items(&mut self) {
         let player = self.player.position;
         let mut points = 0;
-        let mut gauge_items = 0;
+        let mut bomb_fragments = 0;
+        let mut life_fragments = 0;
         for item in self.items.iter_mut() {
             item.position += item.velocity;
             item.velocity.y = (item.velocity.y + 0.04).min(2.2);
             item.life = item.life.saturating_sub(1);
             if item.position.distance(player) < 30.0 {
                 item.life = 0;
-                if item.gauge {
-                    gauge_items += 1;
-                } else {
-                    points += 1;
+                match item.kind {
+                    ItemKind::Point => points += 1,
+                    ItemKind::BombFragment => bomb_fragments += 1,
+                    ItemKind::LifeFragment => life_fragments += 1,
                 }
             }
         }
-        if points + gauge_items > 0 {
+        if points + bomb_fragments + life_fragments > 0 {
             self.sounds.push(Sound::Item);
         }
         for _ in 0..points {
             self.score += (500.0 * self.kit.score_multiplier()) as u64;
         }
-        for _ in 0..gauge_items {
-            self.player.gauge = (self.player.gauge + 0.12).min(BURST_GAUGE);
+        // A collected fragment is a step towards a bomb or a life, which is what the
+        // fragments in the HUD are counting.
+        for _ in 0..bomb_fragments {
+            self.player.progress.add_bomb_fragments(1);
+        }
+        for _ in 0..life_fragments {
+            self.player.progress.add_life_fragments(1);
         }
         self.items
             .retain(|item| item.life > 0 && item.position.y < FIELD_HEIGHT + 20.0);
@@ -814,7 +1037,13 @@ impl Run {
                 self.items.push(Item {
                     position: enemy.position + Vec2::new(index as f32 * 6.0 - 6.0, 0.0),
                     velocity: Vec2::new(self.rng.signed(0.5), 1.3),
-                    gauge: index % 4 == 0,
+                    kind: if index % 7 == 0 {
+                        ItemKind::LifeFragment
+                    } else if index % 4 == 0 {
+                        ItemKind::BombFragment
+                    } else {
+                        ItemKind::Point
+                    },
                     life: 300,
                 });
             }
@@ -869,7 +1098,7 @@ impl Run {
     }
 
     /// The mode's own stone, for the HUD.
-    pub fn stone_pair(&self) -> (AnomalyStone, AnomalyStone) {
+    pub fn stone_pair(&self) -> (Stone, Stone) {
         (self.kit.main, self.kit.support)
     }
 
@@ -910,17 +1139,145 @@ mod tests {
     fn a_new_run_starts_at_stage_one_with_three_lives() {
         let run = run();
         assert_eq!(run.stage_number, 1);
-        assert_eq!(run.player.lives, STARTING_LIVES);
+        assert_eq!(run.player.lives(), STARTING_LIVES);
         assert_eq!(run.stage().number, 1);
         assert!(run.end.is_none());
         assert!(run.bullets.is_empty());
     }
 
+    fn kit_run(main: Stone, mode: ShotMode) -> Run {
+        Run::new(Kit::with(main, Stone::Cloud, mode), 7)
+    }
+
     #[test]
-    fn the_earth_stone_grants_an_extra_life() {
-        let kit = Kit::with(AnomalyStone::Earth, AnomalyStone::Moon, ShotMode::Main);
+    fn the_focus_stone_only_pays_while_focusing() {
+        let focused = {
+            let mut run = kit_run(Stone::FocusBoost, ShotMode::Main);
+            run.player.invulnerable = 999;
+            run.step(&RunInput { shot: true, focus: true, ..RunInput::idle() });
+            run.bullets.iter().find(|b| !b.hostile).map(|b| b.damage)
+        };
+        let loose = {
+            let mut run = kit_run(Stone::FocusBoost, ShotMode::Main);
+            run.player.invulnerable = 999;
+            run.step(&RunInput { shot: true, ..RunInput::idle() });
+            run.bullets.iter().find(|b| !b.hostile).map(|b| b.damage)
+        };
+        assert!(focused.unwrap() > loose.unwrap(), "{focused:?} vs {loose:?}");
+    }
+
+    #[test]
+    fn the_orbit_stone_adds_shots_only_when_unfocused() {
+        let count = |focus: bool| {
+            let mut run = kit_run(Stone::Orbit, ShotMode::Main);
+            run.player.invulnerable = 999;
+            run.step(&RunInput { shot: true, focus, ..RunInput::idle() });
+            run.bullets.iter().filter(|b| !b.hostile).count()
+        };
+        assert!(count(false) > count(true), "the orbit overlay is unfocused only");
+    }
+
+    #[test]
+    fn the_shield_stone_clears_bullets_while_shooting() {
+        let mut run = kit_run(Stone::Shield, ShotMode::Main);
+        run.player.invulnerable = 999;
+        let center = run.player.position;
+        for _ in 0..3 {
+            run.bullets.push(Bullet::enemy_shot(
+                center + Vec2::new(6.0, 0.0),
+                Vec2::new(0.0, 0.2),
+                5,
+                crate::ui::ENEMY_SHOT,
+            ));
+        }
+        run.step(&RunInput { shot: true, ..RunInput::idle() });
+        assert_eq!(run.cancelled, 3, "three bullets inside the shield");
+        assert!(run.bullets.iter().all(|bullet| !bullet.hostile));
+    }
+
+    #[test]
+    fn the_shield_stone_does_nothing_without_shooting() {
+        let mut run = kit_run(Stone::Shield, ShotMode::Main);
+        run.player.invulnerable = 999;
+        let center = run.player.position;
+        run.bullets.push(Bullet::enemy_shot(
+            center + Vec2::new(6.0, 0.0),
+            Vec2::new(0.0, 0.2),
+            5,
+            crate::ui::ENEMY_SHOT,
+        ));
+        run.step(&RunInput::idle());
+        assert_eq!(run.cancelled, 0);
+        assert!(run.bullets.iter().any(|bullet| bullet.hostile));
+    }
+
+    #[test]
+    fn the_yellow_stone_makes_bigger_shots() {
+        let mut run = kit_run(Stone::Yellow, ShotMode::Main);
+        run.player.invulnerable = 999;
+        run.step(&RunInput { shot: true, ..RunInput::idle() });
+        let radius = run.bullets.iter().find(|b| !b.hostile).map(|b| b.radius).unwrap_or(0.0);
+        assert!(radius > 3.0, "yellow shots are 2x, got {radius}");
+    }
+
+    #[test]
+    fn a_collected_bomb_fragment_counts_towards_the_next_bomb() {
+        let mut run = run();
+        let bombs = run.player.bombs();
+        let fragments = run.player.progress.bomb_fragments();
+        let position = run.player.position;
+        run.items.push(Item {
+            position,
+            velocity: Vec2::ZERO,
+            kind: ItemKind::BombFragment,
+            life: 60,
+        });
+        run.step(&RunInput::idle());
+        assert!(
+            run.player.progress.bomb_fragments() == fragments + 1
+                || run.player.bombs() > bombs,
+            "the fragment either shows in the pips or became a bomb"
+        );
+    }
+
+    #[test]
+    fn three_bomb_fragments_become_a_bomb() {
+        let mut run = run();
+        let bombs = run.player.bombs();
+        let position = run.player.position;
+        for _ in 0..crate::progress::BOMB_FRAGMENT_THRESHOLD {
+            run.items.push(Item {
+                position,
+                velocity: Vec2::ZERO,
+                kind: ItemKind::BombFragment,
+                life: 60,
+            });
+        }
+        run.step(&RunInput::idle());
+        assert_eq!(run.player.bombs(), bombs + 1);
+        assert_eq!(run.player.progress.bomb_fragments(), 0, "spent on the bomb");
+    }
+
+    #[test]
+    fn a_point_item_scores_and_a_fragment_does_not() {
+        let mut run = run();
+        let position = run.player.position;
+        let score = run.score;
+        run.items.push(Item {
+            position,
+            velocity: Vec2::ZERO,
+            kind: ItemKind::Point,
+            life: 60,
+        });
+        run.step(&RunInput::idle());
+        assert!(run.score > score);
+    }
+
+    #[test]
+    fn the_shield_stone_grants_an_extra_life() {
+        let kit = Kit::with(Stone::Shield, Stone::Yellow, ShotMode::Main);
         let run = Run::new(kit, 1);
-        assert_eq!(run.player.lives, STARTING_LIVES + 1);
+        assert_eq!(run.player.lives(), STARTING_LIVES + 1);
     }
 
     #[test]
@@ -1053,15 +1410,15 @@ mod tests {
             30,
             crate::ui::ENEMY_SHOT,
         ));
-        let lives = run.player.lives;
+        let lives = run.player.lives();
         run.step(&RunInput::idle());
-        assert!(run.player.lives < lives);
+        assert!(run.player.lives() < lives);
     }
 
     #[test]
     fn running_out_of_lives_ends_the_run() {
         let mut run = run();
-        run.player.lives = 1;
+        run.player.set_lives(1);
         run.player.invulnerable = 0;
         let position = run.player.position;
         run.bullets.push(Bullet::enemy_shot(
@@ -1075,10 +1432,9 @@ mod tests {
     }
 
     #[test]
-    fn grazing_fills_the_gauge_and_scores() {
+    fn grazing_counts_and_scores() {
         let mut run = run();
         run.player.invulnerable = 0;
-        run.player.gauge = 0.0;
         let position = run.player.position;
         run.bullets.push(Bullet::enemy_shot(
             position + Vec2::new(10.0, 0.0),
@@ -1088,53 +1444,199 @@ mod tests {
         ));
         let score = run.score;
         run.step(&RunInput::idle());
-        assert!(run.player.gauge > 0.0);
+        assert_eq!(run.player.graze, 1);
         assert!(run.score > score);
     }
 
-    #[test]
-    fn a_full_gauge_can_be_spent_on_a_stone_burst() {
-        let mut run = run();
-        run.player.gauge = BURST_GAUGE;
-        run.player.invulnerable = 999;
-        for _ in 0..20 {
-            run.bullets.push(Bullet::enemy_shot(
-                Vec2::new(100.0, 200.0),
-                Vec2::new(0.0, 0.2),
-                10,
-                crate::ui::ENEMY_SHOT,
-            ));
+    /// A plain enemy for the bomb tests: stationary, enough health to survive a tick.
+    fn spawned_enemy(position: Vec2, health: i32) -> Enemy {
+        Enemy {
+            position,
+            velocity: Vec2::ZERO,
+            health,
+            max_health: health,
+            radius: 12.0,
+            color: crate::ui::ENEMY,
+            motion: Motion::Hover,
+            fire: FirePattern::None,
+            fire_timer: 0,
+            fire_rate: 60,
+            score: 100,
+            boss: false,
+            age: 0,
         }
-        run.step(&RunInput {
-            burst: true,
+    }
+
+    fn row(period: i8, phase: i8, damage: i16) -> tha_data::sht::ShotRecord {
+        tha_data::sht::ShotRecord {
+            period,
+            phase,
+            damage,
+            offset: (0.0, -8.0),
+            size: (8.0, 8.0),
+            angle: -std::f32::consts::FRAC_PI_2,
+            speed: 0.0,
+            source: 0,
+            kind: 0,
+            animation: 0,
+            sound: -1,
+            secondary_period: 0,
+            secondary_phase: 0,
+            group: -1,
+        }
+    }
+
+    fn shooting() -> RunInput {
+        RunInput {
+            shot: true,
             ..RunInput::idle()
-        });
-        assert!(run.player.gauge < BURST_GAUGE);
-        assert!(
-            !run.bullets.iter().any(|bullet| bullet.hostile),
-            "a burst clears the field"
-        );
-        assert!(run.cancelled >= 20);
+        }
     }
 
     #[test]
-    fn a_burst_without_gauge_cycles_the_shot_mode_instead() {
+    fn a_shot_table_decides_when_the_shots_fire() {
+        let mut run = run().with_shot_table(
+            Sht {
+                patterns: vec![vec![row(4, 0, 120)]],
+            },
+            0,
+        );
+        for _ in 0..8 {
+            run.step(&shooting());
+        }
+        let shots = run.bullets.iter().filter(|bullet| !bullet.hostile).count();
+        assert_eq!(shots, 2, "period 4 over frames 0..8 fires twice");
+        assert!(run.bullets.iter().any(|bullet| !bullet.hostile && bullet.damage == 120));
+    }
+
+    #[test]
+    fn a_zero_period_row_fires_every_frame() {
+        let mut run = run().with_shot_table(
+            Sht {
+                patterns: vec![vec![row(0, 0, 40)]],
+            },
+            0,
+        );
+        for _ in 0..5 {
+            run.step(&shooting());
+        }
+        assert_eq!(run.bullets.iter().filter(|bullet| !bullet.hostile).count(), 5);
+    }
+
+    #[test]
+    fn a_laser_row_is_counted_not_faked_as_a_bullet() {
+        let mut run = run().with_shot_table(
+            Sht {
+                patterns: vec![vec![
+                    {
+                        let mut laser = row(1, 0, 400);
+                        laser.kind = 2;
+                        laser.group = 3;
+                        laser
+                    },
+                ]],
+            },
+            0,
+        );
+        for _ in 0..3 {
+            run.step(&shooting());
+        }
+        assert!(run.bullets.iter().all(|bullet| bullet.hostile));
+        assert_eq!(run.unsupported_rows, 3, "every firing frame counts the row");
+    }
+
+    #[test]
+    fn one_live_shot_per_group() {
+        let mut run = run().with_shot_table(
+            Sht {
+                patterns: vec![vec![
+                    {
+                        let mut grouped = row(0, 0, 60);
+                        grouped.group = 7;
+                        grouped
+                    },
+                ]],
+            },
+            0,
+        );
+        for _ in 0..4 {
+            run.step(&shooting());
+        }
+        assert_eq!(
+            run.bullets.iter().filter(|bullet| !bullet.hostile).count(),
+            1,
+            "the group shares one instance"
+        );
+    }
+
+    #[test]
+    fn the_table_uses_the_pattern_asked_for() {
+        let mut run = run().with_shot_table(
+            Sht {
+                patterns: vec![vec![row(1, 0, 10)], vec![row(1, 0, 99)]],
+            },
+            1,
+        );
+        run.step(&shooting());
+        assert!(run.bullets.iter().any(|bullet| !bullet.hostile && bullet.damage == 99));
+    }
+
+    #[test]
+    fn focusing_uses_the_second_pattern_when_the_table_has_one() {
+        let mut run = run().with_shot_table(
+            Sht {
+                patterns: vec![vec![row(1, 0, 10)], vec![row(1, 0, 77)]],
+            },
+            0,
+        );
+        run.step(&RunInput { shot: true, focus: true, ..RunInput::idle() });
+        assert!(run.bullets.iter().any(|bullet| !bullet.hostile && bullet.damage == 77));
+    }
+
+    #[test]
+    fn focusing_without_a_second_pattern_keeps_the_first() {
+        let mut run = run().with_shot_table(
+            Sht {
+                patterns: vec![vec![row(1, 0, 10)]],
+            },
+            0,
+        );
+        run.step(&RunInput { shot: true, focus: true, ..RunInput::idle() });
+        assert!(run.bullets.iter().any(|bullet| !bullet.hostile && bullet.damage == 10));
+    }
+
+    #[test]
+    fn an_empty_table_leaves_the_built_in_cadence_alone() {
+        let run = run().with_shot_table(Sht { patterns: Vec::new() }, 0);
+        assert!(run.shot.is_none());
+    }
+
+    #[test]
+    fn a_bomb_needs_an_enemy_and_spends_exactly_one_stock() {
         let mut run = run();
-        run.player.gauge = 0.3;
-        let before = run.kit.mode;
-        run.bullets.push(Bullet::enemy_shot(
-            Vec2::new(100.0, 200.0),
-            Vec2::new(0.0, 0.2),
-            10,
-            crate::ui::ENEMY_SHOT,
-        ));
-        run.step(&RunInput {
-            burst: true,
-            ..RunInput::idle()
-        });
-        // Nothing was cancelled, but the single special button still did something.
-        assert!(run.bullets.iter().any(|bullet| bullet.hostile));
-        assert_eq!(run.kit.mode, before.next());
+        let stock = run.player.bombs();
+        run.step(&RunInput { bomb: true, ..RunInput::idle() });
+        assert_eq!(run.player.bombs(), stock, "nothing to bomb, nothing spent");
+        assert!(run.bomb.is_none());
+        run.enemies.push(spawned_enemy(Vec2::new(192.0, 120.0), 500));
+        run.step(&RunInput { bomb: true, ..RunInput::idle() });
+        assert_eq!(run.player.bombs(), stock - 1);
+        assert!(run.bomb.is_some(), "the bomb is running");
+    }
+
+    #[test]
+    fn the_orb_bomb_keeps_the_player_invulnerable_and_then_ends() {
+        let mut run = run();
+        run.enemies.push(spawned_enemy(Vec2::new(192.0, 120.0), 50_000));
+        assert!(run.trigger_bomb(), "the bomb starts");
+        assert!(run.player.invulnerable > 0, "and shields the player at once");
+        let mut frames = 0;
+        while run.bomb.is_some() && frames < 1_200 {
+            run.step(&RunInput::idle());
+            frames += 1;
+        }
+        assert!(run.bomb.is_none(), "the orbs all retire, ending the bomb");
+        assert!(frames > 90, "the orbs get their time on the field, got {frames}");
     }
 
     #[test]
@@ -1147,16 +1649,11 @@ mod tests {
         }
         assert!(run.boss_active, "the boss should have appeared");
         if let Some(boss) = run.enemies.iter_mut().find(|enemy| enemy.boss) {
-            boss.health = 1;
+            boss.health = 0;
             boss.position = Vec2::new(100.0, 100.0);
         }
-        // A burst finishes it off.
-        run.player.gauge = BURST_GAUGE;
-        run.player.position = Vec2::new(100.0, 200.0);
-        run.step(&RunInput {
-            burst: true,
-            ..RunInput::idle()
-        });
+        // One more frame finishes it off; the run advances on the death, not on an input.
+        run.step(&RunInput::idle());
         assert_eq!(run.stage_number, 2);
         assert_eq!(run.stage_frame, 0);
     }
@@ -1171,14 +1668,9 @@ mod tests {
             run.step(&RunInput::idle());
         }
         if let Some(boss) = run.enemies.iter_mut().find(|enemy| enemy.boss) {
-            boss.health = 1;
+            boss.health = 0;
         }
-        run.player.gauge = BURST_GAUGE;
-        run.player.position = Vec2::new(FIELD_WIDTH * 0.5, 200.0);
-        run.step(&RunInput {
-            burst: true,
-            ..RunInput::idle()
-        });
+        run.step(&RunInput::idle());
         assert_eq!(run.end, Some(RunEnd::Cleared));
     }
 
@@ -1226,10 +1718,10 @@ mod tests {
 
     #[test]
     fn the_run_reports_its_stones() {
-        let kit = Kit::with(AnomalyStone::Water, AnomalyStone::Star, ShotMode::Support);
+        let kit = Kit::with(Stone::FlagBoost, Stone::Cloud, ShotMode::Support);
         let run = Run::new(kit.clone(), 5);
-        assert_eq!(run.stone_pair(), (AnomalyStone::Water, AnomalyStone::Star));
-        assert!(run.kit.label().contains("WATER"));
+        assert_eq!(run.stone_pair(), (Stone::FlagBoost, Stone::Cloud));
+        assert!(run.kit.label().contains("FLAG"));
     }
 
     #[test]

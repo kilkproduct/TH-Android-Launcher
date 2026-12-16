@@ -1,16 +1,18 @@
 //! The side panel and the menus.
 //!
-//! The panel is deliberately plain: lives, gauge, score, graze, stage and the stones
-//! being carried. The gauge is the number that decides whether a burst is available, so
+//! The panel is deliberately plain: lives, bombs, their fragments, score, graze, stage and
+//! the stones being carried. The bomb count is the number that decides whether the player
+//! can get out of a corner, so
 //! it is drawn as a bar with the exact fraction spelled out beside it.
 
+use crate::bombs::Character;
 use tha_core::canvas::{fade, shade, Canvas};
 
 use crate::render::FieldView;
 use crate::stage::{self, STAGES};
-use crate::stones::{AnomalyStone, Kit, ShotMode};
+use crate::stones::{Stone, Kit, ShotMode};
 use crate::ui;
-use crate::world::{Run, BURST_GAUGE};
+use crate::world::Run;
 
 /// Text with the engine's standard shadow.
 fn text_shadow(canvas: &mut Canvas, x: i32, y: i32, scale: i32, color: u32, text: &str) {
@@ -58,10 +60,10 @@ pub fn draw_panel(canvas: &mut Canvas, run: &Run, view: &FieldView) {
         run.stage().name,
     );
 
-    // Lives.
+    // Lives, with the fragments towards the next one beside them.
     line += 18;
     text_shadow(canvas, left, line, 1, ui::WHITE, "LIVES");
-    for life in 0..run.player.lives {
+    for life in 0..run.player.lives() {
         canvas.fill_rect(
             x + 60.0 + life as f32 * 10.0,
             line as f32,
@@ -70,32 +72,59 @@ pub fn draw_panel(canvas: &mut Canvas, run: &Run, view: &FieldView) {
             ui::RED,
         );
     }
-
-    // Gauge, with the number beside it because a burst is a decision, not a vibe.
-    line += 20;
-    text_shadow(canvas, left, line, 1, ui::WHITE, "GAUGE");
-    let bar_x = x + 8.0;
-    let bar_y = line as f32 + 12.0;
-    let bar_width = width - 16.0;
-    canvas.fill_rect(bar_x, bar_y, bar_width, 8.0, shade(ui::PANEL, 1.6));
-    canvas.fill_rect(
-        bar_x,
-        bar_y,
-        bar_width * (run.player.gauge / BURST_GAUGE).clamp(0.0, 1.0),
-        8.0,
-        if run.player.gauge >= BURST_GAUGE {
-            ui::GOLD
-        } else {
-            ui::GAUGE
-        },
-    );
-    canvas.stroke_rect(bar_x, bar_y, bar_width, 8.0, 1.0, fade(ui::WHITE, 0.2));
-    if run.player.gauge >= BURST_GAUGE {
-        text_shadow(canvas, left, (bar_y + 12.0) as i32, 1, ui::GOLD, "C: BURST READY");
+    for fragment in 0..run.player.progress.life_fragments() {
+        canvas.fill_rect(
+            x + 60.0 + run.player.lives() as f32 * 10.0 + fragment as f32 * 4.0,
+            line as f32 + 2.0,
+            2.0,
+            3.0,
+            fade(ui::RED, 0.6),
+        );
     }
 
+    // Bombs, with their fragments.
+    line += 10;
+    text_shadow(canvas, left, line, 1, ui::WHITE, "BOMBS");
+    for bomb in 0..run.player.bombs() {
+        canvas.fill_rect(
+            x + 60.0 + bomb as f32 * 10.0,
+            line as f32,
+            7.0,
+            7.0,
+            ui::GREEN,
+        );
+    }
+    for fragment in 0..run.player.progress.bomb_fragments() {
+        canvas.fill_rect(
+            x + 60.0 + run.player.bombs() as f32 * 10.0 + fragment as f32 * 4.0,
+            line as f32 + 2.0,
+            2.0,
+            3.0,
+            fade(ui::GREEN, 0.6),
+        );
+    }
+
+    // Graze, and how many bombs are ready to drop.
+    line += 20;
+    text_shadow(
+        canvas,
+        left,
+        line,
+        1,
+        ui::WHITE,
+        &format!("GRAZE {}", run.player.graze),
+    );
+    text_shadow(
+        canvas,
+        (x + width - 110.0) as i32,
+        line,
+        1,
+        if run.player.bombs() > 0 { ui::GREEN } else { fade(ui::GREEN, 0.4) },
+        "C: BOMB",
+    );
+
     // Score, graze and the kit.
-    line = (bar_y + 26.0) as i32;
+    line += 20;
     text_shadow(canvas, left, line, 1, ui::WHITE, "SCORE");
     text_shadow(
         canvas,
@@ -148,7 +177,7 @@ pub fn draw_panel(canvas: &mut Canvas, run: &Run, view: &FieldView) {
         line,
         1,
         fade(ui::WHITE, 0.45),
-        "X mode  C burst  ESC pause",
+        "X mode  C bomb  ESC pause",
     );
 }
 
@@ -236,11 +265,30 @@ pub fn draw_title(canvas: &mut Canvas) {
         height - 36,
         1,
         fade(ui::WHITE, 0.45),
-        "shot Z - focus X - mode D - burst C - pause ESC",
+        "shot Z - focus X - mode D - bomb C - pause ESC",
     );
 }
 
 /// The shot-mode picker.
+/// The character choices, with what each one's bomb does.
+pub fn draw_character_menu(canvas: &mut Canvas, selected: usize) {
+    let items: Vec<String> = Character::ALL
+        .iter()
+        .map(|character| match character {
+            Character::Reimu => "Reimu  -  spirit orbs: 24 orbs orbit, then home".to_string(),
+            Character::Marisa => "Marisa  -  star beam: sweeps where she steers".to_string(),
+        })
+        .collect();
+    draw_menu(
+        canvas,
+        "CHOOSE A CHARACTER",
+        "the character decides the shot and the bomb",
+        &items,
+        selected,
+        "ENTER selects",
+    );
+}
+
 pub fn draw_mode_menu(canvas: &mut Canvas, selected: usize) {
     let items: Vec<String> = ShotMode::ALL
         .iter()
@@ -265,7 +313,7 @@ pub fn draw_mode_menu(canvas: &mut Canvas, selected: usize) {
 }
 
 /// The stone picker: two slots, eight stones, no repeats.
-pub fn draw_stone_menu(canvas: &mut Canvas, main: AnomalyStone, support: AnomalyStone, cursor: usize, slot: usize) {
+pub fn draw_stone_menu(canvas: &mut Canvas, main: Stone, support: Stone, cursor: usize, slot: usize) {
     let width = canvas.width() as i32;
     let height = canvas.height() as i32;
     text_centered_shadow(canvas, width / 2, 26, 2, ui::GOLD, "CHOOSE TWO ANOMALY STONES");
@@ -322,7 +370,7 @@ pub fn draw_stone_menu(canvas: &mut Canvas, main: AnomalyStone, support: Anomaly
     let columns = 4;
     let grid_width = columns * (tile_width + gap) - gap;
     let start_x = (width - grid_width) / 2;
-    for (index, stone) in AnomalyStone::ALL.iter().enumerate() {
+    for (index, stone) in Stone::ALL.iter().enumerate() {
         let column = index as i32 % columns;
         let row = index as i32 / columns;
         let x = start_x + column * (tile_width + gap);
@@ -373,16 +421,16 @@ pub fn draw_stone_menu(canvas: &mut Canvas, main: AnomalyStone, support: Anomaly
     );
 }
 
-fn short_description(stone: AnomalyStone) -> &'static str {
+fn short_description(stone: Stone) -> &'static str {
     match stone {
-        AnomalyStone::Flame => "damage up",
-        AnomalyStone::Water => "gauge up",
-        AnomalyStone::Gale => "faster",
-        AnomalyStone::Earth => "extra life",
-        AnomalyStone::Thunder => "pierce",
-        AnomalyStone::Moon => "homing",
-        AnomalyStone::Void => "wide graze",
-        AnomalyStone::Star => "score up",
+        Stone::FocusBoost => "damage up",
+        Stone::FlagBoost => "a wide banner shot",
+        Stone::Orbit => "faster",
+        Stone::Bar => "extra life",
+        Stone::Shield => "pierce",
+        Stone::Yellow => "homing",
+        Stone::Ring => "wide graze",
+        Stone::Cloud => "score up",
     }
 }
 
@@ -414,12 +462,27 @@ mod tests {
     }
 
     #[test]
-    fn the_panel_shows_a_ready_burst() {
+    fn the_panel_shows_the_bombs_and_fragments() {
         let mut canvas = Canvas::new(854, 480);
         let mut run = crate::world::Run::new(Kit::new(), 1);
-        run.player.gauge = BURST_GAUGE;
+        run.player.progress.add_bomb_fragments(1);
+        run.player.progress.add_life_fragments(1);
         let view = FieldView::standard(854, 480);
         draw_panel(&mut canvas, &run, &view);
+        // The bomb pips are drawn in the bomb colour, so a pixel of the panel must carry it.
+        let mut found = false;
+        for y in 0..480 {
+            for x in 0..854 {
+                if canvas.pixel(x, y) == crate::ui::GREEN {
+                    found = true;
+                    break;
+                }
+            }
+            if found {
+                break;
+            }
+        }
+        assert!(found, "the bomb row is drawn in the bomb colour");
     }
 
     #[test]
@@ -429,9 +492,9 @@ mod tests {
         for index in 0..ShotMode::ALL.len() {
             draw_mode_menu(&mut canvas, index);
         }
-        for index in 0..AnomalyStone::ALL.len() {
-            draw_stone_menu(&mut canvas, AnomalyStone::ALL[index], AnomalyStone::Moon, index, 0);
-            draw_stone_menu(&mut canvas, AnomalyStone::Flame, AnomalyStone::ALL[index], index, 1);
+        for index in 0..Stone::ALL.len() {
+            draw_stone_menu(&mut canvas, Stone::ALL[index], Stone::Yellow, index, 0);
+            draw_stone_menu(&mut canvas, Stone::FocusBoost, Stone::ALL[index], index, 1);
         }
         draw_result(
             &mut canvas,
@@ -445,7 +508,7 @@ mod tests {
     #[test]
     fn the_stone_menu_never_offers_the_same_stone_twice() {
         // Picking the stone already carried in the other slot must swap, not duplicate.
-        let kit = Kit::with(AnomalyStone::Flame, AnomalyStone::Flame, ShotMode::Main);
+        let kit = Kit::with(Stone::FocusBoost, Stone::FocusBoost, ShotMode::Main);
         assert_ne!(kit.main, kit.support);
     }
 

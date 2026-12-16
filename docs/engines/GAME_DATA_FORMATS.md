@@ -259,6 +259,52 @@ logs the page, sprite and texture counts.
 draw their own shapes and only *load* the player's sprites. That is the next step, and the
 resource table below says exactly that.
 
+## TH20 player shot tables — `.sht`
+
+A `.sht` entry in the TH20 archive is the player's shot table: which shots a weapon fires,
+when, at what angle, and how hard they hit. `sht.rs` reads it.
+
+```
+0x000  magic/header (0x5d4 bytes; nothing in it is needed to read the table)
+0x002  u16 pattern_count
+0x5d4  pattern_count x i32   offset of each pattern from the start of the file (-1 = none)
+       per pattern: ShotRecord rows, 0x78 bytes each, ending at a row whose `period` is negative
+```
+
+A record, by offset:
+
+| offset | type | meaning |
+|---|---|---|
+| 0 | i8 | `period` — fire every `period` frames; `0` fires every frame; negative ends the pattern |
+| 1 | i8 | `phase` — frame within the period |
+| 2 | i16 | damage |
+| 4, 8 | f32 x2 | offset from the shooter (x, y) |
+| 12, 16 | f32 x2 | hit size (x, y) |
+| 20 | f32 | angle, radians |
+| 28 | f32 | speed |
+| 40 | i8 | `source` — which option fires the row |
+| 41 | i8 | `kind` — `2` is a laser, which reuses one instance per `group` |
+| 42 | i16 | animation script index |
+| 44 | i16 | sound index |
+| 50, 51 | i8 | secondary period and phase (the timer-driven rows) |
+| 56 | i32 | `group` — rows sharing a group share one live laser |
+
+The firing rule, which is what `ShotRecord::fires` encodes:
+
+* with a secondary period, `secondary % secondary_period == secondary_phase`;
+* otherwise, `period == 0` or `frame % period == phase`.
+
+The reader is total: a truncated header, a truncated pattern, a count that overruns the
+file and a pattern that never terminates are all refused with a named error rather than
+read past the end. Fields the engine does not use (the callbacks at offset 72 are runtime
+pointers in the original) are skipped, not interpreted.
+
+`tha-th20::shot` picks the table for the character being played — an entry whose name
+carries the character's name wins, a lone `.sht` is taken, and two unrelated tables are
+reported as ambiguous instead of guessed. `Run::with_shot_table` then fires from the rows:
+pattern 0 unfocused, pattern 1 focused. Laser rows are counted in `unsupported_rows` and
+not drawn, because the engine has no beam shape yet.
+
 ## Fonts
 
 `msgothic.ttc` is a TrueType **collection**: a `ttcf` header listing offsets to several
@@ -288,6 +334,7 @@ Stated plainly, because the directive for these engines is original data and not
 |---|---|
 | images (`.png`, `.jpg`) | **decoded** — `png.rs` handles colour types 0/2/3/4/6, 8 and 16 bit, all five row filters; used by the manifest |
 | `.anm` sprites and animations | **decoded, loaded, not played** — `anm.rs` reads the header, tables, instructions and THTX page; `tha-platform::art` loads every entry at startup and can draw any sprite; no ANM VM runs yet, so gameplay still draws the engines' own shapes |
+| TH20 `.sht` player shot tables | **decoded and used** — `sht.rs` reads the patterns; `tha-th20::shot` finds the character's table and the run fires from its rows. Laser rows are counted, not modelled |
 | `.ecl` enemy/stage scripts | **not decoded** |
 | `.msg` dialogue, `.std` stage definitions | **not decoded** |
 | spell-card declarations, difficulty tables | **not decoded** |

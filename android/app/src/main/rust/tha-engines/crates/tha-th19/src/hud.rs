@@ -42,6 +42,35 @@ pub fn draw_lane_hud(canvas: &mut Canvas, lane: &Lane, view: &LaneView, above: b
         canvas.stroke_rect(sx, sy, segment_width, 8.0, 1.0, fade(ui::WHITE, 0.2));
     }
 
+    // Taming: the level, its progress and how many spirits are yours right now.
+    {
+        let ledger = lane.ledger;
+        let label = format!("BEASTS L{}", ledger.level());
+        text_shadow(
+            canvas,
+            (x + width - 96.0) as i32,
+            (y + 36.0) as i32,
+            1,
+            if ledger.level() > 0 { ui::GOLD } else { fade(ui::WHITE, 0.7) },
+            &label,
+        );
+        // A pip per spirit still needed for the next level, and a dot per owned spirit.
+        for pip in 0..crate::taming::SPIRITS_PER_LEVEL {
+            let px = x + width - 96.0 + 60.0 + pip as f32 * 5.0;
+            let done = pip < ledger.level_progress();
+            canvas.fill_rect(
+                px,
+                y + 36.0,
+                3.0,
+                6.0,
+                if done { ui::GOLD } else { fade(ui::WHITE, 0.25) },
+            );
+        }
+        for owned in 0..ledger.owned().min(6) {
+            canvas.fill_circle(x + 4.0 + owned as f32 * 6.0, y + 36.0, 2.0, ui::BLUE);
+        }
+    }
+
     // Charge level, spelled out.
     let level = crate::world::charge_level(lane.player.charge_frames);
     if level > 0 {

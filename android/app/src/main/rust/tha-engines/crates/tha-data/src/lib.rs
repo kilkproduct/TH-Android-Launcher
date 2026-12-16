@@ -52,6 +52,7 @@ pub mod lzss;
 pub mod manifest;
 pub mod png;
 pub mod report;
+pub mod sht;
 pub mod soundtrack;
 pub mod wav;
 

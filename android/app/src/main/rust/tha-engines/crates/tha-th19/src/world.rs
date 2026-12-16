@@ -17,6 +17,7 @@
 //!   while a boss is alive, and the run is cleared by finishing the last one.
 
 use crate::characters::{AbilityCard, CharacterId, SpiritType};
+use crate::taming::{TameLedger, WildSpirit, MAX_WILD, OWNED_LIFE, SPAWN_INTERVAL};
 use tha_core::input::{button, InputState};
 use tha_core::math::Vec2;
 use tha_core::rng::Rng;
@@ -160,6 +161,9 @@ pub struct Spirit {
     pub life: u32,
     /// Frames between its own shots.
     pub fire_timer: u32,
+    /// True for a spirit tamed on the field rather than summoned with the gauge. A tamed
+    /// one fights for far longer and does more damage at a higher taming level.
+    pub tamed: bool,
 }
 
 /// A collectable dropped by a kill.
@@ -362,6 +366,12 @@ pub struct Lane {
     pub events: Vec<LaneEvent>,
     /// Phase timer, used to pace enemy waves.
     pub phase_frames: u32,
+    /// Beast spirits on the field that have not been tamed yet.
+    pub wild: Vec<WildSpirit>,
+    /// How much taming has been done and what it has earned.
+    pub ledger: TameLedger,
+    /// Frames until the next wild spirit wanders in.
+    wild_timer: u32,
 }
 
 /// An attack queued by the other player, applied when its delay expires.
@@ -407,6 +417,9 @@ impl Lane {
             incoming: Vec::with_capacity(8),
             events: Vec::with_capacity(8),
             phase_frames: 0,
+            wild: Vec::with_capacity(MAX_WILD),
+            ledger: TameLedger::new(),
+            wild_timer: SPAWN_INTERVAL / 2,
         }
     }
 
@@ -424,6 +437,7 @@ impl Lane {
         self.phase_frames = self.phase_frames.saturating_add(1);
         self.step_player(input);
         self.step_charge(input);
+        self.step_wild();
         self.step_spirits();
         self.step_enemies();
         self.step_incoming(opponent_position);
@@ -584,15 +598,62 @@ impl Lane {
                 kind,
                 life: 150,
                 fire_timer: 6 + index as u32 * 3,
+                tamed: false,
             });
         }
         self.flash = 12;
+    }
+
+    // ── Wild spirits and taming ───────────────────────────────────────────────
+
+    /// Advances the wild spirits, spawning one when the field has room.
+    fn step_wild(&mut self) {
+        self.wild_timer = self.wild_timer.saturating_sub(1);
+        if self.wild_timer == 0 && self.wild.len() < MAX_WILD {
+            self.wild_timer = SPAWN_INTERVAL;
+            let roll = self.rng.next_u32() % 3;
+            let kind = match roll {
+                0 => SpiritType::Wolf,
+                1 => SpiritType::Otter,
+                _ => SpiritType::Eagle,
+            };
+            let x = 24.0 + (self.rng.next_u32() % 190) as f32;
+            let drift = if self.rng.next_u32() % 2 == 0 { 0.9 } else { -0.9 };
+            self.wild
+                .push(WildSpirit::entering(kind, Vec2::new(x, -20.0), drift));
+        }
+        let frame = self.phase_frames;
+        for spirit in self.wild.iter_mut() {
+            spirit.step(frame);
+        }
+        self.wild
+            .retain(|spirit| !spirit.off_field(LANE_WIDTH, LANE_HEIGHT));
+    }
+
+    /// A spirit submitted: it joins the field as an owned spirit and the ledger counts it.
+    fn on_spirit_tamed(&mut self, kind: SpiritType, position: Vec2) {
+        if self.ledger.record_tame().is_some() {
+            // The level rose: the field flashes so the player knows the spirits hit harder.
+            self.flash = 30;
+        }
+        self.score += 500;
+        if self.spirits.len() < 12 {
+            self.spirits.push(Spirit {
+                position,
+                velocity: Vec2::new(0.0, -1.6),
+                kind,
+                life: OWNED_LIFE,
+                fire_timer: 10,
+                tamed: true,
+            });
+        }
     }
 
     // ── Spirits ───────────────────────────────────────────────────────────────
 
     fn step_spirits(&mut self) {
         let mut shots: Vec<(Vec2, Vec2, i32, SpiritType)> = Vec::new();
+        let tamed_scale = self.ledger.damage_scale();
         for spirit in self.spirits.iter_mut() {
             spirit.position += spirit.velocity;
             spirit.life = spirit.life.saturating_sub(1);
@@ -616,10 +677,17 @@ impl Lane {
                     SpiritType::Otter => 16.0,
                     SpiritType::Eagle => 30.0,
                 };
+                // A tamed spirit hits harder at a higher taming level; a summoned one
+                // is the character's own strength and does not change.
+                let damage = if spirit.tamed {
+                    (55.0 * tamed_scale) as i32
+                } else {
+                    55
+                };
                 for direction in [-1.0f32, 1.0] {
                     let angle = (-90.0 + direction * spread).to_radians();
                     let velocity = Vec2::new(angle.cos(), angle.sin()) * 8.5;
-                    shots.push((spirit.position, velocity, 55, spirit.kind));
+                    shots.push((spirit.position, velocity, damage, spirit.kind));
                 }
             }
         }
@@ -634,8 +702,13 @@ impl Lane {
                     .with_color(kind.color()),
             );
         }
+        let before = self.spirits.len();
         self.spirits
             .retain(|spirit| spirit.life > 0 && spirit.position.y > -40.0);
+        let lost = before - self.spirits.len();
+        for _ in 0..lost {
+            self.ledger.record_lost();
+        }
     }
 
     // ── Enemies ───────────────────────────────────────────────────────────────
@@ -742,15 +815,35 @@ impl Lane {
             bullet.position += bullet.velocity;
             bullet.life = bullet.life.saturating_sub(1);
         }
-        // Player bullets hit enemies.
-        let mut enemy_hits: Vec<(usize, i32, bool)> = Vec::new();
-        for bullet in self.bullets.iter() {
+        // Player bullets taming a wild spirit: one hit per bullet, and the bullet stops.
+        let mut wild_hits: Vec<(usize, i32)> = Vec::new();
+        let mut spent: Vec<usize> = Vec::new();
+        for (index, bullet) in self.bullets.iter().enumerate() {
             if bullet.hostile {
                 continue;
             }
-            for (index, enemy) in self.enemies.iter().enumerate() {
+            for (wild_index, spirit) in self.wild.iter().enumerate() {
+                if bullet.position.distance(spirit.position) <= 14.0 + bullet.radius {
+                    wild_hits.push((wild_index, bullet.damage));
+                    spent.push(index);
+                    break;
+                }
+            }
+        }
+        // Player bullets hit enemies.
+        let mut enemy_hits: Vec<(usize, i32, bool)> = Vec::new();
+        for (index, bullet) in self.bullets.iter().enumerate() {
+            // A bullet that just tamed a spirit is spent; it cannot hit an enemy too.
+            if bullet.hostile || spent.contains(&index) {
+                continue;
+            }
+            for (enemy_index, enemy) in self.enemies.iter().enumerate() {
                 if bullet.position.distance(enemy.position) <= enemy.radius + bullet.radius {
-                    enemy_hits.push((index, bullet.damage, bullet.kind == BulletKind::SpiritShot));
+                    enemy_hits.push((
+                        enemy_index,
+                        bullet.damage,
+                        bullet.kind == BulletKind::SpiritShot,
+                    ));
                     break;
                 }
             }
@@ -791,10 +884,34 @@ impl Lane {
                 }
             }
         }
-        // Remove player bullets that hit something.
+        // Apply the taming damage, and tame whatever gave out.
+        let mut tamed: Vec<(SpiritType, Vec2)> = Vec::new();
+        for (index, damage) in wild_hits {
+            let Some(spirit) = self.wild.get_mut(index) else {
+                continue;
+            };
+            if spirit.hit(damage) {
+                tamed.push((spirit.kind, spirit.position));
+            }
+        }
+        if !tamed.is_empty() {
+            // Tamed spirits leave the wild list; the batch is bounded by MAX_WILD.
+            self.wild.retain(|spirit| spirit.health > 0);
+            for (kind, position) in tamed {
+                self.on_spirit_tamed(kind, position);
+            }
+        }
+
+        // Remove player bullets that hit something, including the ones spent on a spirit.
+        let mut cursor = 0;
         self.bullets.retain(|bullet| {
+            let index = cursor;
+            cursor += 1;
             if bullet.hostile {
                 return true;
+            }
+            if spent.contains(&index) {
+                return false;
             }
             let hit = self
                 .enemies
@@ -1122,6 +1239,16 @@ impl Lane {
         for enemy in self.enemies.iter().take(16) {
             mix(enemy.health.max(0) as u32);
             mix(enemy.position.x.round() as u32);
+        }
+        // Taming is part of the simulation both peers run, so a disagreement about it is
+        // a desync like any other.
+        mix(self.ledger.tamed());
+        mix(u32::from(self.ledger.level()));
+        mix(self.wild.len() as u32);
+        for spirit in self.wild.iter().take(MAX_WILD) {
+            mix(spirit.health.max(0) as u32);
+            mix(spirit.position.x.round() as u32);
+            mix(spirit.position.y.round() as u32);
         }
         hash
     }
@@ -1474,6 +1601,15 @@ mod tests {
             self.step_chain();
         }
 
+        fn step_spirits_for_test(&mut self) {
+            self.step_spirits();
+        }
+
+        /// Tames one more spirit of the wolf kind, the way a shot landing would.
+        fn on_spirit_tamed_for_test(&mut self) {
+            self.on_spirit_tamed(crate::characters::SpiritType::Wolf, Vec2::new(120.0, 160.0));
+        }
+
         fn first_incoming_damage(&self) -> i32 {
             self.incoming.first().map(|attack| attack.damage).unwrap_or(0)
         }
@@ -1558,5 +1694,96 @@ mod tests {
         }
         assert!(lane.player.position.x <= FIELD_RIGHT);
         assert!(lane.player.position.y <= FIELD_BOTTOM);
+    }
+
+    #[test]
+    fn wild_spirits_wander_onto_the_field() {
+        let mut lane = Lane::new(0, CharacterId::Reimu, CharacterId::Reimu.profile().cards[0], 3);
+        assert!(lane.wild.is_empty());
+        for _ in 0..crate::taming::SPAWN_INTERVAL / 2 + 2 {
+            lane.step(&LaneInput::idle(), Vec2::ZERO);
+        }
+        assert_eq!(lane.wild.len(), 1, "one spirit wandered in");
+        assert!(lane.wild[0].position.y > -20.0, "and it is drifting downwards");
+    }
+
+    #[test]
+    fn shooting_a_spirit_tames_it_and_it_joins_the_fight() {
+        let mut lane = Lane::new(0, CharacterId::Reimu, CharacterId::Reimu.profile().cards[0], 11);
+        lane.player.invulnerable = 999;
+        // Put a spirit right in front of the player and shoot it down.
+        let spawn = lane.player.position + Vec2::new(0.0, -40.0);
+        lane.wild.push(crate::taming::WildSpirit::entering(
+            crate::characters::SpiritType::Wolf,
+            spawn,
+            0.0,
+        ));
+        let mut frames = 0;
+        while lane.ledger.tamed() == 0 && frames < 120 {
+            lane.step(
+                &LaneInput {
+                    shot: true,
+                    ..LaneInput::idle()
+                },
+                Vec2::ZERO,
+            );
+            frames += 1;
+        }
+        assert!(lane.ledger.tamed() >= 1, "the spirit submitted");
+        assert!(lane.ledger.owned() >= 1);
+        assert!(lane.spirits.iter().any(|spirit| spirit.tamed), "it now fights");
+        assert!(lane.wild.iter().all(|spirit| spirit.health > 0), "it left the wild list");
+    }
+
+    #[test]
+    fn taming_two_spirits_raises_the_level_and_the_field_flashes() {
+        let mut lane = Lane::new(0, CharacterId::Reimu, CharacterId::Reimu.profile().cards[0], 5);
+        lane.ledger.record_tame();
+        lane.on_spirit_tamed_for_test();
+        assert_eq!(lane.ledger.level(), 1);
+        assert!(lane.flash > 0, "the level-up is visible");
+    }
+
+    #[test]
+    fn a_tamed_spirit_hits_harder_than_a_summoned_one() {
+        let mut lane = Lane::new(0, CharacterId::Reimu, CharacterId::Reimu.profile().cards[0], 9);
+        lane.ledger.record_tame();
+        lane.ledger.record_tame();
+        lane.spirits.clear();
+        lane.spirits.push(Spirit {
+            position: Vec2::new(120.0, 200.0),
+            velocity: Vec2::ZERO,
+            kind: crate::characters::SpiritType::Wolf,
+            life: 100,
+            fire_timer: 1,
+            tamed: true,
+        });
+        lane.step_spirits_for_test();
+        let tamed_damage = lane
+            .bullets
+            .iter()
+            .filter(|bullet| bullet.kind == BulletKind::SpiritShot)
+            .map(|bullet| bullet.damage)
+            .max()
+            .unwrap_or(0);
+        assert!(tamed_damage > 55, "level 1 tamed spirit hits harder, got {tamed_damage}");
+    }
+
+    #[test]
+    fn an_owned_spirit_leaving_the_field_lowers_the_owned_count() {
+        let mut lane = Lane::new(0, CharacterId::Reimu, CharacterId::Reimu.profile().cards[0], 13);
+        lane.ledger.record_tame();
+        lane.spirits.clear();
+        lane.spirits.push(Spirit {
+            position: Vec2::new(120.0, -60.0),
+            velocity: Vec2::ZERO,
+            kind: crate::characters::SpiritType::Otter,
+            life: 0,
+            fire_timer: 10,
+            tamed: true,
+        });
+        lane.step_spirits_for_test();
+        assert_eq!(lane.ledger.owned(), 0);
+        assert_eq!(lane.ledger.level(), 0, "the level was never earned");
     }
 }

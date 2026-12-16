@@ -113,8 +113,17 @@ pub fn draw_lane(canvas: &mut Canvas, lane: &Lane, view: &LaneView, local: bool)
         }
     }
 
+    for spirit in lane.wild.iter() {
+        draw_wild_spirit(canvas, spirit, view);
+    }
+
     for spirit in lane.spirits.iter() {
         draw_spirit(canvas, spirit, view);
+        if spirit.tamed {
+            // A tamed spirit is ringed, so the field shows what is yours.
+            let (x, y) = view.px(spirit.position);
+            canvas.stroke_circle(x, y, view.len(9.0).max(4.0), 1.0, ui::GOLD);
+        }
     }
 
     for bullet in lane.bullets.iter() {
@@ -180,6 +189,28 @@ fn draw_spirit(canvas: &mut Canvas, spirit: &Spirit, view: &LaneView) {
             canvas.draw_line(x - size, y - size, x, y + size, 2.0, color);
             canvas.draw_line(x + size, y - size, x, y + size, 2.0, color);
         }
+    }
+}
+
+/// A spirit that has not been tamed: drawn hollow, with its health as a bar above it, so
+/// the player can see which one is nearly theirs.
+fn draw_wild_spirit(canvas: &mut Canvas, spirit: &crate::taming::WildSpirit, view: &LaneView) {
+    let (x, y) = view.px(spirit.position);
+    let size = view.len(6.0).max(3.0);
+    let color = if spirit.flash > 0 {
+        ui::WHITE
+    } else {
+        fade(spirit.kind.color(), 0.55)
+    };
+    canvas.stroke_circle(x, y, size, 1.0, color);
+    let fraction =
+        (spirit.health as f32 / crate::taming::WILD_HEALTH as f32).clamp(0.0, 1.0);
+    if fraction < 1.0 {
+        let width = size * 2.0;
+        let left = x - size;
+        let top = y - size - 4.0;
+        canvas.fill_rect(left, top, width, 2.0, shade(ui::PANEL, 1.6));
+        canvas.fill_rect(left, top, width * fraction, 2.0, spirit.kind.color());
     }
 }
 
@@ -365,6 +396,40 @@ mod tests {
     }
 
     #[test]
+    fn a_wild_spirit_and_a_tamed_one_are_drawn_differently() {
+        use crate::characters::SpiritType;
+        use crate::taming::WildSpirit;
+        use crate::world::Spirit;
+        let view = LaneView::new(8.0, 6.0, 1.0);
+
+        let mut wild_canvas = Canvas::new(400, 460);
+        let mut wild_lane = lane();
+        wild_lane.wild.push(WildSpirit::entering(
+            SpiritType::Wolf,
+            Vec2::new(120.0, 200.0),
+            0.0,
+        ));
+        draw_lane(&mut wild_canvas, &wild_lane, &view, false);
+
+        let mut tamed_canvas = Canvas::new(400, 460);
+        let mut tamed_lane = lane();
+        tamed_lane.spirits.push(Spirit {
+            position: Vec2::new(120.0, 200.0),
+            velocity: Vec2::new(0.0, -1.0),
+            kind: SpiritType::Wolf,
+            life: 500,
+            fire_timer: 10,
+            tamed: true,
+        });
+        draw_lane(&mut tamed_canvas, &tamed_lane, &view, false);
+
+        let (gx, gy) = view.px(Vec2::new(120.0, 200.0));
+        let wild = wild_canvas.pixel(gx as i32, gy as i32);
+        let tamed = tamed_canvas.pixel(gx as i32, gy as i32);
+        assert_ne!(wild, tamed, "a tamed spirit is filled and ringed, a wild one hollow");
+    }
+
+    #[test]
     fn each_spirit_type_draws() {
         use crate::characters::SpiritType;
         use crate::world::Spirit;
@@ -379,6 +444,7 @@ mod tests {
                 kind,
                 life: 100,
                 fire_timer: 10,
+                tamed: false,
             });
             draw_lane(&mut canvas, &lane, &view, false);
         }
