@@ -144,19 +144,19 @@ Contributions, bug reports, and suggestions are welcome!
 
 **If you would like to contribute:**
 
-Fork this repository.
-Create a branch for your changes.
-Make your changes and test them.
-Submit a Pull Request with a clear description.
+• Fork this repository.
+• Create a branch for your changes.
+• Make your changes and test them.
+• Submit a Pull Request with a clear description.
 
 **For bugs, please include:**
 
-Your Android version.
-Your device model.
-The affected Touhou game.
-Steps to reproduce the issue.
-Relevant error reports or logs.
-You can submit bug reports through GitHub Issues.
+• Your Android version.
+• Your device model.
+• The affected Touhou game.
+• Steps to reproduce the issue.
+• Relevant error reports or logs.
+• You can submit bug reports through GitHub Issues.
 
 ## Licensing and third-party acknowledgements
 
