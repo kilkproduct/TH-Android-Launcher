@@ -224,15 +224,14 @@ pub fn tracks(game: Game, directory: &Path) -> Result<Option<Vec<String>>> {
             if !dat.is_file() || !fmt.is_file() {
                 return Ok(None);
             }
-            let mut bgm = Bgm::open(&dat, &fmt)?;
-            let names = bgm
-                .fmt()
-                .tracks
-                .iter()
-                .map(|track| track.name.clone())
-                .collect();
-            let _ = &mut bgm;
-            Ok(Some(names))
+            let bgm = Bgm::open(&dat, &fmt)?;
+            Ok(Some(
+                bgm.fmt()
+                    .tracks
+                    .iter()
+                    .map(|track| track.name.clone())
+                    .collect(),
+            ))
         }
     }
 }
