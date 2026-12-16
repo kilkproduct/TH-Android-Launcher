@@ -28,18 +28,45 @@ pub fn draw_lane_hud(canvas: &mut Canvas, lane: &Lane, view: &LaneView, above: b
         &format!("{} ({})", profile.name, profile.spirit.name()),
     );
 
-    // Four gauge segments.
+    // Four gauge segments. The ones the ceiling has not reached yet are drawn dim: the
+    // gauge's maximum grows with the spirit power items the player collects, so a new run
+    // starts with one usable segment and three locked ones.
     let segment_width = (width / GAUGE_MAX - 4.0).max(8.0);
     let segments = lane.gauge_segments();
+    let available = lane.gauge_available();
     for (index, fill) in segments.iter().enumerate() {
         let sx = x + index as f32 * (segment_width + 4.0);
         let sy = y + 12.0;
-        canvas.fill_rect(sx, sy, segment_width, 8.0, shade(ui::PANEL, 1.6));
+        let locked = index >= available;
+        canvas.fill_rect(
+            sx,
+            sy,
+            segment_width,
+            8.0,
+            if locked {
+                fade(ui::PANEL, 0.5)
+            } else {
+                shade(ui::PANEL, 1.6)
+            },
+        );
         if *fill > 0.0 {
-            let color = if index == 3 { ui::GOLD } else { ui::GREEN };
+            let color = if locked {
+                fade(ui::WHITE, 0.25)
+            } else if index == 3 {
+                ui::GOLD
+            } else {
+                ui::GREEN
+            };
             canvas.fill_rect(sx, sy, segment_width * fill, 8.0, color);
         }
-        canvas.stroke_rect(sx, sy, segment_width, 8.0, 1.0, fade(ui::WHITE, 0.2));
+        canvas.stroke_rect(
+            sx,
+            sy,
+            segment_width,
+            8.0,
+            1.0,
+            fade(ui::WHITE, if locked { 0.1 } else { 0.2 }),
+        );
     }
 
     // Taming: the level, its progress and how many spirits are yours right now.
@@ -438,8 +465,21 @@ mod tests {
     #[test]
     fn a_full_gauge_reports_four_full_segments() {
         let mut lane = lane();
+        lane.player.gauge_max = GAUGE_MAX;
         lane.player.gauge = GAUGE_MAX;
         assert_eq!(lane.gauge_segments(), [1.0; 4]);
+        assert_eq!(lane.gauge_available(), 4);
+    }
+
+    #[test]
+    fn a_new_run_shows_one_segment_and_locks_the_rest() {
+        let lane = lane();
+        assert_eq!(lane.gauge_available(), 1);
+        assert_eq!(lane.gauge_segments()[1], 0.0);
+        // It still draws: the locked segments have to be on screen to be read as locked.
+        let mut canvas = Canvas::new(400, 200);
+        let view = LaneView::new(4.0, 4.0, 0.5);
+        draw_lane_hud(&mut canvas, &lane, &view, false);
     }
 
     #[test]

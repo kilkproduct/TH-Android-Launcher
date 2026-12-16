@@ -31,7 +31,7 @@ What the data layer does and does not reach today:
 | `tha-platform` | — (rlib) | SDL2 host: window, texture, audio device, 60 Hz loop, the imported soundtrack | 16 |
 | `tha-data` | — (rlib) | the player's game files: containers, LZSS, PNG, WAV, music, manifests, diagnostic reports, `.sht` shot tables | 106 |
 | `tha-th075` | `libtha075.so` | TH07.5 — 2D fighting game | 103 |
-| `tha-th19` | `libtha19.so` | TH19 — versus danmaku, with beast-spirit taming and launcher-to-launcher multiplayer | 143 |
+| `tha-th19` | `libtha19.so` | TH19 — versus danmaku, with beast-spirit taming and launcher-to-launcher multiplayer | 150 |
 | `tha-th20` | `libtha20.so` | TH20 — six-stage danmaku run with the game's own bomb, stone and shot-table rules, spell cards, and the player's own sprites | 124 |
 
 All of it lives in `android/app/src/main/rust/tha-engines`, is **std-only** (no crates
@@ -113,7 +113,7 @@ above are possible on a machine with no Android SDK.
 
 Verified in this repository, on the host:
 
-* `cargo test` for all five crates (601 tests across the workspace at the time of
+* `cargo test` for all five crates (608 tests across the workspace at the time of
   writing, plus two `#[ignore]`d profiling harnesses that print the cost of a frame
   rather than asserting a timing);
 * `cargo build --release` for each engine, producing a `.so` that exports `SDL_main`

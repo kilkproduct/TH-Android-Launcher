@@ -363,7 +363,8 @@ impl Match {
             .to_vec();
         if training {
             // Training keeps the gauge topped up; it is a sandbox, not a scored run.
-            self.lanes[index].player.gauge = crate::world::GAUGE_MAX;
+            let ceiling = self.lanes[index].player.gauge_max;
+            self.lanes[index].player.gauge = ceiling;
         }
         for event in &events {
             match event {
@@ -377,6 +378,7 @@ impl Match {
                 LaneEvent::Cleared => self.sounds.push(Sound::Clear),
                 LaneEvent::GameOver => self.sounds.push(Sound::Lose),
                 LaneEvent::SendBomb { .. } => self.sounds.push(Sound::SentAttack),
+                LaneEvent::SendBoss { .. } => self.sounds.push(Sound::BossAppear),
             }
         }
         if input.spirit {
@@ -407,6 +409,9 @@ impl Match {
                 }
                 LaneEvent::SendBomb { damage } => {
                     (crate::world::PendingKindPublic::Bomb, 10, *damage)
+                }
+                LaneEvent::SendBoss { level } => {
+                    (crate::world::PendingKindPublic::Boss, *level, 0)
                 }
                 _ => continue,
             };
@@ -1475,7 +1480,10 @@ mod tests {
         engine.mode = Mode::Versus;
         engine.start_match();
         let mut match_state = engine.match_state.take().unwrap();
-        // Charge the local player up to L3 and release it.
+        // Charge the local player up to L3 and release it, from a gauge wide enough to
+        // pay for the phase.
+        match_state.lanes[0].player.gauge_max = crate::world::GAUGE_MAX;
+        match_state.lanes[0].player.gauge = crate::world::GAUGE_MAX;
         let mut input = LaneInput {
             charge: true,
             ..LaneInput::idle()

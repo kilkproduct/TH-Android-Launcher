@@ -46,6 +46,18 @@ pub const CHARGE_L4: u32 = 108;
 /// stops the shot while the aura is out and needs a moment before it resumes; how long
 /// that moment lasts is this engine's choice.
 pub const CHARGE_RECOVERY: u32 = 8;
+/// Where the attack gauge starts. The game begins a run with a single charge and the
+/// maximum grows as spirit power items are collected, so this is not 4.
+pub const GAUGE_START: f32 = 1.0;
+/// How much one point of gauge gain raises the gauge's maximum. Smaller than the gain
+/// itself: the bar fills faster than its ceiling climbs, which is what makes a long run
+/// feel like it is building towards something.
+pub const GAUGE_GROWTH: f32 = 0.5;
+/// What each charge phase costs in gauge segments. Phase 1 is free — the game says so —
+/// and the three above it each spend more.
+pub const CHARGE_COST: [f32; 4] = [0.0, 1.0, 2.0, 3.0];
+/// The highest level an EX attack or a sent boss reaches.
+pub const MAX_SENT_LEVEL: u8 = 8;
 /// Spirit power items a lane can hold at once.
 pub const MAX_ITEMS: usize = 128;
 /// Bullets a lane can hold at once.
@@ -244,6 +256,8 @@ pub enum LaneEvent {
     SendBonus { damage: i32 },
     /// A bomb was used; the opponent sees a burst.
     SendBomb { damage: i32 },
+    /// A phase-4 release: a boss, sent to the opponent's field at this strength.
+    SendBoss { level: u8 },
     /// The player was hit.
     PlayerHit { from_opponent: bool },
     /// The phase advanced (or a boss appeared / died).
@@ -351,8 +365,16 @@ pub struct Player {
     pub card: AbilityCard,
     pub position: Vec2,
     pub lives: u8,
-    /// 0..=GAUGE_MAX.
+    /// 0..=gauge_max.
     pub gauge: f32,
+    /// The gauge's ceiling: how far it can be filled, and so how high a charge can go.
+    /// It grows with the spirit power items the player collects.
+    pub gauge_max: f32,
+    /// How strong the EX attack this player sends is, 1..=MAX_SENT_LEVEL. Each one sent
+    /// raises it, as the game's does.
+    pub ex_level: u8,
+    /// The same for the boss a phase-4 release sends.
+    pub boss_level: u8,
     /// Frames the shot button has been held, for the charge.
     pub charge_frames: u32,
     /// Frames until the next main shot.
@@ -376,7 +398,10 @@ impl Player {
             card,
             position: Vec2::new(LANE_WIDTH * 0.5, FIELD_BOTTOM - 12.0),
             lives: character.profile().lives,
-            gauge: 2.0,
+            gauge: GAUGE_START,
+            gauge_max: GAUGE_START,
+            ex_level: 1,
+            boss_level: 1,
             charge_frames: 0,
             shot_timer: 0,
             invulnerable: 90,
@@ -456,6 +481,7 @@ enum PendingKind {
     Volley,
     Ex,
     Bomb,
+    Boss,
 }
 
 impl Lane {
@@ -557,7 +583,7 @@ impl Lane {
             self.player.shot_timer = self.player.character.profile().shot.rate;
         }
         if input.spirit && self.player.spirit_cooldown == 0 && self.player.gauge >= 1.0 {
-            self.summon_spirits();
+            self.spirit_strike();
         }
     }
 
@@ -565,7 +591,10 @@ impl Lane {
     /// and leaves the shot silent for [`CHARGE_RECOVERY`] frames.
     fn step_charge(&mut self, input: &LaneInput) {
         if input.charge {
-            self.player.charge_frames = self.player.charge_frames.saturating_add(1);
+            // Charging stops at the phase the gauge can pay for: holding longer is not a
+            // way to skip saving up.
+            let cap = charge_cap_frames(self.player.gauge_max);
+            self.player.charge_frames = (self.player.charge_frames + 1).min(cap);
         } else if self.player.charge_frames > 0 {
             let frames = self.player.charge_frames;
             self.player.charge_frames = 0;
@@ -666,8 +695,20 @@ impl Lane {
         );
     }
 
-    /// Releases the charge: L1/L2 stay local, L3/L4 are also sent to the opponent.
+    /// Releases the charge.
+    ///
+    /// The four phases are the game's: phase 1 is a free attack on this field, phase 2 a
+    /// skill that costs gauge and clears bullets at point-blank range, phase 3 an EX attack
+    /// sent to the opponent that grows stronger each time it is used, and phase 4 a boss
+    /// sent to the opponent's field, which also grows stronger. A phase the gauge cannot
+    /// pay for drops to the strongest one that can be paid for.
     fn release_charge(&mut self, level: u8) {
+        let mut level = level.clamp(1, 4);
+        while level > 1 && self.player.gauge + 0.001 < CHARGE_COST[level as usize - 1] {
+            level -= 1;
+        }
+        let cost = CHARGE_COST[level as usize - 1];
+        self.player.gauge = (self.player.gauge - cost).max(0.0);
         let profile = self.player.character.profile();
         let shot = profile.shot;
         let index = (level.max(1) - 1) as usize;
@@ -681,6 +722,12 @@ impl Lane {
             let angle = -90.0 + offset * spread.max(2.0) / count.max(1) as f32;
             self.push_player_bullet(origin, angle, 11.0, damage, color, BulletKind::Orb);
         }
+        // Phases two and up clear bullets around the player, which is what the game's
+        // charge skill does at point-blank range.
+        if level >= 2 {
+            self.clear_bullets_near(if level >= 3 { 96.0 } else { 72.0 });
+            self.flash = 10;
+        }
         // The Echo card also clones a level-3 or level-4 attack onto this field.
         if level >= 3 {
             let cloned = if self.player.card == AbilityCard::Echo { count } else { 0 };
@@ -689,18 +736,58 @@ impl Lane {
                 let angle = -110.0 + offset * 6.0;
                 self.push_player_bullet(origin, angle, 6.0, damage / 2, color, BulletKind::Rice);
             }
-            self.events.push(LaneEvent::SendAttack {
-                level,
-                count,
-                damage,
-            });
+        }
+        match level {
+            1 | 2 => {}
+            3 => {
+                // An EX attack, sent to the other field, stronger with each one used.
+                let strength = self.player.ex_level;
+                self.player.ex_level = self.player.ex_level.saturating_add(1).min(MAX_SENT_LEVEL);
+                self.events.push(LaneEvent::SendAttack {
+                    level,
+                    count,
+                    damage: damage + 40 * i32::from(strength),
+                });
+            }
+            _ => {
+                // A boss, sent to the other field, with the same levelling rule.
+                let strength = self.player.boss_level;
+                self.player.boss_level = self
+                    .player
+                    .boss_level
+                    .saturating_add(1)
+                    .min(MAX_SENT_LEVEL);
+                self.events.push(LaneEvent::SendBoss { level: strength });
+            }
         }
     }
 
-    fn summon_spirits(&mut self) {
+    /// Cancels hostile bullets close to the player, which is what a charge skill and a
+    /// spirit strike do. Returns how many were cleared.
+    fn clear_bullets_near(&mut self, radius: f32) -> u32 {
+        let position = self.player.position;
+        let mut cleared = 0;
+        for bullet in self.bullets.iter_mut() {
+            if bullet.hostile && bullet.position.distance(position) <= radius {
+                bullet.life = 0;
+                cleared += 1;
+            }
+        }
+        self.score += u64::from(cleared) * 10;
+        cleared
+    }
+
+    /// The spirit strike: uses the whole attack gauge, as the game's does, clears the
+    /// bullets around the player and sends the character's spirits out for as long as the
+    /// gauge was worth — a full bar keeps them out longer than a scrap.
+    fn spirit_strike(&mut self) {
         let kind = self.player.character.profile().spirit;
-        self.player.gauge -= 1.0;
+        let gauge = self.player.gauge;
+        self.player.gauge = 0.0;
         self.player.spirit_cooldown = 24;
+        self.player.invulnerable = self.player.invulnerable.max(24);
+        self.clear_bullets_near(110.0);
+        let life = 120 + 45 * gauge.max(1.0) as u32;
         let count = kind.count();
         for index in 0..count {
             let offset = index as f32 - (count as f32 - 1.0) * 0.5;
@@ -710,7 +797,7 @@ impl Lane {
                 position,
                 velocity,
                 kind,
-                life: 150,
+                life,
                 fire_timer: 6 + index as u32 * 3,
                 tamed: false,
             });
@@ -1164,7 +1251,7 @@ impl Lane {
         if self.player.gauge <= 0.01 {
             if self.player.lives > 1 {
                 self.player.lives -= 1;
-                self.player.gauge = GAUGE_MAX * 0.5;
+                self.player.gauge = self.player.gauge_max * 0.5;
                 self.player.position =
                     Vec2::new(LANE_WIDTH * 0.5, FIELD_BOTTOM - 12.0);
             } else {
@@ -1184,11 +1271,14 @@ impl Lane {
             PendingKindPublic::Volley => PendingKind::Volley,
             PendingKindPublic::Ex => PendingKind::Ex,
             PendingKindPublic::Bomb => PendingKind::Bomb,
+            PendingKindPublic::Boss => PendingKind::Boss,
         };
         let delay = match kind {
             PendingKind::Volley => 70,
             PendingKind::Ex => 45,
             PendingKind::Bomb => 25,
+            // A sent boss takes its time arriving: the other player should see it coming.
+            PendingKind::Boss => 90,
         };
         self.incoming.push(PendingAttack {
             frames: delay,
@@ -1199,6 +1289,32 @@ impl Lane {
         if self.incoming.len() > 12 {
             self.incoming.remove(0);
         }
+    }
+
+    /// Puts a boss on this field on behalf of the other player. It is an ordinary boss
+    /// enemy — it shoots, it takes damage — and while it is up the phases hold, which is
+    /// the rule the game states for a boss on the screen.
+    fn spawn_sent_boss(&mut self, level: u8) {
+        let level = level.clamp(1, MAX_SENT_LEVEL);
+        let health = 420 + 140 * i32::from(level);
+        self.enemies.push(Enemy {
+            position: Vec2::new(LANE_WIDTH * 0.5, FIELD_TOP + 40.0),
+            velocity: Vec2::new(0.8, 0.0),
+            health,
+            radius: 24.0,
+            color: crate::ui::GOLD,
+            fire_timer: 40,
+            fire_rate: 46 - level.min(8) as u32 * 2,
+            score: 4_000 + 400 * i32::from(level),
+            boss: true,
+            killed_by_spirit: false,
+        });
+        self.boss_active = true;
+        self.phase_banner = 60;
+        self.events.push(LaneEvent::PhaseChanged {
+            phase: self.phase,
+            boss: true,
+        });
     }
 
     fn step_incoming(&mut self, _opponent_position: Vec2) {
@@ -1250,6 +1366,7 @@ impl Lane {
                         }
                     }
                 }
+                PendingKind::Boss => self.spawn_sent_boss(count),
                 PendingKind::Bomb => {
                     let origin = Vec2::new(FIELD_RIGHT - 24.0, FIELD_TOP + 8.0);
                     for index in 0..10 {
@@ -1333,7 +1450,10 @@ impl Lane {
 
     fn add_gauge(&mut self, amount: f32) {
         let gain = amount * self.player.card.charge_gain();
-        self.player.gauge = (self.player.gauge + gain).min(GAUGE_MAX);
+        // A spirit power item fills the gauge and, more slowly, raises what the gauge can
+        // hold: the game's rule is that the maximum grows with the items collected.
+        self.player.gauge_max = (self.player.gauge_max + gain * GAUGE_GROWTH).min(GAUGE_MAX);
+        self.player.gauge = (self.player.gauge + gain).min(self.player.gauge_max);
     }
 
     // ── Views used by the renderer and the HUD ───────────────────────────────
@@ -1350,6 +1470,12 @@ impl Lane {
         } else {
             None
         }
+    }
+
+    /// How many of the gauge's four segments the ceiling currently reaches: the rest are
+    /// locked until enough spirit power has been collected.
+    pub fn gauge_available(&self) -> usize {
+        (self.player.gauge_max.floor() as usize).clamp(1, 4)
     }
 
     pub fn gauge_segments(&self) -> [f32; 4] {
@@ -1376,6 +1502,9 @@ impl Lane {
         mix(self.player.position.x.round() as u32);
         mix(self.player.position.y.round() as u32);
         mix((self.player.gauge * 1000.0) as u32);
+        mix((self.player.gauge_max * 1000.0) as u32);
+        mix(u32::from(self.player.ex_level));
+        mix(u32::from(self.player.boss_level));
         mix(self.player.lives as u32);
         mix(self.phase as u32);
         mix(self.kills);
@@ -1411,6 +1540,18 @@ pub enum PendingKindPublic {
     Volley,
     Ex,
     Bomb,
+    Boss,
+}
+
+/// The frames of charge a gauge ceiling can pay for: one phase per gauge segment it can
+/// hold. A gauge that only reaches 1.0 cannot be charged past phase 1.
+pub fn charge_cap_frames(gauge_max: f32) -> u32 {
+    match gauge_max.floor() as u8 {
+        0 | 1 => CHARGE_L1,
+        2 => CHARGE_L2,
+        3 => CHARGE_L3,
+        _ => CHARGE_L4,
+    }
 }
 
 /// The charge level for a number of held frames.
@@ -1432,6 +1573,16 @@ pub fn charge_level(frames: u32) -> u8 {
 mod tests {
     use super::*;
     use crate::characters::CharacterId;
+
+    /// A second lane, for the tests that send something across.
+    fn lane2() -> Lane {
+        Lane::new(
+            1,
+            CharacterId::Marisa,
+            CharacterId::Marisa.profile().cards[0],
+            11,
+        )
+    }
 
     fn lane() -> Lane {
         Lane::new(
@@ -1476,6 +1627,193 @@ mod tests {
     }
 
     #[test]
+    fn the_gauge_ceiling_starts_at_one_segment_and_grows_with_spirit_power_items() {
+        let mut lane = lane();
+        assert_eq!(lane.player.gauge_max, GAUGE_START);
+        assert_eq!(lane.gauge_available(), 1, "a run starts with one segment");
+        for _ in 0..400 {
+            let position = lane.player.position;
+            lane.items.push(Item {
+                position,
+                velocity: Vec2::ZERO,
+                kind: ItemKind::Gauge,
+                life: 60,
+            });
+            lane.step(&LaneInput::idle(), Vec2::ZERO);
+            if lane.player.gauge_max >= 3.0 {
+                break;
+            }
+        }
+        assert!(
+            lane.player.gauge_max > 2.0,
+            "collecting items raises the ceiling: {}",
+            lane.player.gauge_max
+        );
+        assert!(lane.gauge_available() >= 3);
+        assert!(lane.player.gauge <= lane.player.gauge_max);
+    }
+
+    #[test]
+    fn the_charge_stops_at_what_the_gauge_can_pay_for() {
+        let mut lane = lane();
+        assert_eq!(lane.player.gauge_max, GAUGE_START);
+        for _ in 0..CHARGE_L4 + 40 {
+            lane.step(
+                &LaneInput {
+                    charge: true,
+                    ..LaneInput::idle()
+                },
+                Vec2::ZERO,
+            );
+        }
+        assert_eq!(
+            lane.charge_level(),
+            1,
+            "a one-segment gauge can only be charged to phase 1"
+        );
+    }
+
+    #[test]
+    fn a_phase_two_release_spends_a_segment_and_clears_bullets_at_point_blank() {
+        let mut lane = lane();
+        lane.player.gauge_max = GAUGE_MAX;
+        lane.player.gauge = GAUGE_MAX;
+        let near = lane.player.position + Vec2::new(0.0, -40.0);
+        lane.bullets.push(Bullet::new(near, Vec2::ZERO, 10).hostile());
+        for _ in 0..CHARGE_L2 + 2 {
+            lane.step(
+                &LaneInput {
+                    charge: true,
+                    ..LaneInput::idle()
+                },
+                Vec2::ZERO,
+            );
+        }
+        lane.step(&LaneInput::idle(), Vec2::ZERO);
+        assert!(
+            lane.player.gauge <= GAUGE_MAX - 1.0 + 0.001,
+            "phase 2 costs a segment: {}",
+            lane.player.gauge
+        );
+        assert!(
+            lane.bullets.iter().all(|bullet| !bullet.hostile),
+            "the bullets around the player are cleared"
+        );
+        assert!(
+            !lane
+                .events
+                .iter()
+                .any(|event| matches!(event, LaneEvent::SendAttack { .. })),
+            "phase 2 stays on this field"
+        );
+    }
+
+    #[test]
+    fn a_phase_three_release_is_sent_and_hardens_with_each_use() {
+        let mut lane = lane();
+        lane.player.gauge_max = GAUGE_MAX;
+        let mut sent = Vec::new();
+        for _ in 0..2 {
+            lane.player.gauge = GAUGE_MAX;
+            for _ in 0..CHARGE_L3 + 2 {
+                lane.step(
+                    &LaneInput {
+                        charge: true,
+                        ..LaneInput::idle()
+                    },
+                    Vec2::ZERO,
+                );
+            }
+            lane.step(&LaneInput::idle(), Vec2::ZERO);
+            let damage = lane
+                .events
+                .iter()
+                .find_map(|event| match event {
+                    LaneEvent::SendAttack { damage, .. } => Some(*damage),
+                    _ => None,
+                })
+                .expect("a phase-3 release is sent to the opponent");
+            sent.push(damage);
+        }
+        assert!(sent[1] > sent[0], "each EX attack sent is stronger: {sent:?}");
+        assert_eq!(lane.player.ex_level, 3, "and the level has risen twice");
+    }
+
+    #[test]
+    fn a_phase_four_release_sends_a_boss_that_arrives_as_one() {
+        let mut lane = lane();
+        lane.player.gauge_max = GAUGE_MAX;
+        lane.player.gauge = GAUGE_MAX;
+        for _ in 0..CHARGE_L4 + 2 {
+            lane.step(
+                &LaneInput {
+                    charge: true,
+                    ..LaneInput::idle()
+                },
+                Vec2::ZERO,
+            );
+        }
+        lane.step(&LaneInput::idle(), Vec2::ZERO);
+        let level = lane
+            .events
+            .iter()
+            .find_map(|event| match event {
+                LaneEvent::SendBoss { level } => Some(*level),
+                _ => None,
+            })
+            .expect("a phase-4 release sends a boss");
+        assert_eq!(level, 1, "the first boss sent is level 1");
+        assert_eq!(lane.player.boss_level, 2);
+
+        // The receiving lane gets it after its warning.
+        let mut victim = lane2();
+        victim.receive_attack(PendingKindPublic::Boss, level, 0);
+        for _ in 0..120 {
+            victim.step(&LaneInput::idle(), Vec2::ZERO);
+        }
+        let boss = victim
+            .enemies
+            .iter()
+            .find(|enemy| enemy.boss)
+            .expect("the sent boss stands on the field");
+        assert_eq!(boss.health, 420 + 140, "a level-1 boss's health");
+        assert!(victim.boss_active, "and the phases hold while it is up");
+    }
+
+    #[test]
+    fn a_spirit_strike_spends_the_whole_gauge_and_lasts_as_long_as_it_was_worth() {
+        let mut short = lane();
+        short.player.gauge = 1.0;
+        short.step(
+            &LaneInput {
+                spirit: true,
+                ..LaneInput::idle()
+            },
+            Vec2::ZERO,
+        );
+        let long = {
+            let mut lane = lane();
+            lane.player.gauge = 4.0;
+            lane.step(
+                &LaneInput {
+                    spirit: true,
+                    ..LaneInput::idle()
+                },
+                Vec2::ZERO,
+            );
+            lane
+        };
+        assert_eq!(short.player.gauge, 0.0, "the strike spends everything");
+        assert!(short.spirits.iter().any(|spirit| !spirit.tamed));
+        let short_life = short.spirits.iter().map(|spirit| spirit.life).max().unwrap();
+        let long_life = long.spirits.iter().map(|spirit| spirit.life).max().unwrap();
+        assert!(
+            long_life > short_life,
+            "a full gauge keeps the spirits out longer: {long_life} against {short_life}"
+        );
+    }
+
+    #[test]
     fn charge_levels_follow_the_thresholds() {
         assert_eq!(charge_level(0), 0);
         assert_eq!(charge_level(CHARGE_L1), 1);
@@ -1488,6 +1826,10 @@ mod tests {
     #[test]
     fn holding_the_charge_builds_a_level_and_releasing_sends_high_ones() {
         let mut lane = lane();
+        // A fresh gauge only reaches one segment, so the ceiling is raised here as
+        // collecting spirit power items would raise it in play.
+        lane.player.gauge_max = GAUGE_MAX;
+        lane.player.gauge = GAUGE_MAX;
         for _ in 0..CHARGE_L3 + 2 {
             lane.step(
                 &LaneInput {
@@ -1652,6 +1994,8 @@ mod tests {
     #[test]
     fn low_charge_stays_local() {
         let mut lane = lane();
+        lane.player.gauge_max = GAUGE_MAX;
+        lane.player.gauge = GAUGE_MAX;
         for _ in 0..CHARGE_L1 + 2 {
             lane.step(
                 &LaneInput {
