@@ -8,3 +8,4 @@ description = "Android host for the launcher's Rust engines: SDL2 resolved at ru
 
 [dependencies]
 tha-core = { workspace = true }
+tha-data = { workspace = true }

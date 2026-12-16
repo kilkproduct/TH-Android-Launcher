@@ -11,12 +11,13 @@
 //! can be spent on a stone burst. The best score is kept in the engine's config file,
 //! which is written atomically by `tha_core::config`.
 
-use tha_core::audio::{Mixer, MusicTrack, Scale, ToneSpec, Wave};
+use tha_core::audio::{Mixer, ToneSpec, Wave};
 use tha_core::canvas::Canvas;
 use tha_core::config::Config;
 use tha_core::game::{EnginePaths, Game, StepResult};
 use tha_core::input::{button, InputSet, KeyMap, MenuFrame, MenuInput};
 use tha_core::{engine_log, engine_error};
+use tha_platform::music::ImportedSoundtrack;
 
 use crate::hud;
 use crate::render::{self, FieldView};
@@ -58,6 +59,9 @@ pub struct Engine {
     key_map_p2: KeyMap,
     config: Option<Config>,
     config_path: Option<std::path::PathBuf>,
+    /// The player's own soundtrack, once the host has opened it. `None` means the music
+    /// was not imported (or this is a test), and the engine runs silently.
+    music: Option<ImportedSoundtrack>,
     warnings: Vec<String>,
     best_score: u64,
     last_end: Option<RunEnd>,
@@ -106,7 +110,6 @@ impl Engine {
         if let Some(config) = config.as_mut() {
             mixer.set_master_volume(config.get_f32_clamped("tha20.volume", 0.7, 0.0, 1.0));
         }
-        mixer.play_music(title_theme());
         Engine {
             seed,
             screen: Screen::Title,
@@ -122,6 +125,7 @@ impl Engine {
             key_map_p2: KeyMap::fighting_default_player2(),
             config,
             config_path: paths.map(|paths| paths.config_file()),
+            music: None,
             warnings,
             best_score,
             last_end: None,
@@ -188,7 +192,30 @@ impl Engine {
         );
         self.run = Some(run);
         self.screen = Screen::Play;
-        self.mixer.play_music(stage_theme(1));
+        self.start_music();
+    }
+
+    /// Hands the engine the player's own soundtrack and starts it.
+    ///
+    /// The host opens the track from the imported game directory; an engine with no
+    /// soundtrack runs silently, which is the honest behaviour when the music was not
+    /// imported, and what the tests exercise.
+    pub fn use_imported_music(&mut self, music: Option<ImportedSoundtrack>) {
+        self.music = music;
+        self.start_music();
+    }
+
+    /// Restarts the imported soundtrack from its beginning, if there is one.
+    pub fn start_music(&mut self) {
+        let Some(music) = self.music.as_ref() else {
+            return;
+        };
+        let name = music.name().to_string();
+        if music.restart(&mut self.mixer) {
+            engine_log!("tha20: music {} restarted", name);
+        } else {
+            engine_error!("tha20: could not reopen music {}", name);
+        }
     }
 
     fn finish_run(&mut self, end: RunEnd) {
@@ -229,9 +256,9 @@ impl Engine {
                 next_stage = Some(run.stage_number);
             }
         }
-        if let Some(stage_number) = next_stage {
-            // The next stage gets its own music.
-            self.mixer.play_music(stage_theme(stage_number));
+        if next_stage.is_some() {
+            // The soundtrack restarts for the next stage rather than carrying on.
+            self.start_music();
         }
         for sound in sounds {
             self.play(sound);
@@ -313,36 +340,6 @@ fn stone_index(stone: AnomalyStone) -> i32 {
         .unwrap_or(0)
 }
 
-/// The title theme.
-pub fn title_theme() -> MusicTrack {
-    MusicTrack {
-        bpm: 92.0,
-        root_midi: 55,
-        scale: Scale::Hirajoshi,
-        seed: 0x20_0001,
-        lead_wave: Wave::Triangle,
-        bass_wave: Wave::Sine,
-        drums: 0.0,
-        melody: 0.2,
-        bass: 0.22,
-    }
-}
-
-/// A stage theme, different for each of the six stages and the same every time.
-pub fn stage_theme(stage_number: u8) -> MusicTrack {
-    MusicTrack {
-        bpm: 132.0 + f32::from(stage_number.min(6)) * 6.0,
-        root_midi: 50 + i32::from(stage_number.min(6)),
-        scale: Scale::Pentatonic,
-        seed: 0x20_1000 + u32::from(stage_number),
-        lead_wave: Wave::Square,
-        bass_wave: Wave::Saw,
-        drums: 0.14,
-        melody: 0.18,
-        bass: 0.2,
-    }
-}
-
 impl Game for Engine {
     fn step(&mut self, inputs: &InputSet) -> StepResult {
         self.frame += 1;
@@ -387,7 +384,7 @@ impl Game for Engine {
                 if menu.any() {
                     self.run = None;
                     self.screen = Screen::Title;
-                    self.mixer.play_music(title_theme());
+                    self.start_music();
                 }
             }
         }
@@ -653,13 +650,15 @@ mod tests {
     }
 
     #[test]
-    fn each_stage_has_its_own_theme_and_the_same_one_every_time() {
-        let first = stage_theme(1);
-        let sixth = stage_theme(6);
-        assert_ne!(first.seed, sixth.seed);
-        assert_ne!(first.bpm, sixth.bpm);
-        assert_eq!(stage_theme(3).seed, stage_theme(3).seed);
-        assert_eq!(title_theme().bpm, 92.0);
+    fn without_imported_music_the_engine_runs_silently_instead_of_inventing_a_theme() {
+        let mut engine = Engine::new(None, 7);
+        assert!(!engine.audio().music_playing(), "no soundtrack, no music");
+        engine.use_imported_music(None);
+        assert!(!engine.audio().music_playing());
+        assert!(!engine.audio().music_is_imported());
+        let mut canvas = Canvas::new(CANVAS_WIDTH, CANVAS_HEIGHT);
+        engine.render(&mut canvas);
+        assert!(canvas.pixels().iter().any(|value| *value != 0), "the title still draws");
     }
 
     #[test]

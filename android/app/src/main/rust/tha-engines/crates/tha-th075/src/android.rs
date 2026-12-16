@@ -26,6 +26,7 @@ use tha_core::game::EnginePaths;
 use tha_core::log_file;
 use tha_core::{engine_log, rng::Rng};
 use tha_platform::host::{self, HostConfig};
+use tha_platform::music::ImportedSoundtrack;
 
 use crate::game::Engine;
 use crate::{ENGINE_ID, GAME_ID, VERSION, WINDOW_TITLE};
@@ -193,7 +194,30 @@ pub fn run_engine(args: Args) -> i32 {
         return EXIT_DATA_MISSING;
     }
 
-    let engine = Engine::new(&paths, seed);
+    // The player's own soundtrack, if it was imported. Music is optional here, but what
+    // is not acceptable is generated audio standing in for it: with no soundtrack the
+    // engine runs silently and says so, which is the truth a player can check.
+    let soundtrack = match ImportedSoundtrack::open(
+        tha_data::manifest::Game::Th075,
+        &paths.data,
+        0,
+    ) {
+        Ok(Some(music)) => {
+            engine_log!("tha075: soundtrack {} ({})", music.name(), music.directory().display());
+            Some(music)
+        }
+        Ok(None) => {
+            engine_log!("tha075: no soundtrack imported; running silently");
+            None
+        }
+        Err(error) => {
+            engine_log!("tha075: the soundtrack could not be read: {error}; running silently");
+            None
+        }
+    };
+
+    let mut engine = Engine::new(&paths, seed);
+    engine.use_imported_music(soundtrack);
     let code = host::run(
         engine,
         HostConfig {

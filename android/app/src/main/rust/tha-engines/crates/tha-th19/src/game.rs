@@ -27,12 +27,13 @@
 
 use std::sync::mpsc;
 
-use tha_core::audio::{Mixer, MusicTrack, Scale, ToneSpec, Wave};
+use tha_core::audio::{Mixer, ToneSpec, Wave};
 use tha_core::canvas::Canvas;
 use tha_core::config::Config;
 use tha_core::game::{EnginePaths, Game, StepResult};
 use tha_core::input::{button, InputSet, KeyMap, MenuFrame, MenuInput};
 use tha_core::{engine_log, engine_error};
+use tha_platform::music::ImportedSoundtrack;
 
 use crate::ai::{CpuBrain, Difficulty};
 use crate::characters::{AbilityCard, CharacterId, ROSTER};
@@ -561,6 +562,9 @@ pub struct Engine {
     warnings: Vec<String>,
     config: Option<Config>,
     config_path: Option<std::path::PathBuf>,
+    /// The player's own soundtrack, once the host has opened it. `None` means the music
+    /// was not imported (or this is a test), and the engine runs silently.
+    music: Option<ImportedSoundtrack>,
     /// Last outcome, for the result screen.
     last_outcome: Option<Outcome>,
     paused: bool,
@@ -620,8 +624,6 @@ impl Engine {
         if let Some(config) = config.as_mut() {
             mixer.set_master_volume(config.get_f32_clamped("tha19.volume", 0.7, 0.0, 1.0));
         }
-        mixer.play_music(title_theme());
-
         Engine {
             paths: paths.cloned(),
             seed,
@@ -643,6 +645,7 @@ impl Engine {
             warnings,
             config,
             config_path: paths.map(|paths| paths.config_file()),
+            music: None,
             last_outcome: None,
             paused: false,
             quit_requested: false,
@@ -728,7 +731,7 @@ impl Engine {
         self.opponent_character = opponent_character;
         self.match_state = Some(match_state);
         self.screen = Screen::Match;
-        self.mixer.play_music(battle_theme(character));
+        self.start_music();
         true
     }
 
@@ -856,8 +859,7 @@ impl Engine {
             .unwrap_or(false);
         if running && match_state.ensure_opponent_lane() {
             self.screen = Screen::Match;
-            self.mixer
-                .play_music(battle_theme(self.highlighted_character()));
+            self.start_music();
             self.play(Sound::MenuConfirm);
         }
     }
@@ -943,34 +945,28 @@ fn difficulty_index(difficulty: Difficulty) -> i32 {
     }
 }
 
-/// The title theme: slow, minor, and the same every time.
-pub fn title_theme() -> MusicTrack {
-    MusicTrack {
-        bpm: 96.0,
-        root_midi: 57,
-        scale: Scale::Hirajoshi,
-        seed: 0x19_0001,
-        lead_wave: Wave::Triangle,
-        bass_wave: Wave::Sine,
-        drums: 0.0,
-        melody: 0.20,
-        bass: 0.22,
+impl Engine {
+    /// Hands the engine the player's own soundtrack and starts it.
+    ///
+    /// The host opens the track from the imported game directory; an engine with no
+    /// soundtrack runs silently, which is the honest behaviour when the music was not
+    /// imported, and what the tests exercise.
+    pub fn use_imported_music(&mut self, music: Option<ImportedSoundtrack>) {
+        self.music = music;
+        self.start_music();
     }
-}
 
-/// A battle theme seeded by the player's character, so each one sounds different but
-/// always the same for that character.
-pub fn battle_theme(character: CharacterId) -> MusicTrack {
-    MusicTrack {
-        bpm: 148.0,
-        root_midi: 52 + character.index() as i32 % 7,
-        scale: Scale::Pentatonic,
-        seed: 0x19_1000 + character.index() as u32,
-        lead_wave: Wave::Square,
-        bass_wave: Wave::Saw,
-        drums: 0.16,
-        melody: 0.18,
-        bass: 0.20,
+    /// Restarts the imported soundtrack from its beginning, if there is one.
+    pub fn start_music(&mut self) {
+        let Some(music) = self.music.as_ref() else {
+            return;
+        };
+        let name = music.name().to_string();
+        if music.restart(&mut self.mixer) {
+            engine_log!("tha19: music {} restarted", name);
+        } else {
+            engine_error!("tha19: could not reopen music {}", name);
+        }
     }
 }
 
@@ -1059,7 +1055,7 @@ impl Game for Engine {
                     self.link = None;
                     self.lobby = None;
                     self.screen = Screen::Title;
-                    self.mixer.play_music(title_theme());
+                    self.start_music();
                 }
             }
         }
@@ -1659,12 +1655,15 @@ mod tests {
     }
 
     #[test]
-    fn the_title_and_battle_themes_differ_per_character() {
-        let first = battle_theme(CharacterId::Reimu);
-        let second = battle_theme(CharacterId::Marisa);
-        assert_ne!(first.seed, second.seed);
-        assert_ne!(first.root_midi, second.root_midi);
-        assert_eq!(title_theme().bpm, 96.0);
+    fn without_imported_music_the_engine_runs_silently_instead_of_inventing_a_theme() {
+        let mut engine = Engine::new(None, 7);
+        assert!(!engine.audio().music_playing(), "no soundtrack, no music");
+        engine.use_imported_music(None);
+        assert!(!engine.audio().music_playing());
+        assert!(!engine.audio().music_is_imported());
+        let mut canvas = Canvas::new(CANVAS_WIDTH, CANVAS_HEIGHT);
+        engine.render(&mut canvas);
+        assert!(canvas.pixels().iter().any(|value| *value != 0), "the title still draws");
     }
 
     #[test]

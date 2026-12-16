@@ -157,7 +157,11 @@ v75 archive of **RIFF WAV files**, one per track, each with its own `smpl` chunk
 * the reader (`wav.rs`) parses `fmt `, `data` and `smpl`, keeps the loop points, and
   refuses rather than guesses when a chunk is truncated;
 * playback loops `loop_start … loop_end` on the frames in `data`, and the intro before
-  `loop_start` plays once — that is the intro/loop split the game's own tracks use.
+  `loop_start` plays once — that is the intro/loop split the game's own tracks use;
+* `soundtrack::open_track` decrypts the archive, picks the entry, parses it and hands the
+  samples to the engine's mixer (`Soundtrack::Wave`), keeping only that one track's bytes
+  in memory. TH07.5 has one soundtrack for the whole game, so the engines ask for the
+  first `.WAV` entry in the archive's own table.
 
 ## TH19 and TH20 music — `thbgm.fmt` + `thbgm.dat`
 
@@ -182,10 +186,34 @@ Two record shapes exist: TH06 (and Kioh Gyoku) use `bgm_pos_t { u32 loop_start; 
 loop_end; }` in samples and no WAVEFORMATEX; TH07 onward use the 52-byte record above.
 `bgm.rs` reads the 52-byte form, because TH19 and TH20 are TH07-onward titles.
 
-`Player::read_stereo` mixes from `thbgm.dat` in the engine's audio callback: it reads
-`intro_size` bytes once, then wraps within the following `track_size` bytes, honouring the
-record's channel count and sample format. Nothing is extracted to disk; the archive and
-the `dat` are read in place.
+`Player::read_stereo` reads from `thbgm.dat`: it reads `intro_size` bytes once, then wraps
+within the following `track_size` bytes, honouring the record's channel count and sample
+format. Nothing is extracted to disk; the `dat` is seeked in place, so a 400 MB soundtrack
+costs one track's bytes in memory.
+
+The engines reach it through `tha_data::soundtrack`, which is the only place that knows
+the two titles keep their music differently:
+
+```text
+thbgm.dat + thbgm.fmt ──▶ bgm::Bgm ──▶ bgm::Player ──┐
+th075bgm.dat ──▶ archive::Archive ──▶ wav::Wav ──────┴──▶ soundtrack::Soundtrack
+                                                          │  intro once, then loop
+                                                          ▼
+                                       tha_core::audio::ImportedMusic  (resampled to 44.1 kHz)
+                                                          ▼
+                                       Mixer::render_interleaved  (with the sound effects,
+                                                                   before master gain)
+```
+
+`soundtrack::Soundtrack` is the intro/loop policy in one place: the intro plays once, the
+looped section repeats for as long as the engine runs, and a track that ends without a
+loop reports `0` frames, which the mixer reads as "stop". `tha-platform::music` wraps that
+in `ImportedSoundtrack`, which remembers *where* a track came from so an engine can restart
+it at a scene change by re-reading it instead of holding every track decoded.
+
+The engine plays the **first track in the game's own table** for the whole session and
+restarts it at scene changes; it does not yet follow the game's per-stage track
+assignment, which lives in data this project has not decoded.
 
 **Unverified:** the exact placement of the data chunk header inside a track (this reader
 treats `track_offset` as the first audio byte) and the `preload_size` meaning have not
@@ -226,7 +254,7 @@ Stated plainly, because the directive for these engines is original data and not
 | `.msg` dialogue, `.std` stage definitions | **not decoded** |
 | spell-card declarations, difficulty tables | **not decoded** |
 | sound effects (`.wav` in the asset archive) | **not decoded** by the engines; `wav.rs` parses the format and the manifest reads it |
-| the `.dat`/`.fmt` music pairs | **indexed and playable** — see above |
+| the `.dat`/`.fmt` music pairs, and `th075bgm.dat` | **decoded and played** — the engines' music source; one track, restarted at scene changes, no longer synthesised |
 | `msgothic.ttc` | presence only |
 
 The consequence is the one that matters for an honest report: **the games are not yet
@@ -288,6 +316,7 @@ second implementation rather than only against themselves.
 | PNG decoding | generated PNGs with all filter types; **not** checked against a real sprite |
 | WAV + `smpl` loops | generated WAVs; **not** checked against a real `th075bgm.dat` |
 | `thbgm.fmt` 52-byte records | generated fmt/dat; **not** checked against a real `thbgm.fmt` |
+| music reaching the mixer | `tha-data` tests read synthetic fmt/dat and WAV archives; `tha-platform` tests assert the track's own samples come out of `Mixer::render_interleaved` and that a missing soundtrack leaves the engine silent — **never heard in a running game** |
 | any of this against a real game file | **no — no game data exists in this environment** |
 
 Everything in the last row is a blocker this document cannot clear on its own: it needs one

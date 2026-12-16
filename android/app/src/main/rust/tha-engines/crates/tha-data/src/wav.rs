@@ -60,6 +60,8 @@ pub struct Wav<'a> {
     pub format: WaveFormat,
     /// The `data` chunk's payload, still in the file's own byte order.
     pub data: &'a [u8],
+    /// Where `data` starts in the file, for [`read_frames_of`].
+    data_start: usize,
     /// Every loop the `smpl` chunk declares, in file order.
     pub loops: Vec<LoopPoint>,
 }
@@ -89,6 +91,7 @@ impl<'a> Wav<'a> {
 
         let mut format: Option<WaveFormat> = None;
         let mut data: Option<&[u8]> = None;
+        let mut data_start = 0usize;
         let mut loops = Vec::new();
 
         let mut cursor = 12u64;
@@ -113,7 +116,10 @@ impl<'a> Wav<'a> {
                         bits_per_sample: u16_at(bytes, body + 14, "fmt bits")?,
                     });
                 }
-                b"data" => data = Some(read_at(bytes, body, length as usize, "WAV data")?),
+                b"data" => {
+                    data = Some(read_at(bytes, body, length as usize, "WAV data")?);
+                    data_start = body as usize;
+                }
                 b"smpl" => loops = parse_smpl(read_at(bytes, body, length as usize, "WAV smpl")?)?,
                 _ => {}
             }
@@ -148,7 +154,23 @@ impl<'a> Wav<'a> {
                 format.block_align, format.channels, format.bits_per_sample
             )));
         }
-        Ok(Self { format, data, loops })
+        Ok(Self { format, data, data_start, loops })
+    }
+
+    /// What a player needs to read frames later, from an owned copy of the same file.
+    ///
+    /// A `Wav` borrows the file it was parsed from, which is right for validation and wrong
+    /// for a track that outlives the read. This carries the fields across, so
+    /// [`read_frames_of`] can read an owned `Vec<u8>` without copying the samples twice or
+    /// leaking the file to keep a borrow alive.
+    pub fn info(&self) -> WavInfo {
+        WavInfo {
+            format: self.format,
+            loop_point: self.loop_point(),
+            data_start: self.data_start,
+            data_len: self.data.len(),
+            frames: self.frame_count(),
+        }
     }
 
     /// Number of sample frames in the file.
@@ -169,32 +191,70 @@ impl<'a> Wav<'a> {
     /// `start_frame` and `frames` are in sample frames; `out` must hold
     /// `frames * channels` values. 8-bit PCM is unsigned in WAV, so it is centred here.
     pub fn read_frames(&self, start_frame: usize, frames: usize, out: &mut [i16]) -> Result<()> {
-        let channels = usize::from(self.format.channels);
-        let needed = frames * channels;
-        if out.len() < needed {
-            return Err(DataError::corrupt(format!(
-                "read_frames needs {needed} values, got {}",
-                out.len()
-            )));
-        }
-        let bytes_per_sample = usize::from(self.format.bits_per_sample / 8);
-        let frame_bytes = channels * bytes_per_sample;
-        let start = start_frame
-            .checked_mul(frame_bytes)
-            .ok_or_else(|| DataError::corrupt("frame offset overflows"))?;
-        let end = start + needed * bytes_per_sample;
-        let slice = self
-            .data
-            .get(start..end)
-            .ok_or_else(|| DataError::Truncated("WAV sample data"))?;
-        for (index, chunk) in slice.chunks_exact(bytes_per_sample).enumerate() {
-            out[index] = match bytes_per_sample {
-                1 => (i16::from(chunk[0]) - 128) * 256,
-                _ => i16::from_le_bytes([chunk[0], chunk[1]]),
-            };
-        }
-        Ok(())
+        read_frames_of(&self.info(), self.data, start_frame, frames, out)
     }
+}
+
+/// Everything about a WAV that outlives the borrow of the file it was parsed from.
+#[derive(Debug, Clone, Copy)]
+pub struct WavInfo {
+    /// The `fmt ` fields.
+    pub format: WaveFormat,
+    /// The loop to play the track with, if the `smpl` chunk declares one.
+    pub loop_point: Option<LoopPoint>,
+    /// Offset of the `data` payload inside the file.
+    pub data_start: usize,
+    /// Length of the `data` payload.
+    pub data_len: usize,
+    /// Sample frames in the payload.
+    pub frames: usize,
+}
+
+impl WavInfo {
+    /// The `data` payload inside the file these were parsed from.
+    pub fn data<'a>(&self, file: &'a [u8]) -> Result<&'a [u8]> {
+        file.get(self.data_start..self.data_start + self.data_len)
+            .ok_or_else(|| DataError::Truncated("WAV sample data"))
+    }
+}
+
+/// Copy `frames` sample frames out of a `data` payload, converting to signed 16-bit.
+///
+/// The payload is passed separately from [`WavInfo`] so a caller holding an owned copy of
+/// the file can read from it; [`Wav::read_frames`] is this function over its own slice.
+pub fn read_frames_of(
+    info: &WavInfo,
+    data: &[u8],
+    start_frame: usize,
+    frames: usize,
+    out: &mut [i16],
+) -> Result<()> {
+    let channels = usize::from(info.format.channels);
+    let needed = frames * channels;
+    if out.len() < needed {
+        return Err(DataError::corrupt(format!(
+            "read_frames needs {needed} values, got {}",
+            out.len()
+        )));
+    }
+    let bytes_per_sample = usize::from(info.format.bits_per_sample / 8);
+    let frame_bytes = channels * bytes_per_sample;
+    let start = start_frame
+        .checked_mul(frame_bytes)
+        .ok_or_else(|| DataError::corrupt("frame offset overflows"))?;
+    let end = start
+        .checked_add(needed * bytes_per_sample)
+        .ok_or_else(|| DataError::corrupt("frame offset overflows"))?;
+    let slice = data
+        .get(start..end)
+        .ok_or_else(|| DataError::Truncated("WAV sample data"))?;
+    for (index, chunk) in slice.chunks_exact(bytes_per_sample).enumerate() {
+        out[index] = match bytes_per_sample {
+            1 => (i16::from(chunk[0]) - 128) * 256,
+            _ => i16::from_le_bytes([chunk[0], chunk[1]]),
+        };
+    }
+    Ok(())
 }
 
 /// Parse the body of a `smpl` chunk.

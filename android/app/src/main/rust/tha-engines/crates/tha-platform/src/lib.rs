@@ -21,6 +21,7 @@
 //! `docs/engines/ARCHITECTURE.md` for the evidence table.
 
 pub mod host;
+pub mod music;
 pub mod sdl;
 
 pub use host::{run, HostConfig};

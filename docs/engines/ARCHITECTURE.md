@@ -13,10 +13,12 @@ the repository contains none, which is both the licensing answer and the only ho
 
 What the data layer does and does not reach today:
 
-* **read**: the v75 and `THA1` containers, per-entry transforms, LZSS, PNG images, RIFF
-  WAVs with `smpl` loops, `thbgm.fmt`/`thbgm.dat` music;
-* **required**: an engine refuses to start without a complete import, names the missing
-  files, and exits with code 3 instead of substituting generated content;
+* **read and used**: the v75 and `THA1` containers, per-entry transforms, LZSS, PNG images,
+  RIFF WAVs with `smpl` loops, and the music (`thbgm.dat`+`thbgm.fmt` for TH19/TH20, the
+  `th075bgm.dat` WAV archive for TH07.5) which is now the engines' own music source;
+* **required**: an engine refuses to start without the game archive, names the missing
+  files, and exits with code 3 instead of substituting generated content. The soundtrack is
+  reported but optional: without it the engine runs silently and says so;
 * **not yet**: `.anm` animations, `.ecl`/`.msg`/`.std` scripts and spell-card tables. Those
   remain the engines' own data, tuned to the documented rules and labelled as such in each
   title's document. They are not stubbed with a fake parser.
@@ -25,12 +27,12 @@ What the data layer does and does not reach today:
 
 | crate | library | title | tests |
 |---|---|---|---|
-| `tha-core` | — (rlib) | shared engine support: input, canvas, audio, save, config | 97 |
-| `tha-platform` | — (rlib) | SDL2 host: window, texture, audio device, 60 Hz loop | 7 |
-| `tha-data` | — (rlib) | the player's game files: containers, LZSS, PNG, WAV, music, manifests, diagnostic reports | 75 |
-| `tha-th075` | `libtha075.so` | TH07.5 — 2D fighting game | 98 + 4 integration |
-| `tha-th19` | `libtha19.so` | TH19 — versus danmaku, with launcher-to-launcher multiplayer | 113 |
-| `tha-th20` | `libtha20.so` | TH20 — six-stage danmaku run | 72 |
+| `tha-core` | — (rlib) | shared engine support: input, canvas, audio (mixer + imported music), save, config | 105 |
+| `tha-platform` | — (rlib) | SDL2 host: window, texture, audio device, 60 Hz loop, the imported soundtrack | 10 |
+| `tha-data` | — (rlib) | the player's game files: containers, LZSS, PNG, WAV, music, manifests, diagnostic reports | 89 |
+| `tha-th075` | `libtha075.so` | TH07.5 — 2D fighting game | 99 + 4 integration |
+| `tha-th19` | `libtha19.so` | TH19 — versus danmaku, with launcher-to-launcher multiplayer | 114 |
+| `tha-th20` | `libtha20.so` | TH20 — six-stage danmaku run | 73 |
 
 All of it lives in `android/app/src/main/rust/tha-engines`, is **std-only** (no crates
 from crates.io, so an offline build works), and is licensed GPL-3.0-or-later like the

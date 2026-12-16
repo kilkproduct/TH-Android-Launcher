@@ -15,6 +15,7 @@ name = "tha-platform"
 version = "1.0.0"
 dependencies = [
  "tha-core",
+ "tha-data",
 ]
 
 [[package]]

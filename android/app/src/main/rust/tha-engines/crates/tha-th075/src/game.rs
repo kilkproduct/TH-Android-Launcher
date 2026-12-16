@@ -30,12 +30,13 @@ use crate::combat::{
 use crate::hud::{self, HudOptions};
 use crate::moves;
 use crate::render::{self, Stage};
-use tha_core::audio::{Mixer, MusicTrack, Scale, ToneSpec, Wave};
+use tha_core::audio::{Mixer, ToneSpec, Wave};
 use tha_core::canvas::{self, Canvas};
 use tha_core::config::Config;
 use tha_core::game::{EnginePaths, Game, StepResult};
 use tha_core::input::{button, InputSet, KeyMap, MenuFrame, MenuInput, STICK_DEADZONE};
-use tha_core::{engine_log, FRAME_DT};
+use tha_core::{engine_error, engine_log, FRAME_DT};
+use tha_platform::music::ImportedSoundtrack;
 
 /// Which game mode a fight belongs to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -143,6 +144,9 @@ pub struct Engine {
     /// Set while the host has paused us for the background; the simulation freezes.
     suspended: bool,
     music_stage: Option<Stage>,
+    /// The player's own soundtrack, once the host has opened it. `None` means the music
+    /// was not imported (or this is a test), and the engine runs silently.
+    music: Option<ImportedSoundtrack>,
     /// Seed for the deterministic generator; recorded so a run can be reproduced.
     pub seed: u64,
 }
@@ -205,6 +209,7 @@ impl Engine {
             menu2: MenuInput::new(),
             suspended: false,
             music_stage: None,
+            music: None,
             seed,
         };
         engine.start_menu_music();
@@ -223,45 +228,38 @@ impl Engine {
 
     // ── Music and sound ────────────────────────────────────────────────────────
 
-    fn track_for(stage: Stage) -> MusicTrack {
-        let (root, scale, bpm) = match stage {
-            Stage::HakureiShrine => (57, Scale::Hirajoshi, 132.0),
-            Stage::YoukaiTrail => (55, Scale::Minor, 120.0),
-            Stage::Netherworld => (53, Scale::Hirajoshi, 144.0),
-            Stage::ScarletMansion => (51, Scale::Minor, 150.0),
+    /// Hands the engine the player's own soundtrack and starts it.
+    ///
+    /// The host opens the track from the imported game directory; an engine with no
+    /// soundtrack runs silently, which is the honest behaviour when the music was not
+    /// imported, and what the tests exercise.
+    pub fn use_imported_music(&mut self, music: Option<ImportedSoundtrack>) {
+        self.music = music;
+        self.start_menu_music();
+    }
+
+    /// Restarts the imported soundtrack from its beginning, if there is one.
+    pub fn start_music(&mut self) {
+        let Some(music) = self.music.as_ref() else {
+            return;
         };
-        MusicTrack {
-            bpm,
-            root_midi: root,
-            scale,
-            seed: 0x7_5075,
-            lead_wave: Wave::Square,
-            bass_wave: Wave::Triangle,
-            drums: 0.25,
-            melody: 0.35,
-            bass: 0.3,
+        let name = music.name().to_string();
+        if music.restart(&mut self.mixer) {
+            engine_log!("tha075: music {} restarted", name);
+        } else {
+            engine_error!("tha075: could not reopen music {}", name);
         }
     }
 
     fn start_menu_music(&mut self) {
-        self.mixer.play_music(MusicTrack {
-            bpm: 108.0,
-            root_midi: 57,
-            scale: Scale::Hirajoshi,
-            seed: 0x5_075,
-            lead_wave: Wave::Triangle,
-            bass_wave: Wave::Sine,
-            drums: 0.12,
-            melody: 0.3,
-            bass: 0.24,
-        });
+        self.start_music();
         self.music_stage = None;
     }
 
     fn start_stage_music(&mut self) {
         let stage = self.stage;
         if self.music_stage != Some(stage) {
-            self.mixer.play_music(Self::track_for(stage));
+            self.start_music();
             self.music_stage = Some(stage);
         }
     }
@@ -1163,8 +1161,7 @@ impl Game for Engine {
         self.menu2.reset();
         if self.music_stage.is_some() {
             // Restart the stage track; the mixer's queue was flushed on pause.
-            let stage = self.stage;
-            self.mixer.play_music(Self::track_for(stage));
+            self.start_music();
         } else {
             self.start_menu_music();
         }
@@ -1391,12 +1388,16 @@ mod tests {
     }
 
     #[test]
-    fn pausing_silences_audio_and_resuming_restarts_music() {
+    fn pausing_silences_audio_and_resuming_keeps_running_silently_without_a_soundtrack() {
         let mut engine = engine();
         engine.on_pause();
         assert!(!engine.mixer.music_playing());
         engine.on_resume();
-        assert!(engine.mixer.music_playing());
+        // No soundtrack was imported for this engine, so resuming must not invent one;
+        // it restarts the menu bookkeeping only.
+        assert!(!engine.mixer.music_playing());
+        assert!(!engine.mixer.music_is_imported());
+        assert!(engine.music_stage.is_none());
     }
 
     #[test]
