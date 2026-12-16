@@ -1726,6 +1726,38 @@ mod tests {
         assert!(lane.player.position.y <= FIELD_BOTTOM);
     }
 
+    /// A profiling harness, not a correctness test: it prints what a lane's frame costs on
+    /// this machine. Run with
+    /// `cargo test --release -p tha-th19 a_frame -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "profiling harness, run with --release --ignored --nocapture"]
+    fn a_frame_costs_what_it_costs() {
+        let mut lane = lane();
+        let frames = 5_000;
+        let start = std::time::Instant::now();
+        for _ in 0..frames {
+            lane.player.invulnerable = 4;
+            lane.step(
+                &LaneInput {
+                    shot: true,
+                    ..LaneInput::idle()
+                },
+                Vec2::ZERO,
+            );
+        }
+        let elapsed = start.elapsed();
+        let per_frame = elapsed.as_secs_f64() * 1_000_000.0 / frames as f64;
+        println!(
+            "tha19: {frames} frames in {:.1} ms, {:.1} us/frame, bullets {}, enemies {}, spirits {}, wild {}",
+            elapsed.as_secs_f64() * 1_000.0,
+            per_frame,
+            lane.bullets.len(),
+            lane.enemies.len(),
+            lane.spirits.len(),
+            lane.wild.len()
+        );
+    }
+
     #[test]
     fn the_lane_knows_who_each_phase_is_against() {
         let lane = lane();

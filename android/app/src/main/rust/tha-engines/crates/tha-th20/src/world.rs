@@ -26,6 +26,13 @@ pub const PLAY_LEFT: f32 = 14.0;
 pub const PLAY_RIGHT: f32 = FIELD_WIDTH - 14.0;
 pub const PLAY_TOP: f32 = 16.0;
 pub const PLAY_BOTTOM: f32 = FIELD_HEIGHT - 18.0;
+/// Bullets the field will hold. Fixed, so a bad pattern cannot grow the buffer without
+/// bound: the cap is the reason a frame's cost has a ceiling.
+pub const MAX_BULLETS: usize = 320;
+/// Enemies the field will hold.
+pub const MAX_ENEMIES: usize = 16;
+/// Items the field will hold.
+pub const MAX_ITEMS: usize = 96;
 /// Player hitbox radius.
 pub const HITBOX_RADIUS: f32 = 3.0;
 /// Lives a run starts with, before stones.
@@ -756,7 +763,7 @@ impl Run {
     }
 
     fn push_bullet(&mut self, bullet: Bullet) {
-        if self.bullets.len() < 320 {
+        if self.bullets.len() < MAX_BULLETS {
             self.bullets.push(bullet);
         }
     }
@@ -796,7 +803,7 @@ impl Run {
             }
         });
         for (_, health, motion, fire, fire_rate, score) in due {
-            if self.enemies.len() >= 16 {
+            if self.enemies.len() >= MAX_ENEMIES {
                 continue;
             }
             let x = self.rng.range_f32(PLAY_LEFT + 20.0, PLAY_RIGHT - 20.0);
@@ -1148,6 +1155,9 @@ impl Run {
             });
             let drops = if enemy.boss { 10 } else { 2 };
             for index in 0..drops {
+                if self.items.len() >= MAX_ITEMS {
+                    break;
+                }
                 self.items.push(Item {
                     position: enemy.position + Vec2::new(index as f32 * 6.0 - 6.0, 0.0),
                     velocity: Vec2::new(self.rng.signed(0.5), 1.3),
@@ -1813,6 +1823,64 @@ mod tests {
         run.step(&RunInput::idle());
         assert!(run.spells_captured >= 1);
         assert!(run.spell.is_none(), "no card survives the boss");
+    }
+
+    /// A profiling harness, not a correctness test: it prints what a frame costs on this
+    /// machine instead of asserting a timing, because a timing assertion is a flaky test
+    /// on a shared runner. Run with
+    /// `cargo test --release -p tha-th20 a_frame -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "profiling harness, run with --release --ignored --nocapture"]
+    fn a_frame_costs_what_it_costs() {
+        let mut run = run();
+        let frames = 5_000;
+        let start = std::time::Instant::now();
+        for _ in 0..frames {
+            run.player.invulnerable = 4;
+            run.player.progress.set_lives(7);
+            run.step(&RunInput { shot: true, ..RunInput::idle() });
+        }
+        let elapsed = start.elapsed();
+        let per_frame = elapsed.as_secs_f64() * 1_000_000.0 / frames as f64;
+        println!(
+            "tha20: {frames} frames in {:.1} ms, {:.1} us/frame, at the end bullets {}, enemies {}, items {}",
+            elapsed.as_secs_f64() * 1_000.0,
+            per_frame,
+            run.bullets.len(),
+            run.enemies.len(),
+            run.items.len()
+        );
+    }
+
+    #[test]
+    fn a_long_run_keeps_its_buffers_bounded() {
+        let mut run = run();
+        let mut peak_bullets = 0;
+        let mut peak_items = 0;
+        // 4 000 frames is over a minute of play at 60 Hz, with the shot held down.
+        for _ in 0..4_000 {
+            run.player.invulnerable = 4;
+            run.player.progress.set_lives(7);
+            run.step(&RunInput { shot: true, ..RunInput::idle() });
+            peak_bullets = peak_bullets.max(run.bullets.len());
+            peak_items = peak_items.max(run.items.len());
+            assert!(run.bullets.len() <= MAX_BULLETS, "bullets stay capped");
+            assert!(run.enemies.len() <= MAX_ENEMIES, "enemies stay capped");
+            assert!(run.items.len() <= MAX_ITEMS, "items stay capped");
+        }
+        assert!(peak_bullets > 0, "the field was used");
+        // Capacity is allowed to settle above the cap, but not to keep climbing.
+        assert!(
+            run.bullets.capacity() <= MAX_BULLETS * 2,
+            "bullet buffer capacity settled at {}, which is beyond twice the cap",
+            run.bullets.capacity()
+        );
+        assert!(
+            run.items.capacity() <= MAX_ITEMS * 2,
+            "item buffer capacity settled at {}",
+            run.items.capacity()
+        );
+        let _ = peak_items;
     }
 
     #[test]
