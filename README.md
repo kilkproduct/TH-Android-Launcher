@@ -92,6 +92,19 @@ You can update in three ways:
 - **Game exits immediately back to the launcher:** open **Settings** to view and copy the captured launch error report and engine log, then attach it to a GitHub issue along with your Android version, device model, and title code.
 - **Missing or broken Japanese glyphs:** the app bundles M PLUS 1p automatically. If a title still shows missing characters, check Font setup in **Settings** or provide a copy of `msgothic.ttc`.
 
+## Developer Mode: inspecting an import
+
+Developer Mode changes what **Play** does on TH07.5, TH19 and TH20. Instead of starting the
+game it asks that title's engine to describe the import it just read — archives, entry names
+and sizes, resource counts, animation and audio metadata, and what an engine would still have
+to implement — and writes one versioned JSON document (`tha-game-inspection`, never more than
+2 MiB). The launcher shows what was found and offers to save the document wherever you choose;
+nothing is uploaded and no game content is included. With Developer Mode off, Play starts the
+game exactly as before.
+
+The fields, the three confidence levels, the truncation rules and the privacy guarantees are
+documented in [`docs/inspection-report.md`](docs/inspection-report.md).
+
 ## Engines written for this repository (TH07.5, TH19, TH20)
 
 Three of the fifteen engines are not ports: they are Rust engines written here, against

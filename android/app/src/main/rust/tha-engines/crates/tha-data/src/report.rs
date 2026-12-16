@@ -1090,7 +1090,7 @@ fn pad(out: &mut String, level: usize) {
     }
 }
 
-fn field_str(out: &mut String, level: usize, key: &str, value: &str, comma: bool) {
+pub(crate) fn field_str(out: &mut String, level: usize, key: &str, value: &str, comma: bool) {
     pad(out, level);
     out.push_str(&quote(key));
     out.push_str(": ");
@@ -1098,20 +1098,20 @@ fn field_str(out: &mut String, level: usize, key: &str, value: &str, comma: bool
     out.push_str(if comma { ",\n" } else { "\n" });
 }
 
-fn field_opt_str(out: &mut String, level: usize, key: &str, value: &Option<String>, comma: bool) {
+pub(crate) fn field_opt_str(out: &mut String, level: usize, key: &str, value: &Option<String>, comma: bool) {
     match value {
         Some(value) => field_str(out, level, key, value, comma),
         None => field_null(out, level, key, comma),
     }
 }
 
-fn field_null(out: &mut String, level: usize, key: &str, comma: bool) {
+pub(crate) fn field_null(out: &mut String, level: usize, key: &str, comma: bool) {
     pad(out, level);
     out.push_str(&quote(key));
     out.push_str(if comma { ": null,\n" } else { ": null\n" });
 }
 
-fn field_num(out: &mut String, level: usize, key: &str, value: u64, comma: bool) {
+pub(crate) fn field_num(out: &mut String, level: usize, key: &str, value: u64, comma: bool) {
     pad(out, level);
     out.push_str(&quote(key));
     out.push_str(": ");
@@ -1119,7 +1119,7 @@ fn field_num(out: &mut String, level: usize, key: &str, value: u64, comma: bool)
     out.push_str(if comma { ",\n" } else { "\n" });
 }
 
-fn field_bool(out: &mut String, level: usize, key: &str, value: bool, comma: bool) {
+pub(crate) fn field_bool(out: &mut String, level: usize, key: &str, value: bool, comma: bool) {
     pad(out, level);
     out.push_str(&quote(key));
     out.push_str(if value { ": true" } else { ": false" });
@@ -1128,7 +1128,7 @@ fn field_bool(out: &mut String, level: usize, key: &str, value: bool, comma: boo
 
 /// A JSON string literal. Escapes everything JSON requires and nothing it does not, so
 /// the output parses with any conforming reader.
-fn quote(value: &str) -> String {
+pub(crate) fn quote(value: &str) -> String {
     let mut out = String::with_capacity(value.len() + 2);
     out.push('"');
     for character in value.chars() {
@@ -1186,7 +1186,7 @@ fn relative_root(root: &Path, game_id: &str) -> String {
 }
 
 /// Unix seconds as an ISO-8601 UTC timestamp.
-fn timestamp(seconds: u64) -> String {
+pub(crate) fn timestamp(seconds: u64) -> String {
     let days = (seconds / 86_400) as i64;
     let remainder = seconds % 86_400;
     let (year, month, day) = civil_from_days(days);

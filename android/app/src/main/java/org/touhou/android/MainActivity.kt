@@ -52,6 +52,25 @@ class MainActivity : ComponentActivity() {
 
     /** The document picker a diagnostic report is written through. */
     private lateinit var diagnosticsExportPicker: ActivityResultLauncher<String>
+
+    /**
+     * The file picker for a Developer Mode inspection document.
+     *
+     * Separate from [diagnosticsExportPicker] because the two documents are different
+     * things: diagnostics describe a launch that failed, an inspection describes what the
+     * import contains. The engine whose report is being saved is remembered across the
+     * picker, since the picker's callback carries only the chosen URI.
+     */
+    private lateinit var inspectionExportPicker: ActivityResultLauncher<String>
+
+    /** The engine whose inspection is running, or whose result has not been shown. */
+    private var inspectingEngine: String? = null
+
+    /** When that inspection started, so an older document is not taken for its result. */
+    private var inspectionStartedAt = 0L
+
+    /** The engine whose document the picker is open for. */
+    private var inspectionExportEngine: RustEngine? = null
     private lateinit var saveImportPicker: ActivityResultLauncher<Array<String>>
     // Developer mode overlay permission
     private lateinit var overlayPermissionLauncher: ActivityResultLauncher<Intent>
@@ -265,6 +284,8 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         installCrashHandler()
         pendingGame = savedInstanceState?.getString(STATE_PENDING_GAME)
+        inspectingEngine = savedInstanceState?.getString(STATE_PENDING_INSPECTION)
+        inspectionStartedAt = savedInstanceState?.getLong(STATE_INSPECTION_STARTED) ?: 0L
         importingGame = activeImport
         // One folder, one pick. A real install already has the archives, music
         // and font together, so asking for them one at a time was friction with
@@ -319,6 +340,17 @@ class MainActivity : ComponentActivity() {
                 diagnosticsNotice = "Export cancelled. Nothing was written."
             } else {
                 writeDiagnosticsReport(uri)
+            }
+        }
+        // An inspection document is plain UTF-8 JSON, like a report, and is offered under
+        // its own name so the two cannot be confused in a share sheet.
+        inspectionExportPicker = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+            val engine = inspectionExportEngine
+            inspectionExportEngine = null
+            if (uri == null || engine == null) {
+                announcement = "Export cancelled. Nothing was written."
+            } else {
+                writeInspectionReport(uri, engine)
             }
         }
         saveImportPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -377,6 +409,7 @@ class MainActivity : ComponentActivity() {
         initAppUpdater(preferences)
         listener = WeakReference(this)
         reportRustEngineError()
+        reportInspectionResult()
         refreshDiagnosticsPreview()
         refreshGameStates()
         backfillFonts()
@@ -1274,6 +1307,131 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /**
+     * Shows what the inspection that just ran produced.
+     *
+     * The document is written by the engine before it returns, and SDLActivity finishes the
+     * inspection Activity once the native entry point returns, so by the time this runs the
+     * file is normally there. A device can be slower than that ordering suggests, so a
+     * missing document is retried for a few seconds before it is called a failure — a
+     * dialog that says "no report" a moment before one appears is the worst of both.
+     */
+    private fun reportInspectionResult() {
+        val id = inspectingEngine ?: return
+        val engine = RustEngine.fromId(id) ?: run {
+            inspectingEngine = null
+            return
+        }
+        if (!GameInspection.isEnabled(this)) {
+            inspectingEngine = null
+            announcement = "Developer Mode was turned off, so the inspection result is not shown."
+            return
+        }
+        awaitInspectionResult(engine, inspectionStartedAt, 0)
+    }
+
+    private fun awaitInspectionResult(engine: RustEngine, startedAt: Long, attempt: Int) {
+        if (attempt >= INSPECTION_WAIT_ATTEMPTS) {
+            inspectingEngine = null
+            inspectionStartedAt = 0L
+            showInspectionDialog(engine, GameInspection.read(this, engine, 0L))
+            return
+        }
+        val report = GameInspection.reportFile(this, engine)
+        // A document from an earlier run is not this run's result: the file has to be at
+        // least as new as the request, or the engine is still writing and waiting is right.
+        val ready = report.isFile && (startedAt <= 0L || report.lastModified() >= startedAt)
+        val failed = File(filesDir, GameInspection.ERROR_PATH.format(engine.id)).isFile
+        if (!ready && !failed) {
+            // Still running: the engine has not returned yet.
+            window.decorView.postDelayed(
+                { if (inspectingEngine == engine.id) awaitInspectionResult(engine, startedAt, attempt + 1) },
+                INSPECTION_WAIT_MILLIS,
+            )
+            return
+        }
+        inspectingEngine = null
+        inspectionStartedAt = 0L
+        showInspectionDialog(engine, GameInspection.read(this, engine, startedAt))
+    }
+
+    /** The one place an inspection result is put in front of the player. */
+    private fun showInspectionDialog(engine: RustEngine, outcome: GameInspection.Outcome) {
+        val builder = android.app.AlertDialog.Builder(this)
+        when (outcome) {
+            is GameInspection.Outcome.Ready -> {
+                builder.setTitle("Inspection — " + engine.title)
+                val lines = GameInspection.describe(outcome.summary) + listOf(
+                    "",
+                    "Document: " + outcome.bytes + " bytes of JSON (schema " +
+                        GameInspection.SCHEMA + " v" + GameInspection.SCHEMA_VERSION + ").",
+                )
+                builder.setMessage(lines.joinToString("\n"))
+                builder.setPositiveButton("Export…") { _, _ -> requestInspectionExport(engine) }
+                builder.setNeutralButton("Play") { _, _ -> playGame(engine.gameId) }
+                builder.setNegativeButton("Close", null)
+            }
+            is GameInspection.Outcome.Failed -> {
+                builder.setTitle("Inspection failed — " + engine.title)
+                builder.setMessage(
+                    outcome.reason + "\n\nNo game was started: an inspection that fails " +
+                        "does not fall back to play."
+                )
+                val exportable = GameInspection.reportFile(this, engine).isFile
+                if (exportable) {
+                    builder.setPositiveButton("Export…") { _, _ -> requestInspectionExport(engine) }
+                }
+                builder.setNeutralButton("Play anyway") { _, _ -> playGame(engine.gameId) }
+                builder.setNegativeButton("Close", null)
+            }
+            GameInspection.Outcome.Absent -> {
+                builder.setTitle("No inspection yet — " + engine.title)
+                builder.setMessage(
+                    "Nothing has been written for this title. Turn on Developer Mode, press " +
+                        "Play on " + engine.title + ", and the document is produced then."
+                )
+                builder.setPositiveButton("Close", null)
+                builder.setNeutralButton("Play") { _, _ -> playGame(engine.gameId) }
+            }
+        }
+        runCatching { builder.show() }
+    }
+
+    /** Asks where to save the document, refusing while the mode is off. */
+    private fun requestInspectionExport(engine: RustEngine) {
+        if (!GameInspection.isEnabled(this)) {
+            announcement = "Developer Mode is off, so no inspection document can be exported."
+            return
+        }
+        val file = GameInspection.reportFile(this, engine)
+        if (!file.isFile) {
+            announcement = "No inspection document for " + engine.title + " yet. Press Play " +
+                "with Developer Mode on to produce one."
+            return
+        }
+        inspectionExportEngine = engine
+        inspectionExportPicker.launch(GameInspection.suggestedName(engine, saveStamp()))
+    }
+
+    /** Writes the document the picker chose a destination for, and says what happened. */
+    private fun writeInspectionReport(uri: android.net.Uri, engine: RustEngine) {
+        val outcome = runCatching {
+            contentResolver.openOutputStream(uri)
+                ?.let { stream -> GameInspection.export(this, engine, stream) }
+                ?: GameInspection.ExportOutcome.Failed("The chosen file could not be opened for writing.")
+        }.getOrElse { error ->
+            GameInspection.ExportOutcome.Failed(error.message ?: error.javaClass.simpleName)
+        }
+        announcement = when (outcome) {
+            is GameInspection.ExportOutcome.Written ->
+                "Saved " + outcome.bytes + " bytes of " + engine.title + " inspection data."
+            is GameInspection.ExportOutcome.Refused -> outcome.reason
+            is GameInspection.ExportOutcome.Failed -> outcome.reason
+            GameInspection.ExportOutcome.NoReport ->
+                "No inspection document for " + engine.title + " yet."
+        }
+    }
+
     /** Recomputes the diagnostics preview the settings screen shows. */
     private fun refreshDiagnosticsPreview() {
         diagnosticsPreview = if (DeveloperMode.isEnabled(this)) {
@@ -1296,14 +1454,63 @@ class MainActivity : ComponentActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putString(STATE_PENDING_GAME, pendingGame)
+        // An inspection outlives this Activity: the engine's Activity is on top of it, and
+        // a recreation in between must still know whose document to show on the way back.
+        outState.putString(STATE_PENDING_INSPECTION, inspectingEngine)
+        outState.putLong(STATE_INSPECTION_STARTED, inspectionStartedAt)
         super.onSaveInstanceState(outState)
     }
 
     private fun launchGame(gameId: String) {
-        val preferences = getSharedPreferences(PREFERENCES, MODE_PRIVATE)
         // Clear any previous error log when starting a new session.
         launchReport = null
         runCatching { File(filesDir, LaunchReport.FILE_NAME).delete() }
+        // Developer Mode's Play describes the selected title instead of running it. Every
+        // title without an engine of this launcher's own falls through to the play path
+        // below, unchanged; so does every title while the mode is off.
+        if (startInspectionIfEnabled(gameId)) return
+        playGame(gameId)
+    }
+
+    /**
+     * Starts a Developer Mode inspection for [gameId], and says whether it did.
+     *
+     * Returns false for a title this launcher has no engine for — those play normally,
+     * because refusing to start a game the mode does not cover would be a regression, not
+     * a feature. When it returns true the caller must not start a game: the inspection
+     * either produces the document or an error the player is shown, and it never slides
+     * into gameplay on its own.
+     */
+    private fun startInspectionIfEnabled(gameId: String): Boolean {
+        val engine = RustEngine.entries.firstOrNull { it.gameId == gameId } ?: return false
+        if (!GameInspection.isEnabled(this)) return false
+        val intent = GameInspection.intentFor(this, engine)
+        if (intent == null) {
+            announcement =
+                "Developer Mode is on, but this build does not carry the " + engine.title +
+                    " engine, so there is nothing to inspect."
+            return true
+        }
+        inspectingEngine = engine.id
+        inspectionStartedAt = System.currentTimeMillis()
+        runCatching { File(filesDir, GameInspection.ERROR_PATH.format(engine.id)).delete() }
+        announcement = "Inspecting " + engine.title + "…"
+        // The inspection Activity is a blank screen for the second the engine needs, so the
+        // launcher says what is happening before it appears rather than after it is gone.
+        runCatching {
+            android.widget.Toast.makeText(
+                this,
+                "Inspecting " + engine.title + "…",
+                android.widget.Toast.LENGTH_SHORT,
+            ).show()
+        }
+        startActivity(intent)
+        return true
+    }
+
+    /** The play path, with the inspection decision already made. */
+    private fun playGame(gameId: String) {
+        val preferences = getSharedPreferences(PREFERENCES, MODE_PRIVATE)
         if (gameId == "th08") {
             val dataDir = File(filesDir, Th08LaunchConfig.DATA_RELATIVE_DIR)
             val validation = Th08InstallValidation.inspect(dataDir)
@@ -2039,6 +2246,18 @@ class MainActivity : ComponentActivity() {
         /** Set when the player chose to continue without the font. */
         private const val FONT_SETUP_DISMISSED = "font_setup_dismissed"
         private const val STATE_PENDING_GAME = "pending_game"
+
+        /** The engine whose inspection was running when this Activity was recreated. */
+        private const val STATE_PENDING_INSPECTION = "pending_inspection"
+
+        /** When that inspection started, as a wall-clock millisecond stamp. */
+        private const val STATE_INSPECTION_STARTED = "inspection_started"
+
+        /** How often a missing inspection document is looked for again. */
+        private const val INSPECTION_WAIT_MILLIS = 250L
+
+        /** How many times: five seconds, which is longer than any import needs to be read. */
+        private const val INSPECTION_WAIT_ATTEMPTS = 20
         // Public because Th07GameActivity is Java, and `internal` Kotlin members
         // are not visible to Java sources compiled in the same module. A `const`
         // already compiles to a static field, so @JvmField cannot be added to it.

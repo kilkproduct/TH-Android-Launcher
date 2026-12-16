@@ -103,9 +103,29 @@ class RustEngineActivity : SDLActivity() {
 
     private lateinit var engine: RustEngine
 
+    /**
+     * True when this launch is an inspection, not a game.
+     *
+     * Developer Mode's Play button starts this Activity with [EXTRA_INSPECT] set; the
+     * engine then writes the inspection document and returns without initialising the
+     * host, so no window is created and no frame is simulated. SDLActivity finishes the
+     * Activity when the native entry point returns, and the launcher reads the result.
+     */
+    private var inspecting = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         val requested = RustEngine.fromId(intent.getStringExtra(EXTRA_ENGINE))
         engine = requested ?: RustEngine.TH075
+        inspecting = intent.getBooleanExtra(EXTRA_INSPECT, false)
+        // The switch is read here, at the moment of the launch, not when the button was
+        // drawn. Turning Developer Mode off and pressing Play again therefore starts the
+        // game, and a stale inspection intent cannot run one.
+        if (inspecting && !developerModeEnabled()) {
+            reportFailure(
+                "Developer Mode was turned off, so " + engine.title + " was not inspected."
+            )
+            return
+        }
         // Both of these have to be in place before SDLActivity starts the game thread,
         // which happens inside super.onCreate.
         runCatching { SDLActivity.nativeSetenv("THA_ROOT", filesDir.absolutePath) }
@@ -131,14 +151,26 @@ class RustEngineActivity : SDLActivity() {
             return
         }
         runCatching { SDLActivity.setWindowStyle(true) }
-        attachTouchBoard()
+        // An inspection has no game to touch: the board would sit over a black screen for
+        // the second the report takes to write.
+        if (!inspecting) {
+            attachTouchBoard()
+        }
     }
 
     override fun getLibraries(): Array<String> = arrayOf("SDL2", engine.library)
 
     override fun getMainFunction(): String = "SDL_main"
 
-    override fun getArguments(): Array<String> = arrayOf("--root=" + filesDir.absolutePath)
+    override fun getArguments(): Array<String> {
+        val arguments = mutableListOf("--root=" + filesDir.absolutePath)
+        if (inspecting) {
+            // The engine decides what this may write: `--inspect` only asks for the
+            // document, and `THA_DEVELOPER_MODE` (set above) is what permits it.
+            arguments += "--inspect"
+        }
+        return arguments.toTypedArray()
+    }
 
     /** Re-reads the developer switch, so a stale activity cannot enable reports. */
     private fun developerModeEnabled(): Boolean =
@@ -208,11 +240,23 @@ class RustEngineActivity : SDLActivity() {
     companion object {
         const val EXTRA_ENGINE = "org.touhou.android.extra.RUST_ENGINE"
 
+        /** Set for a Developer Mode inspection: describe the import, start no game. */
+        const val EXTRA_INSPECT = "org.touhou.android.extra.RUST_INSPECT"
+
         /** The intent that starts [engine], or null when this build lacks it. */
         fun intentFor(context: Context, engine: RustEngine): Intent? {
             if (!engine.isBundled(context)) return null
             return Intent(context, RustEngineActivity::class.java)
                 .putExtra(EXTRA_ENGINE, engine.id)
         }
+
+        /**
+         * The intent that inspects [engine], or null when this build lacks the engine.
+         *
+         * The Developer Mode check is repeated by [GameInspection.intentFor] and again in
+         * [onCreate]; this function is not the gate, it is the plumbing.
+         */
+        fun intentForInspection(context: Context, engine: RustEngine): Intent? =
+            intentFor(context, engine)?.putExtra(EXTRA_INSPECT, true)
     }
 }

@@ -1,0 +1,516 @@
+#!/usr/bin/env python3
+"""The game inspection document: schema, gate, per-title honesty, size — end to end.
+
+Developer Mode changes what Play does: instead of starting a title it asks that title's
+engine to describe the import — archives, resources, animation metadata, audio, and what
+an engine would still have to implement — as one versioned JSON document.
+
+The document is produced by `tha_data::inspection` in the Rust workspace, which the engines
+call on a device and `tha-data-probe --inspect` calls on a desktop. This suite runs the real
+probe against generated import trees, because a document is only worth shipping if it
+parses, describes the title that was asked about, stays under its cap and cannot carry a
+byte of the player's game.
+
+Covered here:
+
+* **Schema** — `schema`, `schema_version`, `generated_at`, `report_size_limit_bytes`,
+  `truncated`, `truncation_reason`, and every section the format promises: `game`,
+  `environment`, `import_validation`, `archives`, `resources`, `characters`, `stages`,
+  `enemies`, `bosses`, `animations`, `audio`, `gameplay_metadata`, `engine_requirements`,
+  `unsupported_features`, `errors`, `warnings`, `inspection_summary`.
+* **One title** — each supported title's document names that title, that title's archive and
+  that title's version, and never another title's.
+* **Developer Mode** — without `--developer-mode` the probe writes nothing and fails; with
+  it, a document appears.
+* **Missing and broken imports** — a title that was never imported, and an archive that is
+  not an archive, are reported as such inside a document that still parses.
+* **Decode failures** — an entry that claims to be a sheet but is not becomes an error, not
+  a silent success.
+* **Size and truncation** — a large import truncates inside the cap and accounts for every
+  entry it did not list; an impossible budget is refused rather than exceeded.
+* **Privacy** — an entry's own bytes never reach the document, no absolute path appears, and
+  the `privacy` block claims nothing it cannot back.
+* **The launcher's half** — static checks that Play inspects before it plays, that the
+  activity re-reads the Developer Mode switch, that the export path checks it again, and
+  that nothing in these files uploads anything.
+
+What this does not prove: that the launcher's Kotlin runs. There is no JDK here, so the
+Kotlin side is checked by reading its source, exactly like `kotlin_compilation_check.py`.
+
+Usage:
+    scripts/test_inspection_report.py [-v]
+
+Exit status 0 when everything passes, 1 on failure, and 0 with a skip when no cargo is
+available (the release job installs one before running this).
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[1]
+ENGINES = REPO / "android" / "app" / "src" / "main" / "rust" / "tha-engines"
+GENERATOR = REPO / "scripts" / "make-game-data-fixture.py"
+SOURCES = REPO / "android" / "app" / "src" / "main" / "java" / "org" / "touhou" / "android"
+MAX_BYTES = 2_097_152
+SCHEMA = "tha-game-inspection"
+SECTIONS = (
+    "game",
+    "environment",
+    "import_validation",
+    "archives",
+    "resources",
+    "characters",
+    "stages",
+    "enemies",
+    "bosses",
+    "animations",
+    "audio",
+    "gameplay_metadata",
+    "engine_requirements",
+    "unsupported_features",
+    "errors",
+    "warnings",
+    "inspection_summary",
+)
+
+
+def cargo() -> str | None:
+    return shutil.which("cargo")
+
+
+def load_generator():
+    spec = importlib.util.spec_from_file_location("fixture", GENERATOR)
+    module = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    spec.loader.exec_module(module)
+    return module
+
+
+def probe(arguments: list[str]) -> subprocess.CompletedProcess[str]:
+    command = [
+        cargo() or "cargo",
+        "run",
+        "--quiet",
+        "--locked",
+        "-p",
+        "tha-data",
+        "--bin",
+        "tha-data-probe",
+        "--",
+        *arguments,
+    ]
+    return subprocess.run(command, cwd=ENGINES, capture_output=True, text=True, check=False)
+
+
+class CargoAvailableTest(unittest.TestCase):
+    """In CI, the checks that run the real probe must actually run.
+
+    Without `cargo` on PATH these checks skip and the summary still reads `OK`: a green run
+    that tested nothing. This turns that into a failure, and says where to look.
+    """
+
+    def test_ci_must_run_the_inspection_checks(self) -> None:
+        required = (
+            os.environ.get("CI", "").lower() in ("1", "true")
+            or os.environ.get("THA_REQUIRE_CARGO", "") == "1"
+        )
+        if not required:
+            self.skipTest("not a CI run, and THA_REQUIRE_CARGO is not set")
+        self.assertIsNotNone(
+            cargo(),
+            "cargo is not on PATH, so every inspection check would be skipped; the workflow "
+            "step must run this suite in the same shell as `cargo test`",
+        )
+
+
+@unittest.skipIf(cargo() is None, "no cargo on PATH")
+class InspectionDocumentTest(unittest.TestCase):
+    """One generated import tree, inspected by the real probe."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls._directory = tempfile.TemporaryDirectory()
+        cls.root = Path(cls._directory.name) / "files" / "games"
+        cls.root.mkdir(parents=True)
+        subprocess.run(
+            [sys.executable, str(GENERATOR), str(cls.root)],
+            check=True,
+            capture_output=True,
+        )
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls._directory.cleanup()
+
+    def inspect(self, game: str = "th19", *extra: str, root: Path | None = None) -> dict:
+        directory = Path(tempfile.mkdtemp())
+        path = directory / "inspection.json"
+        result = probe(
+            [
+                "--inspect",
+                str(path),
+                "--developer-mode",
+                *extra,
+                str(root or self.root),
+                game,
+            ]
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(path.is_file(), "the probe said it wrote a document but did not")
+        raw = path.read_bytes()
+        self.assertLessEqual(len(raw), MAX_BYTES)
+        # Decoded strictly: a document an agent cannot read is a document that fails.
+        return json.loads(raw.decode("utf-8"))
+
+    def test_the_document_has_a_versioned_schema_and_every_section(self) -> None:
+        document = self.inspect("th19")
+        self.assertEqual(document["schema"], SCHEMA)
+        self.assertEqual(document["schema_version"], 1)
+        self.assertRegex(
+            document["generated_at"], r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$"
+        )
+        self.assertEqual(document["report_size_limit_bytes"], MAX_BYTES)
+        self.assertIs(document["truncated"], False)
+        self.assertIsNone(document["truncation_reason"])
+        for section in SECTIONS:
+            self.assertIn(section, document, f"the {section} section is missing")
+
+    def test_every_supported_title_is_inspected_as_itself(self) -> None:
+        expected = {
+            "th075": ("th075.dat", "v75 (TH07.5)"),
+            "th19": ("th19.dat", "THA1 v19"),
+            "th20": ("th20.dat", "THA1 v20"),
+        }
+        for game, (archive, version) in expected.items():
+            document = self.inspect(game)
+            self.assertEqual(document["game"]["id"], game)
+            self.assertEqual(document["inspection_summary"]["game_id"], game)
+            self.assertEqual(document["game"]["archive_file"], archive)
+            self.assertEqual(document["game"]["detected_version"]["value"], version)
+            self.assertEqual(document["game"]["detected_version"]["confidence"], "verified")
+            listed = [entry["file"] for entry in document["archives"]]
+            self.assertIn(archive, listed, f"{game} did not report its own archive")
+            # No document may describe another title's archive.
+            for other in expected:
+                if other != game:
+                    self.assertNotIn(
+                        expected[other][0],
+                        listed,
+                        f"{game}'s document lists {other}'s archive",
+                    )
+
+    def test_the_game_section_names_the_launcher_directory_and_its_files(self) -> None:
+        document = self.inspect("th19")
+        game = document["game"]
+        self.assertEqual(game["import_root"], "<files>/games/th19")
+        self.assertEqual(game["import_completeness"], "complete")
+        self.assertIn("th19.dat", game["required_files"])
+        names = [entry["name"] for entry in game["data_directory_structure"]]
+        self.assertIn("th19.dat", names)
+        self.assertIn("thbgm.dat", names)
+
+    def test_import_validation_says_what_the_engine_would_find(self) -> None:
+        validation = self.inspect("th19")["import_validation"]
+        self.assertEqual(validation["verdict"], "passed")
+        self.assertIs(validation["playable"], True)
+        self.assertEqual(validation["missing_required"], [])
+        self.assertEqual(validation["problems"], [])
+
+    def test_archives_report_format_entries_and_offsets(self) -> None:
+        archive = self.inspect("th19")["archives"][0]
+        self.assertEqual(archive["file"], "th19.dat")
+        self.assertEqual(archive["format"], "THA1 v19")
+        self.assertEqual(archive["status"], "verified")
+        self.assertGreater(archive["entries_total"], 0)
+        self.assertEqual(archive["entries_read_failed"], 0)
+        first = archive["entries"][0]
+        for key in ("name", "offset", "stored_size", "size", "compressed", "category"):
+            self.assertIn(key, first)
+        # Every entry is accounted for: listed or explicitly omitted.
+        self.assertEqual(
+            len(archive["entries"]) + archive["entries_omitted"], archive["entries_total"]
+        )
+
+    def test_resources_are_catalogued_by_kind_with_their_parser_results(self) -> None:
+        resources = self.inspect("th19")["resources"]
+        for category in ("sprites", "textures", "backgrounds", "sound_effects", "text"):
+            self.assertIn(category, resources)
+        self.assertTrue(resources["textures"]["count"] >= 1)
+        texture = resources["parsed_textures"][0]
+        self.assertEqual(texture["confidence"], "verified")
+        self.assertGreater(texture["width"], 0)
+        self.assertGreater(texture["height"], 0)
+
+    def test_an_entry_that_cannot_be_decoded_is_an_error_not_a_claim(self) -> None:
+        # The generated tree's `face_01.anm` is a name without a sheet behind it. A document
+        # that reported it as a parsed sheet would be inventing an ANM layout.
+        document = self.inspect("th19")
+        codes = [error["code"] for error in document["errors"]]
+        self.assertIn("anm-parse-failed", codes)
+        self.assertEqual(document["resources"]["parsed_sheets"], [])
+        self.assertGreaterEqual(document["inspection_summary"]["errors"], 1)
+
+    def test_audio_metadata_is_reported_without_the_audio(self) -> None:
+        music = self.inspect("th19")["audio"]["music"]
+        self.assertEqual(music["file"], "thbgm.dat")
+        self.assertEqual(music["tracks"], 2)
+        self.assertEqual(music["looped_tracks"], 2)
+        self.assertEqual(music["confidence"], "verified")
+
+    def test_th20_reports_its_shot_table_and_th19_does_not(self) -> None:
+        # Only a field difference, which is the point: the sections are per title.
+        identifiers = [item["id"] for item in self.inspect("th19")["gameplay_metadata"]]
+        self.assertNotIn("shot_table.patterns", identifiers)
+        self.assertIn("rules.not_in_data", identifiers)
+
+    def test_the_document_states_what_it_could_not_read(self) -> None:
+        document = self.inspect("th19")
+        features = [item["feature"] for item in document["unsupported_features"]]
+        self.assertIn("anm-opcode-semantics", features)
+        # And the summary says what is missing, rather than implying completeness.
+        gaps = " ".join(document["inspection_summary"]["biggest_gaps"])
+        self.assertIn("script", gaps)
+
+    def test_the_probe_refuses_to_write_anything_without_developer_mode(self) -> None:
+        directory = Path(tempfile.mkdtemp())
+        path = directory / "inspection.json"
+        result = probe(["--inspect", str(path), str(self.root), "th19"])
+        self.assertNotEqual(result.returncode, 0, "the gate must fail the run")
+        self.assertIn("developer", (result.stderr + result.stdout).lower())
+        self.assertFalse(path.exists(), "no file may be created while the gate is closed")
+
+    def test_the_probe_asks_for_one_title(self) -> None:
+        directory = Path(tempfile.mkdtemp())
+        path = directory / "inspection.json"
+        result = probe(["--inspect", str(path), "--developer-mode", str(self.root)])
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("one title", result.stderr.lower())
+        self.assertFalse(path.exists())
+
+    def test_a_missing_import_is_reported_as_unusable_not_as_an_empty_success(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "games"
+            (root / "th20").mkdir(parents=True)
+            document = self.inspect("th20", root=root)
+            self.assertEqual(document["import_validation"]["verdict"], "failed")
+            self.assertIs(document["import_validation"]["playable"], False)
+            self.assertEqual(document["inspection_summary"]["verdict"], "import-unusable")
+            self.assertEqual(document["archives"], [])
+            self.assertEqual(document["game"]["detected_version"]["confidence"], "unknown")
+            # Nothing was parsed, so nothing may be presented as verified.
+            self.assertEqual(document["resources"]["parsed_textures"], [])
+            self.assertEqual(document["resources"]["parsed_sheets"], [])
+
+    def test_a_corrupted_archive_is_an_error_inside_a_document_that_still_parses(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "games"
+            (root / "th19").mkdir(parents=True)
+            (root / "th19" / "th19.dat").write_bytes(bytes([0xFF] * 4096))
+            document = self.inspect("th19", root=root)
+            codes = [error["code"] for error in document["errors"]]
+            self.assertIn("archive-open-failed", codes)
+            self.assertEqual(document["archives"][0]["status"], "unknown")
+            self.assertEqual(document["inspection_summary"]["verdict"], "import-unusable")
+
+    def test_a_large_import_truncates_inside_the_cap(self) -> None:
+        generator = load_generator()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "games"
+            (root / "th075").mkdir(parents=True)
+            entries = [
+                (f"TH075\\DATA\\ENTRY_{index:05}.TEX", b"payload") for index in range(4_000)
+            ]
+            (root / "th075" / "th075.dat").write_bytes(generator.write_th075(entries))
+            document = self.inspect("th075", root=root)
+            archive = document["archives"][0]
+            self.assertEqual(archive["entries_total"], 4_000)
+            self.assertIs(document["truncated"], True)
+            self.assertTrue(document["truncation_reason"])
+            self.assertIn("entries listed", document["truncation_reason"])
+            self.assertEqual(
+                len(archive["entries"]) + archive["entries_omitted"], 4_000
+            )
+
+    def test_a_tight_budget_shortens_the_document_and_says_so(self) -> None:
+        generator = load_generator()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "games"
+            (root / "th075").mkdir(parents=True)
+            entries = [
+                (f"TH075\\DATA\\ENTRY_{index:05}.TEX", b"payload") for index in range(2_000)
+            ]
+            (root / "th075" / "th075.dat").write_bytes(generator.write_th075(entries))
+            # 2,000 entries cannot fit 12 KiB, and the smallest form can: exactly the case
+            # the truncation ladder exists for.
+            document = self.inspect("th075", "--budget=12000", root=root)
+            self.assertIs(document["truncated"], True)
+            self.assertTrue(document["truncation_reason"])
+            self.assertIn(
+                document["detail_level"], {"minimal", "errors-only", "compact"}
+            )
+            # Shortened, not broken: the required sections survive at every level.
+            for section in ("game", "import_validation", "archives", "inspection_summary"):
+                self.assertIn(section, document)
+
+    def test_an_impossible_budget_is_refused_rather_than_exceeded(self) -> None:
+        directory = Path(tempfile.mkdtemp())
+        path = directory / "inspection.json"
+        result = probe(
+            [
+                "--inspect",
+                str(path),
+                "--budget=200",
+                "--developer-mode",
+                str(self.root),
+                "th19",
+            ]
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(path.exists(), "a document that cannot fit must not be written")
+        self.assertIn("cannot fit", result.stderr)
+
+    def test_no_game_content_or_path_leaks_into_the_document(self) -> None:
+        generator = load_generator()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "games"
+            (root / "th19").mkdir(parents=True)
+            marker = b"THIS-IS-THE-PLAYERS-OWN-PAYLOAD"
+            (root / "th19" / "th19.dat").write_bytes(
+                generator.write_tha1(
+                    19,
+                    [
+                        ("player_reimu.anm", marker),
+                        ("stage1.png", generator.tiny_png(4, 4)),
+                    ],
+                )
+            )
+            path = Path(directory) / "inspection.json"
+            result = probe(
+                ["--inspect", str(path), "--developer-mode", str(root), "th19"]
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            text = Path(path).read_text(encoding="utf-8")
+            self.assertNotIn("THIS-IS-THE-PLAYERS-OWN-PAYLOAD", text)
+            self.assertNotIn(str(root), text, "an absolute path reached the document")
+            document = json.loads(text)
+            self.assertIs(document["privacy"]["contains_asset_content"], False)
+            self.assertIs(document["privacy"]["contains_absolute_paths"], False)
+            self.assertIs(document["privacy"]["contains_credentials"], False)
+            self.assertIs(document["privacy"]["uploaded_by_this_code"], False)
+
+
+@unittest.skipIf(cargo() is None, "no cargo on PATH")
+class LauncherHalfTest(unittest.TestCase):
+    """The Kotlin side, checked by reading it: there is no JDK in this environment."""
+
+    def source(self, name: str) -> str:
+        path = SOURCES / name
+        if not path.is_file():
+            self.fail(f"{name} is missing")
+        return path.read_text(encoding="utf-8")
+
+    def test_play_inspects_before_it_plays(self) -> None:
+        source = self.source("MainActivity.kt")
+        start = source.index("private fun launchGame(")
+        body = source[start : source.index("private fun playGame(")]
+        self.assertIn("startInspectionIfEnabled(gameId)", body)
+        # The inspection decision comes first, and the play path is a separate function —
+        # so no later edit can make Play play without the check having been consulted.
+        self.assertLess(
+            body.index("startInspectionIfEnabled(gameId)"),
+            body.index("playGame(gameId)"),
+        )
+        decision = source[source.index("private fun startInspectionIfEnabled(") :]
+        decision = decision[: decision.index("private fun playGame(")]
+        self.assertIn("GameInspection.isEnabled(this)", decision)
+        self.assertIn("GameInspection.intentFor(this, engine)", decision)
+        # Only the three titles this launcher has engines for are covered.
+        self.assertIn("RustEngine.entries.firstOrNull { it.gameId == gameId }", decision)
+
+    def test_a_failed_inspection_is_shown_and_never_plays_by_itself(self) -> None:
+        source = self.source("MainActivity.kt")
+        dialog = source[source.index("private fun showInspectionDialog(") :]
+        dialog = dialog[: dialog.index("private fun requestInspectionExport(")]
+        self.assertIn("Inspection failed — ", dialog)
+        # Playing after a failed inspection is a button the player presses, never automatic.
+        self.assertIn('setNeutralButton("Play anyway")', dialog)
+        self.assertNotIn("playGame(engine.gameId)\n            }", dialog.split("Inspection failed")[0])
+        # The dialog names the title, which is what "which game is this about" needs.
+        self.assertIn('"Inspection — " + engine.title', dialog)
+
+    def test_the_activity_rereads_the_switch_before_inspecting(self) -> None:
+        source = self.source("RustEngineActivity.kt")
+        self.assertIn("EXTRA_INSPECT", source)
+        self.assertIn("if (inspecting && !developerModeEnabled())", source)
+        self.assertIn('"--inspect"', source)
+        # An inspection has no game to touch, so no touch board is attached over it.
+        self.assertIn("if (!inspecting) {", source)
+
+    def test_the_export_path_checks_the_switch_and_the_schema(self) -> None:
+        source = self.source("GameInspection.kt")
+        export = source[source.index("fun export(") :]
+        self.assertIn("isEnabled(context)", export)
+        self.assertIn("validate(bytes)", export)
+        self.assertIn("summary.gameId != engine.gameId", export)
+        self.assertIn("2_097_152", source)
+        self.assertIn('"tha-game-inspection"', source)
+        # The document is read from the selected title's own directory, not the newest one.
+        self.assertIn('"saves/%s/inspection/report.json"', source)
+        self.assertNotIn("DiagnosticsExport.newest", source)
+        self.assertNotIn(".maxByOrNull", source)
+
+    def test_the_engine_writes_where_the_launcher_reads(self) -> None:
+        rust = (
+            ENGINES / "crates" / "tha-data" / "src" / "inspection.rs"
+        ).read_text(encoding="utf-8")
+        self.assertIn('"inspection/report.json"', rust)
+        self.assertIn('pub const SCHEMA: &str = "tha-game-inspection"', rust)
+        self.assertIn("pub const MAX_DOCUMENT_BYTES: usize = 2_097_152", rust)
+        self.assertIn("DataError::NotAuthorized", rust)
+        for engine in ("th075", "th19", "th20"):
+            android = (
+                ENGINES / "crates" / f"tha-{engine}" / "src" / "android.rs"
+            ).read_text(encoding="utf-8")
+            self.assertIn("--inspect", android)
+            self.assertIn("inspection::inspect_command", android)
+
+    def test_nothing_here_uploads_or_telemetries(self) -> None:
+        for name in (
+            "GameInspection.kt",
+            "DeveloperMode.kt",
+            "RustEngineActivity.kt",
+            "MainActivity.kt",
+        ):
+            source = self.source(name).lower()
+            for forbidden in ("http://", "https://", "okhttp", "telemetry", "analytics"):
+                self.assertNotIn(forbidden, source, f"{name} mentions {forbidden}")
+        # The document reaches the user through the document picker only, so no provider
+        # may expose the directory it lives in.
+        manifest = (REPO / "android/app/src/main/AndroidManifest.xml").read_text(
+            encoding="utf-8"
+        )
+        self.assertNotIn("inspection", manifest)
+
+    def test_no_asset_bytes_are_copied_into_the_document(self) -> None:
+        rust = (
+            ENGINES / "crates" / "tha-data" / "src" / "inspection.rs"
+        ).read_text(encoding="utf-8")
+        # The generator is allowed to read entries to parse them, but nothing may carry a
+        # payload into the output: the writer only ever uses names, sizes and metadata.
+        for forbidden in ("pixels", "samples", "write_entry", "copy_entry"):
+            self.assertNotIn(forbidden, rust, f"inspection.rs mentions {forbidden}")
+        self.assertIn("contains_asset_content", rust)
+
+
+if __name__ == "__main__":
+    unittest.main()

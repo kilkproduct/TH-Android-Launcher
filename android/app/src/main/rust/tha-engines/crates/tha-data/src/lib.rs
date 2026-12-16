@@ -47,6 +47,7 @@ pub mod archive;
 pub mod bgm;
 pub mod crypt;
 pub mod inflate;
+pub mod inspection;
 pub mod lzss;
 pub mod manifest;
 pub mod png;

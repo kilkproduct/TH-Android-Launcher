@@ -416,6 +416,9 @@ jobs:
           # The diagnostic report's schema, Developer Mode gate, 2 MiB cap and privacy
           # rules, checked against the documents the probe actually writes.
           python3 "$(git rev-parse --show-toplevel)/scripts/test_diagnostics_report.py" -v
+          # The inspection document Developer Mode's Play writes: one per title, the same
+          # gate, the same cap, the same privacy rules, and its truncation ladder.
+          python3 "$(git rev-parse --show-toplevel)/scripts/test_inspection_report.py" -v
 
       # ── 9. Gradle ──
       - name: Cache Gradle (release)

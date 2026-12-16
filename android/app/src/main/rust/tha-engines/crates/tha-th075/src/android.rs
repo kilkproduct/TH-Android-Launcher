@@ -52,6 +52,8 @@ pub const EXIT_DATA_MISSING: i32 = 3;
 pub struct Args {
     pub root: Option<String>,
     pub seed: Option<u64>,
+    /// Write the game inspection document and start nothing (`--inspect`).
+    pub inspect: bool,
 }
 
 /// Parses the arguments the Java glue passes to `SDL_main`.
@@ -87,6 +89,11 @@ where
             wants_root = true;
         } else if let Some(value) = text.strip_prefix("--root=") {
             args.root = Some(value.to_string());
+        } else if text == "--inspect" {
+            // The launcher's Developer Mode Play path: describe the import and start no
+            // game. What it may write is still decided by THA_DEVELOPER_MODE, not by this
+            // flag, so an argument cannot turn the report on by itself.
+            args.inspect = true;
         } else if let Some(value) = text.strip_prefix("--seed=") {
             args.seed = value.trim().parse::<u64>().ok();
         } else if args.root.is_none() && text.starts_with('/') {
@@ -146,6 +153,20 @@ pub fn run_engine(args: Args) -> i32 {
         return 1;
     }
     log_file::set_log_file(paths.log_file());
+    // Developer Mode's Play path asks for an inspection: the same document the settings
+    // screen offers to export, written without starting a game. Returning here is what
+    // keeps "Play" from meaning "play" while the switch is on, and the exit status tells
+    // the launcher whether a document exists.
+    if args.inspect {
+        return tha_data::inspection::inspect_command(
+            tha_data::manifest::Game::Th075,
+            &import_root,
+            &paths.save,
+            ENGINE_ID,
+            VERSION,
+        );
+    }
+
     engine_log!(
         "tha075 {} starting (root={}, seed={})",
         VERSION,

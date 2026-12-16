@@ -83,6 +83,50 @@ pub struct Header {
     pub colour_type: u8,
 }
 
+/// Read a PNG's `IHDR` without decoding any pixels.
+///
+/// The inspection document needs a page's size and colour format, not its pixels:
+/// decoding a title's worth of sheets on a phone would cost seconds and megabytes for
+/// metadata that is the first thirteen bytes of the chunk stream.
+pub fn header(bytes: &[u8]) -> Result<Header> {
+    if bytes.len() < 8 + 8 + 13 {
+        return Err(DataError::Truncated("PNG header"));
+    }
+    if bytes[..8] != SIGNATURE {
+        return Err(DataError::BadMagic {
+            found: String::from_utf8_lossy(&bytes[..4]).into_owned(),
+            expected: "PNG signature",
+        });
+    }
+    let length = u64::from(be_u32(bytes, 8)?);
+    let kind = read_at(bytes, 12, 4, "PNG chunk type")?;
+    if kind != b"IHDR" || length != 13 {
+        return Err(DataError::corrupt("the first PNG chunk is not a 13-byte IHDR"));
+    }
+    let data = read_at(bytes, 16, 13, "PNG IHDR")?;
+    let width = be_u32(data, 0)?;
+    let height = be_u32(data, 4)?;
+    let bit_depth = data[8];
+    let colour_type = data[9];
+    if width == 0 || height == 0 {
+        return Err(DataError::corrupt("a PNG with no pixels"));
+    }
+    if !matches!(bit_depth, 8 | 16) {
+        return Err(DataError::Unsupported(format!(
+            "PNG at {bit_depth} bits per channel"
+        )));
+    }
+    if !matches!(colour_type, 0 | 2 | 3 | 4 | 6) {
+        return Err(DataError::Unsupported(format!(
+            "PNG colour type {colour_type}"
+        )));
+    }
+    if data[12] != 0 {
+        return Err(DataError::Unsupported("interlaced PNG (Adam7)".into()));
+    }
+    Ok(Header { width, height, bit_depth, colour_type })
+}
+
 /// Decode a PNG file into RGBA8 pixels.
 pub fn decode(bytes: &[u8]) -> Result<Image> {
     let (header, pixels) = decode_with_header(bytes)?;
