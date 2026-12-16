@@ -4,8 +4,6 @@
 
 # TH Android Launcher
 
-Native Android launcher and native game engines for **Touhou 06 through Touhou 20**.
-
 <p>
   <a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22org.touhou.android%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2Fkilkproduct%2FTH-Android-Launcher%22%2C%22author%22%3A%22kilkproduct%22%2C%22name%22%3A%22TH%20Android%20Launcher%22%7D">
     <img src="docs/badges/get-it-on-obtainium.png" alt="Get it on Obtainium" height="58" />
@@ -28,19 +26,11 @@ Native Android launcher and native game engines for **Touhou 06 through Touhou 2
 
 ---
 
-TH Android Launcher (`org.touhou.android`) packages a Kotlin and Jetpack Compose launcher alongside 15 native engines built for `arm64-v8a` and `armeabi-v7a`, covering Touhou 06 (*Embodiment of Scarlet Devil*) through Touhou 20 (*Fossilized Wonders*).
+## Overview
 
-No copyrighted Touhou game data, music, saves, replays, or derived assets are bundled in the APK or downloaded by the app. You supply your own legally obtained game files through Android's folder picker.
-
-## Download and installation
-
-Signed APKs are built from this repository for `arm64-v8a` and `armeabi-v7a`, plus a universal APK containing both ABIs (no x86/x86_64); [GitHub Releases](https://github.com/kilkproduct/TH-Android-Launcher/releases) hosts the published builds. Note that the v1.1.0 release predates the ARMv7 variant and ships ARM64 only; check the latest release for the ARMv7 and universal APKs.
-
-To install manually:
-
-1. Open the [latest stable release](https://github.com/kilkproduct/TH-Android-Launcher/releases/latest) and download the APK for your architecture (`THAL.ARM64-v8a.apk`, `THAL.ARMv7.apk`, or `THAL.Universal.apk`). Release assets use dots, not spaces, because GitHub rewrites spaces in uploaded filenames.
-2. Optional: compare the file's SHA-256 digest against the `SHA256SUMS.txt` file attached to the same release.
-3. Open the APK on your Android device and allow installing unknown apps for your browser or file manager if Android prompts you.
+**TH Android Launcher** is a project that aims to make all Windows Touhou games playable on Android.
+This project brings Touhou 6-20 to Android.
+Instead of requiring a separate application for every game, TH Android Launcher provides one app for managing and launching supported titles.
 
 ## Screenshots
 
@@ -48,21 +38,61 @@ To install manually:
 ![Screenshot 2](screenshots/Untitled20_20261209042939.png)
 ![Screenshot 3](screenshots/Untitled20_20261209043952.png)
 
-## System requirements
+## Supported Games
 
-- **Android version:** Android 8.0 (API 26) or newer (`targetSdk 35`, `compileSdk 36`).
-- **CPU architecture:** 64-bit ARM (`arm64-v8a`) and 32-bit ARM (`armeabi-v7a`). The universal APK bundles both. x86/x86_64 builds are not made and no plans on creating suppoort for them.
-- **Graphics:** OpenGL ES 3.0 hardware support.
-- **Storage:** about 75 MB for the installed APK, plus space for the game archives and optional BGM files you import (typically 200 MB to 1 GB per title).
-- **Game files:** legally obtained copies of whichever Touhou titles you want to play.
+✅ = Fully playable
+🚧 = Playable but has issues
+❌ = Unplayable
 
-## Importing game files
+| Game | Support |
+| --- | --- |
+| Touhou 6 | ✅ |
+| Touhou 7 | ✅ |
+| Touhou 7.5 | ❌ |
+| Touhou 8 | ✅ |
+| Touhou 9 | ✅ |
+| Touhou 9.5 | ❌ |
+| Touhou 10 | ✅ |
+| Touhou 10.5 | ❌ |
+| Touhou 11 | ✅ |
+| Touhou 12 | ✅ |
+| Touhou 12.3 | ❌ |
+| Touhou 12.5 | ❌ |
+| Touhou 12.8 | ❌ |
+| Touhou 13 | ✅ |
+| Touhou 13.5 | ❌ |
+| Touhou 14 | ✅ |
+| Touhou 14.3 | ❌ |
+| Touhou 14.5 | ❌ |
+| Touhou 15 | ✅ |
+| Touhou 15.5 | ❌ |
+| Touhou 16 | ✅ |
+| Touhou 16.5 | ❌ |
+| Touhou 17 | ✅ |
+| Touhou 17.5 | ❌ |
+| Touhou 18 | ✅ |
+| Touhou 18.5 | ❌ |
+| Touhou 19 | 🚧 |
+| Touhou 20 | 🚧 |
+
+## Installation
+
+**Download the latest release**
+1. Visit the [Github Releases](https://github.com/kilkproduct/th-android-launcher/releases/latest) page.
+2. Download one of the three APKs based on your CPU Architecture. If you do not know your CPU Architecture, download the Universal APK.
+3. Install the APK from your downloads.
+4. Open the application and import your game files.
+
+## Importing Games
 
 Copy your game folder onto your Android device (for example under `Downloads/Touhou/th07/`), then import it inside the launcher:
 
-1. Select a title in the launcher and tap **Import**.
-2. Pick the folder containing that game's files in Android's Storage Access Framework folder picker.
-3. Wait for validation and copying to finish. Files are stored privately under the app's `filesDir/games/<gameId>` directory, while saves, replays, configs, and logs stay separated under `filesDir/saves/<gameId>`.
+1. Transfer your game files to your Android device.
+2. Open TH Android Launcher.
+3. Select the game you want to import.
+4. Tap Import.
+5. Select the corresponding game folder.
+6. Wait for validation and importing to finish.
 
 Required files vary slightly by game:
 
@@ -72,17 +102,15 @@ Required files vary slightly by game:
 - **TH12:** both `th12.dat` and `th12.exe` (Japanese v1.00b).
 - **TH09, TH10, TH11, TH13–TH20:** the game's main archive (`th09.dat` through `th20.dat`). `thbgm.dat` is optional and streams BGM directly when present.
 
-If an import is cancelled or fails validation, the temporary staging directory is cleaned up and any previous working install stays untouched.
+## Updating
 
-## Updating the application
-
-Official releases are signed with one persistent release keystore so updates install directly over an earlier release without wiping imported game files, saves, replays, fonts, or settings.
+This application allows the app to be updated in several ways.
 
 You can update in three ways:
 
-1. **In-app updater:** the launcher checks [GitHub Releases](https://github.com/kilkproduct/TH-Android-Launcher/releases) in the background (at most once every 24 hours, or on demand in **Settings**). It considers only stable SemVer releases, downloads the verified APK over HTTPS from GitHub hosts, checks its SHA-256 digest, package ID (`org.touhou.android`), monotonic `versionCode`, and signing certificate match against the currently installed app, and then opens Android's system installer.
-2. **Obtainium:** updates automatically whenever a new stable release is published on GitHub.
-3. **Manual download:** install the newer APK from [GitHub Releases](https://github.com/kilkproduct/TH-Android-Launcher/releases/latest) over your existing installation.
+1. **In-app Updater:** Tracks and downloads releases from Github Releases. (Sometimes unreliable)
+2. **Obtainium:** Tracks and downloads releases from Github Releases.
+3. **Manual Installation:** Download a newer APK from Github Releases manually.
 
 ## Troubleshooting
 
