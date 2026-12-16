@@ -3,7 +3,7 @@
 //!
 //! A versus match in *Unfinished Dream of All Living Ghost* is two of these running at
 //! the same time, with the attacks one side charges up being sent across. The rules the
-//! engine implements are the documented ones (see `docs/engines/TH19.md`):
+//! engine implements are the documented ones:
 //!
 //! * the shot is automatic while the shot button is held; holding it builds a charge
 //!   that releases at L1, L2, L3 or L4 depending on how long it was held;

@@ -3,8 +3,8 @@
 //! The layout follows the information the original shows and the genre's conventions —
 //! a health bar per player with the recoverable "red" damage, the spirit gauge, the
 //! Sign Power counter, the bomb stock, the round timer and the round/lives pips — but
-//! it is this engine's own arrangement, drawn from primitives. `docs/engines/TH075.md`
-//! records which parts are documented behaviour and which are presentation choices.
+//! it is this engine's own arrangement, drawn from primitives. Which parts are documented
+//! behaviour and which are presentation choices is marked where each is drawn.
 //!
 //! Health is two bars of 10 000 per life. Damage is drawn twice: first as the recoverable
 //! red section, then as the black section that is gone for good when the bar ends.

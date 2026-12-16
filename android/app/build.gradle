@@ -211,7 +211,7 @@ tasks.register('buildTh08Native') {
 
 // ── Independent Rust engines (TH07.5, TH19, TH20) ─────────────────────────────
 // One Cargo workspace, one shared library per title; see
-// scripts/build-rust-engines.py and docs/engines/ARCHITECTURE.md.
+// scripts/build-rust-engines.py.
 def rustEnginesScript = rootProject.file('../scripts/build-rust-engines.py')
 def rustEnginesWorkspace = file('src/main/rust/tha-engines')
 def rustEnginesTargetDir = layout.buildDirectory.dir('rust-engines-target')

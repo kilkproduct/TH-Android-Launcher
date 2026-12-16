@@ -23,7 +23,7 @@
 //!
 //! * no original game data is read, shipped or derived from. Characters are drawn from
 //!   primitives, sound and music are synthesised, and the frame data is this engine's
-//!   own tuning (documented in `docs/engines/TH075.md`);
+//!   own tuning;
 //! * no crates outside `std`, so the build never depends on crates.io and the licence
 //!   inventory stays at the Rust standard library plus the app's existing SDL2.
 

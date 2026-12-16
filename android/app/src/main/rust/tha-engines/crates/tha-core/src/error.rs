@@ -1,7 +1,7 @@
 //! Error type and result alias shared by the engines.
 //!
 //! Errors are deliberately few and user-actionable: the launcher shows a headline
-//! plus the engine's own message (see `docs/engines/*.md`), so every variant carries
+//! plus the engine's own message, so every variant carries
 //! a short text that names the file or the rule that failed rather than an OS errno.
 
 use core::fmt;

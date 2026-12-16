@@ -3,7 +3,7 @@
 //! *Unfinished Dream of All Living Ghost* is a versus danmaku game: each character
 //! brings a shot system, a spirit type that attacks on its own, and two ability cards
 //! of which one is chosen per match. The cast and the shape of those systems are
-//! documented (see `docs/engines/TH19.md` for sources); the numbers here — damage,
+//! documented; the numbers here — damage,
 //! speed, gauge gain — are this engine's own tuning, because the original's tables are
 //! not public.
 //!

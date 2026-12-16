@@ -8,9 +8,9 @@
 //! into the numbers the simulation actually uses.
 //!
 //! The numbers below are tuned for this engine rather than copied from the original
-//! game, whose exact tables are not published. `docs/engines/TH20.md` marks which
-//! numbers are documented behaviour (four modes, eight stones, stones changing the
-//! shot) and which are this engine's own tuning.
+//! game, whose exact tables are not published. Four modes, eight stones and the fact that
+//! a stone changes the shot are documented behaviour; the numbers are this engine's own
+//! tuning.
 
 /// The four shot modes, cycled with the scope button.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -19,7 +19,7 @@
 //! What is *not* claimed: the per-stone scripts. The reference's overlays are compiled
 //! behaviour, and this file does not translate them. Each stone's numbers below are this
 //! engine's own reading of the stone's role, chosen so the stone does something a player
-//! can feel and a test can pin down; `docs/engines/TH20.md` lists them as engine balance.
+//! can feel and a test can pin down: engine balance, not the reference's.
 //! Only `passive_active`, `script_variant`, the roster and its order are the game's.
 
 use crate::bombs::Character;

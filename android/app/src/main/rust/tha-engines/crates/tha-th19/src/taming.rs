@@ -15,7 +15,7 @@
 //! port in the reference repository is an empty stub, and the companion tool only exposes
 //! memory layouts). The *shape* of the mechanic — wild, tamed, levelled, fighting — is the
 //! game's; the thresholds and numbers are marked as engine choices so nobody mistakes
-//! them for the game's tables. `docs/engines/TH19.md` keeps the same list.
+//! them for the game's tables.
 
 use tha_core::math::Vec2;
 

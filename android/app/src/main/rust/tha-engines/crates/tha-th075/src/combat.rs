@@ -1,7 +1,7 @@
 //! Touhou 07.5's fight simulation: fighters, states, hit resolution and rounds.
 //!
 //! The rules implemented here come from the documented mechanics of *Immaterial and
-//! Missing Power* (sources in `docs/engines/TH075.md`):
+//! Missing Power*:
 //!
 //! * two health bars of 10 000 each per life; emptying a bar ends the round, emptying
 //!   both costs a life;

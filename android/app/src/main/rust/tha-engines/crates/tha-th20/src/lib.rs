@@ -5,10 +5,9 @@
 //! grazing scores, bombs clear a corner, and fragments towards the next life and bomb
 //! come out of the enemies the player kills.
 //!
-//! The engine is written from the documented shape of the game (see
-//! `docs/engines/TH20.md`) — six stages, four shot modes, eight stones — and not from
-//! the original executable: no game data is read, every graphic is a primitive and
-//! every sound is synthesised.
+//! The engine is written from the documented shape of the game — six stages, four shot
+//! modes, eight stones — and not from the original executable: no game data is read,
+//! every graphic is a primitive and every sound is synthesised.
 
 #![deny(clippy::float_cmp)]
 

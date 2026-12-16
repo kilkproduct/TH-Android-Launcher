@@ -17,8 +17,7 @@
 //!    mixer's PCM.
 //!
 //! Every SDL constant and struct layout used here was taken from the SDL2 headers at
-//! the exact commit this app pins (`c98c4fbff6d8f3016a3ce6685bf8f43433c3efcc`); see
-//! `docs/engines/ARCHITECTURE.md` for the evidence table.
+//! the exact commit this app pins (`c98c4fbff6d8f3016a3ce6685bf8f43433c3efcc`).
 
 pub mod art;
 pub mod host;

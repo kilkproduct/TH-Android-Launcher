@@ -16,7 +16,7 @@
 //! The data directory is shared with the pinned engines for the same title on
 //! purpose: a player imports one copy of their game folder, and the Rust engines read
 //! the same archives to validate what was imported. They do not decode the original
-//! stage scripts — see `docs/engines/*.md` for exactly what each engine reads.
+//! stage scripts, and each engine's module docs say exactly what it does read.
 
 use crate::audio::Mixer;
 use crate::canvas::Canvas;

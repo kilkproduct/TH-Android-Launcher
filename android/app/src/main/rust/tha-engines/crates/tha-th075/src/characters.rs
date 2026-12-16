@@ -1,7 +1,7 @@
 //! The eleven fighters of Touhou 07.5 and their per-character rules.
 //!
-//! Research base (see `docs/engines/TH075.md` for the source links and what is
-//! confirmed versus inferred): all eleven characters are playable, every character
+//! Research base (what is confirmed versus inferred): all eleven characters are
+//! playable, every character
 //! shares the same *list* of normal attacks (A, B, 6A, 6B, 2A, 2B, 8A, 8B, 22A, 22B,
 //! dash attacks, fA/fB/C projectiles and their angled variants) while differing in
 //! frame data, projectile shape and speed, three special moves, and two spell cards

@@ -21,8 +21,7 @@
 //!
 //! [`build`] refuses with [`DataError::NotAuthorized`] unless the request says developer
 //! mode is on. The engines pass the launcher's setting through, so the check happens
-//! where the report is made, not only where the button is drawn. See
-//! `docs/engines/DIAGNOSTICS.md`.
+//! where the report is made, not only where the button is drawn.
 
 use std::path::Path;
 

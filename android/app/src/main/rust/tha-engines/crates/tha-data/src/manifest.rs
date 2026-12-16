@@ -101,8 +101,7 @@ impl Game {
     /// TH07.5 table out of a file named `th20.dat`. For a *known* title that is the wrong
     /// answer: the file is not TH20's, and the engine has to say so instead of finding
     /// plausible-looking entries in it. TH19 and TH20 share `THA1` structurally and the
-    /// version only selects the transform table, so this cannot tell those two apart —
-    /// see `docs/engines/GAME_DATA_FORMATS.md`.
+    /// version only selects the transform table, so this cannot tell those two apart.
     pub fn expected_kind(self) -> ExpectedKind {
         match self {
             Self::Th075 => ExpectedKind::V75,

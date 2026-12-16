@@ -4,11 +4,11 @@
 //! enemies; the attacks one player charges up are sent across to the other, and the
 //! winner is whoever finishes their phase progression first or outlasts the other.
 //!
-//! The engine is written from the documented mechanics (see `docs/engines/TH19.md`),
-//! not from the original executable: no game data is read, every sprite is drawn from
-//! primitives and every sound is synthesised. It also includes the launcher's own
-//! launcher-to-launcher multiplayer, which is documented in `docs/engines/TH19_PROTOCOL.md`
-//! and is deliberately **not** compatible with the original game's protocol.
+//! The engine is written from the documented mechanics, not from the original
+//! executable: no game data is read, every sprite is drawn from primitives and every
+//! sound is synthesised. It also includes the launcher's own launcher-to-launcher
+//! multiplayer, whose frame format and lockstep rules live in [`net`] — deliberately
+//! **not** compatible with the original game's protocol.
 
 #![deny(clippy::float_cmp)]
 

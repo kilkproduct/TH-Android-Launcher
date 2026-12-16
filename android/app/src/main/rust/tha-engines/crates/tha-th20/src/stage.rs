@@ -6,7 +6,7 @@
 //! change it — which is what makes the run deterministic and a reported bug replayable.
 //!
 //! Six stages is the documented shape of the game. The wave tables, enemy counts and
-//! boss health are this engine's own tuning; `docs/engines/TH20.md` says which is which.
+//! boss health are this engine's own tuning.
 
 use crate::stones::ShotMode;
 use tha_core::canvas::rgb;

@@ -34,9 +34,8 @@
 //!
 //! It does not contain game data, it does not download game data, and it does not
 //! substitute anything when data is missing. It also does not implement the games'
-//! rules: that is [`tha-th075`](../../tha_th075/index.html) and friends, and the
-//! documentation in `docs/engines/` states which parts of those are data-driven and
-//! which are still unverified.
+//! rules: that is [`tha-th075`](../../tha_th075/index.html) and friends, and their
+//! module docs state which parts of those are data-driven and which are unverified.
 
 #![forbid(unsafe_code)]
 #![warn(missing_debug_implementations)]
