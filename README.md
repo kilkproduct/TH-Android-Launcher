@@ -126,7 +126,7 @@ You can update in three ways:
 - Make sure your imported file has BGM files.
 
 **The in-app installer cannot download an update.**
-- 0Make sure you enabled allow unknown sources for the app to install the update, or alternatively, go to the Github Releases page and download the latest release.
+- Make sure you enabled allow unknown sources for the app to install the update, or alternatively, go to the Github Releases page and download the latest release.
 
 For additional help, create a [Github Issue](https://github.com/kilkproduct/TH-Android-Launcher/issues)
 
