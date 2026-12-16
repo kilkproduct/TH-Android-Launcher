@@ -6,9 +6,11 @@ import org.libsdl.app.SDLActivity
 /**
  * Shared on-screen touch controls wired to the native SDL3 TH19 engine (`libth19.so`).
  *
- * Buttons forward synthetic key events through SDL3's `SDLActivity.onNativeKeyDown/Up`
- * (including a dedicated **Charge** EX-attack button bound to `C`), while the floating stick
- * delivers continuous 360-degree analog vectors directly to `th19_android_main.cpp`.
+ * Buttons forward synthetic key events through SDL3's `SDLActivity.onNativeKeyDown/Up`:
+ * the shared **Bomb** button holds `X`, which TH19 reads as the charge (hold it and the
+ * aura opens; let go and the level fires) and the special button holds `C`, the spirits.
+ * The floating stick delivers continuous 360-degree analog vectors directly to
+ * `th19_android_main.cpp`.
  */
 internal class Th19TouchBoard(
     context: Context,
@@ -34,5 +36,5 @@ internal class Th19TouchBoard(
     override fun suppressStickDirectionKeys(): Boolean =
         runCatching { Th19GameActivity.isInGameplay() }.getOrDefault(false)
 
-    override fun specialActionLabel(): String = "Charge"
+    override fun specialActionLabel(): String = "Spirit"
 }

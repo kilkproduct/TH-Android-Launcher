@@ -1477,13 +1477,13 @@ mod tests {
         let mut match_state = engine.match_state.take().unwrap();
         // Charge the local player up to L3 and release it.
         let mut input = LaneInput {
-            shot: true,
+            charge: true,
             ..LaneInput::idle()
         };
         for _ in 0..crate::world::CHARGE_L3 + 2 {
             match_state.step(&input);
         }
-        input.shot = false;
+        input.charge = false;
         match_state.step(&input);
         assert!(
             match_state.lanes[1].incoming_count() > 0,
@@ -1594,7 +1594,8 @@ mod tests {
     fn lane_inputs_round_trip_through_the_network_mask() {
         let input = LaneInput {
             shot: true,
-            scope: true,
+            charge: true,
+            focus: true,
             spirit: false,
             up: true,
             down: false,

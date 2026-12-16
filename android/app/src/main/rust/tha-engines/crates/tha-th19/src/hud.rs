@@ -219,7 +219,7 @@ pub fn menu_draw_title(canvas: &mut Canvas, width: i32) {
         height - 40,
         1,
         fade(ui::WHITE, 0.45),
-        "shot Z - scope X - spirits C - pause ESC",
+        "shot Z - charge X - focus SHIFT - spirits C - pause ESC",
     );
 }
 

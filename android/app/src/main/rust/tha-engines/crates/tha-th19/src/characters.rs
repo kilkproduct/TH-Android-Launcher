@@ -255,7 +255,7 @@ impl AbilityCard {
             AbilityCard::Gathering => "defeated enemies leave more items",
             AbilityCard::Madness => "the chain window is longer",
             AbilityCard::Contract => "sent attacks arrive weaker",
-            AbilityCard::Horse => "movement is faster but the scope is looser",
+            AbilityCard::Horse => "movement is faster but the focus is looser",
             AbilityCard::Appetite => "gauge items are worth more",
             AbilityCard::Traps => "enemies that touch you are slowed",
             AbilityCard::Flames => "bullets near you burn out",

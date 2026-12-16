@@ -42,6 +42,14 @@ pub const CHARGE_L1: u32 = 18;
 pub const CHARGE_L2: u32 = 42;
 pub const CHARGE_L3: u32 = 72;
 pub const CHARGE_L4: u32 = 108;
+/// Frames after letting go of the charge during which the shot stays silent. The game
+/// stops the shot while the aura is out and needs a moment before it resumes; how long
+/// that moment lasts is this engine's choice.
+pub const CHARGE_RECOVERY: u32 = 8;
+/// Spirit power items a lane can hold at once.
+pub const MAX_ITEMS: usize = 128;
+/// Bullets a lane can hold at once.
+pub const MAX_BULLETS: usize = 320;
 /// Kills needed to advance a non-boss phase.
 pub const KILLS_PER_PHASE: u32 = 18;
 /// Number of phases in a story run; the last one is a boss.
@@ -86,7 +94,47 @@ pub struct Bullet {
     /// True for anything that can hurt this lane's player. The player's own shots are
     /// not hostile, which is what keeps them from grazing their owner.
     pub hostile: bool,
+    /// True once the aura has caught this bullet and let a spirit power item out of it.
+    pub caught: bool,
 }
+
+/// The exorcism aura: the field the charge button deploys around the player.
+///
+/// Bullets inside it slow down and give up a spirit power item the first time they are
+/// caught, and a wild spirit inside it is *quelled* — it stops where it is and takes
+/// double damage, which is how the game makes spirits huntable.
+#[derive(Clone, Copy, Debug)]
+pub struct Aura {
+    pub position: Vec2,
+    pub radius_x: f32,
+    pub radius_y: f32,
+}
+
+impl Aura {
+    /// True for a point inside the ellipse.
+    pub fn contains(self, point: Vec2) -> bool {
+        let dx = (point.x - self.position.x) / self.radius_x.max(1.0);
+        let dy = (point.y - self.position.y) / self.radius_y.max(1.0);
+        dx * dx + dy * dy <= 1.0
+    }
+}
+
+/// How large a character's aura is, from the spirit that character commands. The game
+/// gives every character a differently shaped aura; the sizes are this engine's reading
+/// of "a wide one", "a tall one", so a wolf's is narrow and long, an otter's round and an
+/// eagle's broad.
+pub fn aura_shape(kind: crate::characters::SpiritType) -> (f32, f32) {
+    use crate::characters::SpiritType;
+    match kind {
+        SpiritType::Wolf => (36.0, 64.0),
+        SpiritType::Otter => (64.0, 46.0),
+        SpiritType::Eagle => (72.0, 42.0),
+    }
+}
+
+/// A bullet inside the aura moves this much of its speed: the game slows bullets caught
+/// in the field down.
+pub const AURA_SLOW: f32 = 0.45;
 
 impl Bullet {
     pub fn new(position: Vec2, velocity: Vec2, damage: i32) -> Bullet {
@@ -102,6 +150,7 @@ impl Bullet {
             source: None,
             sent: false,
             hostile: false,
+            caught: false,
         }
     }
 
@@ -210,8 +259,10 @@ pub enum LaneEvent {
 pub struct LaneInput {
     /// Shot (Z).
     pub shot: bool,
-    /// Scope / focus (X).
-    pub scope: bool,
+    /// Charge (X): held, it builds the charge and deploys the aura; released, it fires.
+    pub charge: bool,
+    /// Focus / slow (Shift).
+    pub focus: bool,
     /// Bomb / spirit attack (C).
     pub spirit: bool,
     /// Movement.
@@ -225,7 +276,8 @@ impl LaneInput {
     pub fn from_state(state: &InputState) -> LaneInput {
         LaneInput {
             shot: state.held(button::A),
-            scope: state.held(button::B),
+            charge: state.held(button::B),
+            focus: state.held(button::FOCUS),
             spirit: state.pressed(button::C),
             up: state.held(button::UP),
             down: state.held(button::DOWN),
@@ -240,8 +292,11 @@ impl LaneInput {
         if self.shot {
             mask |= button::A;
         }
-        if self.scope {
+        if self.charge {
             mask |= button::B;
+        }
+        if self.focus {
+            mask |= button::FOCUS;
         }
         if self.spirit {
             mask |= button::C;
@@ -265,7 +320,8 @@ impl LaneInput {
     pub fn from_mask(mask: u32) -> LaneInput {
         LaneInput {
             shot: mask & button::A != 0,
-            scope: mask & button::B != 0,
+            charge: mask & button::B != 0,
+            focus: mask & button::FOCUS != 0,
             spirit: mask & button::C != 0,
             up: mask & button::UP != 0,
             down: mask & button::DOWN != 0,
@@ -277,7 +333,8 @@ impl LaneInput {
     pub fn idle() -> LaneInput {
         LaneInput {
             shot: false,
-            scope: false,
+            charge: false,
+            focus: false,
             spirit: false,
             up: false,
             down: false,
@@ -302,8 +359,10 @@ pub struct Player {
     pub shot_timer: u32,
     /// Invulnerability frames left.
     pub invulnerable: u32,
-    /// True while scoped: slower, tighter, smaller hitbox drawn.
-    pub scoped: bool,
+    /// True while the focus button is held: slower, tighter, smaller hitbox drawn.
+    pub focused: bool,
+    /// Frames the shot stays silent after a charge was released.
+    pub charge_recovery: u32,
     /// Frames of spirit cooldown, so one press cannot summon an army.
     pub spirit_cooldown: u32,
     pub graze: u32,
@@ -321,7 +380,8 @@ impl Player {
             charge_frames: 0,
             shot_timer: 0,
             invulnerable: 90,
-            scoped: false,
+            focused: false,
+            charge_recovery: 0,
             spirit_cooldown: 0,
             graze: 0,
             hit_count: 0,
@@ -330,7 +390,7 @@ impl Player {
 
     fn speed(&self) -> f32 {
         let profile = self.character.profile();
-        let base = if self.scoped {
+        let base = if self.focused {
             profile.focus_speed
         } else {
             profile.speed
@@ -377,6 +437,9 @@ pub struct Lane {
     pub route: Route,
     /// The character the last boss was, once one has appeared.
     pub boss_character: Option<CharacterId>,
+    /// The aura, while the charge button holds one open. `None` when not charging, so the
+    /// field costs nothing when it is not in use.
+    pub aura: Option<Aura>,
 }
 
 /// An attack queued by the other player, applied when its delay expires.
@@ -427,6 +490,7 @@ impl Lane {
             wild_timer: SPAWN_INTERVAL / 2,
             route: routes::route(character),
             boss_character: None,
+            aura: None,
         }
     }
 
@@ -444,6 +508,7 @@ impl Lane {
         self.phase_frames = self.phase_frames.saturating_add(1);
         self.step_player(input);
         self.step_charge(input);
+        self.step_aura();
         self.step_wild();
         self.step_spirits();
         self.step_enemies();
@@ -478,12 +543,16 @@ impl Lane {
             position.x.clamp(FIELD_LEFT, FIELD_RIGHT),
             position.y.clamp(FIELD_TOP, FIELD_BOTTOM),
         );
-        self.player.scoped = input.scope;
+        self.player.focused = input.focus;
         self.player.invulnerable = self.player.invulnerable.saturating_sub(1);
         self.player.spirit_cooldown = self.player.spirit_cooldown.saturating_sub(1);
         self.player.shot_timer = self.player.shot_timer.saturating_sub(1);
+        self.player.charge_recovery = self.player.charge_recovery.saturating_sub(1);
 
-        if input.shot && self.player.shot_timer == 0 {
+        // The shot is silent while the aura is out and for a moment after it closes: the
+        // game will not let a player charge for free and keep shooting through it.
+        let holding_aura = input.charge || self.player.charge_frames > 0;
+        if input.shot && !holding_aura && self.player.charge_recovery == 0 && self.player.shot_timer == 0 {
             self.fire_main_shot();
             self.player.shot_timer = self.player.character.profile().shot.rate;
         }
@@ -492,15 +561,53 @@ impl Lane {
         }
     }
 
+    /// The charge button builds the charge; letting go fires whatever level was reached
+    /// and leaves the shot silent for [`CHARGE_RECOVERY`] frames.
     fn step_charge(&mut self, input: &LaneInput) {
-        if input.shot {
+        if input.charge {
             self.player.charge_frames = self.player.charge_frames.saturating_add(1);
         } else if self.player.charge_frames > 0 {
             let frames = self.player.charge_frames;
             self.player.charge_frames = 0;
+            self.player.charge_recovery = CHARGE_RECOVERY;
             if frames >= CHARGE_L1 {
                 let level = charge_level(frames);
                 self.release_charge(level);
+            }
+        }
+    }
+
+    /// Opens the aura while the charge is held, slows what it catches and makes the first
+    /// catch of each bullet give up a spirit power item.
+    fn step_aura(&mut self) {
+        self.aura = if self.player.charge_frames > 0 {
+            let (radius_x, radius_y) = aura_shape(self.player.character.profile().spirit);
+            Some(Aura {
+                position: self.player.position,
+                radius_x,
+                radius_y,
+            })
+        } else {
+            None
+        };
+        let Some(aura) = self.aura else {
+            return;
+        };
+        // At most a handful of items per frame, so a dense screen cannot flood the field.
+        let mut released = 0;
+        for bullet in self.bullets.iter_mut() {
+            if !bullet.hostile || bullet.caught || !aura.contains(bullet.position) {
+                continue;
+            }
+            bullet.caught = true;
+            if released < 6 && self.items.len() < MAX_ITEMS {
+                self.items.push(Item {
+                    position: bullet.position,
+                    velocity: Vec2::new(0.0, 0.6),
+                    kind: ItemKind::Gauge,
+                    life: 240,
+                });
+                released += 1;
             }
         }
     }
@@ -520,9 +627,9 @@ impl Lane {
         let profile = self.player.character.profile();
         let shot = profile.shot;
         // Scoping narrows the spread, which is the whole point of the button.
-        let spread_scale: f32 = if self.player.scoped { 0.35 } else { 1.0 };
+        let spread_scale: f32 = if self.player.focused { 0.35 } else { 1.0 };
         let base = spread_scale.min(1.0) * shot.spread[0];
-        let count = if self.player.scoped {
+        let count = if self.player.focused {
             shot.count[0].max(1)
         } else {
             shot.count[0] + 1
@@ -630,7 +737,9 @@ impl Lane {
                 .push(WildSpirit::entering(kind, Vec2::new(x, -20.0), drift));
         }
         let frame = self.phase_frames;
+        let aura = self.aura;
         for spirit in self.wild.iter_mut() {
+            spirit.quelled = aura.is_some_and(|aura| aura.contains(spirit.position));
             spirit.step(frame);
         }
         self.wild
@@ -822,9 +931,15 @@ impl Lane {
 
     fn step_bullets(&mut self) {
         let player_position = self.player.position;
+        let aura = self.aura;
         let mut grazed = 0u32;
         for bullet in self.bullets.iter_mut() {
-            bullet.position += bullet.velocity;
+            let speed = if aura.is_some_and(|aura| aura.contains(bullet.position)) {
+                AURA_SLOW
+            } else {
+                1.0
+            };
+            bullet.position += bullet.velocity * speed;
             bullet.life = bullet.life.saturating_sub(1);
         }
         // Player bullets taming a wild spirit: one hit per bullet, and the bullet stops.
@@ -836,7 +951,14 @@ impl Lane {
             }
             for (wild_index, spirit) in self.wild.iter().enumerate() {
                 if bullet.position.distance(spirit.position) <= 14.0 + bullet.radius {
-                    wild_hits.push((wild_index, bullet.damage));
+                    // A quelled spirit is the point of the aura: it stops and it is easier
+                    // to finish.
+                    let damage = if spirit.quelled {
+                        bullet.damage * 2
+                    } else {
+                        bullet.damage
+                    };
+                    wild_hits.push((wild_index, damage));
                     spent.push(index);
                     break;
                 }
@@ -876,7 +998,7 @@ impl Lane {
             }
         }
         // Grazing: close passes on player-side bullets.
-        if !self.player.scoped {
+        if !self.player.focused {
             for bullet in self.bullets.iter() {
                 if bullet.grazable && bullet.hostile {
                     let distance = bullet.position.distance(player_position);
@@ -992,6 +1114,9 @@ impl Lane {
         // Drops: bosses give a lot, ordinary enemies a couple.
         let drops = if enemy.boss { 8 } else { 2 };
         for index in 0..drops {
+            if self.items.len() >= MAX_ITEMS {
+                break;
+            }
             self.items.push(Item {
                 position: enemy.position + Vec2::new(index as f32 * 7.0 - 7.0, 0.0),
                 velocity: Vec2::new(self.rng.signed(0.6), 1.2),
@@ -1149,7 +1274,7 @@ impl Lane {
     // ── Items, chains, phases ────────────────────────────────────────────────
 
     fn step_items(&mut self) {
-        let collection_radius = if self.player.scoped { 60.0 } else { 26.0 };
+        let collection_radius = if self.player.focused { 60.0 } else { 26.0 };
         let player_position = self.player.position;
         let appetite = self.player.card == AbilityCard::Appetite;
         let mut collected: [u8; 2] = [0, 0];
@@ -1361,19 +1486,26 @@ mod tests {
     }
 
     #[test]
-    fn holding_the_shot_builds_a_charge_and_releasing_sends_high_levels() {
+    fn holding_the_charge_builds_a_level_and_releasing_sends_high_ones() {
         let mut lane = lane();
         for _ in 0..CHARGE_L3 + 2 {
             lane.step(
                 &LaneInput {
-                    shot: true,
+                    charge: true,
                     ..LaneInput::idle()
                 },
                 Vec2::ZERO,
             );
         }
         assert_eq!(lane.charge_level(), 3);
+        // The shot is silent while the aura is up: the charge is not a free overlay.
+        assert!(
+            lane.bullets.iter().all(|bullet| bullet.sent),
+            "no shot may leave the player while the charge is held"
+        );
+        assert!(lane.aura.is_some(), "holding the charge deploys the aura");
         lane.step(&LaneInput::idle(), Vec2::ZERO);
+        assert!(lane.aura.is_none(), "letting go closes the aura");
         assert!(
             lane.events
                 .iter()
@@ -1385,13 +1517,145 @@ mod tests {
         assert!(lane.bullets.iter().any(|bullet| !bullet.sent));
     }
 
+    /// A hostile bullet parked where the aura can reach it.
+    fn bullet_in_the_aura() -> Vec2 {
+        Vec2::new(LANE_WIDTH * 0.5, FIELD_BOTTOM - 60.0)
+    }
+
+    #[test]
+    fn a_bullet_caught_by_the_aura_crawls() {
+        let mut quiet = lane();
+        let mut loud = lane();
+        let position = bullet_in_the_aura();
+        let velocity = Vec2::new(0.0, 2.0);
+        quiet.bullets.push(Bullet::new(position, velocity, 10).hostile());
+        loud.bullets.push(Bullet::new(position, velocity, 10).hostile());
+        quiet.step(&LaneInput::idle(), Vec2::ZERO);
+        loud.step(
+            &LaneInput {
+                charge: true,
+                ..LaneInput::idle()
+            },
+            Vec2::ZERO,
+        );
+        let quiet_moved = quiet.bullets[0].position.y - position.y;
+        let loud_moved = loud.bullets[0].position.y - position.y;
+        assert!(quiet_moved > 1.5, "the uncontrolled bullet moves at full speed");
+        assert!(
+            loud_moved < quiet_moved * 0.6,
+            "the bullet inside the aura should crawl: {loud_moved} against {quiet_moved}"
+        );
+    }
+
+    #[test]
+    fn a_caught_bullet_lets_out_one_spirit_power_item() {
+        let mut lane = lane();
+        lane.bullets
+            .push(Bullet::new(bullet_in_the_aura(), Vec2::ZERO, 10).hostile());
+        for _ in 0..6 {
+            lane.step(
+                &LaneInput {
+                    charge: true,
+                    ..LaneInput::idle()
+                },
+                Vec2::ZERO,
+            );
+        }
+        let items = lane
+            .items
+            .iter()
+            .filter(|item| item.kind == ItemKind::Gauge)
+            .count();
+        assert_eq!(items, 1, "a caught bullet gives up exactly one item");
+    }
+
+    #[test]
+    fn the_aura_quells_a_wild_spirit_and_doubles_what_hurts_it() {
+        use crate::characters::SpiritType;
+        let mut lane = lane();
+        let position = lane.player.position + Vec2::new(0.0, -30.0);
+        lane.wild
+            .push(WildSpirit::entering(SpiritType::Wolf, position, 0.0));
+        lane.step(
+            &LaneInput {
+                charge: true,
+                ..LaneInput::idle()
+            },
+            Vec2::ZERO,
+        );
+        assert!(lane.wild[0].quelled, "the aura holds the spirit in place");
+        assert_eq!(
+            lane.wild[0].position, position,
+            "a quelled spirit does not drift"
+        );
+        // A ten-point shot inside the aura takes twenty off the spirit.
+        let health = lane.wild[0].health;
+        lane.bullets
+            .push(Bullet::new(position + Vec2::new(0.0, 2.0), Vec2::ZERO, 10));
+        lane.step(
+            &LaneInput {
+                charge: true,
+                ..LaneInput::idle()
+            },
+            Vec2::ZERO,
+        );
+        assert_eq!(
+            lane.wild[0].health,
+            health - 20,
+            "a quelled spirit takes double damage"
+        );
+    }
+
+    #[test]
+    fn the_shot_comes_back_after_the_charge_is_released() {
+        let mut lane = lane();
+        for _ in 0..CHARGE_L1 + 2 {
+            lane.step(
+                &LaneInput {
+                    charge: true,
+                    ..LaneInput::idle()
+                },
+                Vec2::ZERO,
+            );
+        }
+        lane.step(&LaneInput::idle(), Vec2::ZERO);
+        let before = lane.bullets.iter().filter(|bullet| !bullet.sent).count();
+        let firing = LaneInput {
+            shot: true,
+            ..LaneInput::idle()
+        };
+        lane.step(&firing, Vec2::ZERO);
+        assert_eq!(
+            lane.bullets.iter().filter(|bullet| !bullet.sent).count(),
+            before,
+            "the shot stays silent right after a release"
+        );
+        for _ in 0..CHARGE_RECOVERY {
+            lane.step(&firing, Vec2::ZERO);
+        }
+        assert!(
+            lane.bullets.iter().filter(|bullet| !bullet.sent).count() > before,
+            "the shot resumes once the recovery is over"
+        );
+    }
+
+    #[test]
+    fn the_aura_is_as_wide_as_the_spirit_that_makes_it() {
+        let wolf = aura_shape(crate::characters::SpiritType::Wolf);
+        let otter = aura_shape(crate::characters::SpiritType::Otter);
+        let eagle = aura_shape(crate::characters::SpiritType::Eagle);
+        assert!(wolf.1 > wolf.0, "a wolf's aura reaches further up than across");
+        assert!(otter.0 > otter.1, "an otter's is wider than it is tall");
+        assert!(eagle.0 > wolf.0, "an eagle's reaches widest");
+    }
+
     #[test]
     fn low_charge_stays_local() {
         let mut lane = lane();
         for _ in 0..CHARGE_L1 + 2 {
             lane.step(
                 &LaneInput {
-                    shot: true,
+                    charge: true,
                     ..LaneInput::idle()
                 },
                 Vec2::ZERO,

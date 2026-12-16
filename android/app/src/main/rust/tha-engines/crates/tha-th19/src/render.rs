@@ -140,6 +140,15 @@ pub fn draw_lane(
         }
     }
 
+    // The aura goes under the bullets, so what it has caught still reads as a bullet.
+    if let Some(aura) = lane.aura {
+        let (x, y) = view.px(aura.position);
+        let rx = view.len(aura.radius_x).max(4.0);
+        let ry = view.len(aura.radius_y).max(4.0);
+        canvas.fill_ellipse(x, y, rx, ry, fade(ui::BLUE, 0.10));
+        canvas.fill_ellipse(x, y, rx * 0.96, ry * 0.96, fade(ui::BLUE, 0.06));
+    }
+
     for bullet in lane.bullets.iter() {
         draw_bullet(canvas, bullet, view);
     }
@@ -260,15 +269,15 @@ fn draw_player(
     // The player is drawn as an ofuda-shaped triangle, the genre's usual marker.
     let size = view.len(7.0).max(3.0);
     canvas.fill_triangle((x, y - size * 1.6), (x - size, y + size), (x + size, y + size), tint);
-    // The hitbox is always visible: a small white dot when scoped, a dimmer one when not.
+    // The hitbox is always visible: a small white dot when focused, a dimmer one when not.
     let hitbox = view.len(HITBOX_RADIUS).max(1.5);
     canvas.fill_circle(
         x,
         y,
         hitbox,
-        if player.scoped { ui::WHITE } else { fade(ui::WHITE, 0.5) },
+        if player.focused { ui::WHITE } else { fade(ui::WHITE, 0.5) },
     );
-    if player.scoped {
+    if player.focused {
         canvas.stroke_circle(x, y, hitbox + 4.0, 1.0, fade(ui::WHITE, 0.35));
     }
     // A ring shows how far along the current charge is, which is the game's core read.
@@ -364,6 +373,37 @@ mod tests {
 
     fn lane() -> Lane {
         Lane::new(0, CharacterId::Reimu, CharacterId::Reimu.profile().cards[0], 3)
+    }
+
+    #[test]
+    fn the_aura_shows_on_the_field_while_it_is_open() {
+        let mut plain = lane();
+        let mut lit = lane();
+        plain.step(&crate::world::LaneInput::idle(), Vec2::ZERO);
+        lit.step(&crate::world::LaneInput::idle(), Vec2::ZERO);
+        // Set after stepping: a step with no charge held closes the aura again.
+        lit.aura = Some(crate::world::Aura {
+            position: lit.player.position,
+            radius_x: 40.0,
+            radius_y: 60.0,
+        });
+        let view = LaneView::new(8.0, 6.0, 1.0);
+        let mut without = Canvas::new(400, 460);
+        let mut with = Canvas::new(400, 460);
+        draw_lane(&mut without, &plain, &view, true, None);
+        draw_lane(&mut with, &lit, &view, true, None);
+        let (x, y) = view.px(lit.player.position);
+        let mut differs = 0;
+        for dy in -40..40i32 {
+            for dx in -30..30i32 {
+                if without.pixel(x as i32 + dx, y as i32 + dy)
+                    != with.pixel(x as i32 + dx, y as i32 + dy)
+                {
+                    differs += 1;
+                }
+            }
+        }
+        assert!(differs > 200, "the aura should tint the field: {differs} pixels");
     }
 
     #[test]

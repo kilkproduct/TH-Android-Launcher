@@ -98,8 +98,14 @@ impl CpuBrain {
     pub fn input(&mut self, lane: &Lane) -> LaneInput {
         if self.cooldown > 0 {
             self.cooldown -= 1;
-            // Movement stays live between decisions so the opponent does not stutter.
-            self.cached.shot = crate::world::charge_level(lane.player.charge_frames) < self.target_charge(lane);
+            // Movement stays live between decisions so the opponent does not stutter, and
+            // so does the charge: it is held until the level it was started for and then
+            // let go.
+            if self.cached.charge {
+                self.cached.charge =
+                    crate::world::charge_level(lane.player.charge_frames) < self.target_charge(lane);
+                self.cached.shot = !self.cached.charge && lane.player.charge_recovery == 0;
+            }
             return self.cached;
         }
         self.cooldown = self.difficulty.decision_interval();
@@ -153,28 +159,36 @@ impl CpuBrain {
         input.up = move_y < -0.25;
         input.down = move_y > 0.25;
 
-        // ── Scope ────────────────────────────────────────────────────────────
+        // ── Focus ────────────────────────────────────────────────────────────
         if danger.is_some_and(|distance| distance < self.difficulty.danger_radius()) {
             self.scope_hold = 20;
         }
         self.scope_hold = self.scope_hold.saturating_sub(1);
-        input.scope = self.scope_hold > 0;
+        input.focus = self.scope_hold > 0;
 
         // ── Shooting and charging ────────────────────────────────────────────
-        // Hold the button while a target is up: the shot is automatic and the hold
-        // builds the charge for free. Let go when the field is clear so the charge
-        // fires as a sent attack.
+        // The shot and the aura are one decision: no shot comes out while the aura is up,
+        // so the opponent charges only when it means to, holds the level it started for,
+        // and shoots the rest of the time.
         let has_target = !lane.enemies.is_empty();
         let wanted = self.target_charge(lane);
-        if has_target {
-            input.shot = crate::world::charge_level(lane.player.charge_frames) < wanted || wanted == 0;
-            self.charge_intent += 1;
+        let charged = crate::world::charge_level(lane.player.charge_frames);
+        if lane.player.charge_recovery > 0 {
+            input.charge = false;
+            input.shot = false;
         } else if lane.player.charge_frames > 0 {
-            // Release into the opponent's field, which is where a charge is worth most.
+            // Keep holding until the level is reached, then let go so it fires.
+            input.charge = charged < wanted;
+            self.charge_intent = self.charge_intent.saturating_add(1);
+            input.shot = !input.charge;
+        } else if has_target && wanted >= 2 && lane.player.gauge >= 1.0 {
+            // Start a charge it can pay for: a level it cannot afford would be wasted.
+            input.charge = true;
+            self.charge_intent = 1;
             input.shot = false;
-            self.charge_intent = 0;
         } else {
-            input.shot = false;
+            input.shot = has_target;
+            self.charge_intent = 0;
         }
 
         // ── Spirits ──────────────────────────────────────────────────────────
@@ -332,9 +346,23 @@ mod tests {
     fn the_opponent_fires_when_there_is_something_to_shoot() {
         let mut lane = lane();
         lane.enemies.push(enemy_at(190.0, 100.0));
+        // Without the gauge to pay for a charged attack, the answer is the shot.
+        lane.player.gauge = 0.0;
         let mut brain = CpuBrain::new(Difficulty::Normal);
         let input = brain.input(&lane);
         assert!(input.shot, "the CPU must shoot at an enemy");
+        assert!(!input.charge, "it must not charge what it cannot pay for");
+    }
+
+    #[test]
+    fn the_opponent_charges_when_it_can_pay_for_the_attack() {
+        let mut lane = lane();
+        lane.enemies.push(enemy_at(190.0, 100.0));
+        lane.player.gauge = 3.0;
+        let mut brain = CpuBrain::new(Difficulty::Normal);
+        let input = brain.input(&lane);
+        assert!(input.charge, "with gauge in hand the CPU charges a sent attack");
+        assert!(!input.shot, "and the shot is silent while it does");
     }
 
     #[test]
@@ -388,7 +416,7 @@ mod tests {
         );
         let mut brain = CpuBrain::new(Difficulty::Hard);
         let input = brain.input(&lane);
-        assert!(input.scope, "a close bullet should make the CPU scope");
+        assert!(input.focus, "a close bullet should make the CPU focus");
     }
 
     #[test]

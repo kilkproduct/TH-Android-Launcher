@@ -45,6 +45,9 @@ pub struct WildSpirit {
     pub health: i32,
     /// Frames the last hit flashes for, so the player can see the shot land.
     pub flash: u8,
+    /// True while the player's aura holds this spirit in place: quelled spirits stop where
+    /// they are and take double damage, which is what makes them worth catching.
+    pub quelled: bool,
 }
 
 impl WildSpirit {
@@ -56,6 +59,7 @@ impl WildSpirit {
             kind,
             health: WILD_HEALTH,
             flash: 0,
+            quelled: false,
         }
     }
 
@@ -71,6 +75,10 @@ impl WildSpirit {
     /// One frame of drifting.
     pub fn step(&mut self, frame: u32) {
         self.flash = self.flash.saturating_sub(1);
+        if self.quelled {
+            // Held by the aura: no drift, no approach. The lane sets this each frame.
+            return;
+        }
         // The drift bends with a sine so a spirit crosses the field instead of leaving it.
         let bend = ((frame as f32 + self.position.x) * 0.03).sin() * 0.06;
         self.velocity.x += bend;
