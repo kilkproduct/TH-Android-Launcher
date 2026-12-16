@@ -117,16 +117,16 @@ You can update in three ways:
 ## Troubleshooting
 
 **The button says Import files even after I imported.**
-Make sure you have the necessary game files in the file you import.
+- Make sure you have the necessary game files in the file you import.
 
 **The game immediately exits or is unable to launch.**
-Check the app settings for error logs and create a [Github Issue](https://github.com/kilkproduct/TH-Android-Launcher/issues) with the error log if you are unable to fix the issue.
+- Check the app settings for error logs and create a [Github Issue](https://github.com/kilkproduct/TH-Android-Launcher/issues) with the error log if you are unable to fix the issue.
 
 **There is no background music.**
-Make sure your imported file has BGM files.
+- Make sure your imported file has BGM files.
 
 **The in-app installer cannot download an update.**
-Make sure you enabled allow unknown sources for the app to install the update, or alternatively, go to the Github Releases page and download the latest release.
+- 0Make sure you enabled allow unknown sources for the app to install the update, or alternatively, go to the Github Releases page and download the latest release.
 
 For additional help, create a [Github Issue](https://github.com/kilkproduct/TH-Android-Launcher/issues)
 
