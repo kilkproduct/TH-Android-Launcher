@@ -1324,7 +1324,7 @@ fn render_resources(out: &mut String, facts: &Facts, detail: Detail) {
             out,
             3,
             "classification",
-            "by entry name and extension; see the schemas' category rule",
+            "filed by entry name and extension alone; a name is not a mechanic",
             true,
         );
         out.push_str("      \"items\": [\n");
