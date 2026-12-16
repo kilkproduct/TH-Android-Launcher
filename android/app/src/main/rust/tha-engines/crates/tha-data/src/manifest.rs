@@ -51,6 +51,15 @@ impl Game {
         }
     }
 
+    /// The archive a title's assets live in: the file the import gate requires.
+    pub fn archive_name(self) -> &'static str {
+        match self {
+            Game::Th075 => "th075.dat",
+            Game::Th19 => "th19.dat",
+            Game::Th20 => "th20.dat",
+        }
+    }
+
     /// The human-readable title.
     pub fn title(self) -> &'static str {
         match self {

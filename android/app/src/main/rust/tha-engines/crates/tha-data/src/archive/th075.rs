@@ -104,8 +104,8 @@ fn decode_name(field: &[u8]) -> Result<String> {
     Ok(text.replace('\\', "/"))
 }
 
-#[cfg(test)]
-pub(crate) mod tests {
+#[cfg(any(test, feature = "fixtures"))]
+pub mod tests {
     use super::*;
 
     /// Build a v75 archive from `(name, data)` pairs, exactly as the game stores one.

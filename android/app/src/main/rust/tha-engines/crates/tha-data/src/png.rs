@@ -30,6 +30,14 @@ fn be_u32(bytes: &[u8], offset: u64) -> Result<u32> {
 /// The eight-byte PNG signature.
 const SIGNATURE: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a];
 
+/// True when these bytes start with the PNG signature.
+///
+/// Audio pages inside a TH19 animation file can be either raw pixels or a PNG stream; this
+/// is how that is told apart without trying to decode both.
+pub(crate) fn is_png(bytes: &[u8]) -> bool {
+    bytes.len() >= SIGNATURE.len() && bytes[..SIGNATURE.len()] == SIGNATURE
+}
+
 /// A decoded image: RGBA8, top row first, no padding between rows.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Image {

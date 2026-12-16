@@ -241,11 +241,23 @@ does not distinguish them, so both widths are tried and the one whose script nam
 text wins. A file that reads under neither width is refused with the narrower layout's
 error, which names the part that was wrong.
 
-**Not decoded, and not claimed:** the pixel pages. A v19 entry does not carry a usable
-pixel-data offset in the file (`thtxoffset` is documented as the texture slot assigned at
-run time, zero on disk), so where its image starts is not yet established here, and no
-sprite pixels are read. The scripts are decoded as instructions but not executed: there is
-no ANM VM, and the engines do not draw from these files yet.
+The image page is a **THTX** block at the entry's `thtxoffset` (`hasdata` says whether it is
+there): `char magic[4] = "THTX"; u16 zero; u16 format; u16 w; u16 h; u32 size;` and then the
+data — read from the same place `thanm.c` reads it. Raw BGRA8888, RGB565, ARGB4444, RGBA8888
+and GRAY8 pages are converted to RGBA8; a payload beginning with the PNG signature is handed
+to the PNG reader, which is what TH19 uses (which is also why `thanm.c` checks
+`w * h * bytes_per_pixel <= size` only for pre-TH19 files). A page in any other format is
+refused by number rather than guessed at.
+
+`tha-platform::art` joins this to the renderer the way `music` joins the audio: it opens the
+title's archive, decodes every `.anm` entry, counts the ones it had to refuse, and hands the
+engine sprite sheets with `Canvas::draw_sprite` (nearest-neighbour scaling, sheet alpha
+multiplied by the ANM alpha, negative scale as a flip). Each engine loads that at startup and
+logs the page, sprite and texture counts.
+
+**Not used in gameplay yet:** the scripts are decoded but no ANM VM runs them, so the engines
+draw their own shapes and only *load* the player's sprites. That is the next step, and the
+resource table below says exactly that.
 
 ## Fonts
 
@@ -275,7 +287,7 @@ Stated plainly, because the directive for these engines is original data and not
 | data in the archives | status |
 |---|---|
 | images (`.png`, `.jpg`) | **decoded** — `png.rs` handles colour types 0/2/3/4/6, 8 and 16 bit, all five row filters; used by the manifest |
-| `.anm` sprite/animation scripts | **structure decoded, not used** — `anm.rs` reads the header, sprite table, script table and every instruction; pixel pages are not read and no ANM VM runs, so the engines still draw their own shapes |
+| `.anm` sprites and animations | **decoded, loaded, not played** — `anm.rs` reads the header, tables, instructions and THTX page; `tha-platform::art` loads every entry at startup and can draw any sprite; no ANM VM runs yet, so gameplay still draws the engines' own shapes |
 | `.ecl` enemy/stage scripts | **not decoded** |
 | `.msg` dialogue, `.std` stage definitions | **not decoded** |
 | spell-card declarations, difficulty tables | **not decoded** |
@@ -342,7 +354,7 @@ second implementation rather than only against themselves.
 | PNG decoding | generated PNGs with all filter types; **not** checked against a real sprite |
 | WAV + `smpl` loops | generated WAVs; **not** checked against a real `th075bgm.dat` |
 | `thbgm.fmt` 52-byte records | generated fmt/dat; **not** checked against a real `thbgm.fmt` |
-| ANM structure | hand-built fixtures covering both sprite record widths, entry chains, a chain that never ends, truncated tables and instruction arguments; **not** checked against a real `.anm` |
+| ANM structure and pages | hand-built fixtures covering both sprite record widths, entry chains, a chain that never ends, truncated tables and instruction arguments, plus BGRA/RGB565/ARGB4444/PNG pages; loading and drawing proven through `ImportedArt` + `Canvas::draw_sprite`; **not** checked against a real `.anm` |
 | music reaching the mixer | `tha-data` tests read synthetic fmt/dat and WAV archives; `tha-platform` tests assert the track's own samples come out of `Mixer::render_interleaved` and that a missing soundtrack leaves the engine silent — **never heard in a running game** |
 | any of this against a real game file | **no — no game data exists in this environment** |
 

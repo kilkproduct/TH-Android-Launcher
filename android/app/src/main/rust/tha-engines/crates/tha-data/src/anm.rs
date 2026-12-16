@@ -22,10 +22,20 @@
 //! interpreted here — the argument count comes from `length`, so no table of invented
 //! opcode semantics stands between a file and its contents.
 //!
-//! **Not established:** where a v19 entry's pixel data starts (`thtxoffset` is conveyed as
-//! "set to the texture slot at runtime, zero in the file itself"), and therefore no pixel
-//! decoding happens. `Entry::pixel_offset` is reported, not trusted.
+//! The image page is a **THTX** block at the entry's `thtxoffset`, present when `hasdata`
+//! is set: `char magic[4] = "THTX"; u16 zero; u16 format; u16 w; u16 h; u32 size;` and then
+//! `size` bytes of data (`thtypes/anm_types.h`, and `thanm.c` reads it exactly there). The
+//! data is raw pixels in the page's format for the older games; from TH19 the reader may
+//! also find a PNG stream there, which is why `thanm.c` only asserts
+//! `w * h * bytes_per_pixel <= size` for pre-TH19 files. Both are handled: a payload that
+//! starts with the PNG signature goes through [`crate::png`], anything else is decoded as
+//! raw pixels in the declared format.
+//!
+//! **Not established:** the two compressed forms other than PNG (the `jpeg_quality` field
+//! suggests TH19 can also store JPEG) are refused by name rather than guessed at, and no
+//! ANM VM runs yet, so nothing here is drawn.
 
+use crate::png::{self, Image};
 use crate::{DataError, Result};
 
 /// Bytes in one entry header.
@@ -52,6 +62,8 @@ pub struct Entry {
     pub pixel_offset: u32,
     pub sprites: Vec<SpriteRect>,
     pub scripts: Vec<Script>,
+    /// The entry's image page, when the file carries one, as RGBA8.
+    pub texture: Option<crate::png::Image>,
 }
 
 /// One sprite: a rectangle of the entry's texture page, in pixels.
@@ -213,10 +225,114 @@ fn parse_entry(bytes: &[u8], offset: usize, layout: SpriteLayout) -> Result<(Ent
         decoded.push(Script { name, code_offset, instructions });
     }
 
+    let has_data = u16_at(header, 52)?;
+    let texture = match (has_data, pixel_offset) {
+        (0, _) | (_, 0) => None,
+        _ => Some(read_texture_page(bytes, pixel_offset as usize, format)?),
+    };
+
     Ok((
-        Entry { version, width, height, format, pixel_offset, sprites: rects, scripts: decoded },
+        Entry {
+            version,
+            width,
+            height,
+            format,
+            pixel_offset,
+            sprites: rects,
+            scripts: decoded,
+            texture,
+        },
         next_offset,
     ))
+}
+
+/// Bytes of a THTX page header.
+pub const TEXTURE_HEADER_LEN: usize = 16;
+
+/// Reads the image page an entry points at.
+///
+/// The page's own header wins over the entry header for size and format, which
+/// `thtx_header_t` allows ("these may be different from the parent entry").
+fn read_texture_page(bytes: &[u8], offset: usize, entry_format: u32) -> Result<Image> {
+    let header = read(bytes, offset, TEXTURE_HEADER_LEN, "ANM texture header")?;
+    if &header[..4] != b"THTX" {
+        return Err(DataError::corrupt(format!(
+            "ANM: no THTX page where the entry says one is (at {offset})"
+        )));
+    }
+    let format = u32::from(u16_at(header, 6)?);
+    let width = u32::from(u16_at(header, 8)?);
+    let height = u32::from(u16_at(header, 10)?);
+    let size = u32_at(header, 12)? as usize;
+    let payload = read(bytes, offset + TEXTURE_HEADER_LEN, size, "ANM texture data")?;
+    decode_page(payload, width, height, format, entry_format)
+}
+
+/// Decodes a THTX payload: PNG when it says so, raw pixels otherwise.
+fn decode_page(payload: &[u8], width: u32, height: u32, format: u32, entry_format: u32) -> Result<Image> {
+    if png::is_png(payload) {
+        return png::decode(payload);
+    }
+    // thtk checks `w * h * bpp <= size` only before TH19; a payload smaller than its own
+    // declared pixels is corrupt rather than a compressed form we could mistake for raw.
+    let bytes_per_pixel = match format {
+        1 | 6 => 4,
+        3 | 5 => 2,
+        7 => 1,
+        other => {
+            return Err(DataError::corrupt(format!(
+                "ANM: texture format {other} (entry format {entry_format}) is not one of \
+                 the four the files use, and is not guessed at"
+            )))
+        }
+    };
+    let needed = (width as usize) * (height as usize) * bytes_per_pixel;
+    if payload.len() < needed {
+        return Err(DataError::Truncated("ANM texture pixels"));
+    }
+    let mut rgba = Vec::with_capacity(needed / bytes_per_pixel * 4);
+    match format {
+        1 => {
+            // BGRA, little-endian bytes.
+            for pixel in payload[..needed].chunks_exact(4) {
+                rgba.extend_from_slice(&[pixel[2], pixel[1], pixel[0], pixel[3]]);
+            }
+        }
+        6 => rgba.extend_from_slice(&payload[..needed]),
+        3 => {
+            for pixel in payload[..needed].chunks_exact(2) {
+                let value = u16::from_le_bytes([pixel[0], pixel[1]]);
+                let r = (value >> 11) & 0x1f;
+                let g = (value >> 5) & 0x3f;
+                let b = value & 0x1f;
+                // Bit replication, so full-scale channels reach 255.
+                let expand = |v: u16, bits: u16| (((v << (8 - bits)) | (v >> (2 * bits - 8))) & 0xff) as u8;
+                rgba.extend_from_slice(&[expand(r, 5), expand(g, 6), expand(b, 5), 255]);
+            }
+        }
+        5 => {
+            // `0xAARRGGBB` as two little-endian bytes.
+            for pixel in payload[..needed].chunks_exact(2) {
+                let value = u16::from_le_bytes([pixel[0], pixel[1]]);
+                let a = (value >> 12) & 0xf;
+                let r = (value >> 8) & 0xf;
+                let g = (value >> 4) & 0xf;
+                let b = value & 0xf;
+                rgba.extend_from_slice(&[
+                    (r * 17) as u8,
+                    (g * 17) as u8,
+                    (b * 17) as u8,
+                    (a * 17) as u8,
+                ]);
+            }
+        }
+        _ => {
+            for value in &payload[..needed] {
+                rgba.extend_from_slice(&[*value, *value, *value, 255]);
+            }
+        }
+    }
+    Ok(Image { width, height, rgba })
 }
 
 /// Decodes instructions until the end sentinel (`opcode 0`, no arguments, no delay).
@@ -295,6 +411,16 @@ mod tests {
     /// Builds a file by hand from the documented fields, so the reader is never checked
     /// against itself.
     fn build(layout: SpriteLayout, sprites: &[(i32, [f32; 4])], scripts: &[(&str, Vec<(i16, u16, u16, Vec<u32>)>)]) -> Vec<u8> {
+        build_with_texture(layout, sprites, scripts, None)
+    }
+
+    /// The same, plus an optional THTX page: `(format, width, height, payload)`.
+    fn build_with_texture(
+        layout: SpriteLayout,
+        sprites: &[(i32, [f32; 4])],
+        scripts: &[(&str, Vec<(i16, u16, u16, Vec<u32>)>)],
+        texture: Option<(u16, u16, u16, Vec<u8>)>,
+    ) -> Vec<u8> {
         let mut code = Vec::new();
         let mut offsets = Vec::new();
         for (_, instructions) in scripts {
@@ -339,6 +465,18 @@ mod tests {
             out.extend_from_slice(&record);
         }
         out.extend_from_slice(&code);
+        if let Some((format, width, height, payload)) = texture {
+            let at = out.len() as u32;
+            out[48..52].copy_from_slice(&at.to_le_bytes());
+            out[52..54].copy_from_slice(&1u16.to_le_bytes());
+            out.extend_from_slice(b"THTX");
+            out.extend_from_slice(&0u16.to_le_bytes());
+            out.extend_from_slice(&format.to_le_bytes());
+            out.extend_from_slice(&width.to_le_bytes());
+            out.extend_from_slice(&height.to_le_bytes());
+            out.extend_from_slice(&(payload.len() as u32).to_le_bytes());
+            out.extend_from_slice(&payload);
+        }
         out
     }
 
@@ -394,6 +532,88 @@ mod tests {
         assert_eq!(instructions[2].int(0), Some(30));
         assert_eq!(instructions[3].opcode, 0, "the sentinel ends the script");
         assert!(instructions[3].args.is_empty());
+    }
+
+
+    #[test]
+    fn a_bgra_page_is_decoded_and_lines_up_with_the_sprite_table() {
+        // A 2x2 page: red, green / blue, white, stored as BGRA.
+        let page: Vec<u8> = vec![
+            0, 0, 255, 255, // red
+            0, 255, 0, 128, // half-transparent green
+            255, 0, 0, 255, // blue
+            255, 255, 255, 0, // fully transparent white
+        ];
+        let bytes = build_with_texture(
+            SpriteLayout::Th19,
+            &[(0, [0.0, 0.0, 1.0, 1.0]), (1, [1.0, 0.0, 1.0, 1.0])],
+            &[("page", vec![(0, 300, 0, vec![0])])],
+            Some((1, 2, 2, page)),
+        );
+        let anm = Anm::parse(&bytes).unwrap();
+        let texture = anm.entries[0].texture.as_ref().expect("the page is there");
+        assert_eq!((texture.width, texture.height), (2, 2));
+        assert_eq!(texture.pixel(0, 0), [255, 0, 0, 255]);
+        assert_eq!(texture.pixel(1, 0), [0, 255, 0, 128]);
+        assert_eq!(texture.pixel(0, 1), [0, 0, 255, 255]);
+        assert_eq!(texture.pixel(1, 1)[3], 0);
+        // The sprite rect is in page pixels, so the second sprite starts at x = 1.
+        let sprite = anm.entries[0].sprites[1];
+        assert_eq!(texture.pixel(sprite.x as u32, sprite.y as u32), [0, 255, 0, 128]);
+    }
+
+    #[test]
+    fn an_argb4444_page_is_expanded_to_eight_bit_channels() {
+        // 0xF00F: alpha 15, red 0, green 0, blue 15.
+        let bytes = build_with_texture(
+            SpriteLayout::Th19,
+            &[],
+            &[("a", vec![])],
+            Some((5, 1, 1, 0xF00Fu16.to_le_bytes().to_vec())),
+        );
+        let anm = Anm::parse(&bytes).unwrap();
+        let pixel = anm.entries[0].texture.as_ref().unwrap().pixel(0, 0);
+        assert_eq!(pixel, [0, 0, 255, 255]);
+    }
+
+    #[test]
+    fn an_rgb565_page_is_expanded_to_eight_bit_channels() {
+        // 0xF800 is full red, 0x07E0 full green.
+        let mut page = 0xF800u16.to_le_bytes().to_vec();
+        page.extend_from_slice(&0x07E0u16.to_le_bytes());
+        let bytes = build_with_texture(SpriteLayout::Th19, &[], &[("a", vec![])], Some((3, 2, 1, page)));
+        let anm = Anm::parse(&bytes).unwrap();
+        let texture = anm.entries[0].texture.as_ref().unwrap();
+        assert_eq!(texture.pixel(0, 0), [255, 0, 0, 255]);
+        assert_eq!(texture.pixel(1, 0), [0, 255, 0, 255]);
+    }
+
+    #[test]
+    fn a_png_page_from_th19_is_decoded_by_the_png_reader() {
+        let png = crate::png::tests::fixture_rgba(2, 2);
+        let bytes = build_with_texture(
+            SpriteLayout::Th19,
+            &[],
+            &[("a", vec![])],
+            // The THTX header's own size/format are not consulted for a PNG payload.
+            Some((0, 0, 0, png)),
+        );
+        let anm = Anm::parse(&bytes).unwrap();
+        let texture = anm.entries[0].texture.as_ref().expect("the page is there");
+        assert_eq!((texture.width, texture.height), (2, 2));
+    }
+
+    #[test]
+    fn a_page_that_is_not_thtx_and_a_format_nobody_guesses_are_both_refused_by_name() {
+        let mut bytes = build_with_texture(SpriteLayout::Th19, &[], &[("a", vec![])], Some((1, 1, 1, vec![0, 0, 0, 255])));
+        let thtx = u32_at(&bytes, 48).unwrap() as usize;
+        bytes[thtx..thtx + 4].copy_from_slice(b"XXXX");
+        let error = Anm::parse(&bytes).unwrap_err().to_string();
+        assert!(error.contains("THTX"), "{error}");
+
+        let bytes = build_with_texture(SpriteLayout::Th19, &[], &[("a", vec![])], Some((9, 1, 1, vec![0, 0, 0, 0])));
+        let error = Anm::parse(&bytes).unwrap_err().to_string();
+        assert!(error.contains('9'), "the format number is named: {error}");
     }
 
     #[test]

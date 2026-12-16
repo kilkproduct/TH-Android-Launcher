@@ -86,6 +86,34 @@ pub mod palette {
     pub const MUTED: u32 = 0xFF9A_9AA8;
 }
 
+/// An RGBA8 image as the game's files carry it, ready to be drawn from.
+///
+/// Kept apart from [`Canvas`] because it is read-only for a whole frame and may be large:
+/// a texture page inside an ANM file is often 512x512 or bigger.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SpriteSheet {
+    pub width: u32,
+    pub height: u32,
+    /// `width * height * 4` bytes of RGBA, top row first.
+    pub rgba: Vec<u8>,
+}
+
+impl SpriteSheet {
+    /// The colour of one pixel, or transparent black outside the sheet.
+    pub fn pixel(&self, x: u32, y: u32) -> [u8; 4] {
+        if x >= self.width || y >= self.height {
+            return [0, 0, 0, 0];
+        }
+        let index = ((y as usize * self.width as usize) + x as usize) * 4;
+        [
+            self.rgba[index],
+            self.rgba[index + 1],
+            self.rgba[index + 2],
+            self.rgba[index + 3],
+        ]
+    }
+}
+
 /// A CPU-side RGBA framebuffer.
 #[derive(Clone, Debug)]
 pub struct Canvas {
@@ -392,6 +420,61 @@ impl Canvas {
     }
 
     /// Draws `text` with the built-in 5x7 font at `scale` (1 = 5x7 pixels).
+    /// Draws one sprite out of a sheet, scaled and faded.
+    ///
+    /// The sheet is RGBA8 in the game's own byte order, top row first. `source` is
+    /// `(x, y, width, height)` in sheet pixels and `target` is where its top-left corner
+    /// lands. Scaling is nearest-neighbour on purpose: these are the game's pixel-art
+    /// sprites and a filter would blur what the artist drew. `alpha` multiplies the
+    /// sheet's own alpha, which is how ANM's `alpha` instruction fades a sprite; a
+    /// negative scale flips that axis.
+    pub fn draw_sprite(
+        &mut self,
+        sheet: &SpriteSheet,
+        source: (f32, f32, f32, f32),
+        target: (f32, f32),
+        scale: (f32, f32),
+        alpha: f32,
+    ) {
+        let (sx, sy, sw, sh) = source;
+        let sw = sw.abs().round();
+        let sh = sh.abs().round();
+        let alpha = alpha.clamp(0.0, 1.0);
+        if sw <= 0.0 || sh <= 0.0 || scale.0 == 0.0 || scale.1 == 0.0 || alpha == 0.0 {
+            return;
+        }
+        let width = (sw * scale.0.abs()).round().max(1.0) as i32;
+        let height = (sh * scale.1.abs()).round().max(1.0) as i32;
+        let flip_x = scale.0 < 0.0;
+        let flip_y = scale.1 < 0.0;
+        let left = target.0.round() as i32;
+        let top = target.1.round() as i32;
+        let step_x = sw / width as f32;
+        let step_y = sh / height as f32;
+        let mut row_pixels = Vec::with_capacity(width as usize);
+        for row in 0..height {
+            let texel_y = if flip_y { height - 1 - row } else { row };
+            let sheet_y = sy + (texel_y as f32 + 0.5) * step_y;
+            row_pixels.clear();
+            for column in 0..width {
+                let texel_x = if flip_x { width - 1 - column } else { column };
+                let sheet_x = sx + (texel_x as f32 + 0.5) * step_x;
+                let [r, g, b, a] = sheet.pixel(sheet_x.max(0.0) as u32, sheet_y.max(0.0) as u32);
+                if a == 0 {
+                    continue;
+                }
+                let scaled = ((f32::from(a) * alpha) as u16) as u8;
+                row_pixels.push((left + column, top + row, rgba(r, g, b, scaled)));
+            }
+            for (x, y, color) in row_pixels.drain(..) {
+                if self.in_bounds(x, y) {
+                    let existing = self.pixel(x, y);
+                    self.set(x, y, blend(existing, color));
+                }
+            }
+        }
+    }
+
     pub fn draw_text(&mut self, x: i32, y: i32, scale: i32, color: u32, text: &str) {
         let scale = scale.max(1);
         let mut cursor = x;
@@ -719,5 +802,57 @@ mod tests {
         assert_eq!(quarter & 0xFF, 50);
         assert_eq!((quarter >> 8) & 0xFF, 25);
         assert_eq!((quarter >> 16) & 0xFF, 10);
+    }
+
+    #[test]
+    fn a_sprite_is_drawn_from_its_sheet_at_its_own_size() {
+        let sheet = SpriteSheet {
+            width: 2,
+            height: 1,
+            rgba: vec![255, 0, 0, 255, 0, 0, 255, 255],
+        };
+        let mut canvas = Canvas::new(4, 2);
+        canvas.draw_sprite(&sheet, (0.0, 0.0, 2.0, 1.0), (1.0, 0.0), (1.0, 1.0), 1.0);
+        assert_eq!(canvas.pixel(1, 0) & 0xffffff, 0x0000ff, "first texel, red");
+        assert_eq!(canvas.pixel(2, 0) & 0xffffff, 0xff0000, "second texel, blue");
+        assert_eq!(canvas.pixel(0, 0), rgb(0, 0, 0), "nothing outside the sprite");
+    }
+
+    #[test]
+    fn a_sprite_scales_up_and_down_by_whole_pixels() {
+        let sheet = SpriteSheet { width: 2, height: 2, rgba: vec![255; 16] };
+        let mut canvas = Canvas::new(8, 8);
+        canvas.draw_sprite(&sheet, (0.0, 0.0, 2.0, 2.0), (0.0, 0.0), (2.0, 2.0), 1.0);
+        assert_eq!(canvas.pixel(3, 3) & 0xff, 255, "a 2x2 sheet at x2 fills 4x4");
+        assert_eq!(canvas.pixel(4, 4), rgb(0, 0, 0));
+        canvas.draw_sprite(&sheet, (0.0, 0.0, 2.0, 2.0), (0.0, 4.0), (0.5, 0.5), 1.0);
+        assert_eq!(canvas.pixel(0, 4) & 0xff, 255, "half scale still draws a pixel");
+    }
+
+    #[test]
+    fn alpha_multiplies_the_sheets_own_alpha_and_a_negative_scale_flips() {
+        let sheet = SpriteSheet {
+            width: 2,
+            height: 1,
+            rgba: vec![255, 0, 0, 255, 0, 255, 0, 255],
+        };
+        let mut canvas = Canvas::new(4, 4);
+        canvas.clear(rgb(0, 0, 0));
+        canvas.draw_sprite(&sheet, (0.0, 0.0, 2.0, 1.0), (0.0, 0.0), (-1.0, 1.0), 0.5);
+        // Flipped: the red texel lands at x = 1, blended at half alpha over black.
+        let (r, _, _) = (canvas.pixel(1, 0) & 0xff, (canvas.pixel(1, 0) >> 8) & 0xff, (canvas.pixel(1, 0) >> 16) & 0xff);
+        assert!((120..=135).contains(&r), "half alpha red, got {r}");
+        let green = (canvas.pixel(0, 0) >> 8) & 0xff;
+        assert!((120..=135).contains(&green), "green texel moved to x = 0, got {green}");
+        assert_eq!((canvas.pixel(0, 0) >> 16) & 0xff, 0, "and it is green, not blue");
+    }
+
+    #[test]
+    fn a_sprite_outside_the_canvas_is_clipped_rather_than_panicking() {
+        let sheet = SpriteSheet { width: 2, height: 2, rgba: vec![255; 16] };
+        let mut canvas = Canvas::new(2, 2);
+        canvas.draw_sprite(&sheet, (0.0, 0.0, 2.0, 2.0), (-1.0, -1.0), (1.0, 1.0), 1.0);
+        canvas.draw_sprite(&sheet, (0.0, 0.0, 2.0, 2.0), (5.0, 5.0), (1.0, 1.0), 1.0);
+        canvas.draw_sprite(&sheet, (0.0, 0.0, 2.0, 2.0), (0.0, 0.0), (1.0, 1.0), 0.0);
     }
 }

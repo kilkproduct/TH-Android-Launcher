@@ -237,8 +237,8 @@ mod tests {
 /// the encoding explicitly rather than calling a compressor: literals only, packed
 /// most-significant bit first, exactly as the format defines. Nothing here is compiled
 /// into the launcher.
-#[cfg(test)]
-pub(crate) mod test_support {
+#[cfg(any(test, feature = "fixtures"))]
+pub mod test_support {
     /// An LZSS stream that encodes `data` as literal tokens only.
     pub fn literal_stream(data: &[u8]) -> Vec<u8> {
         let mut bits: Vec<bool> = Vec::with_capacity(data.len() * 9);

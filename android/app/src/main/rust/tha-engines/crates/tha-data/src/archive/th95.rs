@@ -155,8 +155,8 @@ fn read_u32(bytes: &[u8], offset: usize) -> u32 {
     u32::from_le_bytes(value)
 }
 
-#[cfg(test)]
-pub(crate) mod tests {
+#[cfg(any(test, feature = "fixtures"))]
+pub mod tests {
     use super::*;
     use crate::lzss::test_support::literal_stream;
 

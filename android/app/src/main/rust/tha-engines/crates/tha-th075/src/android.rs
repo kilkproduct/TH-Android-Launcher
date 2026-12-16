@@ -216,6 +216,15 @@ pub fn run_engine(args: Args) -> i32 {
         }
     };
 
+    // The player's sprites, decoded out of the archive the gate just accepted. Loading
+    // them here proves the reader against the real file set at run time; the engines do
+    // not draw from them yet, and say so rather than pretending otherwise.
+    match tha_platform::art::ImportedArt::open(tha_data::manifest::Game::Th075, &paths.data) {
+        Ok(Some(art)) => engine_log!("tha075: art {}", art.describe()),
+        Ok(None) => engine_log!("tha075: no animation archive; drawing the engine's own shapes"),
+        Err(error) => engine_log!("tha075: the animation archive could not be read: {error}"),
+    }
+
     let mut engine = Engine::new(&paths, seed);
     engine.use_imported_music(soundtrack);
     let code = host::run(

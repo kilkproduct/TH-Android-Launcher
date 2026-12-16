@@ -20,6 +20,7 @@
 //! the exact commit this app pins (`c98c4fbff6d8f3016a3ce6685bf8f43433c3efcc`); see
 //! `docs/engines/ARCHITECTURE.md` for the evidence table.
 
+pub mod art;
 pub mod host;
 pub mod music;
 pub mod sdl;

@@ -474,8 +474,8 @@ mod tests {
 ///
 /// Kept here so a test in `manifest` can build a TH07.5 or `THA1` archive without
 /// depending on the private test module of each reader.
-#[cfg(test)]
-pub(crate) mod tests_fixtures {
+#[cfg(any(test, feature = "fixtures"))]
+pub mod tests_fixtures {
     use std::path::Path;
 
     /// Build a TH07.5 archive from `(name, data)` pairs.

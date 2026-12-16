@@ -15,3 +15,7 @@ path = "src/lib.rs"
 [[bin]]
 name = "tha-data-probe"
 path = "src/bin/probe.rs"
+
+[features]
+# Synthetic file builders for other crates' tests. Never enabled by a normal build.
+fixtures = []
