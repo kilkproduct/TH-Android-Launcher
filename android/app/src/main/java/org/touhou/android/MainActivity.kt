@@ -1409,8 +1409,22 @@ class MainActivity : ComponentActivity() {
                 "with Developer Mode on to produce one."
             return
         }
-        inspectionExportEngine = engine
-        inspectionExportPicker.launch(GameInspection.suggestedName(engine, saveStamp()))
+        // What is about to be written, in the player's words, before the picker opens: the
+        // disclosure is the same list the export path is built from, not a separate promise.
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Export the " + engine.title + " inspection")
+            .setMessage(GameInspection.DISCLOSURE.joinToString("\n\n"))
+            .setPositiveButton("Choose where…") { _, _ ->
+                // The picker's callback carries only a URI, so the title is remembered for it.
+                inspectionExportEngine = engine
+                inspectionExportPicker.launch(
+                    GameInspection.suggestedName(engine, saveStamp())
+                )
+            }
+            .setNegativeButton("Cancel") { _, _ ->
+                announcement = "Export cancelled. Nothing was written."
+            }
+            .show()
     }
 
     /** Writes the document the picker chose a destination for, and says what happened. */

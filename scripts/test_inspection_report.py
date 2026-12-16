@@ -469,6 +469,17 @@ class LauncherHalfTest(unittest.TestCase):
         self.assertNotIn("DiagnosticsExport.newest", source)
         self.assertNotIn(".maxByOrNull", source)
 
+    def test_the_export_shows_what_will_be_written_before_the_picker(self) -> None:
+        source = self.source("MainActivity.kt")
+        body = source[source.index("private fun requestInspectionExport(") :]
+        body = body[: body.index("private fun writeInspectionReport(")]
+        self.assertIn("GameInspection.DISCLOSURE", body)
+        self.assertIn("inspectionExportPicker.launch(", body)
+        # The disclosure is the export's own list, so the two cannot drift apart.
+        disclosure = self.source("GameInspection.kt")
+        self.assertIn("val DISCLOSURE: List<String>", disclosure)
+        self.assertIn("Nothing is uploaded", disclosure)
+
     def test_the_engine_writes_where_the_launcher_reads(self) -> None:
         rust = (
             ENGINES / "crates" / "tha-data" / "src" / "inspection.rs"
