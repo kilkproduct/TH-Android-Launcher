@@ -1288,7 +1288,7 @@ fn render_archives(out: &mut String, facts: &Facts, detail: Detail, scrub: &Scru
 /// A consumer that has to test for the presence of each key before reading it will get it
 /// wrong once, and then report a title as having no backgrounds when it has no *entries*
 /// filed under backgrounds. Listing them all costs a few hundred bytes.
-const RESOURCE_CATEGORIES: [&str; 13] = [
+const RESOURCE_CATEGORIES: [&str; 16] = [
     "sprites",
     "textures",
     "backgrounds",
@@ -1298,10 +1298,13 @@ const RESOURCE_CATEGORIES: [&str; 13] = [
     "stage_graphics",
     "effects",
     "fonts",
-    "sound_effects",
     "music",
+    "sound_effects",
     "text",
     "stage_scripts",
+    "shot_tables",
+    "configuration",
+    "other",
 ];
 
 fn render_resources(out: &mut String, facts: &Facts, detail: Detail) {
