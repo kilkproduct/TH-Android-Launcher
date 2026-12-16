@@ -17,6 +17,7 @@
 //!   while a boss is alive, and the run is cleared by finishing the last one.
 
 use crate::characters::{AbilityCard, CharacterId, SpiritType};
+use crate::routes::{self, Route};
 use crate::taming::{TameLedger, WildSpirit, MAX_WILD, OWNED_LIFE, SPAWN_INTERVAL};
 use tha_core::input::{button, InputState};
 use tha_core::math::Vec2;
@@ -372,6 +373,10 @@ pub struct Lane {
     pub ledger: TameLedger,
     /// Frames until the next wild spirit wanders in.
     wild_timer: u32,
+    /// Who this character meets on their route.
+    pub route: Route,
+    /// The character the last boss was, once one has appeared.
+    pub boss_character: Option<CharacterId>,
 }
 
 /// An attack queued by the other player, applied when its delay expires.
@@ -420,6 +425,8 @@ impl Lane {
             wild: Vec::with_capacity(MAX_WILD),
             ledger: TameLedger::new(),
             wild_timer: SPAWN_INTERVAL / 2,
+            route: routes::route(character),
+            boss_character: None,
         }
     }
 
@@ -782,7 +789,11 @@ impl Lane {
             health,
             radius: if boss { 26.0 } else { 12.0 },
             color: if boss {
-                crate::ui::BOSS
+                // The boss is the last name on the route, drawn in their own colour.
+                self.route
+                    .final_opponent()
+                    .profile()
+                    .color
             } else {
                 crate::ui::ENEMY
             },
@@ -794,6 +805,7 @@ impl Lane {
         });
         if boss {
             self.boss_active = true;
+            self.boss_character = Some(self.route.final_opponent());
             self.phase_banner = 120;
             self.events.push(LaneEvent::PhaseChanged {
                 phase: self.phase,
@@ -1201,6 +1213,20 @@ impl Lane {
 
     // ── Views used by the renderer and the HUD ───────────────────────────────
 
+    /// The character this phase is against, for the HUD.
+    pub fn phase_opponent(&self) -> Option<CharacterId> {
+        self.route.opponent(self.phase)
+    }
+
+    /// The boss's name while one is on the field.
+    pub fn boss_name(&self) -> Option<&'static str> {
+        if self.boss_active {
+            self.boss_character.map(|character| character.profile().name)
+        } else {
+            None
+        }
+    }
+
     pub fn gauge_segments(&self) -> [f32; 4] {
         let mut segments = [0.0f32; 4];
         for (index, segment) in segments.iter_mut().enumerate() {
@@ -1601,6 +1627,10 @@ mod tests {
             self.step_chain();
         }
 
+        fn spawn_enemy_for_test(&mut self) {
+            self.spawn_enemy();
+        }
+
         fn step_spirits_for_test(&mut self) {
             self.step_spirits();
         }
@@ -1694,6 +1724,27 @@ mod tests {
         }
         assert!(lane.player.position.x <= FIELD_RIGHT);
         assert!(lane.player.position.y <= FIELD_BOTTOM);
+    }
+
+    #[test]
+    fn the_lane_knows_who_each_phase_is_against() {
+        let lane = lane();
+        let opponent = lane.phase_opponent().expect("phase one has an opponent");
+        assert_ne!(opponent, CharacterId::Reimu, "nobody fights themselves");
+        assert_eq!(lane.route.opponent(1), Some(opponent));
+        assert!(lane.boss_name().is_none(), "no boss yet");
+    }
+
+    #[test]
+    fn the_boss_is_the_last_name_on_the_route_in_their_own_colour() {
+        let mut lane = lane();
+        lane.phase = crate::world::PHASES;
+        lane.spawn_enemy_for_test();
+        let boss = lane.enemies.iter().find(|enemy| enemy.boss).expect("a boss");
+        let expected = lane.route.final_opponent();
+        assert_eq!(lane.boss_character, Some(expected));
+        assert_eq!(boss.color, expected.profile().color);
+        assert_eq!(lane.boss_name(), Some(expected.profile().name));
     }
 
     #[test]

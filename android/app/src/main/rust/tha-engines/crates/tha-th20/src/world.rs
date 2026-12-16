@@ -129,6 +129,26 @@ impl Enemy {
     }
 }
 
+/// The spell card on the field, if the boss has one up.
+///
+/// A card is captured when the boss's health leaves its band without the player dying or
+/// bombing during it. The bonus numbers are this engine's; the rule — a named declaration
+/// with its own health, broken by a hit or a bomb — is the genre's and TH20's.
+#[derive(Clone, Copy, Debug)]
+pub struct SpellState {
+    pub index: usize,
+    pub name: &'static str,
+    /// Frames the card has been up.
+    pub frame: u32,
+    /// Set when the player died or bombed during the card.
+    pub broken: bool,
+}
+
+/// Score for capturing the card at `index`, before the time factor.
+pub fn spell_bonus(index: usize) -> u64 {
+    100_000 + index as u64 * 25_000
+}
+
 /// A fallen enemy's drop: a point item, or a fragment towards a bomb or a life.
 #[derive(Clone, Copy, Debug)]
 pub struct Item {
@@ -286,6 +306,14 @@ pub struct Run {
     pub shot_frame: u32,
     /// Rows the table asked for that this engine cannot honour yet (player lasers).
     pub unsupported_rows: u32,
+    /// The boss's current spell card, if one is up.
+    pub spell: Option<SpellState>,
+    /// Cards captured (their band cleared without a death or a bomb).
+    pub spells_captured: u32,
+    /// Cards broken (the player died or bombed during them).
+    pub spells_broken: u32,
+    /// Total bonus paid for captured cards.
+    pub spell_bonus_total: u64,
 }
 
 /// Sounds the run asks for.
@@ -335,6 +363,10 @@ impl Run {
             shot_pattern: 0,
             shot_frame: 0,
             unsupported_rows: 0,
+            spell: None,
+            spells_captured: 0,
+            spells_broken: 0,
+            spell_bonus_total: 0,
         }
     }
 
@@ -447,11 +479,83 @@ impl Run {
         self.step_input(input);
         self.step_player(input);
         self.step_spawning();
+        // The card is settled before the enemies step, because the boss fires the card.
+        self.step_spells();
         self.step_enemies();
         self.step_bomb(input);
         self.step_bullets();
         self.step_items();
         self.step_progress();
+    }
+
+    /// Tracks the boss's spell card: starting a card, timing it, and closing it as
+    /// captured or broken when the health leaves its band.
+    fn step_spells(&mut self) {
+        let definition = self.stage();
+        let spells = definition.boss.spells;
+        if spells.is_empty() {
+            return;
+        }
+        let health = match self.enemies.iter().find(|enemy| enemy.boss) {
+            Some(boss) => boss.health,
+            None => {
+                // The boss died: whatever card was up is captured if it was not broken.
+                self.close_spell(true);
+                return;
+            }
+        };
+        let wanted = definition.boss.spell_index_for(health);
+        let current = self.spell.map(|spell| spell.index);
+        if current != wanted {
+            if self.spell.is_some() {
+                self.close_spell(true);
+            }
+            if let Some(index) = wanted {
+                if let Some(card) = definition.boss.spell(index) {
+                    self.spell = Some(SpellState {
+                        index,
+                        name: card.name,
+                        frame: 0,
+                        broken: false,
+                    });
+                    // A new declaration clears the field, as it does in the game.
+                    self.clear_hostile_bullets();
+                }
+            }
+            return;
+        }
+        if let Some(spell) = self.spell.as_mut() {
+            spell.frame = spell.frame.saturating_add(1);
+        }
+    }
+
+    /// Closes the card on the field, paying the bonus unless it was broken.
+    fn close_spell(&mut self, _boss_alive: bool) {
+        let Some(spell) = self.spell.take() else {
+            return;
+        };
+        if spell.broken {
+            self.spells_broken = self.spells_broken.saturating_add(1);
+            return;
+        }
+        self.spells_captured = self.spells_captured.saturating_add(1);
+        let bonus = spell_bonus(spell.index);
+        self.spell_bonus_total = self.spell_bonus_total.saturating_add(bonus);
+        self.score = self.score.saturating_add(bonus);
+    }
+
+    /// Marks the card on the field as broken, which a death or a bomb does.
+    fn break_spell(&mut self) {
+        if let Some(spell) = self.spell.as_mut() {
+            spell.broken = true;
+        }
+    }
+
+    fn clear_hostile_bullets(&mut self) {
+        let before = self.bullets.len();
+        self.bullets.retain(|bullet| !bullet.hostile);
+        let cleared = before - self.bullets.len();
+        self.cancelled = self.cancelled.saturating_add(cleared as u32);
     }
 
     fn step_input(&mut self, input: &RunInput) {
@@ -479,6 +583,8 @@ impl Run {
             return false;
         }
         self.bomb = Some(Bomb::start(self.character, self.player.position));
+        // A bomb costs the player the card on the field, as it does in the game.
+        self.break_spell();
         self.player.bomb_flash = 30;
         self.sounds.push(Sound::Burst);
         true
@@ -750,6 +856,7 @@ impl Run {
 
     fn step_enemies(&mut self) {
         let definition = self.stage();
+        let spell = self.spell;
         let mut shots: Vec<(Vec2, f32, i32, f32)> = Vec::new();
         let player = self.player.position;
         for enemy in self.enemies.iter_mut() {
@@ -800,12 +907,18 @@ impl Run {
                 if enemy.fire_timer == 0 {
                     enemy.fire_timer = enemy.fire_rate;
                     if enemy.boss {
-                        // The boss walks its pattern list as the fight goes on.
-                        let elapsed = definition.boss.health - enemy.health;
-                        let index = (elapsed.max(0) as u32 / definition.boss.pattern_frames)
-                            as usize
-                            % definition.boss.patterns.len();
-                        enemy.fire = definition.boss.patterns[index];
+                        if let Some(card) = spell.and_then(|spell| definition.boss.spell(spell.index)) {
+                            // A card decides the pattern while it is up.
+                            enemy.fire = card.pattern;
+                            enemy.fire_rate = card.fire_rate;
+                        } else {
+                            // No cards: the boss walks its pattern list as damage mounts.
+                            let elapsed = definition.boss.health - enemy.health;
+                            let index = (elapsed.max(0) as u32 / definition.boss.pattern_frames)
+                                as usize
+                                % definition.boss.patterns.len();
+                            enemy.fire = definition.boss.patterns[index];
+                        }
                     }
                     match enemy.fire {
                         FirePattern::None => {}
@@ -955,6 +1068,7 @@ impl Run {
     }
 
     fn kill_player(&mut self) {
+        self.break_spell();
         self.sounds.push(Sound::PlayerHit);
         self.player.deaths = self.player.deaths.saturating_add(1);
         let alive = self.player.progress.lose_life();
@@ -1609,6 +1723,96 @@ mod tests {
     fn an_empty_table_leaves_the_built_in_cadence_alone() {
         let run = run().with_shot_table(Sht { patterns: Vec::new() }, 0);
         assert!(run.shot.is_none());
+    }
+
+    /// Brings the stage-one boss out and returns nothing, so the tests can shape it.
+    fn boss_run() -> Run {
+        let mut run = run();
+        run.player.invulnerable = 999_999;
+        run.stage_frame = run.stage().boss_frame();
+        run.next_wave = run.stage().waves.len();
+        for _ in 0..4 {
+            run.step(&RunInput::idle());
+        }
+        assert!(run.boss().is_some(), "the boss is out");
+        run
+    }
+
+    fn set_boss_health(run: &mut Run, health: i32) {
+        if let Some(boss) = run.enemies.iter_mut().find(|enemy| enemy.boss) {
+            boss.health = health;
+        }
+    }
+
+    #[test]
+    fn a_boss_starts_its_first_spell_card() {
+        let run = boss_run();
+        let spell = run.spell.expect("a card is up");
+        assert_eq!(spell.index, 0);
+        assert!(spell.name.contains("Sign"), "the card is named: {}", spell.name);
+    }
+
+    #[test]
+    fn leaving_a_band_starts_the_next_card_and_clears_the_field() {
+        let mut run = boss_run();
+        let specs = run.stage().boss;
+        let second = specs.spells[1].health;
+        for _ in 0..3 {
+            run.bullets.push(Bullet::enemy_shot(
+                Vec2::new(100.0, 100.0),
+                Vec2::new(0.0, 0.1),
+                5,
+                crate::ui::ENEMY_SHOT,
+            ));
+        }
+        // Damage into the second band: the bands run from full health down.
+        set_boss_health(&mut run, second - 1);
+        run.step(&RunInput::idle());
+        assert_eq!(run.spell.map(|spell| spell.index), Some(1));
+        assert!(run.bullets.iter().all(|bullet| !bullet.hostile), "the transition clears");
+        assert_eq!(run.spells_captured, 1, "the first card was captured");
+        assert!(run.spell_bonus_total >= spell_bonus(0));
+    }
+
+    #[test]
+    fn a_bomb_breaks_the_card_it_was_dropped_on() {
+        let mut run = boss_run();
+        let specs = run.stage().boss;
+        assert!(run.trigger_bomb());
+        set_boss_health(&mut run, specs.spells[0].health - 1);
+        run.step(&RunInput::idle());
+        assert_eq!(run.spells_broken, 1);
+        assert_eq!(run.spells_captured, 0);
+        assert_eq!(run.spell_bonus_total, 0, "a broken card pays nothing");
+    }
+
+    #[test]
+    fn death_breaks_the_card_too() {
+        let mut run = boss_run();
+        let specs = run.stage().boss;
+        run.player.invulnerable = 0;
+        run.bullets.push(Bullet::enemy_shot(
+            run.player.position,
+            Vec2::ZERO,
+            50,
+            crate::ui::ENEMY_SHOT,
+        ));
+        run.step(&RunInput::idle());
+        set_boss_health(&mut run, specs.spells[0].health - 1);
+        run.player.invulnerable = 999;
+        run.step(&RunInput::idle());
+        assert!(run.spells_broken >= 1);
+    }
+
+    #[test]
+    fn killing_the_boss_captures_its_last_card() {
+        let mut run = boss_run();
+        let before = run.player.lives();
+        let _ = before;
+        set_boss_health(&mut run, 0);
+        run.step(&RunInput::idle());
+        assert!(run.spells_captured >= 1);
+        assert!(run.spell.is_none(), "no card survives the boss");
     }
 
     #[test]

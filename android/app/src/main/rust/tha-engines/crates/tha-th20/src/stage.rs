@@ -90,6 +90,38 @@ impl WaveSpec {
     }
 }
 
+/// One spell card of a boss fight.
+///
+/// A spell card is a named attack with its own health band: the boss is not just a bar,
+/// it moves from one declaration to the next, and the engine can say whose card is on the
+/// field and whether it was captured. The *structure* is the game's (the genre's, and
+/// TH20's); the names and numbers here are this engine's, because the original's cards
+/// live in a `.ecl` script this engine does not read.
+#[derive(Clone, Copy, Debug)]
+pub struct SpellCard {
+    pub name: &'static str,
+    /// Health in this card's band.
+    pub health: i32,
+    pub pattern: FirePattern,
+    pub fire_rate: u32,
+}
+
+impl SpellCard {
+    pub const fn new(
+        name: &'static str,
+        health: i32,
+        pattern: FirePattern,
+        fire_rate: u32,
+    ) -> SpellCard {
+        SpellCard {
+            name,
+            health,
+            pattern,
+            fire_rate,
+        }
+    }
+}
+
 /// A stage boss.
 #[derive(Clone, Copy, Debug)]
 pub struct BossSpec {
@@ -102,6 +134,31 @@ pub struct BossSpec {
     pub pattern_frames: u32,
     /// Frames between volleys.
     pub fire_rate: u32,
+    /// The boss's spell cards, from full health down to nothing. Empty means the boss
+    /// fights as one plain bar.
+    pub spells: &'static [SpellCard],
+}
+
+impl BossSpec {
+    /// Which card is on the field at this much remaining health, if any.
+    pub fn spell_index_for(&self, health: i32) -> Option<usize> {
+        if self.spells.is_empty() || health <= 0 {
+            return None;
+        }
+        let mut top = self.health;
+        for (index, card) in self.spells.iter().enumerate() {
+            if health <= top && health > top - card.health {
+                return Some(index);
+            }
+            top -= card.health;
+        }
+        // Below the last band: the boss is on its last legs but the card still counts.
+        Some(self.spells.len() - 1)
+    }
+
+    pub fn spell(&self, index: usize) -> Option<&SpellCard> {
+        self.spells.get(index)
+    }
 }
 
 /// One stage.
@@ -127,6 +184,43 @@ impl StageDef {
             + 90
     }
 }
+
+// Spell cards, one list per boss. The names are this engine's own; the structure — a
+// named declaration with its own health band and pattern — is the game's.
+const SENTINEL_SPELLS: [SpellCard; 2] = [
+    SpellCard::new("Stone Sign \"Rolling Stone\"", 1_200, FirePattern::Fan, 80),
+    SpellCard::new("Fossil Sign \"Amber Lock\"", 1_200, FirePattern::Ring, 70),
+];
+
+const KEEPER_SPELLS: [SpellCard; 2] = [
+    SpellCard::new("Amber Sign \"Resin Cage\"", 1_600, FirePattern::Ring, 74),
+    SpellCard::new("Keeper Sign \"Thousand Years\"", 1_600, FirePattern::Spiral, 66),
+];
+
+const WARDEN_SPELLS: [SpellCard; 3] = [
+    SpellCard::new("Tide Sign \"Flood Gate\"", 1_400, FirePattern::Spiral, 68),
+    SpellCard::new("Quarry Sign \"Sunken Wall\"", 1_300, FirePattern::Fan, 62),
+    SpellCard::new("Warden Sign \"Deep Current\"", 1_300, FirePattern::Ring, 58),
+];
+
+const CALLER_SPELLS: [SpellCard; 3] = [
+    SpellCard::new("Storm Sign \"First Thunder\"", 1_700, FirePattern::Aimed, 62),
+    SpellCard::new("Terrace Sign \"Iron Sky\"", 1_650, FirePattern::Spiral, 58),
+    SpellCard::new("Caller Sign \"Ten Bolts\"", 1_650, FirePattern::Fan, 54),
+];
+
+const MIKO_SPELLS: [SpellCard; 3] = [
+    SpellCard::new("Void Sign \"Empty Shrine\"", 2_100, FirePattern::Ring, 58),
+    SpellCard::new("Miko Sign \"Stone Prayer\"", 2_050, FirePattern::Spiral, 54),
+    SpellCard::new("Void Sign \"Nothing Between\"", 2_050, FirePattern::Fan, 50),
+];
+
+const GOD_SPELLS: [SpellCard; 4] = [
+    SpellCard::new("God Sign \"First Creation\"", 2_000, FirePattern::Spiral, 54),
+    SpellCard::new("Stone Sign \"World Fossil\"", 2_000, FirePattern::Ring, 52),
+    SpellCard::new("God Sign \"Unfinished Dream\"", 2_000, FirePattern::Fan, 50),
+    SpellCard::new("Final Sign \"Living Ghost\"", 2_000, FirePattern::Spiral, 46),
+];
 
 const STAGE_ONE_WAVES: [WaveSpec; 5] = [
     WaveSpec::new(30, 4, 40, Motion::Dive, FirePattern::Aimed),
@@ -198,6 +292,7 @@ pub const STAGES: [StageDef; 6] = [
             patterns: &[FirePattern::Fan, FirePattern::Ring],
             pattern_frames: 300,
             fire_rate: 80,
+            spells: &SENTINEL_SPELLS,
         },
     },
     StageDef {
@@ -211,6 +306,7 @@ pub const STAGES: [StageDef; 6] = [
             patterns: &[FirePattern::Ring, FirePattern::Aimed, FirePattern::Fan],
             pattern_frames: 280,
             fire_rate: 74,
+            spells: &KEEPER_SPELLS,
         },
     },
     StageDef {
@@ -224,6 +320,7 @@ pub const STAGES: [StageDef; 6] = [
             patterns: &[FirePattern::Spiral, FirePattern::Fan, FirePattern::Ring],
             pattern_frames: 260,
             fire_rate: 68,
+            spells: &WARDEN_SPELLS,
         },
     },
     StageDef {
@@ -237,6 +334,7 @@ pub const STAGES: [StageDef; 6] = [
             patterns: &[FirePattern::Aimed, FirePattern::Spiral, FirePattern::Fan],
             pattern_frames: 240,
             fire_rate: 62,
+            spells: &CALLER_SPELLS,
         },
     },
     StageDef {
@@ -250,6 +348,7 @@ pub const STAGES: [StageDef; 6] = [
             patterns: &[FirePattern::Ring, FirePattern::Spiral, FirePattern::Fan],
             pattern_frames: 230,
             fire_rate: 58,
+            spells: &MIKO_SPELLS,
         },
     },
     StageDef {
@@ -268,6 +367,7 @@ pub const STAGES: [StageDef; 6] = [
             ],
             pattern_frames: 220,
             fire_rate: 52,
+            spells: &GOD_SPELLS,
         },
     },
 ];
@@ -310,6 +410,38 @@ mod tests {
         assert!(stage(7).is_none());
         assert!(stage(0).is_none());
         assert_eq!(stage(6).unwrap().name, "Stone God's Throne");
+    }
+
+    #[test]
+    fn the_spell_bands_add_up_to_the_boss_health() {
+        for stage in STAGES.iter() {
+            let boss = stage.boss;
+            let mut index = 0;
+            assert!(!boss.spells.is_empty(), "{} has cards", boss.name);
+            let total: i32 = boss.spells.iter().map(|card| card.health).sum();
+            assert_eq!(total, boss.health, "{}'s cards cover its whole bar", boss.name);
+            // Each card's band is its own health, walking down from the top.
+            let mut top = boss.health;
+            for card in boss.spells.iter() {
+                assert_eq!(boss.spell_index_for(top), Some(index), "{} top", boss.name);
+                top -= card.health;
+                index += 1;
+            }
+            // Every health value in the bar maps to a card.
+            for health in [boss.health, boss.health - 1, 1] {
+                assert!(boss.spell_index_for(health).is_some(), "{} at {health}", boss.name);
+            }
+            assert_eq!(boss.spell_index_for(0), None);
+        }
+    }
+
+    #[test]
+    fn a_full_bar_is_the_first_card_and_the_last_health_is_the_last() {
+        let boss = STAGES[5].boss;
+        assert_eq!(boss.spell_index_for(boss.health), Some(0));
+        assert_eq!(boss.spell_index_for(1), Some(boss.spells.len() - 1));
+        let card = boss.spell(0).expect("a first card");
+        assert!(!card.name.is_empty());
     }
 
     #[test]

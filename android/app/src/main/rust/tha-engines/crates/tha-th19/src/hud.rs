@@ -104,12 +104,20 @@ pub fn draw_lane_hud(canvas: &mut Canvas, lane: &Lane, view: &LaneView, above: b
             &format!("CHAIN {}", lane.chain),
         );
     }
+    // The phase, and who it is against: the route the character is walking.
+    let opponent = match lane.boss_name() {
+        Some(name) => format!("vs {}", name),
+        None => match lane.phase_opponent() {
+            Some(character) => format!("vs {}", character.profile().name),
+            None => String::new(),
+        },
+    };
     text_shadow(canvas, 
         (x + 130.0) as i32,
         (y + 24.0) as i32,
         1,
         fade(ui::WHITE, 0.7),
-        &format!("PHASE {}/{}", lane.phase, crate::world::PHASES),
+        &format!("PHASE {}/{}  {}", lane.phase, crate::world::PHASES, opponent),
     );
 }
 

@@ -277,11 +277,13 @@ impl Engine {
         // What the run did, including the rows the engine could not honour: a player can
         // read this and know whether the game's lasers were among the shots they saw.
         engine_log!(
-            "tha20: run ended with {:?} and score {} ({} bombs used, {} grazes, {} laser rows not modelled)",
+            "tha20: run ended with {:?} and score {} ({} bombs, {} grazes, {} cards captured, {} broken, {} laser rows not modelled)",
             end,
             score,
             self.bombs_used,
             self.run.as_ref().map(|run| run.player.graze).unwrap_or(0),
+            self.run.as_ref().map(|run| run.spells_captured).unwrap_or(0),
+            self.run.as_ref().map(|run| run.spells_broken).unwrap_or(0),
             self.run.as_ref().map(|run| run.unsupported_rows).unwrap_or(0),
         );
     }
@@ -502,6 +504,10 @@ impl Game for Engine {
                         stage::stage_count()
                     ));
                     lines.push(format!("GRAZE {}  CANCELLED {}", run.player.graze, run.cancelled));
+                    lines.push(format!(
+                        "CARDS {} CAPTURED  {} BROKEN  BONUS {}",
+                        run.spells_captured, run.spells_broken, run.spell_bonus_total
+                    ));
                     lines.push(format!("BEST {}", self.best_score.max(run.score)));
                     lines.push(format!("seed {}", run.seed));
                 }

@@ -227,6 +227,22 @@ pub fn draw_overlays(canvas: &mut Canvas, run: &Run, view: &FieldView) {
             fade(ui::WHITE, 0.75),
             run.stage().boss.name,
         );
+        // The card on the field, its timer, and whether it is still capturable.
+        if let Some(spell) = run.spell {
+            let label = if spell.broken {
+                format!("{}  (broken)", spell.name)
+            } else {
+                format!("{}  {:.1}s", spell.name, spell.frame as f32 / 60.0)
+            };
+            canvas.draw_text_centered_shadow(
+                (x + width * 0.5) as i32,
+                (y + 20.0) as i32,
+                1,
+                if spell.broken { fade(ui::WHITE, 0.5) } else { ui::GOLD },
+                ui::PANEL,
+                &label,
+            );
+        }
     }
 }
 

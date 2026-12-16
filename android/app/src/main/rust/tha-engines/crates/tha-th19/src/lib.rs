@@ -18,6 +18,7 @@ pub mod android;
 pub mod game;
 pub mod hud;
 pub mod render;
+pub mod routes;
 pub mod net;
 pub mod taming;
 pub mod ui;
