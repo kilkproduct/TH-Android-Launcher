@@ -32,6 +32,8 @@
 This project brings Touhou 6-20 to Android.
 Instead of requiring a separate application for every game, TH Android Launcher provides one app for managing and launching supported titles.
 
+[Download](https://github.com/kilkproduct/th-android-launcher/releases/latest) • [Report a Bug](https://github.com/kilkproduct/TH-Android-Launcher/issues) • [Credits](https://github.com/kilkproduct/TH-Android-Launcher/tree/main/THIRD_PARTY_LICENSES)
+
 ## Screenshots
 
 ![Screenshot 1](screenshots/Untitled20.png)
@@ -102,9 +104,9 @@ Required files vary slightly by game:
 - **TH12:** both `th12.dat` and `th12.exe` (Japanese v1.00b).
 - **TH09, TH10, TH11, TH13–TH20:** the game's main archive (`th09.dat` through `th20.dat`). `thbgm.dat` is optional and streams BGM directly when present.
 
-## Updating
+## Updating The Application
 
-This application allows the app to be updated in several ways.
+**This application allows the app to be updated in several ways.**
 
 You can update in three ways:
 
@@ -114,21 +116,70 @@ You can update in three ways:
 
 ## Troubleshooting
 
-- **Play stays disabled after importing a folder:** confirm the required archive for that title is inside the selected folder and is not corrupted. TH12 specifically requires both `th12.dat` and `th12.exe` (v1.00b).
-- **Android refuses to install an update ("App not installed as package conflicts"):** the installed APK was signed with a different key (for example, an older unsigned/ephemeral CI build or a local debug build). Official releases from `v1.1.0` onward share one release key, but switching from an ephemeral CI build requires uninstalling the old build first (back up any saves before uninstalling).
-- **No background music in game:** `thbgm.dat` (or `thbgm.pak` for TH08) is optional during import. Re-import the game folder with `thbgm.dat` present so the engine can stream BGM.
-- **Game exits immediately back to the launcher:** open **Settings** to view and copy the captured launch error report and engine log, then attach it to a GitHub issue along with your Android version, device model, and title code.
-- **Missing or broken Japanese glyphs:** the app bundles M PLUS 1p automatically. If a title still shows missing characters, check Font setup in **Settings** or provide a copy of `msgothic.ttc`.
+**The button says Import files even after I imported.**
+Make sure you have the necessary game files in the file you import.
+
+**The game immediately exits or is unable to launch.**
+Check the app settings for error logs and create a [Github Issue](https://github.com/kilkproduct/TH-Android-Launcher/issues) with the error log if you are unable to fix the issue.
+
+**There is no background music.**
+Make sure your imported file has BGM files.
+
+**The in-app installer cannot download an update.**
+Make sure you enabled allow unknown sources for the app to install the update, or alternatively, go to the Github Releases page and download the latest release.
+
+For additional help, create a [Github Issue](https://github.com/kilkproduct/TH-Android-Launcher/issues)
+
+## Support the project
+If you find TH Android Launcher useful, consider:
+• Starring the project
+• Reporting bugs and issues
+• Sharing the project with others
+
+Every contribution helps improve the project.
 
 ## Contributions
-![lookatmydevbro](screenshots/caption-10.jpg)
+
+Contributions, bug reports, and suggestions are welcome!
+
+**If you would like to contribute:**
+
+Fork this repository.
+
+Create a branch for your changes.
+
+Make your changes and test them.
+
+Submit a Pull Request with a clear description.
+
+**For bugs, please include:**
+
+Your Android version.
+
+Your device model.
+
+The affected Touhou game.
+
+Steps to reproduce the issue.
+
+Relevant error reports or logs.
+
+You can submit bug reports through GitHub Issues.
 
 ## Licensing and third-party acknowledgements
 
 This repository is licensed under the **GNU General Public License v3.0** ([LICENSE](LICENSE)).
 
-Original Touhou Project games (TH06–TH20), characters, music, and official cover artwork belong to **Team Shanghai Alice (ZUN)**. This project is an independent open-source effort and does not distribute copyrighted game files.
+Touhou Project, its games, characters, music, and associated intellectual property belong to their respective rights holders, and Team Shanghai Alice (ZUN).
 
-License texts, pinned commits, and the machine-readable inventory for the third-party engines, libraries, fonts, patches, and badges in this repository are indexed in [THIRD_PARTY_LICENSES/README.md](THIRD_PARTY_LICENSES/README.md).
+TH Android Launcher is an independent open-source project and is not affiliated with or endorsed by Team Shanghai Alice (ZUN).
 
-For copyright or licensing concerns, email `kilkproduct@protonmail.com` or follow [TAKEDOWN_REQUESTS.md](TAKEDOWN_REQUESTS.md).
+This project does not distribute copyrighted games or contain copyrighted material except for cover images.
+
+Third-party engine and library licenses are documented in [THIRD_PARTY_LICENSES](THIRD_PARTY_LICENSES/README.md).
+
+For copyright or licensing concerns, please refer to [TAKEDOWN_REQUESTS](TAKEDOWN_REQUESTS.md).
+
+---
+
+Made by @kilkproduct
