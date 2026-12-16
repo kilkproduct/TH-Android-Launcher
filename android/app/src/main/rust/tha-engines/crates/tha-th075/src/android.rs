@@ -357,6 +357,19 @@ mod tests {
     }
 
     #[test]
+    fn the_inspection_flag_is_read_and_is_only_a_flag() {
+        // Developer Mode's Play passes `--inspect`: the engine then writes the inspection
+        // document and starts nothing. The flag cannot turn anything else on by itself —
+        // whether a report may be written is decided by THA_DEVELOPER_MODE.
+        let args = parse(&["SDL_app", "--root=/data/x", "--inspect"]);
+        assert!(args.inspect);
+        assert_eq!(args.root.as_deref(), Some("/data/x"));
+        assert!(!parse(&["SDL_app", "--root=/data/x"]).inspect);
+        // A value that merely starts with the word is not the flag.
+        assert!(!parse(&["SDL_app", "--inspect=1"]).inspect);
+    }
+
+    #[test]
     fn a_seed_parses_and_garbage_is_ignored() {
         assert_eq!(parse(&["SDL_app", "--seed=42"]).seed, Some(42));
         assert_eq!(parse(&["SDL_app", "--seed=notanumber"]).seed, None);
