@@ -85,7 +85,8 @@ class GameDataFormatsTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls._directory = tempfile.TemporaryDirectory()
-        cls.root = Path(cls._directory.name)
+        cls.root = Path(cls._directory.name) / "files" / "games"
+        cls.root.mkdir(parents=True)
         generate(cls.root)
 
     @classmethod

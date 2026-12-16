@@ -35,6 +35,12 @@ use crate::{ENGINE_ID, GAME_ID, VERSION, WINDOW_TITLE};
 /// Fallback files directory for this app's package, used when nothing else is given.
 pub const DEFAULT_ROOT: &str = "/data/user/0/org.touhou.android/files";
 
+/// How much of the engine log a report and a failure message may carry.
+///
+/// The report trims to its own budget afterwards; this only stops a long-running session
+/// from being read into memory in full at launch.
+const LOG_TAIL_BYTES: usize = 64 * 1024;
+
 /// Exit code used when the player's own copy of the game is not imported.
 ///
 /// The engine does not fall back to generated content: without the original archives there
@@ -144,10 +150,15 @@ pub fn resolve_seed(args: &Args) -> u64 {
 pub fn run_engine(args: Args) -> i32 {
     let root = resolve_root(&args);
     let seed = resolve_seed(&args);
+    // The launcher imports a title into `<filesDir>/games/<id>` and drops the engine's
+    // own saves in `<filesDir>/saves/<engine id>`. Both matter, and this is the line that
+    // used to confuse them: the data root was built correctly here and then the *scan*
+    // below was handed the files directory instead, which appends the game id again.
+    let import_root = import_root(&root);
     let mut paths = EnginePaths::from_internal_storage(&root, ENGINE_ID);
     // The importer writes the player's files under the *game's* id (`games/th19`,
     // `games/th20`), while this engine's own config, saves and log stay under its own id.
-    paths.data = Path::new(&root).join("games").join(GAME_ID);
+    paths.data = import_root.join(GAME_ID);
     if let Err(error) = paths.ensure_save_dir() {
         // The host reports this properly; make sure the log location exists first is
         // not possible, so print through stderr, which Android routes to logcat.
@@ -164,13 +175,16 @@ pub fn run_engine(args: Args) -> i32 {
         // Developer Mode, when the launcher enabled it, also asks for a diagnostic report: it
     // is written here, at startup, so what the player exports describes the launch that
     // actually happened. With the switch off nothing is written and this is a no-op.
+    // The log tail is handed over rather than `None`: a report exported after a failed
+    // launch used to say `log_present: "no"` for a log that was sitting next to it.
+    let log_tail = log_file::tail(LOG_TAIL_BYTES);
     match tha_data::report::write_startup_report(
         tha_data::manifest::Game::Th19,
-        Path::new(&root),
+        &import_root,
         &paths.save,
         ENGINE_ID,
         VERSION,
-        None,
+        log_tail.as_deref(),
     ) {
         Ok(Some(path)) => engine_log!("diagnostic report: {}", path.display()),
         Ok(None) => {}
@@ -181,7 +195,7 @@ pub fn run_engine(args: Args) -> i32 {
     // there, this stops here and names them: an engine that cannot read TH19's own data
     // has nothing authentic to run.
     let data = tha_data::manifest::scan(
-        &root,
+        &import_root,
         tha_data::manifest::Game::Th19,
         tha_data::manifest::ScanOptions::inventory_only(),
     );
@@ -198,7 +212,7 @@ pub fn run_engine(args: Args) -> i32 {
         return EXIT_DATA_MISSING;
     }
 
-let mut engine = Engine::new(Some(&paths), seed);
+    let mut engine = Engine::new(Some(&paths), seed);
     engine.net_host = args.net_host;
     engine.net_join = args.net_join.clone();
     if let Some(port) = args.net_host {
@@ -207,13 +221,46 @@ let mut engine = Engine::new(Some(&paths), seed);
     if let Some(address) = &args.net_join {
         engine_log!("tha19: network join {}", address);
     }
-    host::run(
+    let code = host::run(
         engine,
         HostConfig {
             title: WINDOW_TITLE,
             paths: &paths,
         },
-    )
+    );
+    report_engine_exit(&paths, code);
+    code
+}
+
+/// Where the launcher puts a title's files, from the app's files directory.
+///
+/// `<filesDir>/games/th19` — not `<filesDir>/th19`. Getting this wrong is what made
+/// all three titles exit on their first frame on a real device: the archive was reported
+/// missing, the data gate refused to start, and the launcher saw the window vanish.
+fn import_root(files_dir: &str) -> std::path::PathBuf {
+    tha_data::manifest::games_dir(Path::new(files_dir))
+}
+
+/// Leaves a message behind when the engine stops for any reason other than a clean quit.
+///
+/// The Activity finishes as soon as `SDL_main` returns, which from the player's side is
+/// the window vanishing. The launcher reads `last_error.txt` on resume, so writing it here
+/// turns an unexplained close into a sentence — with the log tail that goes with it.
+fn report_engine_exit(paths: &EnginePaths, code: i32) {
+    if code == 0 {
+        return;
+    }
+    // `host::run` explains a failure to start in more detail than an exit code can;
+    // leave that message alone rather than replacing it with "the window closed".
+    if paths.error_file().exists() {
+        return;
+    }
+    let detail = log_file::tail(LOG_TAIL_BYTES).unwrap_or_default();
+    paths.write_last_error(
+        &format!("The TH19 engine stopped with exit code {code}"),
+        &detail,
+    );
+    eprintln!("tha19: engine stopped with exit code {code}");
 }
 
 /// Collects `argv` into owned strings.
@@ -319,6 +366,18 @@ mod tests {
             assert_eq!(resolve_root(&args), DEFAULT_ROOT);
         }
         assert_ne!(resolve_seed(&args), 0);
+    }
+
+    #[test]
+    fn the_import_root_is_where_the_launcher_imports() {
+        let files = "/data/user/0/org.touhou.android/files";
+        let root = import_root(files);
+        assert_eq!(root, Path::new(files).join("games"));
+        assert!(
+            root.join("th19").ends_with(Path::new("games").join("th19")),
+            "the engine must read <filesDir>/games/th19, not <filesDir>/th19: {}",
+            root.join("th19").display()
+        );
     }
 
     #[test]

@@ -66,6 +66,29 @@ pub fn write_line(level: &str, message: &str) {
     }
 }
 
+/// The last `max_bytes` bytes of the configured log file, as text.
+///
+/// The engines hand this to their startup diagnostic report. They used to pass `None`,
+/// so every report a player exported said `log_present: "no"` and `log_lines_total: 0`
+/// even though the log beside it was full — the one artefact that explains a failure was
+/// missing from the document meant to explain it. Reading is capped and lossy: a partial
+/// UTF-8 sequence at the cut is replaced rather than being allowed to fail the report.
+pub fn tail(max_bytes: usize) -> Option<String> {
+    let path = log_file()?;
+    let bytes = fs::read(&path).ok()?;
+    if bytes.is_empty() {
+        return None;
+    }
+    let start = bytes.len().saturating_sub(max_bytes.min(MAX_LOG_BYTES as usize));
+    // Drop a partial first line so the tail begins at a boundary it can be read from.
+    let slice = &bytes[start..];
+    let slice = match slice.iter().position(|byte| *byte == b'\n') {
+        Some(index) if start > 0 => &slice[index + 1..],
+        _ => slice,
+    };
+    Some(String::from_utf8_lossy(slice).to_string())
+}
+
 /// Logs an informational line.
 #[macro_export]
 macro_rules! engine_log {
@@ -86,8 +109,17 @@ macro_rules! engine_error {
 mod tests {
     use super::*;
 
+    /// The sink is process-wide, so tests that point it somewhere must not run beside
+    /// each other: one test's `set_log_file` would send another's lines to the wrong file.
+    static TEST_LOCK: Mutex<()> = Mutex::new(());
+
+    fn exclusive() -> std::sync::MutexGuard<'static, ()> {
+        TEST_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
     #[test]
     fn writes_to_configured_file() {
+        let _guard = exclusive();
         let mut path = std::env::temp_dir();
         path.push(format!("tha-core-log-{}.log", std::process::id()));
         let _ = fs::remove_file(&path);
@@ -105,7 +137,45 @@ mod tests {
     }
 
     #[test]
+    fn tail_returns_the_end_of_the_log() {
+        let _guard = exclusive();
+        let mut path = std::env::temp_dir();
+        path.push(format!("tha-core-log-tail-{}.log", std::process::id()));
+        let _ = fs::remove_file(&path);
+        for index in 0..50 {
+            fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(&path)
+                .unwrap()
+                .write_all(format!("line {index}\n").as_bytes())
+                .unwrap();
+        }
+        set_log_file(&path);
+        let text = tail(64).expect("a log was configured and has content");
+        assert!(text.contains("line 49"), "the end of the log must be kept: {text:?}");
+        assert!(text.len() <= 64, "the tail must respect its cap: {} bytes", text.len());
+        // A cut in the middle of a line is not the first line of the tail.
+        assert!(!text.starts_with("ine "), "a partial line must be dropped: {text:?}");
+        let _ = fs::remove_file(&path);
+    }
+
+    #[test]
+    fn tail_is_none_when_there_is_nothing_to_read() {
+        let _guard = exclusive();
+        let mut path = std::env::temp_dir();
+        path.push(format!("tha-core-log-absent-{}.log", std::process::id()));
+        let _ = fs::remove_file(&path);
+        set_log_file(&path);
+        assert_eq!(tail(4096), None);
+        let mut scratch = std::env::temp_dir();
+        scratch.push(format!("tha-core-log-{}-idle.log", std::process::id()));
+        set_log_file(&scratch);
+    }
+
+    #[test]
     fn macros_format_arguments() {
+        let _guard = exclusive();
         let mut path = std::env::temp_dir();
         path.push(format!("tha-core-log-macros-{}.log", std::process::id()));
         let _ = fs::remove_file(&path);

@@ -224,7 +224,24 @@ impl ScanOptions {
     }
 }
 
+/// The directory the launcher imports a title into, from the app's files directory.
+///
+/// This is the *only* place the layout is written down. It exists because it was written
+/// down in three engines separately and all three got it wrong: they passed the files
+/// directory (`/data/user/0/<package>/files`) to [`scan`], which appends the game id, so
+/// every launch looked in `<files>/th075` instead of `<files>/games/th075`, reported
+/// "th075.dat is not imported" for an import that was there, and exited with
+/// [`crate::report`]'s data-missing code before drawing a frame. The launcher's importer
+/// (`FolderGameImporter`), its registry (`GameRegistry`) and the diagnostics preview all
+/// use `<filesDir>/games/<id>`; this function is the Rust side of the same statement.
+pub fn games_dir(files_dir: impl AsRef<Path>) -> PathBuf {
+    files_dir.as_ref().join("games")
+}
+
 /// Scan `<root>/<game.id()>` and describe what is actually there.
+///
+/// `root` is the *games* directory (`<filesDir>/games`, or a copy of it on a desktop), not
+/// the files directory: see [`games_dir`].
 ///
 /// A missing required file is reported in [`Manifest::problems`] and leaves
 /// [`FileStatus::size`] empty; it is not an error the caller has to catch, because "the

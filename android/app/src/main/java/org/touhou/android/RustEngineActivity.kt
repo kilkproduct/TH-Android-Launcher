@@ -22,8 +22,12 @@ import org.libsdl.app.sdl2.SDLActivity
  *  * [TH20] — vertical danmaku with the Anomaly Stone equipment system.
  *
  * They are not ports of the original executables: they are written against the
- * documented mechanics and draw everything from primitives. The APK therefore ships
- * no Touhou assets for them, and they never read a player's imported data files.
+ * documented mechanics and draw everything from primitives. The APK therefore ships no
+ * Touhou assets for them; what it does ship is the check, because each engine reads the
+ * player's own import at `<filesDir>/games/<id>` on startup and refuses to draw a frame
+ * without it (`EXIT_DATA_MISSING`, with `last_error.txt` for this Activity's launcher to
+ * show). The engine resolves that directory through `tha_data::manifest::games_dir`, so
+ * the Kotlin side and the Rust side cannot disagree about where an import lives.
  */
 enum class RustEngine(
     val id: String,

@@ -72,9 +72,12 @@ The format is plain UTF-8 JSON with two-space indentation: readable by a person,
 
 * No game content. Entry *names*, sizes and offsets only; payloads are never read into the
   document. A test plants a marker string in an entry's bytes and asserts it is absent.
-* No absolute paths. The import root is reported as `<files>/games/<id>` — the conventional
-  location — and messages from the readers have their paths replaced with `<files>` and
-  `<import>`.
+* No absolute paths. The import root is reported as `<files>/games/<id>`, naming the
+  directory that was actually read rather than the conventional one (a caller that passes
+  `<filesDir>` instead of `<filesDir>/games` shows up as `<files>/th19`), and messages from
+  the readers have their paths replaced with `<files>` and `<import>`. The `<import>`
+  placeholder follows the game being reported on; it used to be hardcoded to `th075`, so a
+  TH19 or TH20 report carried `…/files/th19` verbatim.
 * No credentials or device identifiers: no serial numbers, advertising IDs, accounts,
   phone numbers or file system paths. The device model and Android version are included
   because a bug report without them is not actionable, and they identify a model, not the
@@ -158,7 +161,10 @@ the files, if a restore changed anything tracked under `android/app/src/main/{ru
 | what | where |
 |---|---|
 | schema, gate, truncation, timestamps, escaping, privacy, budget at/below/above, failed import still reportable, playable-without-music | `crates/tha-data/src/report.rs` (Rust, 18 tests) |
-| the document a real run produces, end to end | `scripts/test_diagnostics_report.py` (25 checks: schema and sections, archive entries and offsets, parser statuses, TH07.5 loop metadata, playable-without-music, gate refusal, malformed archive, empty tree, 4,000-entry truncation, no content or path leaks, and a CI job with no `cargo` on PATH failing instead of skipping them all) |
+| the document a real run produces, end to end | `scripts/test_diagnostics_report.py` (27 checks: schema and sections, archive entries and offsets, parser statuses, TH07.5 loop metadata, playable-without-music, gate refusal, malformed archive, empty tree, 4,000-entry truncation, no content or path leaks, the import root naming the directory that was read, the three
+engines reading `<filesDir>/games/<id>` through the shared layout helper, and a CI job with
+no `cargo` on PATH failing instead of skipping them all) |
+| the engine's own log, in the report | `log_file::tail` in `tha-core` (3 tests) reads a capped tail; the engines hand it to `write_startup_report`, so an export made after a failed launch carries the log lines instead of `log_present: "no"` |
 | the launcher's half, by reading its source | `LauncherContractTest` and `EngineStartupContractTest` in the same suite: gate before read, switch re-read, controls only inside the developer branch, immediate disable, preview and export sharing one document, the launcher fallback, the failed-launch report, report-before-gate in all three engines, no network use, no provider for the report |
 
 Not covered here, because this environment has no JDK or device: that the Kotlin compiles

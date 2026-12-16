@@ -241,7 +241,15 @@ parser in the meantime.
 `Engine::new` is not reached unless the **game archive** can be read. Each engine, in
 `android.rs::run_engine`:
 
-1. points `EnginePaths::data` at `games/<game id>` (not the engine's own id);
+1. builds one import root with `tha_data::manifest::games_dir(files_dir)` — `<filesDir>/games`
+   — and points both `EnginePaths::data` (`games_dir/<game id>`) and the scan at it. The
+   layout is written down in exactly one place because writing it down in each engine is
+   what broke: all three passed the *files* directory to `manifest::scan`, which appends
+   the game id itself, so every launch looked in `<files>/th075` instead of
+   `<files>/games/th075`. The archives were there, the gate reported them missing, and the
+   engines exited with code 3 before drawing a frame — on the device this reads as the
+   game crashing instantly. `Manifest::root` and the report's `import_root` field now name
+   the directory that was actually read, so the same mistake cannot hide again;
 2. writes the diagnostic report first, when Developer Mode is on, so a launch that stops
    here still leaves something to export;
 3. scans the import with `manifest::scan` and writes the manifest to `engine.log`;
@@ -255,10 +263,14 @@ start. `Manifest::is_playable` is the archive-only answer the engine gates on;
 `Manifest::is_complete` is the stricter one the diagnostics and the probe report, so a
 missing soundtrack is visible as `music_validation: failed` instead of silently absent.
 
+Note the argument: the **games** directory, not the files directory. That distinction is
+the one this section exists to keep straight — `tha-data-probe -- <filesDir>` finds nothing
+for the same reason the engines found nothing.
+
 `tha-data-probe` does the same on a desktop:
 
 ```sh
-cargo run -p tha-data --bin tha-data-probe -- <filesDir> [th075|th19|th20]
+cargo run -p tha-data --bin tha-data-probe -- <filesDir>/games [th075|th19|th20]
 ```
 
 It prints the manifest as text and exits 0 when the import is complete, 1 when it is not,

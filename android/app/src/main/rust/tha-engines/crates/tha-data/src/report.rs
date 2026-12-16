@@ -449,7 +449,8 @@ impl Facts {
                         file.name,
                         strip_paths(
                             &file.problem.clone().unwrap_or_else(|| "not imported".into()),
-                            root
+                            root,
+                            request.game.id(),
                         )
                     ),
                 });
@@ -596,7 +597,7 @@ impl Facts {
             facts.errors.push(ErrorFacts {
                 code: "THA-DATA-002",
                 source: "manifest".into(),
-                message: strip_paths(problem, root),
+                message: strip_paths(problem, root, request.game.id()),
             });
         }
         facts
@@ -683,9 +684,14 @@ fn inspect_archive(path: &Path, name: &str) -> ArchiveFacts {
 /// Reader errors name the file they were given, which on a desktop is an absolute path
 /// and on a phone is a private storage path. Neither belongs in a report a player may
 /// share, so the two known roots become `<files>` and `<import>`.
-fn strip_paths(message: &str, root: &Path) -> String {
+///
+/// The game's own directory used to be a hardcoded `root.join("th075")`, which meant a
+/// TH19 or TH20 report carried `…/files/th19` verbatim while a TH07.5 one did not — the
+/// privacy rule holding for one of the three titles. It now follows the game being
+/// reported on.
+fn strip_paths(message: &str, root: &Path, game_id: &str) -> String {
     let mut text = message.to_string();
-    let import = root.join("th075");
+    let import = root.join(game_id);
     let candidates = [
         (import.to_string_lossy().to_string(), "<import>"),
         (root.to_string_lossy().to_string(), "<files>"),
@@ -813,7 +819,10 @@ fn render_errors(out: &mut String, request: &Request<'_>, facts: &Facts, detail:
     if let Some(last) = request.last_error.as_deref() {
         errors.push(format!(
             "      {{\"code\": \"THA-ENGINE-001\", \"source\": \"last_error.txt\", \"message\": {}}}",
-            quote(&trim_to(&strip_paths(last, request.root), 2_000))
+            quote(&trim_to(
+                &strip_paths(last, request.root, request.game.id()),
+                2_000
+            ))
         ));
     }
     out.push_str(&format!(
@@ -1156,11 +1165,25 @@ fn trim_to(value: &str, limit: usize) -> String {
 
 /// The import root by its last two components, so a report never carries a home
 /// directory or a device's storage path.
-fn relative_root(_root: &Path, game_id: &str) -> String {
-    // Deliberately the *conventional* location rather than the one that was read: the
-    // report is shared, and "where this phone keeps its files" is not a fact a bug report
-    // needs. On the device this is exactly the directory the launcher uses.
-    format!("<files>/games/{game_id}")
+///
+/// It names the directory that was actually read — `<files>/games/th19` for the launcher's
+/// layout, `<files>/th19` when a caller passed the files directory by mistake. It used to
+/// answer with the conventional path unconditionally, which is how the crash on the first
+/// real device hid itself: the scan looked in `<files>/th075`, every file was reported
+/// missing, and the report said the import root was `<files>/games/th075` — so the one
+/// field that could have shown the mistake was the one field that agreed with the
+/// documentation instead of the code.
+fn relative_root(root: &Path, game_id: &str) -> String {
+    let parent = root.file_name().map(|name| name.to_string_lossy().to_string());
+    match parent.as_deref() {
+        // The launcher's layout: `<filesDir>/games` was read.
+        Some("games") => format!("<files>/games/{game_id}"),
+        // A caller passed the files directory itself, which is the mistake that made every
+        // title look unimported on the first device build. It shows as `<files>/th19`
+        // instead of the conventional `<files>/games/th19`.
+        Some("files") | None | Some("") => format!("<files>/{game_id}"),
+        Some(other) => format!("<files>/{other}/{game_id}"),
+    }
 }
 
 /// Unix seconds as an ISO-8601 UTC timestamp.
@@ -1198,11 +1221,16 @@ mod tests {
     use std::fs;
     use std::path::PathBuf;
 
+    /// A scratch *games* directory (`<filesDir>/games`), so the fixture has the shape the
+    /// launcher imports into rather than one this suite invented.
     fn scratch(name: &str) -> PathBuf {
-        let root = std::env::temp_dir().join(format!("tha-report-{name}-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&root);
-        fs::create_dir_all(root.join("th075")).unwrap();
-        root
+        let files = std::env::temp_dir()
+            .join(format!("tha-report-{name}-{}", std::process::id()))
+            .join("files");
+        let _ = fs::remove_dir_all(files.parent().unwrap());
+        let games = files.join("games");
+        fs::create_dir_all(games.join("th075")).unwrap();
+        games
     }
 
     /// A TH07.5 archive: `u16` count, 108-byte records, `crypt75`-unlocked table.
@@ -1362,6 +1390,51 @@ mod tests {
         assert!(!document.contains(&root.to_string_lossy().to_string()));
         assert!(document.contains("<files>/games/th075"));
         assert!(!document.contains("/tmp/"));
+    }
+
+    #[test]
+    fn the_report_names_the_directory_it_read() {
+        // The launcher passes `<filesDir>/games`.
+        assert_eq!(
+            relative_root(Path::new("/data/user/0/org.touhou.android/files/games"), "th19"),
+            "<files>/games/th19"
+        );
+        // A caller that passes the files directory by mistake must not be able to look
+        // right: this is the report field that hid the first-device crash, because it
+        // answered with the conventional path whatever had actually been scanned.
+        assert_eq!(
+            relative_root(Path::new("/data/user/0/org.touhou.android/files"), "th19"),
+            "<files>/th19"
+        );
+        assert_eq!(relative_root(Path::new("/tmp/x/mytree"), "th20"), "<files>/mytree/th20");
+    }
+
+    #[test]
+    fn a_scan_of_the_wrong_directory_is_visible_in_the_report() {
+        // `<files>/th075` instead of `<files>/games/th075`: every file is missing *and*
+        // the report says where it looked, so the next reader does not have to guess.
+        // A directory named `files`, like the app's own storage, so the wrong call is
+        // exactly the one the engines made.
+        let files = std::env::temp_dir()
+            .join(format!("tha-report-wrong-{}", std::process::id()))
+            .join("files");
+        let _ = fs::remove_dir_all(&files);
+        fs::create_dir_all(files.join("games").join("th075")).unwrap();
+        let archive = th075_archive(&[("A.TEX", b"x")]);
+        fs::write(files.join("games").join("th075").join("th075.dat"), &archive).unwrap();
+
+        let games = files.join("games");
+        let right = request(&games, Game::Th075);
+        let document = build(&right).expect("builds");
+        assert!(document.contains("\"validation\": \"passed\""), "{document}");
+        assert!(document.contains("<files>/games/th075"));
+
+        let wrong = request(&files, Game::Th075);
+        let document = build(&wrong).expect("builds");
+        assert!(document.contains("\"validation\": \"failed\""), "{document}");
+        assert!(document.contains("<files>/th075"), "{document}");
+        assert!(!document.contains("<files>/games/th075"), "{document}");
+        let _ = fs::remove_dir_all(files.parent().unwrap());
     }
 
     #[test]

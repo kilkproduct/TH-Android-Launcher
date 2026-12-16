@@ -111,8 +111,12 @@ class DiagnosticReportTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls._directory = tempfile.TemporaryDirectory()
-        cls.root = Path(cls._directory.name) / "files"
-        cls.root.mkdir()
+        # The tree has the shape the launcher imports into — `<files>/games/<id>` — rather
+        # than a root that merely happens to hold the game directories. A fixture without
+        # `games/` in it let every suite pass while the engines looked one directory too
+        # high on a real device.
+        cls.root = Path(cls._directory.name) / "files" / "games"
+        cls.root.mkdir(parents=True)
         subprocess.run(
             [sys.executable, str(GENERATOR), str(cls.root)],
             check=True,
@@ -153,6 +157,17 @@ class DiagnosticReportTest(unittest.TestCase):
         names = [entry["name"] for entry in game["files"]]
         self.assertIn("th19.dat", names)
         self.assertIn("thbgm.dat", names)
+
+    def test_the_game_section_names_the_directory_the_launcher_imports_into(self) -> None:
+        # On the first device build the engines scanned `<files>/th075` while the launcher
+        # imported into `<files>/games/th075`; every title reported "not imported" and
+        # exited. The report's own `import_root` field said `<files>/games/th075` anyway,
+        # because it answered with the documented path instead of the one that was read,
+        # so the one field that could have shown the mistake agreed with the docs. It now
+        # follows the directory that was actually scanned.
+        document = self.report("th19")
+        self.assertEqual(document["sections"]["game"]["import_root"], "<files>/games/th19")
+        self.assertEqual(document["sections"]["game"]["validation"], "passed")
 
     def test_archives_report_format_entries_and_offsets(self) -> None:
         archives = self.report("th19")["sections"]["archives"]
@@ -209,8 +224,8 @@ class DiagnosticReportTest(unittest.TestCase):
 
     def test_a_malformed_archive_is_reported_rather_than_parsed(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            (root / "th075").mkdir()
+            root = Path(directory) / "games"
+            (root / "th075").mkdir(parents=True)
             (root / "th075" / "th075.dat").write_bytes(bytes([0xFF] * 4096))
             path = root / "report.json"
             result = probe(["--json", str(path), "--developer-mode", str(root), "th075"])
@@ -225,8 +240,10 @@ class DiagnosticReportTest(unittest.TestCase):
 
     def test_a_report_with_no_import_at_all_still_parses(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            path = root / "report.json"
+            # A `<files>/games` that does not exist yet: what a fresh install looks like.
+            root = Path(directory) / "games"
+            root.mkdir()
+            path = Path(directory) / "report.json"
             result = probe(["--json", str(path), "--developer-mode", str(root), "th20"])
             self.assertEqual(result.returncode, 0, result.stderr)
             document = json.loads(path.read_text(encoding="utf-8"))
@@ -241,8 +258,8 @@ class DiagnosticReportTest(unittest.TestCase):
     def test_a_large_import_truncates_inside_the_cap(self) -> None:
         generator = load_generator()
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            (root / "th075").mkdir()
+            root = Path(directory) / "games"
+            (root / "th075").mkdir(parents=True)
             # 4,000 entries: far more than the document lists at full detail.
             entries = [
                 (f"TH075\\DATA\\ENTRY_{index:05}.TEX", b"payload") for index in range(4_000)
@@ -250,7 +267,7 @@ class DiagnosticReportTest(unittest.TestCase):
             (root / "th075" / "th075.dat").write_bytes(
                 generator.write_th075([(name, data) for name, data in entries])
             )
-            path = root / "report.json"
+            path = Path(directory) / "report.json"
             result = probe(["--json", str(path), "--developer-mode", str(root), "th075"])
             self.assertEqual(result.returncode, 0, result.stderr)
             raw = path.read_bytes()
@@ -273,8 +290,8 @@ class DiagnosticReportTest(unittest.TestCase):
         generator = load_generator()
         marker = "THIS-IS-GAME-PAYLOAD-DO-NOT-LEAK"
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            (root / "th075").mkdir()
+            root = Path(directory) / "games"
+            (root / "th075").mkdir(parents=True)
             (root / "th075" / "th075.dat").write_bytes(
                 generator.write_th075(
                     [
@@ -283,7 +300,7 @@ class DiagnosticReportTest(unittest.TestCase):
                     ]
                 )
             )
-            path = root / "report.json"
+            path = Path(directory) / "report.json"
             result = probe(["--json", str(path), "--developer-mode", str(root), "th075"])
             self.assertEqual(result.returncode, 0, result.stderr)
             text = path.read_text(encoding="utf-8")
@@ -347,6 +364,47 @@ class EngineStartupContractTest(unittest.TestCase):
                 "return EXIT_DATA_MISSING",
                 source[:gate],
                 f"{path.relative_to(REPO)}: a launch may only be refused at the archive gate",
+            )
+
+    def test_the_engines_read_the_directory_the_launcher_imports_into(self) -> None:
+        # `FolderGameImporter`, `GameRegistry` and the diagnostics preview all use
+        # `<filesDir>/games/<id>`. Every engine has to go through the one helper that says
+        # so (`tha_data::manifest::games_dir`), for both the report and the start gate:
+        # when they were written by hand in each engine, all three passed the files
+        # directory and appended the game id only once, so nothing was ever found.
+        for crate in ("tha-th075", "tha-th19", "tha-th20"):
+            path = self.ENGINES / crate / "src" / "android.rs"
+            source = path.read_text(encoding="utf-8")
+            where = f"{path.relative_to(REPO)}"
+            self.assertIn(
+                "tha_data::manifest::games_dir",
+                source,
+                f"{where}: the import root must come from the shared layout helper",
+            )
+            self.assertIn(
+                "paths.data = import_root.join(GAME_ID);",
+                source,
+                f"{where}: the data directory must come from the same root",
+            )
+            self.assertNotIn(
+                'Path::new(&root).join("games")',
+                source,
+                f"{where}: the layout is written down once, in tha-data",
+            )
+            self.assertIn(
+                "        &import_root,\n        &paths.save,",
+                source,
+                f"{where}: the report must read the same directory as the scan",
+            )
+            self.assertIn(
+                "        &import_root,\n        tha_data::manifest::Game::",
+                source,
+                f"{where}: the start gate must read the same directory as the report",
+            )
+            self.assertNotIn(
+                "Path::new(&root),\n        &paths.save,",
+                source,
+                f"{where}: the files directory is not the import root",
             )
 
     def test_the_manifest_separates_playable_from_complete(self) -> None:
