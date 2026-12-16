@@ -132,9 +132,9 @@ For additional help, create a [Github Issue](https://github.com/kilkproduct/TH-A
 
 ## Support the project
 If you find TH Android Launcher useful, consider:
-• Starring the project
-• Reporting bugs and issues
-• Sharing the project with others
+- Starring the project
+- Reporting bugs and issues
+- Sharing the project with others
 
 Every contribution helps improve the project.
 
@@ -144,19 +144,19 @@ Contributions, bug reports, and suggestions are welcome!
 
 **If you would like to contribute:**
 
-• Fork this repository.
-• Create a branch for your changes.
-• Make your changes and test them.
-• Submit a Pull Request with a clear description.
+- Fork this repository.
+- Create a branch for your changes.
+- Make your changes and test them.
+- Submit a Pull Request with a clear description.
 
 **For bugs, please include:**
 
-• Your Android version.
-• Your device model.
-• The affected Touhou game.
-• Steps to reproduce the issue.
-• Relevant error reports or logs.
-• You can submit bug reports through GitHub Issues.
+- Your Android version.
+- Your device model.
+- The affected Touhou game.
+- Steps to reproduce the issue.
+- Relevant error reports or logs.
+- You can submit bug reports through GitHub Issues.
 
 ## Licensing and third-party acknowledgements
 
