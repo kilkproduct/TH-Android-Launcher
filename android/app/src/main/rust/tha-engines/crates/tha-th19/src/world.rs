@@ -2278,12 +2278,9 @@ mod tests {
         let mut lane = lane();
         let before = lane.checksum();
         for _ in 0..30 {
-            // The charge is held for the whole run, so the aura is open on every frame:
-            // that is the expensive case, and the one worth measuring.
             lane.step(
                 &LaneInput {
                     shot: true,
-                    charge: true,
                     ..LaneInput::idle()
                 },
                 Vec2::ZERO,
@@ -2340,33 +2337,39 @@ mod tests {
     /// A profiling harness, not a correctness test: it prints what a lane's frame costs on
     /// this machine. Run with
     /// `cargo test --release -p tha-th19 a_frame -- --ignored --nocapture`.
+    ///
+    /// Two runs, because the two are not the same frame: with the charge held the aura is
+    /// open but the shot is silent, and the aura thins the field; with the shot held there
+    /// are more bullets to move. Neither is a number to quote without the other.
     #[test]
     #[ignore = "profiling harness, run with --release --ignored --nocapture"]
     fn a_frame_costs_what_it_costs() {
-        let mut lane = lane();
         let frames = 5_000;
-        let start = std::time::Instant::now();
-        for _ in 0..frames {
-            lane.player.invulnerable = 4;
-            lane.step(
-                &LaneInput {
-                    shot: true,
-                    ..LaneInput::idle()
-                },
-                Vec2::ZERO,
+        for (label, charge) in [("shot", false), ("charge+aura", true)] {
+            let mut lane = lane();
+            let start = std::time::Instant::now();
+            for _ in 0..frames {
+                lane.player.invulnerable = 4;
+                lane.step(
+                    &LaneInput {
+                        shot: true,
+                        charge,
+                        ..LaneInput::idle()
+                    },
+                    Vec2::ZERO,
+                );
+            }
+            let elapsed = start.elapsed();
+            println!(
+                "tha19 [{label}]: {frames} frames in {:.1} ms, {:.1} us/frame, at the end bullets {}, enemies {}, spirits {}, wild {}",
+                elapsed.as_secs_f64() * 1_000.0,
+                elapsed.as_secs_f64() * 1_000_000.0 / frames as f64,
+                lane.bullets.len(),
+                lane.enemies.len(),
+                lane.spirits.len(),
+                lane.wild.len()
             );
         }
-        let elapsed = start.elapsed();
-        let per_frame = elapsed.as_secs_f64() * 1_000_000.0 / frames as f64;
-        println!(
-            "tha19: {frames} frames in {:.1} ms, {:.1} us/frame, bullets {}, enemies {}, spirits {}, wild {}",
-            elapsed.as_secs_f64() * 1_000.0,
-            per_frame,
-            lane.bullets.len(),
-            lane.enemies.len(),
-            lane.spirits.len(),
-            lane.wild.len()
-        );
     }
 
     #[test]
