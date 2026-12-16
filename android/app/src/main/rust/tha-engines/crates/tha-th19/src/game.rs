@@ -556,6 +556,10 @@ pub struct Engine {
     /// The link, once the lobby has one.
     link: Option<Box<dyn Link>>,
     canvas: Canvas,
+    /// The player's sprites, when the archive provided them.
+    art: Option<tha_platform::art::ImportedArt>,
+    /// One page/sprite choice per character in roster order.
+    player_sprites: [Option<(usize, usize)>; 19],
     mixer: Mixer,
     key_map_p1: KeyMap,
     key_map_p2: KeyMap,
@@ -639,6 +643,8 @@ impl Engine {
             lobby: None,
             link: None,
             canvas: Canvas::new(CANVAS_WIDTH, CANVAS_HEIGHT),
+            art: None,
+            player_sprites: [None; 19],
             mixer,
             key_map_p1: KeyMap::shooter_default(),
             key_map_p2: KeyMap::fighting_default_player2(),
@@ -960,6 +966,26 @@ fn difficulty_index(difficulty: Difficulty) -> i32 {
 }
 
 impl Engine {
+    /// Hands the engine the player's own sprites, decoded from the archive.
+    pub fn use_imported_art(&mut self, art: tha_platform::art::ImportedArt) {
+        engine_log!("tha19: art {}", art.describe());
+        // Resolve every character's page once: the roster is fixed, so this is a one-off
+        // scan rather than a per-frame search.
+        self.player_sprites = ROSTER.map(|character| {
+            let page = art.page_matching(character.profile().key)?;
+            let sprite = art.character_sprite(page)?;
+            Some((page, sprite))
+        });
+        self.art = Some(art);
+    }
+
+    /// Which page and sprite this character is drawn from, if the archive had one.
+    fn player_art(&self, character: CharacterId) -> Option<render::PlayerArt<'_>> {
+        let art = self.art.as_ref()?;
+        let (page, sprite) = self.player_sprites[character.index()]?;
+        Some(render::PlayerArt { art, page, sprite })
+    }
+
     /// Hands the engine the player's own soundtrack and starts it.
     ///
     /// The host opens the track from the imported game directory; an engine with no
@@ -1151,7 +1177,13 @@ impl Game for Engine {
                     if match_state.lanes.len() == 1 {
                         let view = LaneView::fitted(0.0, 40.0, CANVAS_WIDTH as f32, 400.0);
                         render::draw_field(target, &view, match_state.local().player.character.profile().color);
-                        render::draw_lane(target, match_state.local(), &view, true);
+                        render::draw_lane(
+                            target,
+                            match_state.local(),
+                            &view,
+                            true,
+                            self.player_art(match_state.local().player.character),
+                        );
                         render::draw_overlays(target, match_state.local(), &view);
                         hud::draw_lane_hud(target, match_state.local(), &view, true);
                         hud::draw_card_note(
@@ -1177,7 +1209,13 @@ impl Game for Engine {
                         let local = match_state.local();
                         let opponent = match_state.opponent_lane();
                         render::draw_field(target, &left_view, local.player.character.profile().color);
-                        render::draw_lane(target, local, &left_view, true);
+                        render::draw_lane(
+                            target,
+                            local,
+                            &left_view,
+                            true,
+                            self.player_art(local.player.character),
+                        );
                         render::draw_overlays(target, local, &left_view);
                         hud::draw_lane_hud(target, local, &left_view, true);
                         if let Some(opponent) = opponent {
@@ -1186,7 +1224,13 @@ impl Game for Engine {
                                 &right_view,
                                 opponent.player.character.profile().color,
                             );
-                            render::draw_lane(target, opponent, &right_view, false);
+                            render::draw_lane(
+                                target,
+                                opponent,
+                                &right_view,
+                                false,
+                                self.player_art(opponent.player.character),
+                            );
                             render::draw_overlays(target, opponent, &right_view);
                             hud::draw_lane_hud(target, opponent, &right_view, true);
                         }

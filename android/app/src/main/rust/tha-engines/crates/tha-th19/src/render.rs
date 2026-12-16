@@ -91,8 +91,22 @@ pub fn draw_field(canvas: &mut Canvas, view: &LaneView, tint: u32) {
     );
 }
 
+/// The player's own sprite for this lane, when the archive had one.
+#[derive(Clone, Copy)]
+pub struct PlayerArt<'a> {
+    pub art: &'a tha_platform::art::ImportedArt,
+    pub page: usize,
+    pub sprite: usize,
+}
+
 /// Draws everything inside a lane.
-pub fn draw_lane(canvas: &mut Canvas, lane: &Lane, view: &LaneView, local: bool) {
+pub fn draw_lane(
+    canvas: &mut Canvas,
+    lane: &Lane,
+    view: &LaneView,
+    local: bool,
+    player_art: Option<PlayerArt<'_>>,
+) {
     for item in lane.items.iter() {
         let (x, y) = view.px(item.position);
         let size = view.len(4.0).max(2.0);
@@ -130,7 +144,7 @@ pub fn draw_lane(canvas: &mut Canvas, lane: &Lane, view: &LaneView, local: bool)
         draw_bullet(canvas, bullet, view);
     }
 
-    draw_player(canvas, lane, view, local);
+    draw_player(canvas, lane, view, local, player_art);
 
     if lane.flash > 0 {
         let (x, y, width, height) = view.rect();
@@ -214,10 +228,30 @@ fn draw_wild_spirit(canvas: &mut Canvas, spirit: &crate::taming::WildSpirit, vie
     }
 }
 
-fn draw_player(canvas: &mut Canvas, lane: &Lane, view: &LaneView, local: bool) {
+fn draw_player(
+    canvas: &mut Canvas,
+    lane: &Lane,
+    view: &LaneView,
+    local: bool,
+    player_art: Option<PlayerArt<'_>>,
+) {
     let player = &lane.player;
     let (x, y) = view.px(player.position);
     let blink = player.invulnerable > 0 && (player.invulnerable / 4) % 2 == 0;
+    // The player's own sprite, when the imported archive had one. The marker triangle and
+    // the hitbox stay on top of it, because the hitbox is the one thing a player must never
+    // lose sight of.
+    if let Some(art) = player_art {
+        let scale = view.len(1.0).max(0.4);
+        art.art.draw(
+            art.page,
+            art.sprite,
+            canvas,
+            (x, y - view.len(9.0)),
+            (scale, scale),
+            if blink { 0.4 } else { 1.0 },
+        );
+    }
     let tint = if blink {
         fade(player.character.profile().color, 0.4)
     } else {
@@ -366,7 +400,7 @@ mod tests {
         let lane = lane();
         let view = LaneView::new(8.0, 6.0, 1.0);
         draw_field(&mut canvas, &view, ui::BLUE);
-        draw_lane(&mut canvas, &lane, &view, true);
+        draw_lane(&mut canvas, &lane, &view, true, None);
         draw_overlays(&mut canvas, &lane, &view);
         assert_ne!(canvas.pixels(), blank.pixels());
     }
@@ -391,8 +425,63 @@ mod tests {
                     .with_color(ui::EX)
                     .hostile(),
             );
-            draw_lane(&mut canvas, &lane, &view, true);
+            draw_lane(&mut canvas, &lane, &view, true, None);
         }
+    }
+
+    /// One page with a 2x1 sheet: a red texel and a blue one, cut as two 1x1 sprites.
+    fn imported_art() -> tha_platform::art::ImportedArt {
+        use tha_core::canvas::SpriteSheet;
+        use tha_data::anm::SpriteRect;
+        let rect = |x: f32| SpriteRect {
+            id: 0,
+            x,
+            y: 0.0,
+            width: 1.0,
+            height: 1.0,
+        };
+        tha_platform::art::ImportedArt::from_pages(vec![tha_platform::art::ArtPage {
+            name: "player_reimu.anm".to_string(),
+            sheet: Some(SpriteSheet {
+                width: 2,
+                height: 1,
+                rgba: vec![255, 0, 0, 255, 0, 0, 255, 255],
+            }),
+            sprites: vec![rect(0.0), rect(1.0)],
+        }])
+    }
+
+    #[test]
+    fn the_players_own_sprite_is_drawn_in_the_lane_when_the_archive_had_one() {
+        let lane = lane();
+        let art = imported_art();
+        let view = LaneView::new(8.0, 6.0, 1.0);
+        let mut with_art = Canvas::new(400, 460);
+        let mut without_art = Canvas::new(400, 460);
+        draw_lane(
+            &mut with_art,
+            &lane,
+            &view,
+            true,
+            Some(PlayerArt {
+                art: &art,
+                page: 0,
+                sprite: 0,
+            }),
+        );
+        draw_lane(&mut without_art, &lane, &view, true, None);
+        let (x, y) = view.px(lane.player.position);
+        let mut differs = false;
+        for dy in -10..10i32 {
+            for dx in -10..10i32 {
+                if with_art.pixel(x as i32 + dx, y as i32 + dy)
+                    != without_art.pixel(x as i32 + dx, y as i32 + dy)
+                {
+                    differs = true;
+                }
+            }
+        }
+        assert!(differs, "the imported sprite reaches the lane");
     }
 
     #[test]
@@ -409,7 +498,7 @@ mod tests {
             Vec2::new(120.0, 200.0),
             0.0,
         ));
-        draw_lane(&mut wild_canvas, &wild_lane, &view, false);
+        draw_lane(&mut wild_canvas, &wild_lane, &view, false, None);
 
         let mut tamed_canvas = Canvas::new(400, 460);
         let mut tamed_lane = lane();
@@ -421,7 +510,7 @@ mod tests {
             fire_timer: 10,
             tamed: true,
         });
-        draw_lane(&mut tamed_canvas, &tamed_lane, &view, false);
+        draw_lane(&mut tamed_canvas, &tamed_lane, &view, false, None);
 
         let (gx, gy) = view.px(Vec2::new(120.0, 200.0));
         let wild = wild_canvas.pixel(gx as i32, gy as i32);
@@ -446,7 +535,7 @@ mod tests {
                 fire_timer: 10,
                 tamed: false,
             });
-            draw_lane(&mut canvas, &lane, &view, false);
+            draw_lane(&mut canvas, &lane, &view, false, None);
         }
     }
 
@@ -469,7 +558,7 @@ mod tests {
         let lane = lane();
         let view = LaneView::fitted(0.0, 0.0, 64.0, 64.0);
         draw_field(&mut canvas, &view, ui::GREEN);
-        draw_lane(&mut canvas, &lane, &view, true);
+        draw_lane(&mut canvas, &lane, &view, true, None);
         draw_overlays(&mut canvas, &lane, &view);
     }
 }
