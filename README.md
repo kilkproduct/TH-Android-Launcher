@@ -156,6 +156,7 @@ Contributions, bug reports, and suggestions are welcome!
 - The affected Touhou game.
 - Steps to reproduce the issue.
 - Relevant error reports or logs.
+
 You can submit bug reports through GitHub Issues.
 
 ## Licensing and third-party acknowledgements
@@ -174,4 +175,4 @@ For copyright or licensing concerns, please refer to [TAKEDOWN_REQUESTS](TAKEDOW
 
 ---
 
-l
+[lookatmydevbro](screenshots/caption-10.jpg)
