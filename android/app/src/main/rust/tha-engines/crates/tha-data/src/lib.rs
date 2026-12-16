@@ -41,6 +41,7 @@
 #![forbid(unsafe_code)]
 #![warn(missing_debug_implementations)]
 
+pub mod anm;
 pub mod archive;
 pub mod bgm;
 pub mod crypt;

@@ -221,6 +221,32 @@ been checked against a real `thbgm.fmt`. If a real soundtrack starts with a clic
 shifted by 44 bytes, that is where to look. Music is therefore reported as *decoded, not
 audibly verified* — see `TESTING.md` for the same distinction.
 
+## ANM animation files
+
+An `.anm` entry inside a title's archive holds one texture page, a sprite table cutting
+rectangles out of it, and a script table whose scripts animate those rectangles. `anm.rs`
+reads the structure: the 64-byte entry header (including `nextoffset`, which chains further
+entries in one file), the sprite table, the script table, and every instruction of every
+script.
+
+Font sizes and record widths are taken from `thtypes/anm_types.h`, and the instruction
+stream (`u16 opcode, u16 length, i16 time, u16 param_mask`, then `(length - 8) / 4` raw
+arguments) from `thtk/thanm/thanm.c`. The argument count comes from `length` itself, so no
+table of guessed opcode semantics sits between a file and its contents; `Instruction` exposes
+the raw words plus integer/float accessors and the `param_mask` bit that marks an argument as
+a variable reference.
+
+TH19 and TH20 widened the sprite record from 20 to 44 bytes, and the header's version field
+does not distinguish them, so both widths are tried and the one whose script names read as
+text wins. A file that reads under neither width is refused with the narrower layout's
+error, which names the part that was wrong.
+
+**Not decoded, and not claimed:** the pixel pages. A v19 entry does not carry a usable
+pixel-data offset in the file (`thtxoffset` is documented as the texture slot assigned at
+run time, zero on disk), so where its image starts is not yet established here, and no
+sprite pixels are read. The scripts are decoded as instructions but not executed: there is
+no ANM VM, and the engines do not draw from these files yet.
+
 ## Fonts
 
 `msgothic.ttc` is a TrueType **collection**: a `ttcf` header listing offsets to several
@@ -249,7 +275,7 @@ Stated plainly, because the directive for these engines is original data and not
 | data in the archives | status |
 |---|---|
 | images (`.png`, `.jpg`) | **decoded** — `png.rs` handles colour types 0/2/3/4/6, 8 and 16 bit, all five row filters; used by the manifest |
-| `.anm` sprite/animation scripts | **not decoded** — no parser; the engines draw their own shapes |
+| `.anm` sprite/animation scripts | **structure decoded, not used** — `anm.rs` reads the header, sprite table, script table and every instruction; pixel pages are not read and no ANM VM runs, so the engines still draw their own shapes |
 | `.ecl` enemy/stage scripts | **not decoded** |
 | `.msg` dialogue, `.std` stage definitions | **not decoded** |
 | spell-card declarations, difficulty tables | **not decoded** |
@@ -316,6 +342,7 @@ second implementation rather than only against themselves.
 | PNG decoding | generated PNGs with all filter types; **not** checked against a real sprite |
 | WAV + `smpl` loops | generated WAVs; **not** checked against a real `th075bgm.dat` |
 | `thbgm.fmt` 52-byte records | generated fmt/dat; **not** checked against a real `thbgm.fmt` |
+| ANM structure | hand-built fixtures covering both sprite record widths, entry chains, a chain that never ends, truncated tables and instruction arguments; **not** checked against a real `.anm` |
 | music reaching the mixer | `tha-data` tests read synthetic fmt/dat and WAV archives; `tha-platform` tests assert the track's own samples come out of `Mixer::render_interleaved` and that a missing soundtrack leaves the engine silent — **never heard in a running game** |
 | any of this against a real game file | **no — no game data exists in this environment** |
 
