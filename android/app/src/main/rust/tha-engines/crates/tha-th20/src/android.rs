@@ -213,14 +213,24 @@ pub fn run_engine(args: Args) -> i32 {
         }
     };
 
-    // The player's sprites, decoded out of the archive the gate just accepted. Loading
-    // them here proves the reader against the real file set at run time; the engines do
-    // not draw from them yet, and say so rather than pretending otherwise.
-    match tha_platform::art::ImportedArt::open(tha_data::manifest::Game::Th20, &paths.data) {
-        Ok(Some(art)) => engine_log!("tha20: art {}", art.describe()),
-        Ok(None) => engine_log!("tha20: no animation archive; drawing the engine's own shapes"),
-        Err(error) => engine_log!("tha20: the animation archive could not be read: {error}"),
-    }
+    // The player's sprites, decoded out of the archive the gate just accepted. The engine
+    // draws the player from them when it can identify the page; which page is chosen, and
+    // when it cannot, is logged below and in `choose_player_sprite`.
+    let art = match tha_platform::art::ImportedArt::open(tha_data::manifest::Game::Th20, &paths.data)
+    {
+        Ok(Some(art)) => {
+            engine_log!("tha20: art {}", art.describe());
+            Some(art)
+        }
+        Ok(None) => {
+            engine_log!("tha20: no animation archive; drawing the engine's own shapes");
+            None
+        }
+        Err(error) => {
+            engine_log!("tha20: the animation archive could not be read: {error}");
+            None
+        }
+    };
 
     let mut engine = Engine::new(Some(&paths), seed);
 
@@ -241,6 +251,9 @@ pub fn run_engine(args: Args) -> i32 {
         }
     }
 
+    if let Some(art) = art {
+        engine.use_imported_art(art);
+    }
     engine.use_imported_music(soundtrack);
     let code = host::run(
         engine,

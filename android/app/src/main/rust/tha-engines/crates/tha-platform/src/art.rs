@@ -128,6 +128,45 @@ impl ImportedArt {
         self.pages.iter().map(|page| page.sprites.len()).sum()
     }
 
+    /// Builds an art set from pages that were decoded elsewhere.
+    ///
+    /// The engines only ever get their pages from [`ImportedArt::open`]; this exists so the
+    /// drawing path can be tested without an archive on disk.
+    pub fn from_pages(pages: Vec<ArtPage>) -> ImportedArt {
+        ImportedArt { pages, failed: 0 }
+    }
+
+    /// The first page whose entry name contains `needle` (case-insensitive) and that has a
+    /// texture and at least one sprite.
+    ///
+    /// The game picks its sprites through an ANM script this engine does not run, so the
+    /// choice here is by name: a page called something like `player_reimu.anm` is the
+    /// player's. A miss is answered honestly with `None`, and the caller draws its own
+    /// shapes instead.
+    pub fn page_matching(&self, needle: &str) -> Option<usize> {
+        let needle = needle.to_ascii_lowercase();
+        self.pages.iter().position(|page| {
+            page.sheet.is_some()
+                && !page.sprites.is_empty()
+                && page.name.to_ascii_lowercase().contains(&needle)
+        })
+    }
+
+    /// The first sprite in a page that is roughly the size of a character, or `None`.
+    ///
+    /// Sprite 0 of a page is as likely to be a bullet or an effect as a character, so the
+    /// search asks for something between 16 and 128 pixels on its longest side first and
+    /// falls back to sprite 0.
+    pub fn character_sprite(&self, page: usize) -> Option<usize> {
+        let found = self.pages.get(page)?;
+        let sized = found.sprites.iter().position(|sprite| {
+            let longest = sprite.width.max(sprite.height);
+            let shortest = sprite.width.min(sprite.height);
+            longest >= 16.0 && longest <= 128.0 && shortest >= 8.0
+        });
+        sized.or(if found.sprites.is_empty() { None } else { Some(0) })
+    }
+
     /// Pages that carry a usable image.
     pub fn textures(&self) -> usize {
         self.pages.iter().filter(|page| page.sheet.is_some()).count()
@@ -209,6 +248,57 @@ mod tests {
         assert_eq!(canvas.pixel(0, 0) & 0xff, 255, "red texel came from the file");
         assert_eq!((canvas.pixel(1, 0) >> 16) & 0xff, 255, "blue texel came from the file");
         let _ = std::fs::remove_dir_all(directory);
+    }
+
+    fn sprite_rect(x: f32, y: f32, width: f32, height: f32) -> SpriteRect {
+        SpriteRect {
+            id: 0,
+            x,
+            y,
+            width,
+            height,
+        }
+    }
+
+    fn page_named(name: &str, width: u32, height: u32, sprites: Vec<SpriteRect>) -> ArtPage {
+        let page: Vec<u8> = std::iter::repeat([0, 0, 255, 255])
+            .take((width * height) as usize)
+            .flatten()
+            .collect();
+        ArtPage {
+            name: name.to_string(),
+            sheet: Some(SpriteSheet {
+                width,
+                height,
+                rgba: page,
+            }),
+            sprites,
+        }
+    }
+
+    #[test]
+    fn the_players_page_is_found_by_name_and_a_character_sprite_picked() {
+        let art = ImportedArt::from_pages(vec![
+            page_named("effect.anm", 2, 1, vec![sprite_rect(0.0, 0.0, 32.0, 32.0)]),
+            page_named("player_reimu.anm", 8, 8, vec![
+                sprite_rect(0.0, 0.0, 32.0, 32.0),
+                sprite_rect(0.0, 0.0, 32.0, 32.0),
+            ]),
+        ]);
+        let page = art.page_matching("reimu").expect("the page by name");
+        assert_eq!(page, 1);
+        assert_eq!(art.character_sprite(page), Some(0));
+        assert_eq!(art.page_matching("marisa"), None, "a miss is a miss");
+    }
+
+    #[test]
+    fn a_page_without_a_texture_is_not_offered() {
+        let art = ImportedArt::from_pages(vec![ArtPage {
+            name: "player_reimu.anm".to_string(),
+            sheet: None,
+            sprites: vec![sprite_rect(0.0, 0.0, 32.0, 32.0)],
+        }]);
+        assert_eq!(art.page_matching("reimu"), None);
     }
 
     #[test]

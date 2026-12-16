@@ -28,6 +28,14 @@ use crate::stones::{Stone, Kit, ShotMode};
 use crate::ui;
 use crate::world::{Run, RunEnd, RunInput, Sound};
 
+/// The name a character's animation resources carry, for picking their page.
+fn character_stem(character: Character) -> &'static str {
+    match character {
+        Character::Reimu => "reimu",
+        Character::Marisa => "marisa",
+    }
+}
+
 /// The engine's framebuffer: a tall field plus a HUD panel.
 pub const CANVAS_WIDTH: u32 = 760;
 pub const CANVAS_HEIGHT: u32 = 480;
@@ -62,6 +70,10 @@ pub struct Engine {
     shots: [Option<LoadedShot>; 2],
     /// Bombs dropped this run, for the log line at the end of it.
     bombs_used: u32,
+    /// The player's sprites, when the archive provided them.
+    art: Option<tha_platform::art::ImportedArt>,
+    /// Which page and sprite the player is drawn from.
+    player_sprite: Option<(usize, usize)>,
     mixer: Mixer,
     key_map_p1: KeyMap,
     key_map_p2: KeyMap,
@@ -131,6 +143,8 @@ impl Engine {
             menu: MenuInput::new(),
             shots: [None, None],
             bombs_used: 0,
+            art: None,
+            player_sprite: None,
             mixer,
             key_map_p1: KeyMap::shooter_default(),
             key_map_p2: KeyMap::fighting_default_player2(),
@@ -200,6 +214,7 @@ impl Engine {
     fn start_run(&mut self) {
         let kit = self.kit();
         let character = Character::ALL[self.character_cursor.min(Character::ALL.len() - 1)];
+        self.choose_player_sprite(character);
         let mut run = Run::new(kit, self.seed).with_character(character);
         let index = self.character_cursor.min(Character::ALL.len() - 1);
         if let Some(loaded) = self.shots[index].as_ref() {
@@ -220,6 +235,44 @@ impl Engine {
         self.bombs_used = 0;
         self.screen = Screen::Play;
         self.start_music();
+    }
+
+    /// Hands the engine the player's own sprites, decoded from the archive.
+    pub fn use_imported_art(&mut self, art: tha_platform::art::ImportedArt) {
+        engine_log!("tha20: art {}", art.describe());
+        self.art = Some(art);
+    }
+
+    /// Which page and sprite the player is drawn from, if the archive had one.
+    fn player_art(&self) -> Option<render::PlayerArt<'_>> {
+        let art = self.art.as_ref()?;
+        let (page, sprite) = self.player_sprite?;
+        Some(render::PlayerArt { art, page, sprite })
+    }
+
+    /// Picks the player's page by the character's resource name, and reports the choice.
+    fn choose_player_sprite(&mut self, character: Character) {
+        self.player_sprite = None;
+        let Some(art) = self.art.as_ref() else {
+            return;
+        };
+        let Some(page) = art.page_matching(character_stem(character)) else {
+            engine_log!(
+                "tha20: no animation page named after {}; drawing the engine's marker",
+                character.label()
+            );
+            return;
+        };
+        let Some(sprite) = art.character_sprite(page) else {
+            return;
+        };
+        engine_log!(
+            "tha20: {} drawn from sprite {} of page {}",
+            character.label(),
+            sprite,
+            page
+        );
+        self.player_sprite = Some((page, sprite));
     }
 
     /// Hands the engine the shot table read out of the player's own archive.
@@ -477,7 +530,7 @@ impl Game for Engine {
                 if let Some(run) = self.run.as_ref() {
                     let view = FieldView::standard(canvas.width(), canvas.height());
                     render::draw_field(canvas, &view, run.stage().color);
-                    render::draw_run(canvas, run, &view);
+                    render::draw_run(canvas, run, &view, self.player_art());
                     render::draw_overlays(canvas, run, &view);
                     hud::draw_panel(canvas, run, &view);
                     if self.screen == Screen::Pause {
