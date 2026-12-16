@@ -38,6 +38,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -79,6 +80,28 @@ def probe(arguments: list[str]) -> subprocess.CompletedProcess[str]:
         *arguments,
     ]
     return subprocess.run(command, cwd=ENGINES, capture_output=True, text=True, check=False)
+
+
+class CargoAvailableTest(unittest.TestCase):
+    """In CI, the checks that run the real probe must actually run.
+
+    Without `cargo` on PATH, eleven of these checks skip and the summary still reads `OK`:
+    a green run that tested nothing. This turns that into a failure, and says where to look.
+    `THA_REQUIRE_CARGO=1` asks for the same strictness outside CI.
+    """
+
+    def test_ci_must_run_the_probe_checks(self) -> None:
+        required = (
+            os.environ.get("CI", "").lower() in ("1", "true")
+            or os.environ.get("THA_REQUIRE_CARGO", "") == "1"
+        )
+        if not required:
+            self.skipTest("not a CI run, and THA_REQUIRE_CARGO is not set")
+        self.assertIsNotNone(
+            cargo(),
+            "cargo is not on PATH, so every probe check would be skipped; the workflow step "
+            "must run this suite in the same shell as `cargo test`",
+        )
 
 
 @unittest.skipIf(cargo() is None, "no cargo on PATH")
@@ -288,24 +311,59 @@ class EngineStartupContractTest(unittest.TestCase):
 
     def test_each_engine_writes_its_report_before_it_may_refuse_to_start(self) -> None:
         for crate in ("tha-th075", "tha-th19", "tha-th20"):
-            source = (self.ENGINES / crate / "src" / "android.rs").read_text(encoding="utf-8")
+            path = self.ENGINES / crate / "src" / "android.rs"
+            source = path.read_text(encoding="utf-8")
+            self.assertIn(
+                "write_startup_report",
+                source,
+                f"{path.relative_to(REPO)}: the engine must write its diagnostic report",
+            )
+            self.assertIn(
+                "is_playable()",
+                source,
+                f"{path.relative_to(REPO)}: the start gate must be the archive, not the music",
+            )
             report = source.index("write_startup_report")
             gate = source.index("is_playable()")
             self.assertLess(
                 report,
                 gate,
-                f"{crate}: a launch that stops at the gate must still leave a report",
+                f"{path.relative_to(REPO)}: the report must come before the gate, so a "
+                "launch that refuses to start still leaves something to export",
             )
-            # Music is reported, never a reason to refuse: the launcher's Play button
-            # appears on the archive alone.
-            self.assertIn("data.is_complete()", source, crate)
-            self.assertNotIn("!data.is_complete() {\n        let detail", source, crate)
+            # The music state is logged, and it is never what stops the engine: nothing may
+            # return before the archive check, which is the only gate.
+            self.assertIn(
+                "data.is_complete()",
+                source,
+                f"{path.relative_to(REPO)}: the music state must be logged",
+            )
+            self.assertIn(
+                "if !data.is_playable()",
+                source,
+                f"{path.relative_to(REPO)}: the start gate must be the archive",
+            )
+            self.assertNotIn(
+                "return EXIT_DATA_MISSING",
+                source[:gate],
+                f"{path.relative_to(REPO)}: a launch may only be refused at the archive gate",
+            )
 
     def test_the_manifest_separates_playable_from_complete(self) -> None:
-        source = (self.ENGINES / "tha-data" / "src" / "manifest.rs").read_text(encoding="utf-8")
-        self.assertIn("pub fn is_playable", source)
-        self.assertIn("pub fn is_complete", source)
-        self.assertIn("Music is **not** part of this", source)
+        path = self.ENGINES / "tha-data" / "src" / "manifest.rs"
+        source = path.read_text(encoding="utf-8")
+        for needle in ("pub fn is_playable", "pub fn is_complete"):
+            self.assertIn(
+                needle,
+                source,
+                f"{path.relative_to(REPO)}: {needle!r} is missing; the engines gate on "
+                "is_playable and the report distinguishes it from is_complete",
+            )
+        # The difference itself, not a comment about it: is_complete must be the stricter
+        # of the two, built on is_playable.
+        body = source[source.index("pub fn is_complete"):]
+        body = body[:body.index("pub fn is_playable")]
+        self.assertIn("is_playable()", body, "is_complete must build on is_playable")
 
 
 class LauncherContractTest(unittest.TestCase):

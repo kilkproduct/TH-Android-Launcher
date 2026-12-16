@@ -136,10 +136,29 @@ an agent can drive.
 
 ## Tests
 
+Two ways this suite can report the wrong thing, both closed.
+
+**A suite that skips is not a suite that passed.** Eleven of the checks below shell out to
+`cargo run`, so without a toolchain they skip and the summary still reads `OK`. A CI run
+where that happened would look green while testing nothing, so `CargoAvailableTest` fails a
+CI run that cannot find `cargo`, and any run with `THA_REQUIRE_CARGO=1`.
+
+**A cache must not decide which code is tested.** The release job caches the pinned
+submodule trees, and used to cache `android/app/src/main/rust` wholesale — a directory that
+also holds this repository's `tha-engines` crates. A run that restored that entry over a
+later commit therefore ran these checks against the *previous* commit's sources: `is_playable`
+and `write_startup_report` were missing, one check failed on the file's text, another raised
+on a needle that was not there, and nothing in the log said the tree was not the commit
+being tested. The cache now covers only the submodule trees
+(`scripts/test_workflow_policy.py` enforces that, and that every root the init step fetches
+is cached), and a `Prove the cache did not rewrite the checkout` step fails the job, naming
+the files, if a restore changed anything tracked under `android/app/src/main/{rust,cpp}`.
+
+
 | what | where |
 |---|---|
 | schema, gate, truncation, timestamps, escaping, privacy, budget at/below/above, failed import still reportable, playable-without-music | `crates/tha-data/src/report.rs` (Rust, 18 tests) |
-| the document a real run produces, end to end | `scripts/test_diagnostics_report.py` (17 checks: schema and sections, archive entries and offsets, parser statuses, TH07.5 loop metadata, gate refusal, malformed archive, empty tree, 4,000-entry truncation, no content or path leaks) |
+| the document a real run produces, end to end | `scripts/test_diagnostics_report.py` (25 checks: schema and sections, archive entries and offsets, parser statuses, TH07.5 loop metadata, playable-without-music, gate refusal, malformed archive, empty tree, 4,000-entry truncation, no content or path leaks, and a CI job with no `cargo` on PATH failing instead of skipping them all) |
 | the launcher's half, by reading its source | `LauncherContractTest` and `EngineStartupContractTest` in the same suite: gate before read, switch re-read, controls only inside the developer branch, immediate disable, preview and export sharing one document, the launcher fallback, the failed-launch report, report-before-gate in all three engines, no network use, no provider for the report |
 
 Not covered here, because this environment has no JDK or device: that the Kotlin compiles

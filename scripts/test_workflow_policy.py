@@ -56,6 +56,47 @@ def step_gate(step: str) -> str:
     return match.group(1).strip() if match else ""
 
 
+# The two directories that hold a mixture of this repository's own sources and
+# submodule trees. Only the trees may be cached.
+_PARENT_ROOTS = ("android/app/src/main/cpp", "android/app/src/main/rust")
+
+# The submodule working trees the init steps fetch, in the order the steps list them.
+_SUBMODULE_ROOTS = (
+    "android/app/src/main/cpp/sdl2",
+    "android/app/src/main/cpp/sdl2_image",
+    "android/app/src/main/cpp/sdl2_ttf",
+    "android/app/src/main/cpp/th06-upstream",
+    "android/app/src/main/cpp/th07-upstream",
+    "android/app/src/main/cpp/th09-upstream",
+    "android/app/src/main/cpp/th10-upstream",
+    "android/app/src/main/cpp/th11-upstream",
+    "android/app/src/main/cpp/th12-upstream",
+    "android/app/src/main/rust/th08-upstream",
+)
+
+
+def _fetched_submodules(step: str) -> set[str]:
+    """The paths `git submodule update --init …` lists in an init step."""
+    fetched: set[str] = set()
+    collecting = False
+    for line in step.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("git submodule update --init"):
+            collecting = True
+            continue
+        if not collecting:
+            continue
+        if stripped.endswith("\\"):
+            entry = stripped[:-1].strip()
+            if entry:
+                fetched.add(entry)
+        else:
+            if stripped:
+                fetched.add(stripped)
+            collecting = False
+    return fetched
+
+
 class ActionPinningTest(unittest.TestCase):
     """Every third-party action has to be pinned to a commit.
 
@@ -136,11 +177,51 @@ class SubmoduleCacheTest(unittest.TestCase):
         self.assertIn("git ls-tree -r HEAD", self.body)
         self.assertIn("steps.submodule-pins.outputs.key", self.body)
 
-    def test_cache_path_covers_both_submodule_roots(self) -> None:
-        # A cache hit skips the init step, so everything that step would have
-        # fetched has to be inside the cached paths.
-        self.assertIn("android/app/src/main/cpp\n", self.body)
-        self.assertIn("android/app/src/main/rust\n", self.body)
+    def test_cache_paths_are_the_submodule_trees_and_nothing_else(self) -> None:
+        # A cache hit skips the init step, so every tree that step fetches has to
+        # be inside the cached paths. But only those: the parent directories
+        # `android/app/src/main/cpp` and `.../rust` also hold this repository's
+        # own sources, and caching a parent meant a restore from an earlier run
+        # put an older `tha-engines` over a later commit. The engine tests then
+        # failed on files nobody had edited (`is_playable` missing,
+        # `write_startup_report` missing) while passing locally.
+        cache = step_body(self.body, "Cache pinned submodule trees and their gitdirs")
+        for parent in _PARENT_ROOTS:
+            self.assertNotIn(
+                f"            {parent}\n",
+                cache,
+                f"{parent} holds first-party sources and must not be cached",
+            )
+        for path in _SUBMODULE_ROOTS:
+            self.assertIn(
+                f"            {path}\n",
+                cache,
+                f"{path} is fetched by the init step but not cached",
+            )
+
+    def test_every_submodule_the_init_step_fetches_is_cached(self) -> None:
+        # The two lists have to stay in step: a root added to the init step and
+        # forgotten here comes back missing on every cache hit.
+        fetched = _fetched_submodules(step_body(self.body, "Initialize pinned native engine sources"))
+        self.assertTrue(fetched, "the init step's submodule list could not be read")
+        cache = step_body(self.body, "Cache pinned submodule trees and their gitdirs")
+        for path in sorted(fetched):
+            self.assertIn(f"            {path}\n", cache, f"{path} is fetched but not cached")
+
+    def test_the_job_proves_a_restore_did_not_rewrite_the_checkout(self) -> None:
+        # The failure above was silent for a whole release: the tests failed and
+        # nothing said the tree was not the commit being tested. This step makes
+        # that the first thing the job reports.
+        guard = step_body(self.body, "Prove the cache did not rewrite the checkout")
+        self.assertIn("git status --porcelain", guard)
+        self.assertIn("--ignore-submodules=all", guard)
+        self.assertIn("$GITHUB_SHA", guard)
+        self.assertIn("exit 1", guard)
+        self.assertLess(
+            self.body.index("- name: Cache pinned submodule trees"),
+            self.body.index("- name: Prove the cache did not rewrite the checkout"),
+            "the check has to run after the cache is restored",
+        )
 
     def test_no_partial_restore_of_submodule_trees(self) -> None:
         # A restored working tree belongs to the pins in its key, so a partial
@@ -169,10 +250,23 @@ class MultiAbiSubmoduleCacheTest(unittest.TestCase):
         start = self.body.index("- name: Cache pinned submodule trees")
         self.step = self.body[start:self.body.index("      - name:", start)]
 
-    def test_caches_the_submodule_roots_and_their_gitdirs(self) -> None:
-        self.assertIn("android/app/src/main/cpp\n", self.step)
-        self.assertIn("android/app/src/main/rust\n", self.step)
+    def test_caches_the_submodule_trees_and_their_gitdirs(self) -> None:
+        for parent in _PARENT_ROOTS:
+            self.assertNotIn(f"            {parent}\n", self.step, f"{parent} is first-party")
+        for path in _SUBMODULE_ROOTS:
+            self.assertIn(f"            {path}\n", self.step, f"{path} is not cached")
         self.assertIn(".git/modules", self.step)
+
+    def test_every_submodule_the_init_step_fetches_is_cached(self) -> None:
+        fetched = _fetched_submodules(step_body(self.body, "Initialize pinned native engine sources"))
+        self.assertTrue(fetched, "the init step's submodule list could not be read")
+        for path in sorted(fetched):
+            self.assertIn(f"            {path}\n", self.step, f"{path} is fetched but not cached")
+
+    def test_the_job_proves_a_restore_did_not_rewrite_the_checkout(self) -> None:
+        guard = step_body(self.body, "Prove the cache did not rewrite the checkout")
+        self.assertIn("git status --porcelain", guard)
+        self.assertIn("exit 1", guard)
 
     def test_key_is_derived_from_the_pinned_gitlinks(self) -> None:
         self.assertIn("git ls-tree -r HEAD", self.body)

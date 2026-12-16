@@ -197,11 +197,45 @@ jobs:
         id: cache-submodules
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
+          # Only the *submodule working trees*, never the directories that hold
+          # them. `android/app/src/main/rust` also contains this repository's own
+          # `tha-engines` crates, and `android/app/src/main/cpp` its JNI glue: an
+          # entry saved by an earlier run restored those files over a later
+          # commit, and the engine tests then failed against sources nobody had
+          # edited (a missing `is_playable`, a missing `write_startup_report`).
+          # Third-party trees that `git submodule update` fills are what belongs
+          # in this cache; first-party code always comes from the checkout.
           path: |
-            android/app/src/main/cpp
-            android/app/src/main/rust
+            android/app/src/main/cpp/sdl2
+            android/app/src/main/cpp/sdl2_image
+            android/app/src/main/cpp/sdl2_ttf
+            android/app/src/main/cpp/th06-upstream
+            android/app/src/main/cpp/th07-upstream
+            android/app/src/main/cpp/th09-upstream
+            android/app/src/main/cpp/th10-upstream
+            android/app/src/main/cpp/th11-upstream
+            android/app/src/main/cpp/th12-upstream
+            android/app/src/main/rust/th08-upstream
             .git/modules
-          key: submodules-v2-${{ runner.os }}-${{ hashFiles('.github/workflows/android-release.yml') }}-${{ steps.submodule-pins.outputs.key }}
+          key: submodules-v3-${{ runner.os }}-${{ hashFiles('.github/workflows/android-release.yml') }}-${{ steps.submodule-pins.outputs.key }}
+
+      # A cache is an optimisation; it must never decide which code is tested.
+      # This step exists because it once did: an entry that carried
+      # `android/app/src/main/rust` was restored over a later commit, and the
+      # engine tests failed on files nobody had touched. Anything tracked under
+      # those roots that a restore changed is reported here, by name, before a
+      # single test runs.
+      - name: Prove the cache did not rewrite the checkout
+        run: |
+          set -euo pipefail
+          status="$(git status --porcelain --untracked-files=normal \
+            --ignore-submodules=all -- \
+            android/app/src/main/rust android/app/src/main/cpp)"
+          if [ -n "$status" ]; then
+            echo "$status" >&2
+            echo "::error title=Cache rewrote the checkout::A restored cache changed tracked files under android/app/src/main/{rust,cpp}, so this job would test something other than $GITHUB_SHA."
+            exit 1
+          fi
 
       - name: Initialize pinned native engine sources
         if: steps.cache-submodules.outputs.cache-hit != 'true'
