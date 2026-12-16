@@ -175,4 +175,4 @@ For copyright or licensing concerns, please refer to [TAKEDOWN_REQUESTS](TAKEDOW
 
 ---
 
-[lookatmydevbro](screenshots/caption-10.jpg)
+![lookatmydevbro](screenshots/caption-10.jpg)
