@@ -102,21 +102,13 @@ data is bundled: the APK ships none, and nothing is downloaded.
 
 If the game archive is not usable the engine names the missing files in the launch error
 report and stops, rather than running a look-alike without them; a missing soundtrack is
-reported the same way and the game runs without it. The containers, the music formats
-and exactly what has been verified against a real file are described in
-[docs/engines/GAME_DATA_FORMATS.md](docs/engines/GAME_DATA_FORMATS.md).
+reported the same way and the game runs without it.
 
 | title | engine | notes |
 |---|---|---|
 | TH07.5 *Immaterial and Missing Power* | `libtha075.so` | arcade / versus / training, eleven characters, spirit gauge and spell declarations |
 | TH19 *Unfinished Dream of All Living Ghost* | `libtha19.so` | four charge levels, nineteen characters, ability cards, and the launcher's own two-device multiplayer |
 | TH20 *Fossilized Wonders* | `libtha20.so` | six stages, four shot modes, eight anomaly stones |
-
-* [docs/engines/ARCHITECTURE.md](docs/engines/ARCHITECTURE.md) — how the engines are built, hosted and tested
-* [docs/engines/TH075.md](docs/engines/TH075.md), [TH19.md](docs/engines/TH19.md), [TH20.md](docs/engines/TH20.md) — the rules each one implements, and which numbers are documented versus tuned here
-* [docs/engines/TH19_PROTOCOL.md](docs/engines/TH19_PROTOCOL.md) — the multiplayer wire format, lockstep rules and reconnect behaviour
-* [docs/engines/GAME_DATA_FORMATS.md](docs/engines/GAME_DATA_FORMATS.md) — the archive, image and music formats these engines read, the files you must import, and what is still unverified
-* [docs/engines/DIAGNOSTICS.md](docs/engines/DIAGNOSTICS.md) — the developer-only diagnostic report: schema, 2 MiB cap, Developer Mode gate and privacy rules
 
 ## Contributions
 ![lookatmydevbro](screenshots/caption-10.jpg)
