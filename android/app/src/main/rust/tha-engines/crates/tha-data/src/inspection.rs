@@ -30,7 +30,7 @@
 //!   request says Developer Mode is on, so a caller that drew the button wrong still
 //!   cannot make a report.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use crate::archive::Archive;
@@ -378,12 +378,16 @@ impl Confidence {
 
 #[derive(Debug)]
 struct Facts {
+    /// The title being inspected, which decides whether an entry's format is one this crate
+    /// documents or one it only names.
+    game: Game,
     manifest: Manifest,
     archives: Vec<ArchiveFacts>,
     sheets: Vec<SheetFacts>,
     textures: Vec<TextureFacts>,
     waves: Vec<WaveFacts>,
-    shot: Option<ShotFacts>,
+    /// Every shot table that was read, with where it came from.
+    shots: Vec<ShotFacts>,
     errors: Vec<Doc>,
     warnings: Vec<Doc>,
 }
@@ -551,12 +555,13 @@ impl Facts {
         };
         let manifest = manifest::scan(request.root, request.game, options);
         let mut facts = Facts {
+            game: request.game,
             manifest,
             archives: Vec::new(),
             sheets: Vec::new(),
             textures: Vec::new(),
             waves: Vec::new(),
-            shot: None,
+            shots: Vec::new(),
             errors: Vec::new(),
             warnings: Vec::new(),
         };
@@ -683,8 +688,10 @@ impl Facts {
             facts.archives.push(facts_archive);
         }
 
-        // The shot table, when the title has one.
-        if request.game == Game::Th20 {
+        // A loose `th20.sht`, for a desktop copy that carries one outside the archive. The
+        // archive's own `pl00.sht`/`pl01.sht` are read above, in `collect_entry`; this is
+        // only for the case where the archive has none.
+        if request.game == Game::Th20 && facts.shots.is_empty() {
             let path = find_file(&directory, "th20.sht");
             if let Some(path) = path {
                 match std::fs::read(&path) {
@@ -707,7 +714,7 @@ impl Facts {
                                         record.size.1
                                     )
                                 });
-                            facts.shot = Some(ShotFacts {
+                            facts.shots.push(ShotFacts {
                                 name: "th20.sht".into(),
                                 patterns: sht.len(),
                                 rows,
@@ -797,6 +804,45 @@ impl Facts {
                     source: name.to_string(),
                     message: error.to_string(),
                 }),
+            }
+        } else if lower.ends_with(".sht") {
+            // Only TH20's player shot table has a layout this crate documents (see
+            // `crate::sht`). TH19's tables are a different, undocumented layout, and
+            // reading them with this one would be guessing: they stay counted in
+            // `resources.shot_tables` and are named in `unsupported_features`.
+            if self.game == Game::Th20 {
+                match crate::sht::Sht::parse(bytes) {
+                    Ok(sht) => {
+                        let rows: usize = (0..sht.len())
+                            .filter_map(|index| sht.pattern(index))
+                            .map(|pattern| pattern.len())
+                            .sum();
+                        let first_row = sht
+                            .pattern(0)
+                            .and_then(|pattern| pattern.first())
+                            .map(|record| {
+                                format!(
+                                    "damage={} speed={} angle={} size=({}, {})",
+                                    record.damage,
+                                    record.speed,
+                                    record.angle,
+                                    record.size.0,
+                                    record.size.1
+                                )
+                            });
+                        self.shots.push(ShotFacts {
+                            name: name.to_string(),
+                            patterns: sht.len(),
+                            rows,
+                            first_row,
+                        });
+                    }
+                    Err(error) => self.errors.push(Doc {
+                        code: "sht-parse-failed",
+                        source: name.to_string(),
+                        message: error.to_string(),
+                    }),
+                }
             }
         } else if lower.ends_with(".png") {
             match crate::png::header(bytes) {
@@ -1815,17 +1861,17 @@ fn render_gameplay(out: &mut String, request: &Request<'_>, facts: &Facts) {
 
     // What the tables actually carry: counts an engine can plan a loader around, and the
     // only place a "there are N of these" statement can be made without a parser for them.
-    if let Some(shot) = &facts.shot {
+    for shot in &facts.shots {
         push(
             out,
-            "shot_table.patterns",
+            &format!("shot_table.{}.patterns", shot.name),
             &shot.patterns.to_string(),
             &shot.name,
             Confidence::Verified,
         );
         push(
             out,
-            "shot_table.rows",
+            &format!("shot_table.{}.rows", shot.name),
             &shot.rows.to_string(),
             &shot.name,
             Confidence::Verified,
@@ -1833,7 +1879,7 @@ fn render_gameplay(out: &mut String, request: &Request<'_>, facts: &Facts) {
         if let Some(row) = &shot.first_row {
             push(
                 out,
-                "shot_table.first_record",
+                &format!("shot_table.{}.first_record", shot.name),
                 row,
                 &shot.name,
                 Confidence::Verified,
@@ -2024,7 +2070,12 @@ fn render_requirements(out: &mut String, request: &Request<'_>, facts: &Facts) {
 
 fn render_unsupported(out: &mut String, request: &Request<'_>, facts: &Facts) {
     out.push_str("  \"unsupported_features\": [\n");
-    let mut items: Vec<(&str, &str, String)> = Vec::new();
+    let mut items: Vec<(&str, String, String)> = Vec::new();
+    let extensions_present: BTreeSet<String> = facts
+        .archives
+        .iter()
+        .flat_map(|archive| archive.by_extension.keys().cloned())
+        .collect();
     let scripts = facts
         .archives
         .iter()
@@ -2033,24 +2084,55 @@ fn render_unsupported(out: &mut String, request: &Request<'_>, facts: &Facts) {
     if scripts {
         items.push((
             "stage-and-boss-scripts",
-            "archive entries with a script extension",
+            "archive entries with a script extension".to_string(),
             "the script bytecode is not interpreted: counts and names are reported, \
              behaviour is not"
                 .to_string(),
         ));
     }
+    // TH07.5 keeps its gameplay data in its own formats, and this crate has no reader for
+    // any of them. Saying so, with the extensions the import actually uses, is the
+    // difference between "nothing was found" and "three things are here and unread".
+    if request.game == Game::Th075 {
+        let own: Vec<&str> = ["dat", "pat", "sce"]
+            .into_iter()
+            .filter(|extension| extensions_present.contains(*extension))
+            .collect();
+        if !own.is_empty() {
+            let listed: Vec<String> = own.iter().map(|extension| format!(".{extension}")).collect();
+            items.push((
+                "th075-gameplay-data",
+                format!("{} entries", listed.join(", ")),
+                "TH07.5's character, pattern and scene data are in its own formats; their \
+                 layout is not established here, so they are counted and listed and not \
+                 decoded"
+                    .to_string(),
+            ));
+        }
+    }
+    let shot_tables = extensions_present.contains("sht");
     if request.game == Game::Th20 {
         items.push((
             "shot-table-lasers",
-            "th20.sht",
+            "plNN.sht entries".to_string(),
             "the row reader covers the scalar fields; laser groups are listed but their \
              firing rule is not applied"
                 .to_string(),
         ));
     }
+    if request.game == Game::Th19 && shot_tables {
+        items.push((
+            "th19-shot-tables",
+            "plNN.sht entries".to_string(),
+            "TH20's player shot table layout (a 0x5d4 header and 0x78-byte rows) does not \
+             describe TH19's tables, so they are counted and named and not decoded; reading \
+             them with that layout would be a guess"
+                .to_string(),
+        ));
+    }
     items.push((
         "anm-opcode-semantics",
-        "every parsed sheet",
+        "every parsed sheet".to_string(),
         "instructions and opcodes are counted, not executed: a VM has to be written against \
          a reference"
             .to_string(),
@@ -2273,6 +2355,85 @@ mod tests {
         );
         assert!(!document.contains("anm-parse-failed"), "{document}");
         assert!(document.contains("\"scripts\": 1"), "{document}");
+    }
+
+    /// A TH20 player shot table: a header, one pattern, one row and its terminator.
+    fn shot_table() -> Vec<u8> {
+        let mut row = vec![0u8; crate::sht::RECORD_LEN];
+        row[0] = 4; // period
+        row[2..4].copy_from_slice(&12i16.to_le_bytes()); // damage
+        row[12..16].copy_from_slice(&16.0f32.to_le_bytes()); // size x
+        row[16..20].copy_from_slice(&4.0f32.to_le_bytes()); // size y
+        row[20..24].copy_from_slice(&0.5f32.to_le_bytes()); // angle
+        row[28..32].copy_from_slice(&6.0f32.to_le_bytes()); // speed
+        let mut terminator = vec![0u8; crate::sht::RECORD_LEN];
+        terminator[0] = 0xff; // period -1 ends the pattern
+
+        let mut out = vec![0u8; crate::sht::HEADER_LEN];
+        out[2..4].copy_from_slice(&1u16.to_le_bytes());
+        let base = crate::sht::HEADER_LEN + 4;
+        out.extend_from_slice(&(base as i32).to_le_bytes());
+        out.extend_from_slice(&row);
+        out.extend_from_slice(&terminator);
+        out
+    }
+
+    #[test]
+    fn the_player_shot_tables_are_read_out_of_the_archive() {
+        // A TH20 archive holds pl00.sht and pl01.sht, not a loose th20.sht; looking only
+        // for the loose file reported no shot table for an import that had two.
+        let games = scratch("shot-in-archive");
+        std::fs::create_dir_all(games.join("th20")).unwrap();
+        let table = shot_table();
+        write_file(
+            &games.join("th20").join("th20.dat"),
+            &th19_archive(&[("pl00.sht", &table), ("pl01.sht", &table), ("help_01.png", &[])]),
+        );
+        let document = build_for(Game::Th20, &games);
+        assert!(
+            document.contains("\"id\": \"shot_table.pl00.sht.patterns\",\n      \"value\": \"1\""),
+            "{document}"
+        );
+        assert!(document.contains("\"id\": \"shot_table.pl01.sht.rows\""), "{document}");
+        assert!(
+            document.contains("damage=12 speed=6 angle=0.5 size=(16, 4)"),
+            "the first row is described: {document}"
+        );
+        assert!(!document.contains("sht-parse-failed"), "{document}");
+
+        // TH19's tables are a different, undocumented layout: they are counted and named,
+        // never decoded with TH20's layout.
+        let root = scratch("shot-th19");
+        write_file(
+            &root.join("th19").join("th19.dat"),
+            &th19_archive(&[("pl00.sht", &table)]),
+        );
+        let nineteen = build_for(Game::Th19, &root);
+        assert!(!nineteen.contains("shot_table.pl00.sht.patterns"), "{nineteen}");
+        assert!(
+            nineteen.contains("th19-shot-tables"),
+            "the tables are named as unread rather than passed over in silence: {nineteen}"
+        );
+    }
+
+    #[test]
+    fn a_th07_5_import_names_the_formats_nothing_here_reads() {
+        // Two of the three archives are 750 MB and 150 MB of `.dat`, `.pat` and `.sce`
+        // entries with no reader in this crate. A document that listed them and said
+        // nothing else reads as "this import holds nothing", which is false.
+        let games = scratch("th075-formats");
+        std::fs::create_dir_all(games.join("th075")).unwrap();
+        write_file(
+            &games.join("th075").join("th075.dat"),
+            &crate::archive::tests_fixtures::th075_archive(&[
+                ("data/chara.dat", b"payload"),
+                ("pat/reimu.pat", b"payload"),
+                ("sce/stage1.sce", b"payload"),
+            ]),
+        );
+        let document = build_for(Game::Th075, &games);
+        assert!(document.contains("th075-gameplay-data"), "{document}");
+        assert!(document.contains(".dat, .pat, .sce"), "{document}");
     }
 
     #[test]

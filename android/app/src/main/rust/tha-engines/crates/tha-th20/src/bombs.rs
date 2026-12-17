@@ -279,6 +279,19 @@ impl Character {
             Character::Marisa => "Marisa",
         }
     }
+
+    /// Where the character sits in the roster, which is the number TH20's own `plNN`
+    /// resources count from: the archive contains `pl00.anm`/`pl00.sht` and
+    /// `pl01.anm`/`pl01.sht` and no other player numbering.
+    ///
+    /// This is an inference from the numbering, not something the files state, so callers
+    /// that act on it say where it came from (see [`crate::shot::Evidence`]).
+    pub fn roster_index(self) -> usize {
+        match self {
+            Character::Reimu => 0,
+            Character::Marisa => 1,
+        }
+    }
 }
 
 /// Whether a bomb may start: stock, nothing already running, and something to bomb.

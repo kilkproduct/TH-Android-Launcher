@@ -20,6 +20,11 @@
 //!
 //! A track whose name starts with a NUL ends the table.
 //!
+//! TH19 and TH20 add a prefix: their indexes are 1,265 and 1,005 bytes — 17 bytes over a
+//! whole number of records either way, which is 24 and 19 tracks. So the table is found by
+//! trying the offsets below one record, and a candidate is only accepted when its records
+//! name tracks in text and their ranges fit the `thbgm.dat`; see [`record_starts`].
+//!
 //! Playback is intro-then-loop: the intro is played once and the looped section repeats
 //! from its start forever. That is the behaviour the games have, and it is why nothing in
 //! this module ever "plays a track once and stops".
@@ -107,6 +112,24 @@ impl Track {
     }
 }
 
+/// The byte offsets a `thbgm.fmt` record table could start at.
+///
+/// A file that is a whole number of records long starts at 0, which is the documented
+/// layout and what TH10–TH18 write. TH19's index (1,265 bytes) and TH20's (1,005 bytes) are
+/// both 17 bytes longer than a whole number of records — 24 and 19 of them — so their table
+/// starts after a 17-byte prefix. That is read off the two files' sizes, not from a
+/// description of the format, so it is not taken on faith: every offset below one record
+/// that leaves a whole number of records is a candidate, and
+/// [`BgmFmt::parse`] only accepts one whose records name tracks that fit the `thbgm.dat`.
+fn record_starts(bytes: &[u8]) -> Vec<usize> {
+    if bytes.len() % RECORD_LEN == 0 {
+        return vec![0];
+    }
+    (1..RECORD_LEN.min(bytes.len()))
+        .filter(|start| (bytes.len() - start) % RECORD_LEN == 0)
+        .collect()
+}
+
 /// The parsed `thbgm.fmt`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BgmFmt {
@@ -123,16 +146,39 @@ impl BgmFmt {
         if bytes.is_empty() {
             return Err(DataError::Truncated("thbgm.fmt"));
         }
-        if bytes.len() % RECORD_LEN != 0 {
-            return Err(DataError::Unsupported(format!(
-                "thbgm.fmt is {} bytes, which is not a whole number of {RECORD_LEN}-byte \
-                 records; this is not the format these titles use",
-                bytes.len()
-            )));
+        let starts = record_starts(bytes);
+        let mut failures = Vec::new();
+        for start in &starts {
+            match BgmFmt::parse_from(bytes, *start, data_length) {
+                Ok(fmt) => return Ok(fmt),
+                // A file that is a whole number of records long has only one candidate, the
+                // documented one, so its own error is the one that explains the file.
+                Err(error) if *start == 0 => return Err(error),
+                Err(error) => failures.push(error),
+            }
+        }
+        let whole = bytes.len() / RECORD_LEN;
+        let over = bytes.len() % RECORD_LEN;
+        Err(DataError::Unsupported(format!(
+            "thbgm.fmt is {} bytes: {whole} whole {RECORD_LEN}-byte records and {over} bytes \
+             over, and no prefix of fewer than {RECORD_LEN} bytes leaves a table whose records \
+             name tracks that fit the thbgm.dat{}",
+            bytes.len(),
+            match failures.first() {
+                Some(error) => format!("; the first attempt said: {error}"),
+                None => String::new(),
+            }
+        )))
+    }
+
+    /// Parses the table whose records start at `start`.
+    fn parse_from(bytes: &[u8], start: usize, data_length: u64) -> Result<Self> {
+        if start >= bytes.len() {
+            return Err(DataError::Truncated("thbgm.fmt"));
         }
         let mut tracks = Vec::new();
-        for index in 0..bytes.len() / RECORD_LEN {
-            let base = (index * RECORD_LEN) as u64;
+        for index in 0..(bytes.len() - start) / RECORD_LEN {
+            let base = (start + index * RECORD_LEN) as u64;
             let name_field = read_at(bytes, base, 16, "thbgm.fmt name")?;
             // A NUL first byte ends the table.
             if name_field[0] == 0 {
@@ -146,6 +192,14 @@ impl BgmFmt {
                 .map_err(|_| DataError::corrupt("a thbgm.fmt track name is not valid UTF-8"))?
                 .trim_end_matches('\u{0}')
                 .to_string();
+            // A record read at the wrong offset holds whatever bytes happen to be there.
+            // Track names are text; anything with a control byte in it is not a table this
+            // module will read, which is what stops a 17-byte prefix being guessed wrong.
+            if name.bytes().any(|byte| byte < 0x20 || byte == 0x7f) {
+                return Err(DataError::corrupt(
+                    "thbgm.fmt holds a track name with control bytes in it",
+                ));
+            }
             let offset = u64::from(u32_at(bytes, base + 16, "thbgm.fmt offset")?);
             let intro = sample_bytes(bytes, base + 24, &name)?;
             let looped = sample_bytes(bytes, base + 28, &name)?;
@@ -500,6 +554,42 @@ pub(crate) mod tests {
             BgmFmt::parse(&fmt, dat.len() as u64),
             Err(DataError::Corrupt(message)) if message.contains("occupies")
         ));
+    }
+
+    /// The shape of a TH19/TH20 index: a 17-byte prefix, then the records, no terminator.
+    ///
+    /// The device documents give the two sizes this is derived from: TH19's `thbgm.fmt` is
+    /// 1,265 bytes and TH20's is 1,005 — 24 and 19 records of 52 bytes plus 17 either way.
+    fn prefixed(fmt: &[u8]) -> Vec<u8> {
+        let mut out = vec![0u8; 17];
+        out[0..4].copy_from_slice(b"BGM\0");
+        // The terminator record is what a prefix makes unnecessary.
+        let records = fmt.len() / RECORD_LEN;
+        out.extend_from_slice(&fmt[..records.saturating_sub(1) * RECORD_LEN]);
+        out
+    }
+
+    #[test]
+    fn a_th19_index_whose_table_starts_after_a_prefix_is_read() {
+        let (dat, fmt) = pair();
+        let bytes = prefixed(&fmt);
+        // 17 bytes over a whole number of records is what the device files measure.
+        assert_eq!(bytes.len() % RECORD_LEN, 17);
+        let index = BgmFmt::parse(&bytes, dat.len() as u64).expect("the table after the prefix");
+        assert_eq!(index.tracks.len(), 2);
+        assert_eq!(index.tracks[0].name, "th19_01");
+        assert_eq!(index.tracks[1].name, "th19_02", "positions are counted from the table");
+        assert_eq!(index.tracks[1].offset, 16, "the second track starts after the first");
+        assert_eq!(index.track_named("th19_02").unwrap().index, 1);
+    }
+
+    #[test]
+    fn a_prefix_over_records_that_are_not_a_table_is_still_refused() {
+        // Same shape, but the "records" are not records: no name, no format, no range.
+        let mut bytes = vec![0u8; 17];
+        bytes.extend(std::iter::repeat_n(0x7fu8, 2 * RECORD_LEN));
+        let error = BgmFmt::parse(&bytes, 1024).unwrap_err().to_string();
+        assert!(error.contains("whole 52-byte records"), "{error}");
     }
 
     #[test]

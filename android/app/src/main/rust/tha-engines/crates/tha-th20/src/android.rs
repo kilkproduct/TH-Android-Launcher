@@ -260,7 +260,10 @@ pub fn run_engine(args: Args) -> i32 {
     // invented would look right and play wrong.
     for character in crate::bombs::Character::ALL {
         match crate::shot::load(std::path::Path::new(&paths.data), character) {
-            Ok(Some(loaded)) => engine.use_shot_table(character, loaded),
+            Ok(Some(loaded)) => {
+                engine_log!("tha20: {} shots: {}", character.label(), loaded.describe());
+                engine.use_shot_table(character, loaded)
+            }
             Ok(None) => engine_log!(
                 "tha20: no {} shot table in the archive; using the engine's cadence",
                 character.label()
