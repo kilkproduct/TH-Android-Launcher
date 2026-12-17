@@ -2,7 +2,7 @@
   "repository": "kilkproduct/TH-Android-Launcher",
   "metric": "apk_downloads",
   "note": "Total downloads of all official APK assets across stable GitHub releases. Measures APK asset downloads, not unique users or active installations.",
-  "total_apk_downloads": 164,
+  "total_apk_downloads": 168,
   "stable_releases_counted": 4,
   "latest_stable_release": "v1.3.0",
   "releases": [
@@ -12,18 +12,18 @@
       "assets": [
         {
           "name": "THAL.ARM64-v8a.apk",
-          "downloads": 58
+          "downloads": 60
         },
         {
           "name": "THAL.ARMv7.apk",
-          "downloads": 11
+          "downloads": 12
         },
         {
           "name": "THAL.Universal.apk",
-          "downloads": 12
+          "downloads": 13
         }
       ],
-      "apk_downloads": 81
+      "apk_downloads": 85
     },
     {
       "tag": "v1.2.0",
@@ -75,5 +75,5 @@
       "apk_downloads": 20
     }
   ],
-  "updated_at": "2026-12-17T05:07:00Z"
+  "updated_at": "2026-12-17T12:38:08Z"
 }
