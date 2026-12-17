@@ -18,7 +18,7 @@ import java.io.OutputStream
  *
  *  * **Developer Mode first.** [export] re-reads the switch through [DeveloperMode] on
  *    every call; a caller that skipped the check in the UI still gets refused.
- *  * **Size.** The generator caps at 7 MiB ([MAX_BYTES]); this checks the file again
+ *  * **Size.** The generator caps at 10 MiB ([MAX_BYTES]); this checks the file again
  *    before a byte reaches the destination, so a corrupted or hand-edited file cannot be
  *    exported oversized.
  *  * **Valid JSON, with the schema and version present.** A file that is not a report is
@@ -27,7 +27,7 @@ import java.io.OutputStream
 internal object DiagnosticsExport {
 
     /** The exported file's ceiling, matching `tha_data::report::MAX_REPORT_BYTES`. */
-    const val MAX_BYTES: Int = 7_340_032
+    const val MAX_BYTES: Int = 10_485_760
 
     /** The `schema` value the generator writes. */
     const val SCHEMA: String = "tha-diagnostics"

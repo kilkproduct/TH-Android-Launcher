@@ -8,6 +8,27 @@
 ///
 /// `page` is `(format, width, height, payload)`; `sprites` are `(id, x, y, w, h)` corners
 /// in page pixels. Every script gets a single `wait`-like instruction and its sentinel.
+/// A PNG with a valid signature and `IHDR`, and nothing after it.
+///
+/// Enough for `png::header`, which is all the inspection reads: a page's dimensions and
+/// colour type are metadata, and decoding the pixels is a separate, much dearer step.
+/// The fixture carries no image data, because a test that needs a picture is a test of the
+/// decoder, not of the inspector.
+pub fn png_page(width: u32, height: u32) -> Vec<u8> {
+    let mut out = vec![0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a];
+    out.extend_from_slice(&13u32.to_be_bytes());
+    out.extend_from_slice(b"IHDR");
+    out.extend_from_slice(&width.to_be_bytes());
+    out.extend_from_slice(&height.to_be_bytes());
+    out.push(8); // bit depth
+    out.push(6); // colour type: RGBA
+    out.push(0); // compression
+    out.push(0); // filter
+    out.push(0); // interlace
+    out.extend_from_slice(&0u32.to_be_bytes()); // CRC: the header reader does not verify it
+    out
+}
+
 pub fn anm_entry(
     wide_sprites: bool,
     page: (u16, u16, u16, Vec<u8>),

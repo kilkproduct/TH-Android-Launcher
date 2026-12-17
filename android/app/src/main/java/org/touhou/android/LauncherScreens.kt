@@ -2599,7 +2599,7 @@ private fun DeveloperSection(
                 Text(
                     text = "Each launch of TH07.5, TH19 or TH20 leaves a diagnostic report, and an " +
                         "inspection document as well while Developer Mode is on. UTF-8 JSON, at " +
-                        "most 7 MiB each, written to private storage; nothing is uploaded.",
+                        "most 10 MiB each, written to private storage; nothing is uploaded.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

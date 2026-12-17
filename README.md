@@ -98,15 +98,20 @@ Developer Mode changes what **Play** does on TH07.5, TH19 and TH20. Instead of s
 game it asks that title's engine to describe the import it just read — archives, entry names
 and sizes, resource counts, animation and audio metadata, and what an engine would still have
 to implement — and writes one versioned JSON document (`tha-game-inspection`, never more than
-7 MiB). Every launch also writes a diagnostic report for the same title, so one Play leaves
+10 MiB). Every launch also writes a diagnostic report for the same title, so one Play leaves
 both documents. The launcher shows what was found and offers to save either of them wherever
 you choose, and **Settings → Developer → Reports** keeps one export row per title — TH07.5,
 TH19 and TH20, each with its inspection document and its diagnostic report — while the mode is
 on. Nothing is uploaded and no game content is included. With Developer Mode off, Play starts
 the game exactly as before.
 
-The fields, the three confidence levels, the truncation rules and the privacy guarantees are
-documented in [`docs/inspection-report.md`](docs/inspection-report.md).
+Every entry and resource carries one of five evidence classes — verified, inferred, unknown,
+unsupported, failed — and the document states how much of the import it actually read
+(`completeness`), what that title's engine has to implement (`engine_blueprint`, different for
+each of the three titles) and what to build next (`engine_development_notes`). The fields, the
+evidence classes, the truncation rules and the privacy guarantees are documented in
+[`docs/inspection-report.md`](docs/inspection-report.md), with the machine-readable schema in
+[`docs/inspection-schema-v2.json`](docs/inspection-schema-v2.json).
 
 ## Engines written for this repository (TH07.5, TH19, TH20)
 

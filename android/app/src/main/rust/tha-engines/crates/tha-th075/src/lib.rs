@@ -32,6 +32,7 @@
 
 pub mod ai;
 pub mod android;
+pub mod lifecycle;
 pub mod characters;
 pub mod combat;
 pub mod command;

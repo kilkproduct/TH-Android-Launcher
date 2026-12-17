@@ -42,14 +42,21 @@ use crate::{DataError, Result};
 pub const SCHEMA: &str = "tha-game-inspection";
 
 /// The schema version. Bumped when a reader of these documents would have to change.
-pub const SCHEMA_VERSION: u32 = 1;
-
-/// The document's hard ceiling: 7 MiB, the same budget as the diagnostic report.
 ///
-/// An inspection of a full title carries thousands of entry names, sheet metadata and
-/// track tables; 7 MiB is enough for the whole listing at the top detail level, and a
-/// document that still would not fit is shortened and says what it shortened.
-pub const MAX_DOCUMENT_BYTES: usize = 7_340_032;
+/// Version 2 added `evidence_legend`, `completeness`, per-entry `index` and
+/// `decoding_status`, per-resource `archive`/`index`/`format`/`decoding_status`,
+/// animation durations and sprite rectangles, `engine_blueprint` and
+/// `engine_development_notes`.
+pub const SCHEMA_VERSION: u32 = 2;
+
+/// The document's hard ceiling: 10 MiB, the same budget as the diagnostic report.
+///
+/// An inspection of a full title carries thousands of entry names, sheet metadata, track
+/// tables and per-resource records. 10 MiB (10,485,760 bytes) is the documented limit: it
+/// fits the whole listing of a real title at the top detail level with room for the
+/// derived sections, and a document that still would not fit is shortened by priority and
+/// says exactly what it shortened.
+pub const MAX_DOCUMENT_BYTES: usize = 10_485_760;
 
 /// Archive entries listed per archive at full detail.
 ///
@@ -430,6 +437,153 @@ struct Facts {
     warnings: Vec<Doc>,
 }
 
+/// What the inspection did with every entry, and the statistics `completeness` reports.
+///
+/// Built once per document so that the archives section, the resource catalogue and the
+/// completeness block cannot disagree about the same entry: a per-entry `decoding_status`
+/// and a per-extension count both come from here.
+struct Tally {
+    /// Entry names a parser read successfully.
+    decoded: BTreeSet<String>,
+    /// Entry names a parser was run against and refused.
+    failed: BTreeSet<String>,
+    entries_discovered: usize,
+    entries_decoded: usize,
+    entries_failed: usize,
+    entries_unsupported: usize,
+    entries_unopened: usize,
+    by_extension: Vec<ExtensionTally>,
+}
+
+struct ExtensionTally {
+    extension: String,
+    discovered: usize,
+    decoded: usize,
+    failed: usize,
+    unsupported: usize,
+    unopened: usize,
+}
+
+impl ExtensionTally {
+    /// The one word that describes this kind: what an agent needs before it plans work.
+    fn status(&self) -> &'static str {
+        if self.discovered == 0 {
+            "absent"
+        } else if self.decoded == self.discovered {
+            "decoded"
+        } else if self.decoded > 0 {
+            "partially-decoded"
+        } else if self.failed > 0 {
+            "failed"
+        } else if self.unsupported > 0 {
+            "unsupported"
+        } else {
+            "unopened"
+        }
+    }
+}
+
+impl Tally {
+    fn new(facts: &Facts) -> Self {
+        let mut decoded: BTreeSet<String> = BTreeSet::new();
+        for sheet in &facts.sheets {
+            decoded.insert(sheet.name.clone());
+        }
+        for texture in &facts.textures {
+            decoded.insert(texture.name.clone());
+        }
+        for wave in &facts.waves {
+            decoded.insert(wave.name.clone());
+        }
+        for shot in &facts.shots {
+            decoded.insert(shot.name.clone());
+        }
+        let mut failed: BTreeSet<String> = BTreeSet::new();
+        for doc in &facts.errors {
+            if doc.code.ends_with("-parse-failed") || doc.code == "entry-read-failed" {
+                failed.insert(doc.source.clone());
+            }
+        }
+        let mut per_extension: BTreeMap<String, ExtensionTally> = BTreeMap::new();
+        let mut tally = Tally {
+            decoded: decoded.clone(),
+            failed: failed.clone(),
+            entries_discovered: 0,
+            entries_decoded: 0,
+            entries_failed: 0,
+            entries_unsupported: 0,
+            entries_unopened: 0,
+            by_extension: Vec::new(),
+        };
+        for archive in &facts.archives {
+            for entry in &archive.entries {
+                let extension = match entry.name.rsplit_once('.') {
+                    Some((_, extension)) => extension.to_ascii_lowercase(),
+                    None => "(none)".to_string(),
+                };
+                let status = if decoded.contains(&entry.name) {
+                    EntryStatus::Decoded
+                } else if failed.contains(&entry.name) {
+                    EntryStatus::Failed
+                } else if PARSED_EXTENSIONS.contains(&extension.as_str()) {
+                    EntryStatus::Unopened
+                } else {
+                    EntryStatus::Unsupported
+                };
+                tally.entries_discovered += 1;
+                let row = per_extension.entry(extension.clone()).or_insert(ExtensionTally {
+                    extension,
+                    discovered: 0,
+                    decoded: 0,
+                    failed: 0,
+                    unsupported: 0,
+                    unopened: 0,
+                });
+                row.discovered += 1;
+                match status {
+                    EntryStatus::Decoded => {
+                        tally.entries_decoded += 1;
+                        row.decoded += 1;
+                    }
+                    EntryStatus::Failed => {
+                        tally.entries_failed += 1;
+                        row.failed += 1;
+                    }
+                    EntryStatus::Unsupported => {
+                        tally.entries_unsupported += 1;
+                        row.unsupported += 1;
+                    }
+                    EntryStatus::Unopened => {
+                        tally.entries_unopened += 1;
+                        row.unopened += 1;
+                    }
+                }
+            }
+        }
+        tally.by_extension = per_extension.into_values().collect();
+        tally
+    }
+
+    /// What happened to one entry, for the catalogue and the archive listing.
+    fn status_of(&self, entry: &EntryFacts) -> EntryStatus {
+        if self.decoded.contains(&entry.name) {
+            return EntryStatus::Decoded;
+        }
+        if self.failed.contains(&entry.name) {
+            return EntryStatus::Failed;
+        }
+        let extension = match entry.name.rsplit_once('.') {
+            Some((_, extension)) => extension.to_ascii_lowercase(),
+            None => String::new(),
+        };
+        if PARSED_EXTENSIONS.contains(&extension.as_str()) {
+            EntryStatus::Unopened
+        } else {
+            EntryStatus::Unsupported
+        }
+    }
+}
+
 /// One error or warning: a stable code, where it came from, and the message.
 #[derive(Debug, Clone)]
 struct Doc {
@@ -525,6 +679,10 @@ fn sample_order(entries: &[EntryFacts]) -> Vec<usize> {
 
 #[derive(Debug)]
 struct EntryFacts {
+    /// The archive file this entry lives in.
+    archive: String,
+    /// Its position in that archive's table, which is how a reader addresses it.
+    index: usize,
     name: String,
     offset: u64,
     stored_size: u64,
@@ -532,10 +690,78 @@ struct EntryFacts {
     compressed: bool,
 }
 
+/// What an inspection did with one entry.
+///
+/// These are the five evidence classes of the document, applied to an entry: `decoded` is
+/// [`Confidence::Verified`], `failed` is a parser that was run and refused, `unsupported`
+/// is a format this crate has no reader for, and `unopened` is an entry the sample budget
+/// never reached. A document that called all four "present" would be lying by omission.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum EntryStatus {
+    Decoded,
+    Failed,
+    Unsupported,
+    Unopened,
+}
+
+impl EntryStatus {
+    fn as_str(self) -> &'static str {
+        match self {
+            EntryStatus::Decoded => "decoded",
+            EntryStatus::Failed => "failed",
+            EntryStatus::Unsupported => "unsupported",
+            EntryStatus::Unopened => "unopened",
+        }
+    }
+
+    /// The document's evidence class for this status.
+    fn evidence(self) -> &'static str {
+        match self {
+            EntryStatus::Decoded => "verified",
+            EntryStatus::Failed => "failed",
+            EntryStatus::Unsupported => "unsupported",
+            EntryStatus::Unopened => "unknown",
+        }
+    }
+}
+
+/// The extensions this crate has a parser for, which is what separates "failed" from
+/// "unsupported": an entry is only `failed` if something was run against it.
+const PARSED_EXTENSIONS: &[&str] = &["anm", "png", "wav", "sht"];
+
+/// The format an entry's bytes are, as far as its name and this crate's parsers say.
+fn format_of(name: &str) -> &'static str {
+    let lower = name.to_ascii_lowercase();
+    if lower.ends_with(".anm") {
+        "ANM (tha_data::anm)"
+    } else if lower.ends_with(".png") {
+        "PNG"
+    } else if lower.ends_with(".wav") {
+        "RIFF WAVE"
+    } else if lower.ends_with(".sht") {
+        "SHOT table (tha_data::sht)"
+    } else if lower.ends_with(".dat") {
+        "v75 container payload"
+    } else if lower.ends_with(".pat") {
+        "v75 pattern payload"
+    } else if lower.ends_with(".sce") {
+        "v75 scene payload"
+    } else if lower.ends_with(".msg") || lower.ends_with(".txt") {
+        "text (not read)"
+    } else if lower.ends_with(".ecl") {
+        "stage/boss script (not interpreted)"
+    } else {
+        "unidentified"
+    }
+}
+
 #[derive(Debug)]
 struct SheetFacts {
     /// The entry name the sheet came from.
     name: String,
+    /// The archive the sheet lives in, and its entry index there.
+    archive: String,
+    index: usize,
     version: u32,
     width: u32,
     height: u32,
@@ -545,6 +771,13 @@ struct SheetFacts {
     /// the file uses, so the report names it.
     counts: &'static str,
     sprites: usize,
+    /// The longest instruction wait in the sheet's scripts, plus one: the length of the
+    /// longest animation in frames, which is what an engine needs to time a playback.
+    duration_frames: u32,
+    /// A handful of sprite rectangles, as `(id, x, y, width, height)`, so an engine can see
+    /// the coordinate convention without the pixel data.
+    rects: Vec<(i32, f32, f32, f32, f32)>,
+    rects_omitted: usize,
     scripts: Vec<ScriptFacts>,
     omitted_scripts: usize,
     /// The opcodes seen in this sheet, with how often. A VM has to handle these.
@@ -638,7 +871,7 @@ impl Facts {
                     facts_archive.status = Confidence::Verified;
                     let entries = archive.entries().to_vec();
                     facts_archive.entries_total = entries.len();
-                    for entry in &entries {
+                    for (index, entry) in entries.iter().enumerate() {
                         let extension = entry.extension();
                         *facts_archive
                             .by_extension
@@ -650,6 +883,8 @@ impl Facts {
                             .or_insert(0) += 1;
                         facts_archive.total_size += entry.size;
                         facts_archive.entries.push(EntryFacts {
+                            archive: name.clone(),
+                            index,
                             name: entry.name.clone(),
                             offset: entry.offset,
                             stored_size: entry.stored_size,
@@ -673,7 +908,7 @@ impl Facts {
                         match archive.read_entry(index) {
                             Ok(bytes) if bytes.len() as u64 == entries[index].size => {
                                 facts_archive.read_ok += 1;
-                                facts.collect_entry(&entries[index].name, &bytes);
+                                facts.collect_entry(name, index, &entries[index].name, &bytes);
                             }
                             Ok(bytes) => {
                                 facts_archive.read_failed += 1;
@@ -785,7 +1020,7 @@ impl Facts {
     }
 
     /// Reads one entry, as far as a parser here can, and files what it says.
-    fn collect_entry(&mut self, name: &str, bytes: &[u8]) {
+    fn collect_entry(&mut self, archive: &str, index: usize, name: &str, bytes: &[u8]) {
         let lower = name.to_ascii_lowercase();
         if lower.ends_with(".anm") {
             match crate::anm::Anm::parse(bytes) {
@@ -820,8 +1055,39 @@ impl Facts {
                     }
                     let total = scripts.len();
                     scripts.truncate(SCRIPTS_FULL);
+                    // The longest animation the sheet can play, and enough sprite
+                    // rectangles to establish the coordinate convention. Both are metadata
+                    // about the table, never pixel content.
+                    let mut duration_frames: u32 = 0;
+                    for entry in &anm.entries {
+                        for script in &entry.scripts {
+                            for instruction in &script.instructions {
+                                duration_frames =
+                                    duration_frames.max(instruction.time.max(0) as u32 + 1);
+                            }
+                        }
+                    }
+                    let mut rects: Vec<(i32, f32, f32, f32, f32)> = Vec::new();
+                    let mut rects_omitted = 0usize;
+                    for entry in &anm.entries {
+                        for sprite in &entry.sprites {
+                            if rects.len() < 16 {
+                                rects.push((
+                                    sprite.id,
+                                    sprite.x,
+                                    sprite.y,
+                                    sprite.width,
+                                    sprite.height,
+                                ));
+                            } else {
+                                rects_omitted += 1;
+                            }
+                        }
+                    }
                     self.sheets.push(SheetFacts {
                         name: name.to_string(),
+                        archive: archive.to_string(),
+                        index,
                         version,
                         width,
                         height,
@@ -832,6 +1098,9 @@ impl Facts {
                         },
                         counts: anm.counts.name(),
                         sprites,
+                        duration_frames,
+                        rects,
+                        rects_omitted,
                         omitted_scripts: total.saturating_sub(scripts.len()),
                         scripts,
                         opcodes,
@@ -1149,11 +1418,16 @@ fn render(request: &Request<'_>, facts: &Facts, detail: Detail, budget: usize) -
     }
     report::field_str(&mut out, 1, "detail_level", detail.label(), true);
 
+    let tally = Tally::new(facts);
     render_game(&mut out, request, facts, &scrub);
     render_environment(&mut out, request);
+    render_evidence_legend(&mut out);
     render_validation(&mut out, facts, detail, &scrub);
-    render_archives(&mut out, facts, detail, &scrub);
-    render_resources(&mut out, facts, detail);
+    // Completeness comes before the listings: an agent that reads only the top of the
+    // document has to know how much of the import was actually read before it plans work.
+    render_completeness(&mut out, facts, &tally);
+    render_archives(&mut out, facts, detail, &scrub, &tally);
+    render_resources(&mut out, facts, detail, &tally);
     render_characters(&mut out, facts);
     render_stages(&mut out, facts);
     render_enemies(&mut out, facts);
@@ -1162,6 +1436,10 @@ fn render(request: &Request<'_>, facts: &Facts, detail: Detail, budget: usize) -
     render_audio(&mut out, facts, detail);
     render_gameplay(&mut out, request, facts);
     render_requirements(&mut out, request, facts);
+    // The title's own blueprint and this title's open questions, before the error listing:
+    // these are what an engine developer reads first and what the errors then qualify.
+    render_blueprint(&mut out, request, facts, &tally);
+    render_development_notes(&mut out, request, facts, &tally);
     render_unsupported(&mut out, request, facts);
     render_errors(&mut out, facts, detail, &scrub);
     render_summary(&mut out, request, facts);
@@ -1324,6 +1602,11 @@ fn json_string_array(values: &[String]) -> String {
 /// [`report::field_str`] quotes its value, which would turn `["th19.dat"]` into a string
 /// that merely looks like an array — a mistake that parses and then reads as empty to every
 /// consumer that expects a list.
+/// A static list of strings as owned ones, for [`field_array`].
+fn strings(values: &[&str]) -> Vec<String> {
+    values.iter().map(|value| (*value).to_string()).collect()
+}
+
 fn field_array(out: &mut String, level: usize, key: &str, values: &[String], comma: bool) {
     out.push_str(&"  ".repeat(level));
     out.push_str(&report::quote(key));
@@ -1348,6 +1631,167 @@ fn render_environment(out: &mut String, request: &Request<'_>) {
     report::field_str(out, 2, "abis", &environment.abis.join(","), true);
     report::field_opt_str(out, 2, "selected_game", &environment.selected_game, true);
     report::field_str(out, 2, "developer_mode", "on", false);
+    out.push_str("  },\n");
+}
+
+/// The five evidence classes, spelled out once at the top of the document.
+///
+/// Every other section uses these words. An agent that has to decide what to implement
+/// needs to know that `verified` means a parser ran and `inferred` means a name suggested
+/// it, without inferring that from field names.
+fn render_evidence_legend(out: &mut String) {
+    out.push_str("  \"evidence_legend\": {\n");
+    let classes: [(&str, &str); 5] = [
+        (
+            "verified",
+            "a parser in this build read it from the file: container indexes, PNG headers, \
+             ANM tables and scripts, WAV headers, music and shot tables, and the counts \
+             derived from them",
+        ),
+        (
+            "inferred",
+            "strong support without a parser: an entry name or a file role suggests it. A \
+             character is never claimed as playable from a name",
+        ),
+        (
+            "unknown",
+            "the data exists but nothing here established the meaning, or the rule is not \
+             in the import at all (scoring, lives)",
+        ),
+        (
+            "unsupported",
+            "this build has no reader for the format or feature, so nothing was attempted",
+        ),
+        (
+            "failed",
+            "a parser was run against the bytes and refused them; the error listing says why",
+        ),
+    ];
+    for (index, (name, meaning)) in classes.iter().enumerate() {
+        report::field_str(out, 2, name, meaning, index + 1 < classes.len());
+    }
+    out.push_str("  },\n");
+}
+
+/// How much of the import this inspection actually read.
+///
+/// The numbers are counted from the same per-entry decisions the listings carry, so they
+/// cannot disagree with them. `complete` is false whenever anything was left unread, and
+/// the reason is named rather than implied: a document that claimed completeness while
+/// holding 200 unopened entries would send an engineer to implement a format nobody read.
+fn render_completeness(out: &mut String, facts: &Facts, tally: &Tally) {
+    let files_discovered = facts.manifest.files.len();
+    let files_present = facts.manifest.files.iter().filter(|file| file.ok()).count();
+    let missing_required = facts
+        .manifest
+        .files
+        .iter()
+        .filter(|file| file.role == "required" && !file.ok())
+        .count();
+    let decoded = tally.entries_decoded;
+    let percent = if tally.entries_discovered == 0 {
+        0.0
+    } else {
+        decoded as f64 * 100.0 / tally.entries_discovered as f64
+    };
+    let complete = tally.entries_unsupported == 0
+        && tally.entries_unopened == 0
+        && tally.entries_failed == 0
+        && missing_required == 0;
+    out.push_str("  \"completeness\": {\n");
+    report::field_num(out, 2, "files_discovered", files_discovered as u64, true);
+    report::field_num(out, 2, "files_present", files_present as u64, true);
+    report::field_num(out, 2, "files_missing_required", missing_required as u64, true);
+    report::field_num(out, 2, "files_unsupported", 0, true);
+    report::field_num(out, 2, "entries_discovered", tally.entries_discovered as u64, true);
+    report::field_num(out, 2, "entries_decoded", decoded as u64, true);
+    report::field_num(out, 2, "entries_failed", tally.entries_failed as u64, true);
+    report::field_num(out, 2, "entries_unsupported", tally.entries_unsupported as u64, true);
+    report::field_num(out, 2, "entries_unopened", tally.entries_unopened as u64, true);
+    report::field_num(
+        out,
+        2,
+        "entries_partially_decoded",
+        facts.sheets.len() as u64,
+        true,
+    );
+    out.push_str("    \"decoded_by_kind\": {\n");
+    report::field_num(out, 3, "animation_sheets", facts.sheets.len() as u64, true);
+    report::field_num(out, 3, "texture_pages", facts.textures.len() as u64, true);
+    report::field_num(out, 3, "sound_effects", facts.waves.len() as u64, true);
+    report::field_num(out, 3, "shot_tables", facts.shots.len() as u64, true);
+    report::field_num(
+        out,
+        3,
+        "music_tracks",
+        facts.manifest.music.as_ref().map_or(0, |music| music.tracks as u64),
+        false,
+    );
+    out.push_str("    },\n");
+    report::field_str(
+        out,
+        2,
+        "percent_of_entries_decoded",
+        &format!("{percent:.1}"),
+        true,
+    );
+    report::field_bool(out, 2, "complete", complete, true);
+    report::field_str(
+        out,
+        2,
+        "why_not_complete",
+        if complete {
+            "every entry in every archive was decoded by a parser in this build"
+        } else {
+            "some entries are unsupported, unopened or failed; the per-extension table \
+             names which, and `errors` says what each failure was"
+        },
+        true,
+    );
+    // Resolved/unresolved references: the relationships this document could establish.
+    let references = facts
+        .sheets
+        .len()
+        + facts.textures.len()
+        + facts.waves.len()
+        + facts.shots.len()
+        + facts.manifest.files.len();
+    report::field_num(out, 2, "references_resolved", references as u64, true);
+    report::field_num(
+        out,
+        2,
+        "references_unresolved",
+        tally.entries_unsupported as u64 + tally.entries_failed as u64,
+        true,
+    );
+    out.push_str("    \"by_extension\": [\n");
+    for (index, row) in tally.by_extension.iter().enumerate() {
+        out.push_str("      {\n");
+        report::field_str(out, 4, "extension", &row.extension, true);
+        report::field_str(out, 4, "status", row.status(), true);
+        report::field_num(out, 4, "discovered", row.discovered as u64, true);
+        report::field_num(out, 4, "decoded", row.decoded as u64, true);
+        report::field_num(out, 4, "failed", row.failed as u64, true);
+        report::field_num(out, 4, "unsupported", row.unsupported as u64, true);
+        report::field_num(out, 4, "unopened", row.unopened as u64, true);
+        report::field_str(
+            out,
+            4,
+            "reader",
+            if PARSED_EXTENSIONS.contains(&row.extension.as_str()) {
+                "tha_data"
+            } else {
+                "none in this build"
+            },
+            false,
+        );
+        out.push_str(if index + 1 < tally.by_extension.len() {
+            "      },\n"
+        } else {
+            "      }\n"
+        });
+    }
+    out.push_str("    ]\n");
     out.push_str("  },\n");
 }
 
@@ -1420,7 +1864,13 @@ fn render_validation(out: &mut String, facts: &Facts, detail: Detail, scrub: &Sc
     out.push_str("  },\n");
 }
 
-fn render_archives(out: &mut String, facts: &Facts, detail: Detail, scrub: &Scrubber) {
+fn render_archives(
+    out: &mut String,
+    facts: &Facts,
+    detail: Detail,
+    scrub: &Scrubber,
+    tally: &Tally,
+) {
     out.push_str("  \"archives\": [\n");
     for (index, archive) in facts.archives.iter().enumerate() {
         out.push_str("    {\n");
@@ -1456,13 +1906,18 @@ fn render_archives(out: &mut String, facts: &Facts, detail: Detail, scrub: &Scru
         let limit = detail.entries();
         out.push_str("      \"entries\": [\n");
         for (position, entry) in archive.entries.iter().take(limit).enumerate() {
+            let status = tally.status_of(entry);
             out.push_str("        {\n");
+            report::field_num(out, 5, "index", entry.index as u64, true);
             report::field_str(out, 5, "name", &entry.name, true);
+            report::field_str(out, 5, "format", format_of(&entry.name), true);
             report::field_num(out, 5, "offset", entry.offset, true);
             report::field_num(out, 5, "stored_size", entry.stored_size, true);
             report::field_num(out, 5, "size", entry.size, true);
             report::field_bool(out, 5, "compressed", entry.compressed, true);
-            report::field_str(out, 5, "category", category(&entry.name), false);
+            report::field_str(out, 5, "category", category(&entry.name), true);
+            report::field_str(out, 5, "decoding_status", status.as_str(), true);
+            report::field_str(out, 5, "evidence", status.evidence(), false);
             out.push_str(if position + 1 < archive.entries.len().min(limit) {
                 "        },\n"
             } else {
@@ -1521,7 +1976,22 @@ const RESOURCE_CATEGORIES: [&str; 16] = [
     "other",
 ];
 
-fn render_resources(out: &mut String, facts: &Facts, detail: Detail) {
+/// The archive and index of the entry a parsed record came from.
+///
+/// The parsed lists are keyed by entry name because that is what the parsers keep; this
+/// turns the name back into the address an engine would use to open it again.
+fn origin_of(facts: &Facts, name: &str) -> (String, usize) {
+    for archive in &facts.archives {
+        for entry in &archive.entries {
+            if entry.name == name {
+                return (entry.archive.clone(), entry.index);
+            }
+        }
+    }
+    (String::new(), 0)
+}
+
+fn render_resources(out: &mut String, facts: &Facts, detail: Detail, tally: &Tally) {
     // One bucket per category, collected from the entry names.
     let mut buckets: BTreeMap<&'static str, Vec<&EntryFacts>> = BTreeMap::new();
     for category in RESOURCE_CATEGORIES {
@@ -1546,9 +2016,21 @@ fn render_resources(out: &mut String, facts: &Facts, detail: Detail) {
         );
         out.push_str("      \"items\": [\n");
         for (position, entry) in entries.iter().take(limit).enumerate() {
+            let status = tally.status_of(entry);
             out.push_str("        {\n");
             report::field_str(out, 5, "name", &entry.name, true);
+            report::field_str(out, 5, "archive", &entry.archive, true);
+            report::field_num(out, 5, "index", entry.index as u64, true);
             report::field_num(out, 5, "size", entry.size, true);
+            report::field_str(out, 5, "format", format_of(&entry.name), true);
+            report::field_str(out, 5, "decoding_status", status.as_str(), true);
+            report::field_str(
+                out,
+                5,
+                "usage",
+                "not established: the entry is filed by name, and a name is not a mechanic",
+                true,
+            );
             report::field_str(out, 5, "confidence", Confidence::Inferred.as_str(), false);
             out.push_str(if position + 1 < entries.len().min(limit) {
                 "        },\n"
@@ -1572,6 +2054,10 @@ fn render_resources(out: &mut String, facts: &Facts, detail: Detail) {
     for (position, sheet) in facts.sheets.iter().take(detail.sheets()).enumerate() {
         out.push_str("      {\n");
         report::field_str(out, 4, "name", &sheet.name, true);
+        report::field_str(out, 4, "archive", &sheet.archive, true);
+        report::field_num(out, 4, "index", sheet.index as u64, true);
+        report::field_str(out, 4, "format", "ANM (tha_data::anm)", true);
+        report::field_str(out, 4, "decoding_status", "decoded", true);
         report::field_num(out, 4, "version", u64::from(sheet.version), true);
         report::field_num(out, 4, "page_width", u64::from(sheet.width), true);
         report::field_num(out, 4, "page_height", u64::from(sheet.height), true);
@@ -1590,8 +2076,13 @@ fn render_resources(out: &mut String, facts: &Facts, detail: Detail) {
     out.push_str("    ],\n");
     out.push_str("    \"parsed_textures\": [\n");
     for (position, texture) in facts.textures.iter().take(limit).enumerate() {
+        let (archive, index) = origin_of(facts, &texture.name);
         out.push_str("      {\n");
         report::field_str(out, 4, "name", &texture.name, true);
+        report::field_str(out, 4, "archive", &archive, true);
+        report::field_num(out, 4, "index", index as u64, true);
+        report::field_str(out, 4, "format", "PNG", true);
+        report::field_str(out, 4, "decoding_status", "decoded", true);
         report::field_num(out, 4, "width", u64::from(texture.width), true);
         report::field_num(out, 4, "height", u64::from(texture.height), true);
         report::field_num(out, 4, "bit_depth", u64::from(texture.bit_depth), true);
@@ -1606,8 +2097,13 @@ fn render_resources(out: &mut String, facts: &Facts, detail: Detail) {
     out.push_str("    ],\n");
     out.push_str("    \"parsed_sounds\": [\n");
     for (position, wave) in facts.waves.iter().take(limit).enumerate() {
+        let (archive, index) = origin_of(facts, &wave.name);
         out.push_str("      {\n");
         report::field_str(out, 4, "name", &wave.name, true);
+        report::field_str(out, 4, "archive", &archive, true);
+        report::field_num(out, 4, "index", index as u64, true);
+        report::field_str(out, 4, "format", "RIFF WAVE", true);
+        report::field_str(out, 4, "decoding_status", "decoded", true);
         report::field_num(out, 4, "sample_rate", u64::from(wave.sample_rate), true);
         report::field_num(out, 4, "channels", u64::from(wave.channels), true);
         report::field_num(out, 4, "frames", wave.frames as u64, true);
@@ -1770,6 +2266,28 @@ fn render_animations(out: &mut String, facts: &Facts, detail: Detail) {
             3,
             "scripts",
             sheet.scripts.len() as u64 + sheet.omitted_scripts as u64,
+            true,
+        );
+        report::field_num(out, 3, "duration_frames", u64::from(sheet.duration_frames), true);
+        report::field_num(out, 3, "page_width", u64::from(sheet.width), true);
+        report::field_num(out, 3, "page_height", u64::from(sheet.height), true);
+        report::field_num(out, 3, "texture_format", u64::from(sheet.format), true);
+        out.push_str("      \"sprite_rects\": [\n");
+        for (index, (id, x, y, width, height)) in sheet.rects.iter().enumerate() {
+            out.push_str("        {\n");
+            report::field_num(out, 5, "id", *id as i64 as u64, true);
+            report::field_str(out, 5, "x", &format!("{x}"), true);
+            report::field_str(out, 5, "y", &format!("{y}"), true);
+            report::field_str(out, 5, "width", &format!("{width}"), true);
+            report::field_str(out, 5, "height", &format!("{height}"), false);
+            out.push_str(if index + 1 < sheet.rects.len() { "        },\n" } else { "        }\n" });
+        }
+        out.push_str("      ],\n");
+        report::field_num(
+            out,
+            3,
+            "sprite_rects_omitted",
+            sheet.rects_omitted as u64,
             true,
         );
         out.push_str("      \"script_list\": [\n");
@@ -2106,6 +2624,468 @@ fn render_requirements(out: &mut String, request: &Request<'_>, facts: &Facts) {
     out.push_str("  ],\n");
 }
 
+/// One line of a title's blueprint: what the game is, what an engine must build, and how
+/// strongly the document can say so.
+struct BlueprintItem {
+    topic: &'static str,
+    statement: &'static str,
+    /// One of the five evidence classes.
+    evidence: &'static str,
+    /// Why the statement is made: the parser, the reference the engine was written from, or
+    /// the thing that would have to be observed.
+    basis: &'static str,
+    /// The kinds of resource in the import that this concerns, named by extension or role
+    /// rather than by entry, because an entry name is not evidence of a mechanic.
+    resources: &'static [&'static str],
+    /// What is still unestablished about it.
+    open_questions: &'static [&'static str],
+}
+
+/// The fighting-game structure of TH07.5, as far as it can be stated.
+///
+/// Nothing here is claimed as verified about the *original* game unless the import proved
+/// it. The mechanics the engine in this repository implements are labelled `inferred` with
+/// the module that implements them as the basis, so an independent developer knows where
+/// the statement comes from and how much weight to give it.
+const TH075_BLUEPRINT: &[BlueprintItem] = &[
+    BlueprintItem {
+        topic: "genre",
+        statement: "A 1v1 2D fighting game on a single plane: two characters, four attack buttons, a spirit gauge, guard positions and round structure. It is not a vertical-scrolling shooter.",
+        evidence: "inferred",
+        basis: "the documented structure of the game; crates/tha-th075 implements it and every statement below is about that implementation",
+        resources: &[".dat", ".pat", ".sce"],
+        open_questions: &["the original's exact round count, timer and damage scaling are not in the import"],
+    },
+    BlueprintItem {
+        topic: "roster",
+        statement: "The game has a fixed character roster, and each character owns sprite sheets, movement stats, specials and one spell card per round.",
+        evidence: "inferred",
+        basis: "the roster lives in the original executable and its data; the entry names in the import do not identify characters by name",
+        resources: &[".dat", ".pat"],
+        open_questions: &["which entry holds a character's sprites and moves is not established"],
+    },
+    BlueprintItem {
+        topic: "frame_data",
+        statement: "Attacks need startup, active and recovery frames, a hitbox, a guard kind (high, low, mid), damage, hitstun and cancel routes.",
+        evidence: "unknown",
+        basis: "frame data is executable-side in the original; crates/tha-th075/src/moves.rs is this repository's own tuning and is not the original's numbers",
+        resources: &[".pat", ".dat"],
+        open_questions: &["no frame table has been located or decoded", "hitbox shape per attack is unknown"],
+    },
+    BlueprintItem {
+        topic: "spirit_gauge",
+        statement: "Offence and defence draw on a shared spirit gauge: specials, supers, guard cancels and grazing a projectile all spend or return spirit.",
+        evidence: "inferred",
+        basis: "documented mechanic, implemented in crates/tha-th075/src/combat.rs",
+        resources: &[],
+        open_questions: &["the gauge's maximum, regeneration rate and per-move costs are unknown"],
+    },
+    BlueprintItem {
+        topic: "weather",
+        statement: "TH07.5 runs a weather system that changes a match-wide rule for a period of time.",
+        evidence: "unknown",
+        basis: "no weather table, name or rule has been located in the import",
+        resources: &[],
+        open_questions: &[
+            "which weathers exist and what each changes",
+            "how a weather is selected, and how long it lasts",
+        ],
+    },
+    BlueprintItem {
+        topic: "spell_cards",
+        statement: "Some attacks are spell-card declarations: a limited, round-scoped resource with its own presentation.",
+        evidence: "unknown",
+        basis: "the names and effects live in the original executable; the import's text containers are not decoded",
+        resources: &[],
+        open_questions: &["spell card names, costs and effects", "whether the deck is configurable"],
+    },
+    BlueprintItem {
+        topic: "stages",
+        statement: "Each fight takes place on a stage background with its own graphic set.",
+        evidence: "inferred",
+        basis: "stage sets are payloads inside the v75 container; crates/tha-th075/src/render.rs draws its own",
+        resources: &[".dat"],
+        open_questions: &["the inner layout of a stage payload"],
+    },
+    BlueprintItem {
+        topic: "audio",
+        statement: "Music is streamed from the separate `th075bgm.dat` through a 34-track table, and each track carries its own loop point.",
+        evidence: "verified",
+        basis: "tha_data::bgm read the table out of a real import; see the audio section for the track count of this one",
+        resources: &["th075bgm.dat"],
+        open_questions: &["which track belongs to which scene is not in the table", "the sound-effect entries inside th075.dat are not decoded"],
+    },
+    BlueprintItem {
+        topic: "two_player",
+        statement: "A faithful port needs a second local player, so the runtime needs a second, independent input map and a camera that keeps both fighters on screen.",
+        evidence: "inferred",
+        basis: "the game is a versus fighter; crates/tha-th075/src/game.rs runs one fighter against a CPU",
+        resources: &[],
+        open_questions: &["the original's button-to-action mapping is not in the import"],
+    },
+];
+
+/// TH19's competitive structure.
+const TH19_BLUEPRINT: &[BlueprintItem] = &[
+    BlueprintItem {
+        topic: "genre",
+        statement: "A competitive versus danmaku game: each player clears enemies on their own field, and the attacks a player charges are sent to the opponent's field. It is not a single-player vertical shooter.",
+        evidence: "inferred",
+        basis: "documented structure; crates/tha-th19/src/world.rs and game.rs implement two fields and the transfer between them",
+        resources: &[".dat"],
+        open_questions: &["the original's rules for which attacks cross and at what rate"],
+    },
+    BlueprintItem {
+        topic: "fields",
+        statement: "The two fields advance independently, so an engine needs two simultaneous simulations and a scheduler that keeps them consistent.",
+        evidence: "inferred",
+        basis: "implemented in crates/tha-th19/src/world.rs",
+        resources: &[],
+        open_questions: &["whether a field pauses while the player is dealing with a transferred attack"],
+    },
+    BlueprintItem {
+        topic: "roster_and_abilities",
+        statement: "Each character has an ability card that defines a passive or an active special, and the roster is not the shooter-sized one: every character is playable in a versus match.",
+        evidence: "inferred",
+        basis: "implemented in crates/tha-th19/src/characters.rs and taming.rs",
+        resources: &[],
+        open_questions: &["which ability belongs to which character in the original"],
+    },
+    BlueprintItem {
+        topic: "animal_spirits",
+        statement: "Clearing enemies yields animal spirits that the player collects; they drive abilities and attacks.",
+        evidence: "inferred",
+        basis: "implemented in crates/tha-th19/src/taming.rs",
+        resources: &[],
+        open_questions: &["spirit kinds, their effects and the collection rules"],
+    },
+    BlueprintItem {
+        topic: "charge_and_ex",
+        statement: "Holding a charge builds an attack that is sent across, and an EX-style gauge pays for stronger versions.",
+        evidence: "inferred",
+        basis: "implemented in crates/tha-th19/src/world.rs",
+        resources: &[],
+        open_questions: &["gauge size, charge times and the cost of each transfer"],
+    },
+    BlueprintItem {
+        topic: "opponent_attacks",
+        statement: "Transferred attacks arrive as boss-like patterns on the receiving field.",
+        evidence: "unknown",
+        basis: "the patterns are script bytecode in the original; the import's script entries are counted, not interpreted",
+        resources: &[".ecl", ".sht"],
+        open_questions: &["the script bytecode", "whether TH19's shot tables use a layout this crate does not read"],
+    },
+    BlueprintItem {
+        topic: "routes",
+        statement: "Story routes decide which encounters a run contains.",
+        evidence: "unknown",
+        basis: "crates/tha-th19/src/routes.rs models routes, but the original's route table is not decoded",
+        resources: &[],
+        open_questions: &["route definitions and their encounter order"],
+    },
+    BlueprintItem {
+        topic: "netplay",
+        statement: "The original supports network play. This repository's multiplayer in crates/tha-th19/src/net.rs is its own lockstep protocol and is deliberately not compatible with it.",
+        evidence: "unknown",
+        basis: "no protocol description is derivable from the import; our format is documented in the crate",
+        resources: &[],
+        open_questions: &["the original's protocol", "whether its simulation is deterministic lockstep or state replication"],
+    },
+    BlueprintItem {
+        topic: "audio",
+        statement: "Music is a separate 24-track table beside a large `thbgm.dat`; the track names are Shift-JIS and are reported here as `sjis:` hex.",
+        evidence: "verified",
+        basis: "tha_data::bgm reads the table when the names decode; see the audio section",
+        resources: &["thbgm.dat", "thbgm.fmt"],
+        open_questions: &["if the index is absent the game has to run silently, which is what the audio section reports"],
+    },
+];
+
+/// TH20's vertical-shooter structure.
+const TH20_BLUEPRINT: &[BlueprintItem] = &[
+    BlueprintItem {
+        topic: "genre",
+        statement: "A six-stage vertical-scrolling danmaku game with two playable characters and a per-run equipment choice.",
+        evidence: "inferred",
+        basis: "documented structure; crates/tha-th20 implements six stages, two characters and the equipment model",
+        resources: &[".dat"],
+        open_questions: &["the original's per-stage enemy scripts"],
+    },
+    BlueprintItem {
+        topic: "characters",
+        statement: "Reimu and Marisa are the playable characters, each with their own shot behaviour.",
+        evidence: "inferred",
+        basis: "implemented in crates/tha-th20/src/weapons.rs and bombs.rs",
+        resources: &[".anm", ".sht"],
+        open_questions: &["which animation sheet belongs to which character"],
+    },
+    BlueprintItem {
+        topic: "shot_modes",
+        statement: "The shot is chosen from four modes — Main, Diffusion, Concentration and Support — and the mode can change during a stage.",
+        evidence: "inferred",
+        basis: "implemented in crates/tha-th20/src/weapons.rs and stones.rs",
+        resources: &[],
+        open_questions: &["the exact damage and coverage of each mode"],
+    },
+    BlueprintItem {
+        topic: "incident_stones",
+        statement: "Eight anomaly stones are equipped two at a time and each changes a rule of the run.",
+        evidence: "inferred",
+        basis: "implemented in crates/tha-th20/src/stones.rs",
+        resources: &[],
+        open_questions: &["the stone list is a reference fact, not something the import contains"],
+    },
+    BlueprintItem {
+        topic: "shot_tables",
+        statement: "Each character's shot rows are a `.sht` table in the archive: patterns of records with period, angle, offset, speed, damage and hit size.",
+        evidence: "verified",
+        basis: "tha_data::sht reads TH20's tables; the resources section lists the ones this import yielded and the errors list the ones it did not",
+        resources: &[".sht"],
+        open_questions: &["laser rows are counted but their firing rule is not applied"],
+    },
+    BlueprintItem {
+        topic: "grazing",
+        statement: "Grazing bullets scores and feeds the run's resources.",
+        evidence: "inferred",
+        basis: "implemented in crates/tha-th20/src/world.rs",
+        resources: &[],
+        open_questions: &["the original's graze hitbox size and score curve"],
+    },
+    BlueprintItem {
+        topic: "fragments",
+        statement: "Killing enemies yields fragments that turn into extra lives and bombs.",
+        evidence: "inferred",
+        basis: "implemented in crates/tha-th20/src/progress.rs",
+        resources: &[],
+        open_questions: &["the threshold per life and per bomb"],
+    },
+    BlueprintItem {
+        topic: "incident_enemies",
+        statement: "Incident enemies come in four colours, and the colour decides how they interact with the stones.",
+        evidence: "inferred",
+        basis: "implemented in crates/tha-th20/src/world.rs and stage.rs",
+        resources: &[],
+        open_questions: &["the per-colour behaviour table"],
+    },
+    BlueprintItem {
+        topic: "stages",
+        statement: "Six stages, each with a boss and a midboss.",
+        evidence: "unknown",
+        basis: "the stage scripts are bytecode the import holds but this crate does not interpret",
+        resources: &[".ecl", ".msg"],
+        open_questions: &["wave timing", "spell card names and phases"],
+    },
+    BlueprintItem {
+        topic: "audio",
+        statement: "Music is a 19-track table beside a 430 MB `thbgm.dat`; track names are Shift-JIS.",
+        evidence: "verified",
+        basis: "tha_data::bgm reads the table when it decodes; see the audio section for this import",
+        resources: &["thbgm.dat", "thbgm.fmt"],
+        open_questions: &["track-to-stage assignment"],
+    },
+];
+
+/// The blueprint for one title.
+fn blueprint_for(game: Game) -> &'static [BlueprintItem] {
+    match game {
+        Game::Th075 => TH075_BLUEPRINT,
+        Game::Th19 => TH19_BLUEPRINT,
+        Game::Th20 => TH20_BLUEPRINT,
+    }
+}
+
+/// What an engine has to build for this title, and what the import could not establish.
+///
+/// The static part is the title's blueprint; the dynamic part is this import: how many
+/// entries of each kind were decoded, which failed, and what that leaves open. An agent
+/// reading only this section gets both the design and the state of the evidence.
+/// The crate that holds this title's engine and runtime.
+fn crate_of(game: Game) -> &'static str {
+    match game {
+        Game::Th075 => "tha-th075",
+        Game::Th19 => "tha-th19",
+        Game::Th20 => "tha-th20",
+    }
+}
+
+fn render_blueprint(out: &mut String, request: &Request<'_>, facts: &Facts, tally: &Tally) {
+    let items = blueprint_for(request.game);
+    out.push_str("  \"engine_blueprint\": {\n");
+    report::field_str(out, 2, "title", request.game.title(), true);
+    report::field_str(out, 2, "game_id", request.game.id(), true);
+    report::field_str(out, 2, "engine_crate", crate_of(request.game), true);
+    report::field_str(
+        out,
+        2,
+        "how_to_read",
+        "each item states a requirement or a mechanic, the evidence class behind it, \
+         what that evidence is, and what remains unknown; `inferred` means the statement \
+         comes from the documented game and this repository's engine, not from the import",
+        true,
+    );
+    out.push_str("    \"items\": [\n");
+    for (index, item) in items.iter().enumerate() {
+        out.push_str("      {\n");
+        // A stable id, so a blueprint item can be cited across documents and versions:
+        // `th20.incident_stones` means the same thing next month.
+        report::field_str(out, 4, "id", &format!("{}.{}", request.game.id(), item.topic), true);
+        report::field_str(out, 4, "topic", item.topic, true);
+        report::field_str(out, 4, "statement", item.statement, true);
+        report::field_str(out, 4, "evidence", item.evidence, true);
+        report::field_str(out, 4, "basis", item.basis, true);
+        field_array(out, 4, "resources", &strings(item.resources), true);
+        field_array(out, 4, "open_questions", &strings(item.open_questions), false);
+        out.push_str(if index + 1 < items.len() { "      },\n" } else { "      }\n" });
+    }
+    out.push_str("    ],\n");
+    // What this import proved, next to the static design.
+    out.push_str("    \"observed_in_this_import\": {\n");
+    report::field_num(out, 3, "entries", tally.entries_discovered as u64, true);
+    report::field_num(out, 3, "entries_decoded", tally.entries_decoded as u64, true);
+    report::field_num(out, 3, "animation_sheets", facts.sheets.len() as u64, true);
+    report::field_num(out, 3, "texture_pages", facts.textures.len() as u64, true);
+    report::field_num(out, 3, "sound_effects", facts.waves.len() as u64, true);
+    report::field_num(out, 3, "shot_tables", facts.shots.len() as u64, true);
+    match &facts.manifest.music {
+        Some(music) => report::field_num(out, 3, "music_tracks", music.tracks as u64, true),
+        None => report::field_num(out, 3, "music_tracks", 0, true),
+    }
+    field_array(
+        out,
+        3,
+        "resource_kinds_present",
+        &tally
+            .by_extension
+            .iter()
+            .filter(|row| row.discovered > 0)
+            .map(|row| row.extension.clone())
+            .collect::<Vec<String>>(),
+        false,
+    );
+    out.push_str("    }\n");
+    out.push_str("  },\n");
+}
+
+/// The implementation notes: what to build, what is blocked, and what to investigate next.
+fn render_development_notes(out: &mut String, request: &Request<'_>, facts: &Facts, tally: &Tally) {
+    let engine = crate_of(request.game);
+    out.push_str("  \"engine_development_notes\": {\n");
+    report::field_str(out, 2, "engine_crate", engine, true);
+    report::field_str(
+        out,
+        2,
+        "independence",
+        "each title owns its engine and runtime in its own crate; no crate depends on \
+         another title's runtime, and none of the three is started unless its own title is \
+         launched",
+        true,
+    );
+    // Which parts of the runtime exist for this title, so an agent can find them.
+    let modules: &[&str] = match request.game {
+        Game::Th075 => &[
+            "characters", "moves", "command", "combat", "ai", "render", "hud", "game",
+            "android",
+        ],
+        Game::Th19 => &[
+            "characters", "world", "routes", "taming", "net", "render", "hud", "game",
+            "android",
+        ],
+        Game::Th20 => &[
+            "weapons", "stones", "shot", "stage", "progress", "bombs", "render", "hud",
+            "game", "android",
+        ],
+    };
+    field_array(out, 2, "runtime_modules", &strings(modules), true);
+    out.push_str("    \"must_implement\": [\n");
+    let must: &[&str] = match request.game {
+        Game::Th075 => &[
+            "a v75 container reader: index, per-entry transform and LZSS (tha_data::archive::th075)",
+            "per-character sprite and animation data once the inner formats are decoded",
+            "frame data for every move: startup, active, recovery, hitbox, guard kind, damage",
+            "the spirit gauge's costs and regeneration, and the guard-cancel routes",
+            "round flow: life with recoverable damage, timer, KO and rematch",
+            "a second local input map for versus",
+        ],
+        Game::Th19 => &[
+            "two independent fields simulated at once, with a scheduler for transfers",
+            "the ability card of each character and the animal-spirit system",
+            "charge attacks and the transferred attack patterns",
+            "route and encounter order",
+            "a deterministic simulation if netplay is to be added (this repository's is its own protocol)",
+        ],
+        Game::Th20 => &[
+            "the four shot modes and the eight stones, with the mode change mid-stage",
+            "grazing, fragments, extra lives and bombs",
+            "four-colour incident enemies and their interaction with the stones",
+            "six stages with midbosses and bosses",
+            "TH20 shot tables read as shipped: patterns of rows, lasers excluded",
+        ],
+    };
+    for (index, line) in must.iter().enumerate() {
+        out.push_str("      ");
+        out.push_str(&report::quote(line));
+        out.push_str(if index + 1 < must.len() { ",\n" } else { "\n" });
+    }
+    out.push_str("    ],\n");
+    // What this import says is unfinished, computed rather than asserted.
+    let mut blocked: Vec<String> = Vec::new();
+    for row in &tally.by_extension {
+        if row.failed > 0 {
+            blocked.push(format!(
+                "{}: {} of {} entries were refused by a parser (see errors)",
+                row.extension, row.failed, row.discovered
+            ));
+        }
+        if row.unsupported > 0 {
+            blocked.push(format!(
+                "{}: {} entries have no reader in this build",
+                row.extension, row.unsupported
+            ));
+        }
+        if row.unopened > 0 {
+            blocked.push(format!(
+                "{}: {} entries were not opened (sample budget)",
+                row.extension, row.unopened
+            ));
+        }
+    }
+    if facts.manifest.music.is_none() {
+        blocked.push("music: no index could be read, so the game has to run silently".to_string());
+    }
+    out.push_str("    \"blocked_by_evidence\": [\n");
+    for (index, line) in blocked.iter().enumerate() {
+        out.push_str("      ");
+        out.push_str(&report::quote(line));
+        out.push_str(if index + 1 < blocked.len() { ",\n" } else { "\n" });
+    }
+    out.push_str("    ],\n");
+    out.push_str("    \"recommended_next_steps\": [\n");
+    let steps: &[&str] = match request.game {
+        Game::Th075 => &[
+            "decode one `.pat` entry to establish the pattern/scene payload layout",
+            "read the `.dat` entries for sprite sheets, beginning with the smallest",
+            "locate the weather table in the original executable's data, since no entry names it",
+        ],
+        Game::Th19 => &[
+            "establish TH19's shot-table layout; it is not TH20's",
+            "decode the script bytecode for transferred attacks",
+            "map ability cards to characters from the original's data",
+        ],
+        Game::Th20 => &[
+            "fix the `.sht` truncation the errors section reports, then read every pattern",
+            "decode the stage scripts for wave timing and spell names",
+            "map animation sheets to characters and to effects",
+        ],
+    };
+    for (index, line) in steps.iter().enumerate() {
+        out.push_str("      ");
+        out.push_str(&report::quote(line));
+        out.push_str(if index + 1 < steps.len() { ",\n" } else { "\n" });
+    }
+    out.push_str("    ]\n");
+    out.push_str("  },\n");
+}
+
 fn render_unsupported(out: &mut String, request: &Request<'_>, facts: &Facts) {
     out.push_str("  \"unsupported_features\": [\n");
     let mut items: Vec<(&str, String, String)> = Vec::new();
@@ -2311,6 +3291,8 @@ mod tests {
 
     fn entry_fact(name: &str, size: u64) -> EntryFacts {
         EntryFacts {
+            archive: "th19.dat".to_string(),
+            index: 0,
             name: name.to_string(),
             offset: 0,
             stored_size: size,
@@ -2582,7 +3564,7 @@ mod tests {
                 game.id()
             );
             assert!(document.contains("tha-game-inspection"));
-            assert!(document.contains("\"schema_version\": 1"));
+            assert!(document.contains("\"schema_version\": 2"));
         }
     }
 
@@ -2634,12 +3616,75 @@ mod tests {
 
         let mut request = Request::new(environment(), Game::Th19, &root);
         request.developer_mode = true;
-        request.max_bytes = 14_000;
+        // The minimum form now carries the blueprint and the completeness block, so the
+        // tight budget is set against that: what this checks is that a budget between the
+        // smallest form and the full one shortens the document instead of overrunning it.
+        request.max_bytes = 26_000;
         let document = build(&request).expect("the smallest form fits this budget");
-        assert!(document.len() <= 14_000, "the budget was exceeded");
+        assert!(document.len() <= 26_000, "the budget was exceeded");
         assert!(document.contains("\"truncated\": true"), "{document}");
         assert!(document.contains("truncation_reason"));
         assert!(document.contains("entries_omitted"));
+    }
+
+    #[test]
+    fn the_document_says_how_much_of_the_import_it_read() {
+        // The completeness block is counted from the same per-entry decisions the listings
+        // carry, so a document cannot claim to have read what it only listed. The fixture
+        // holds one sheet the parser refuses and one `.bgm` payload nobody can read, which
+        // are different things and have to be counted apart.
+        let root = import_with_payloads("completeness");
+        let document = build_for(Game::Th19, &root);
+        assert!(document.contains("\"completeness\": {"), "{document}");
+        assert!(document.contains("\"entries_discovered\": 2"), "{document}");
+        assert!(document.contains("\"entries_failed\": 1"), "{document}");
+        assert!(document.contains("\"entries_unsupported\": 1"), "{document}");
+        // Nothing of two entries read is never a complete inspection.
+        assert!(document.contains("\"complete\": false"), "{document}");
+        assert!(document.contains("\"by_extension\": ["), "{document}");
+        assert!(document.contains("\"reader\": \"tha_data\""), "{document}");
+        // Every entry carries what happened to it, and the two classes differ.
+        assert!(document.contains("\"decoding_status\": \"failed\""), "{document}");
+        assert!(document.contains("\"decoding_status\": \"unsupported\""), "{document}");
+        // And the five evidence classes are spelled out once, at the top.
+        assert!(document.contains("\"evidence_legend\": {"), "{document}");
+    }
+
+    #[test]
+    fn a_decoded_entry_is_counted_as_decoded() {
+        // The other half of the same rule: an entry a parser read is `decoded`, and a
+        // document made of one PNG and one unreadable payload is 50% read, not complete.
+        let games = scratch("decoded-entry");
+        let png = crate::fixtures::png_page(16, 16);
+        let archive = th19_archive(&[("page.png", &png), ("stage1.bgm", b"FIXTURE-PAYLOAD")]);
+        write_file(&games.join("th19").join("th19.dat"), &archive);
+        let document = build_for(Game::Th19, &games);
+        assert!(document.contains("\"entries_decoded\": 1"), "{document}");
+        assert!(document.contains("\"entries_unsupported\": 1"), "{document}");
+        assert!(document.contains("\"percent_of_entries_decoded\": \"50.0\""), "{document}");
+        assert!(document.contains("\"decoding_status\": \"decoded\""), "{document}");
+        assert!(document.contains("\"complete\": false"), "{document}");
+    }
+
+    #[test]
+    fn each_title_gets_its_own_blueprint_and_its_own_crate() {
+        let root = import_with_payloads("blueprints");
+        let th19 = build_for(Game::Th19, &root);
+        assert!(th19.contains("\"engine_blueprint\": {"), "{th19}");
+        assert!(th19.contains("\"topic\": \"animal_spirits\""), "{th19}");
+        assert!(th19.contains("\"engine_crate\": \"tha-th19\""), "{th19}");
+        // A fighting game is not described as a vertical shooter, and vice versa.
+        let th075 = build_for(Game::Th075, &root);
+        assert!(th075.contains("\"topic\": \"weather\""), "{th075}");
+        assert!(th075.contains("\"engine_crate\": \"tha-th075\""), "{th075}");
+        let th20 = build_for(Game::Th20, &root);
+        assert!(th20.contains("\"topic\": \"incident_stones\""), "{th20}");
+        assert!(th20.contains("\"engine_crate\": \"tha-th20\""), "{th20}");
+        // Every blueprint item states its evidence class and the basis for it.
+        for item in ["\"evidence\": \"inferred\"", "\"evidence\": \"unknown\"", "\"basis\":"] {
+            assert!(th20.contains(item), "{item} missing");
+        }
+        assert!(th19.contains("\"recommended_next_steps\": ["), "{th19}");
     }
 
     #[test]

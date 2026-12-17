@@ -14,7 +14,7 @@ Covered here:
   `parsers`, `errors`, `engine`).
 * **Developer Mode** — without `--developer-mode` the probe writes nothing and fails;
   with it, a report appears.
-* **Size** — a report at, below and above the 7 MiB budget: the generator truncates
+* **Size** — a report at, below and above the 10 MiB budget: the generator truncates
   instead of growing, and an impossible budget is refused rather than exceeded.
 * **Malformed archives** — a garbage `th075.dat` is reported as a failed validation with
   its error code, in a document that still parses.
@@ -51,7 +51,7 @@ REPO = Path(__file__).resolve().parents[1]
 ENGINES = REPO / "android" / "app" / "src" / "main" / "rust" / "tha-engines"
 GENERATOR = REPO / "scripts" / "make-game-data-fixture.py"
 SOURCES = REPO / "android" / "app" / "src" / "main" / "java" / "org" / "touhou" / "android"
-MAX_BYTES = 7_340_032
+MAX_BYTES = 10_485_760
 
 
 def cargo() -> str | None:
@@ -527,7 +527,7 @@ class LauncherContractTest(unittest.TestCase):
     def test_the_report_is_written_by_the_engine_and_read_by_the_launcher(self) -> None:
         source = self.source("DiagnosticsExport.kt")
         self.assertIn("saves/%s/diagnostics/report.json", source)
-        self.assertIn("const val MAX_BYTES: Int = 7_340_032", source)
+        self.assertIn("const val MAX_BYTES: Int = 10_485_760", source)
 
     def test_nothing_here_uploads_or_telemetries(self) -> None:
         # The launcher already has INTERNET for its update check; what must not happen is

@@ -46,6 +46,8 @@ const LOG_TAIL_BYTES: usize = 64 * 1024;
 /// is nothing here that the game is made of, and a playable-looking substitute is worse than
 /// a clear refusal. The launcher shows the `last_error.txt` this exit leaves behind.
 pub const EXIT_DATA_MISSING: i32 = 3;
+/// Exit status: the runtime was already running, so a second one was refused.
+pub const EXIT_ALREADY_RUNNING: i32 = 6;
 
 /// Parsed command line.
 #[derive(Clone, Debug, Default)]
@@ -281,10 +283,12 @@ pub fn run_engine(args: Args) -> i32 {
     // The player's own shot tables, one per character. A missing table is not fatal: the
     // run keeps the engine's cadence and the log says so, because a game whose shots were
     // invented would look right and play wrong.
+    let mut shot_tables_loaded = false;
     for character in crate::bombs::Character::ALL {
         match crate::shot::load(std::path::Path::new(&paths.data), character) {
             Ok(Some(loaded)) => {
                 engine_log!("tha20: {} shots: {}", character.label(), loaded.describe());
+                shot_tables_loaded = true;
                 engine.use_shot_table(character, loaded)
             }
             Ok(None) => engine_log!(
@@ -298,16 +302,46 @@ pub fn run_engine(args: Args) -> i32 {
         }
     }
 
+    // Recorded before the values move into the engine.
+    let had_art = art.is_some();
+    let had_music = soundtrack.is_some();
+    let had_shots = shot_tables_loaded;
     if let Some(art) = art {
         engine.use_imported_art(art);
     }
     engine.use_imported_music(soundtrack);
+    // This launch owns exactly one runtime. Starting it here, with the resources that
+    // actually loaded, is what lets the log and the launcher tell a clean exit from a
+    // runtime that never started or one that started twice.
+    let mut lifecycle = crate::lifecycle::Lifecycle::new();
+    let mut loaded: Vec<&'static str> = Vec::new();
+    if had_music {
+        loaded.push("music");
+    }
+    if had_art {
+        loaded.push("art");
+    }
+    if had_shots {
+        loaded.push("shot-tables");
+    }
+    if let Err(refusal) = lifecycle.start(loaded) {
+        engine_log!("tha20: refusing a second runtime: {refusal:?}");
+        return EXIT_ALREADY_RUNNING;
+    }
     let code = host::run(
         engine,
         HostConfig {
             title: WINDOW_TITLE,
             paths: &paths,
         },
+    );
+    // The host has already run the engine's own shutdown and torn down its SDL objects;
+    // this releases the ledger and says what it held, so an exit leaves nothing behind.
+    let released = lifecycle.stop();
+    engine_log!(
+        "tha20: runtime stopped, released {} resource(s): {}",
+        released.len(),
+        lifecycle.describe()
     );
     report_engine_exit(&paths, code);
     code

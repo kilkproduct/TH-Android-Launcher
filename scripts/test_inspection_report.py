@@ -61,12 +61,14 @@ REPO = Path(__file__).resolve().parents[1]
 ENGINES = REPO / "android" / "app" / "src" / "main" / "rust" / "tha-engines"
 GENERATOR = REPO / "scripts" / "make-game-data-fixture.py"
 SOURCES = REPO / "android" / "app" / "src" / "main" / "java" / "org" / "touhou" / "android"
-MAX_BYTES = 7_340_032
+MAX_BYTES = 10_485_760
 SCHEMA = "tha-game-inspection"
 SECTIONS = (
     "game",
     "environment",
+    "evidence_legend",
     "import_validation",
+    "completeness",
     "archives",
     "resources",
     "characters",
@@ -77,6 +79,8 @@ SECTIONS = (
     "audio",
     "gameplay_metadata",
     "engine_requirements",
+    "engine_blueprint",
+    "engine_development_notes",
     "unsupported_features",
     "errors",
     "warnings",
@@ -175,7 +179,7 @@ class InspectionDocumentTest(unittest.TestCase):
     def test_the_document_has_a_versioned_schema_and_every_section(self) -> None:
         document = self.inspect("th19")
         self.assertEqual(document["schema"], SCHEMA)
-        self.assertEqual(document["schema_version"], 1)
+        self.assertEqual(document["schema_version"], 2)
         self.assertRegex(
             document["generated_at"], r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$"
         )
@@ -184,6 +188,48 @@ class InspectionDocumentTest(unittest.TestCase):
         self.assertIsNone(document["truncation_reason"])
         for section in SECTIONS:
             self.assertIn(section, document, f"the {section} section is missing")
+
+    def test_the_documented_schema_and_the_written_document_agree(self) -> None:
+        # A schema nobody runs against the real output goes stale on the first added field.
+        # This compares the keys the code always writes with the keys the schema requires,
+        # for all three titles, so adding a section without documenting it fails here.
+        schema = json.loads((REPO / "docs" / "inspection-schema-v2.json").read_text("utf-8"))
+        self.assertEqual(schema["properties"]["schema"]["const"], "tha-game-inspection")
+        self.assertEqual(schema["properties"]["schema_version"]["const"], 2)
+        required = set(schema["required"])
+        for game in ("th075", "th19", "th20"):
+            document = self.inspect(game)
+            self.assertEqual(
+                set(document),
+                required,
+                f"{game}: the document and docs/inspection-schema-v2.json disagree",
+            )
+            # The shapes an engine developer reads first.
+            blueprint = document["engine_blueprint"]
+            self.assertEqual(blueprint["game_id"], game)
+            self.assertEqual(blueprint["engine_crate"], f"tha-{game}")
+            self.assertTrue(blueprint["how_to_read"])
+            ids = [item["id"] for item in blueprint["items"]]
+            self.assertEqual(len(ids), len(set(ids)), f"{game}: blueprint ids repeat")
+            for item in blueprint["items"]:
+                self.assertEqual(item["id"], f"{game}.{item['topic']}")
+                self.assertTrue(item["statement"] and item["basis"])
+                self.assertIn(
+                    item["evidence"], {"verified", "inferred", "unknown", "unsupported", "failed"}
+                )
+                self.assertIsInstance(item["open_questions"], list)
+            notes = document["engine_development_notes"]
+            self.assertEqual(notes["engine_crate"], blueprint["engine_crate"])
+            self.assertTrue(notes["must_implement"])
+            self.assertTrue(notes["recommended_next_steps"])
+            completeness = document["completeness"]
+            self.assertFalse(completeness["complete"], "a fixture import is never complete")
+            self.assertTrue(completeness["why_not_complete"])
+            for row in completeness["by_extension"]:
+                self.assertIn(
+                    row["status"],
+                    {"decoded", "partially-decoded", "failed", "unsupported", "unopened", "absent"},
+                )
 
     def test_every_supported_title_is_inspected_as_itself(self) -> None:
         expected = {
@@ -354,9 +400,10 @@ class InspectionDocumentTest(unittest.TestCase):
                 (f"TH075\\DATA\\ENTRY_{index:05}.TEX", b"payload") for index in range(2_000)
             ]
             (root / "th075" / "th075.dat").write_bytes(generator.write_th075(entries))
-            # 2,000 entries cannot fit 12 KiB, and the smallest form can: exactly the case
-            # the truncation ladder exists for.
-            document = self.inspect("th075", "--budget=12000", root=root)
+            # 2,000 entries cannot fit 26 KiB, and the smallest form (about 19 KiB, which
+            # carries the blueprint and the completeness block) can: exactly the case the
+            # truncation ladder exists for.
+            document = self.inspect("th075", "--budget=26000", root=root)
             self.assertIs(document["truncated"], True)
             self.assertTrue(document["truncation_reason"])
             self.assertIn(
@@ -466,7 +513,7 @@ class LauncherHalfTest(unittest.TestCase):
         self.assertIn("isEnabled(context)", export)
         self.assertIn("validate(bytes)", export)
         self.assertIn("summary.gameId != engine.gameId", export)
-        self.assertIn("7_340_032", source)
+        self.assertIn("10_485_760", source)
         self.assertIn('"tha-game-inspection"', source)
         # The document is read from the selected title's own directory, not the newest one.
         self.assertIn('"saves/%s/inspection/report.json"', source)
@@ -494,13 +541,13 @@ class LauncherHalfTest(unittest.TestCase):
 
     def test_the_cap_is_seven_mebibytes_everywhere_it_is_written(self) -> None:
         for name in ("DiagnosticsExport.kt", "GameInspection.kt"):
-            self.assertIn("7_340_032", self.source(name), f"{name} still caps at 2 MiB")
+            self.assertIn("10_485_760", self.source(name), f"{name} does not cap at 10 MiB")
         rust = (
             ENGINES / "crates" / "tha-data" / "src" / "report.rs"
         ).read_text(encoding="utf-8")
-        self.assertIn("pub const MAX_REPORT_BYTES: usize = 7_340_032", rust)
+        self.assertIn("pub const MAX_REPORT_BYTES: usize = 10_485_760", rust)
         settings = self.source("LauncherScreens.kt")
-        self.assertIn('"most 7 MiB each', settings)
+        self.assertIn('"most 10 MiB each', settings)
 
     def test_every_titles_documents_are_listed_and_exportable(self) -> None:
         # The document lives in private storage between runs. It has to be reachable from a
@@ -602,7 +649,7 @@ class LauncherHalfTest(unittest.TestCase):
         ).read_text(encoding="utf-8")
         self.assertIn('"inspection/report.json"', rust)
         self.assertIn('pub const SCHEMA: &str = "tha-game-inspection"', rust)
-        self.assertIn("pub const MAX_DOCUMENT_BYTES: usize = 7_340_032", rust)
+        self.assertIn("pub const MAX_DOCUMENT_BYTES: usize = 10_485_760", rust)
         self.assertIn("DataError::NotAuthorized", rust)
         for engine in ("th075", "th19", "th20"):
             android = (

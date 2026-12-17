@@ -48,6 +48,8 @@ const LOG_TAIL_BYTES: usize = 64 * 1024;
 /// is nothing here that the game is made of, and a playable-looking substitute is worse than
 /// a clear refusal. The launcher shows the `last_error.txt` this exit leaves behind.
 pub const EXIT_DATA_MISSING: i32 = 3;
+/// Exit status: the runtime was already running, so a second one was refused.
+pub const EXIT_ALREADY_RUNNING: i32 = 6;
 
 /// Parsed command line.
 #[derive(Clone, Debug, Default)]
@@ -299,6 +301,9 @@ pub fn run_engine(args: Args) -> i32 {
     };
 
     let mut engine = Engine::new(Some(&paths), seed);
+    // Recorded before the values move into the engine.
+    let had_art = art.is_some();
+    let had_music = soundtrack.is_some();
     if let Some(art) = art {
         engine.use_imported_art(art);
     }
@@ -311,12 +316,35 @@ pub fn run_engine(args: Args) -> i32 {
     if let Some(address) = &args.net_join {
         engine_log!("tha19: network join {}", address);
     }
+    // This launch owns exactly one runtime. Starting it here, with the resources that
+    // actually loaded, is what lets the log and the launcher tell a clean exit from a
+    // runtime that never started or one that started twice.
+    let mut lifecycle = crate::lifecycle::Lifecycle::new();
+    let mut loaded: Vec<&'static str> = Vec::new();
+    if had_music {
+        loaded.push("music");
+    }
+    if had_art {
+        loaded.push("art");
+    }
+    if let Err(refusal) = lifecycle.start(loaded) {
+        engine_log!("tha19: refusing a second runtime: {refusal:?}");
+        return EXIT_ALREADY_RUNNING;
+    }
     let code = host::run(
         engine,
         HostConfig {
             title: WINDOW_TITLE,
             paths: &paths,
         },
+    );
+    // The host has already run the engine's own shutdown and torn down its SDL objects;
+    // this releases the ledger and says what it held, so an exit leaves nothing behind.
+    let released = lifecycle.stop();
+    engine_log!(
+        "tha19: runtime stopped, released {} resource(s): {}",
+        released.len(),
+        lifecycle.describe()
     );
     report_engine_exit(&paths, code);
     code

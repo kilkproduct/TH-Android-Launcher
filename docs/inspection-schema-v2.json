@@ -1,0 +1,343 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://github.com/kilkproduct/TH-Android-Launcher/docs/inspection-schema-v2.json",
+  "title": "tha-game-inspection v2",
+  "description": "The schema of the document tha_data::inspection writes for TH07.5, TH19 and TH20. Sections are structural: they fix the names and types of the results an engine can be built from, not every optional field inside them. Every entry, resource and parsed object carries one of five evidence classes (verified, inferred, unknown, unsupported, failed), and the document never contains asset contents. Version 2 added evidence_legend, completeness, engine_blueprint and engine_development_notes, and gave entries and resources an archive, index and decoding_status.",
+  "type": "object",
+  "required": [
+    "schema",
+    "schema_version",
+    "generated_at",
+    "generated_at_unix",
+    "report_size_limit_bytes",
+    "truncated",
+    "truncation_reason",
+    "detail_level",
+    "game",
+    "environment",
+    "evidence_legend",
+    "import_validation",
+    "completeness",
+    "archives",
+    "resources",
+    "characters",
+    "stages",
+    "enemies",
+    "bosses",
+    "animations",
+    "audio",
+    "gameplay_metadata",
+    "engine_requirements",
+    "engine_blueprint",
+    "engine_development_notes",
+    "unsupported_features",
+    "errors",
+    "warnings",
+    "inspection_summary",
+    "privacy"
+  ],
+  "properties": {
+    "schema": { "const": "tha-game-inspection" },
+    "schema_version": { "const": 2, "description": "Bumped whenever a section is added, renamed or given a new meaning." },
+    "generated_at": { "type": "string", "description": "UTC, ISO 8601, second precision: 2026-12-14T09:00:00Z." },
+    "generated_at_unix": { "type": "integer" },
+    "report_size_limit_bytes": { "const": 10485760 },
+    "truncated": { "type": "boolean", "description": "True when the document had to be shortened to fit the ceiling." },
+    "truncation_reason": { "type": ["string", "null"] },
+    "detail_level": { "enum": ["full", "compact", "minimal", "errors-only"] },
+
+    "game": {
+      "type": "object",
+      "required": ["id", "title", "import_root"],
+      "properties": {
+        "id": { "enum": ["th075", "th19", "th20"], "description": "The title that was asked for. Never absent, never guessed." },
+        "title": { "type": "string" },
+        "import_root": { "type": "string", "description": "<files>/games/<id>, relative and absolute-path free." },
+        "archive_file": { "type": ["string", "null"] },
+        "detected_version": { "$ref": "#/definitions/stated" },
+        "data_directory_structure": { "type": "array", "items": { "$ref": "#/definitions/located" } },
+        "required_files": { "type": "array", "items": { "type": "string" } },
+        "optional_files": { "type": "array", "items": { "type": "string" } },
+        "import_completeness": { "enum": ["complete", "playable-without-music", "incomplete"], "description": "Whether the files an import needs are present. Says nothing about whether they were read; that is `completeness`." }
+      }
+    },
+
+    "environment": {
+      "type": "object",
+      "description": "Platform, engine id and version, app version, Android release and SDK, device model, ABIs, selected game, developer_mode. Everything a bug report needs to be reproducible.",
+      "additionalProperties": true
+    },
+
+    "evidence_legend": {
+      "type": "object",
+      "description": "The five classes, spelled out once, with the meaning each has in this document.",
+      "required": ["verified", "inferred", "unknown", "unsupported", "failed"],
+      "additionalProperties": { "type": "string" }
+    },
+
+    "import_validation": {
+      "type": "object",
+      "required": ["verdict", "playable"],
+      "properties": {
+        "verdict": { "enum": ["passed", "failed"] },
+        "playable": { "type": "boolean", "description": "Present and well-formed, which is not the same as fully read." },
+        "missing_required": { "type": "array", "items": { "type": "string" } },
+        "files": { "type": "array", "items": { "type": "object" } },
+        "problems": { "type": "array", "items": { "$ref": "#/definitions/problem" } },
+        "problems_omitted": { "type": "integer" }
+      }
+    },
+
+    "completeness": {
+      "type": "object",
+      "description": "How much of the import was actually read, counted from the same per-entry decisions the listings carry, so a document cannot claim to have read what it only listed.",
+      "required": [
+        "entries_discovered",
+        "entries_decoded",
+        "entries_failed",
+        "entries_unsupported",
+        "entries_unopened",
+        "percent_of_entries_decoded",
+        "complete",
+        "by_extension"
+      ],
+      "properties": {
+        "files_discovered": { "type": "integer" },
+        "files_present": { "type": "integer" },
+        "files_missing_required": { "type": "integer" },
+        "files_unsupported": { "type": "integer" },
+        "entries_discovered": { "type": "integer" },
+        "entries_decoded": { "type": "integer" },
+        "entries_failed": { "type": "integer" },
+        "entries_unsupported": { "type": "integer" },
+        "entries_unopened": { "type": "integer" },
+        "entries_partially_decoded": { "type": "integer" },
+        "decoded_by_kind": {
+          "type": "object",
+          "properties": {
+            "animation_sheets": { "type": "integer" },
+            "texture_pages": { "type": "integer" },
+            "sound_effects": { "type": "integer" },
+            "shot_tables": { "type": "integer" },
+            "music_tracks": { "type": "integer" }
+          }
+        },
+        "percent_of_entries_decoded": { "type": "string", "description": "One decimal place, e.g. \"33.3\". Never rounded up to 100." },
+        "complete": { "type": "boolean", "description": "True only when every discovered entry was decoded and every reference resolved." },
+        "why_not_complete": { "type": ["string", "null"] },
+        "references_resolved": { "type": "integer" },
+        "references_unresolved": { "type": "integer" },
+        "by_extension": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["extension", "status", "discovered", "decoded", "failed", "unsupported", "unopened", "reader"],
+            "properties": {
+              "extension": { "type": "string" },
+              "status": { "enum": ["decoded", "partially-decoded", "failed", "unsupported", "unopened", "absent"] },
+              "discovered": { "type": "integer" },
+              "decoded": { "type": "integer" },
+              "failed": { "type": "integer" },
+              "unsupported": { "type": "integer" },
+              "unopened": { "type": "integer" },
+              "reader": { "type": "string", "description": "The crate that would read this extension, or \"none in this build\"." }
+            }
+          }
+        }
+      }
+    },
+
+    "archives": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["file", "format", "status"],
+        "properties": {
+          "file": { "type": "string" },
+          "format": { "type": "string" },
+          "status": { "type": "string" },
+          "entries_total": { "type": "integer" },
+          "total_uncompressed_bytes": { "type": "integer" },
+          "entries_by_extension": { "type": "object" },
+          "entries_read": { "type": "integer" },
+          "entries_read_failed": { "type": "integer" },
+          "entries_not_opened": { "type": "integer" },
+          "entries_not_opened_reason": { "type": ["string", "null"] },
+          "compression": { "type": "string" },
+          "entries": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["index", "name", "offset", "size", "compressed", "format", "category", "decoding_status", "evidence"],
+              "properties": {
+                "index": { "type": "integer", "description": "Position in the container: resources are cited by (archive, index)." },
+                "name": { "type": "string" },
+                "offset": { "type": "integer" },
+                "stored_size": { "type": "integer" },
+                "size": { "type": "integer" },
+                "compressed": { "type": "boolean" },
+                "format": { "type": "string" },
+                "category": { "type": "string" },
+                "decoding_status": { "$ref": "#/definitions/status" },
+                "evidence": { "$ref": "#/definitions/evidence" }
+              }
+            }
+          },
+          "entries_omitted": { "type": "integer" },
+          "problems": { "type": "array", "items": { "$ref": "#/definitions/problem" } }
+        }
+      }
+    },
+
+    "resources": {
+      "type": "object",
+      "description": "One bucket per category: sprites, textures, backgrounds, character_graphics, enemy_graphics, boss_graphics, stage_graphics, effects, fonts, music, sound_effects, text, stage_scripts, shot_tables, configuration, other. Each has count, classification, items[] and items_omitted. Also parsed_sheets, parsed_textures, parsed_sounds.",
+      "properties": {
+        "parsed_sheets": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": { "type": "string" },
+              "archive": { "type": "string" },
+              "index": { "type": "integer" },
+              "format": { "type": "string" },
+              "decoding_status": { "$ref": "#/definitions/status" }
+            }
+          }
+        }
+      },
+      "additionalProperties": true
+    },
+
+    "animations": {
+      "type": "object",
+      "description": "Per parsed sheet: sprite_record_layout, table_size_layout, sprite and script counts, duration_frames, page_width/page_height/texture_format, sprite_rects[] (up to sixteen {id, x, y, width, height}) with sprite_rects_omitted, script_list[] and an opcodes histogram. Instruction semantics are not implemented here and the section says so."
+    },
+
+    "audio": {
+      "type": "object",
+      "description": "music (file, tracks, looped tracks, seconds, track names, confidence) or absent; sound_effects (parsed count, formats by rate and channel count, playback requirement)."
+    },
+
+    "engine_blueprint": {
+      "type": "object",
+      "description": "The blueprint of that title's own engine. The three differ completely: a fighting game, a versus danmaku game and a vertical danmaku game are not the same engine.",
+      "required": ["title", "game_id", "engine_crate", "how_to_read", "items", "observed_in_this_import"],
+      "properties": {
+        "title": { "type": "string" },
+        "game_id": { "enum": ["th075", "th19", "th20"] },
+        "engine_crate": { "enum": ["tha-th075", "tha-th19", "tha-th20"] },
+        "how_to_read": { "type": "string", "description": "The convention every item follows, stated in the document so an assistant does not have to infer it." },
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id", "topic", "statement", "evidence", "basis", "resources", "open_questions"],
+            "properties": {
+              "id": { "type": "string", "description": "<game_id>.<topic>, stable and unique within the title: citable across documents and versions." },
+              "topic": { "type": "string" },
+              "statement": { "type": "string", "description": "The requirement or mechanic the engine must implement, in one sentence." },
+              "evidence": { "$ref": "#/definitions/evidence" },
+              "basis": { "type": "string", "description": "Why the statement is made: what the data, the documented game or this title's engine shows." },
+              "resources": { "type": "array", "items": { "type": "string" }, "description": "The extensions this requirement is expected to be built from." },
+              "open_questions": { "type": "array", "items": { "type": "string" }, "description": "What the evidence does not settle, named so nobody has to guess whether it was considered." }
+            }
+          }
+        },
+        "observed_in_this_import": {
+          "type": "object",
+          "description": "Counts from this import, so each requirement can be read against what is actually present."
+        }
+      }
+    },
+
+    "engine_development_notes": {
+      "type": "object",
+      "description": "The starting brief for a developer or an assistant: what has to be written, what the data cannot settle, and what to look at next.",
+      "required": ["engine_crate", "runtime_modules", "must_implement", "open_questions", "recommended_next_steps", "blocked_by_evidence"],
+      "properties": {
+        "engine_crate": { "enum": ["tha-th075", "tha-th19", "tha-th20"] },
+        "runtime_modules": { "type": "array", "items": { "type": "string" } },
+        "must_implement": { "type": "array", "items": { "type": "string" } },
+        "open_questions": { "type": "array", "items": { "type": "string" } },
+        "recommended_next_steps": { "type": "array", "items": { "type": "string" } },
+        "blocked_by_evidence": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "what": { "type": "string" },
+              "why": { "type": "string" }
+            }
+          }
+        }
+      }
+    },
+
+    "unsupported_features": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["feature", "evidence", "reason"],
+        "properties": {
+          "feature": { "type": "string" },
+          "evidence": { "type": "string" },
+          "reason": { "type": "string" }
+        }
+      }
+    },
+
+    "errors": { "type": "array", "items": { "$ref": "#/definitions/problem" } },
+    "warnings": { "type": "array", "items": { "$ref": "#/definitions/problem" } },
+
+    "inspection_summary": {
+      "type": "object",
+      "description": "game_id, verdict (import-usable / import-unusable), counts of archives, entries, parsed sheets, textures, sounds, errors and warnings, biggest_gaps[], and a note that this describes an import rather than a running game."
+    },
+
+    "privacy": {
+      "type": "object",
+      "required": ["contains_asset_content", "contains_absolute_paths", "contains_credentials", "uploaded_by_this_code"],
+      "properties": {
+        "contains_asset_content": { "const": false },
+        "contains_absolute_paths": { "const": false },
+        "contains_credentials": { "const": false },
+        "uploaded_by_this_code": { "const": false },
+        "what_is_kept": { "type": "string" }
+      }
+    }
+  },
+
+  "definitions": {
+    "evidence": {
+      "enum": ["verified", "inferred", "unknown", "unsupported", "failed"],
+      "description": "verified: a parser read it. inferred: a name or count suggests it. unknown: present but unreadable here, or not in the containers. unsupported: a part of the format this build does not implement. failed: a reader was applied and refused the bytes."
+    },
+    "status": {
+      "enum": ["decoded", "partially-decoded", "failed", "unsupported", "unopened"],
+      "description": "What happened to one entry. Every listing agrees with the completeness block."
+    },
+    "problem": {
+      "type": "object",
+      "required": ["code", "source", "message"],
+      "properties": {
+        "code": { "type": "string" },
+        "source": { "type": "string" },
+        "message": { "type": "string" }
+      }
+    },
+    "stated": {
+      "type": "object",
+      "properties": {
+        "value": { "type": ["string", "null"] },
+        "source": { "type": "string" },
+        "confidence": { "type": "string" }
+      }
+    },
+    "located": {
+      "type": "object",
+      "description": "One expected file: role, location, size_bytes, present, problem."
+    }
+  }
+}

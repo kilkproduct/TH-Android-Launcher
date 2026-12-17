@@ -23,8 +23,8 @@ cargo run -p tha-data --bin tha-data-probe -- \
 | | |
 |---|---|
 | Path | `saves/<engine id>/inspection/report.json` in the app's private files directory |
-| Schema | `"schema": "tha-game-inspection"`, `"schema_version": 1` |
-| Ceiling | 7,340,032 bytes (7 MiB, `MAX_DOCUMENT_BYTES`) |
+| Schema | `"schema": "tha-game-inspection"`, `"schema_version": 2` (see `docs/inspection-schema-v2.json`) |
+| Ceiling | 10,485,760 bytes (10 MiB, `MAX_DOCUMENT_BYTES`) |
 | Written by | the engine, at startup and at `--inspect`, only while `THA_DEVELOPER_MODE=1` |
 | Gated again | by `GameInspection.export` when a destination is chosen |
 | Moved anywhere | only by the player, through the system file picker |
@@ -47,7 +47,7 @@ The gate lives in the generator, not in the screen that calls it: `build` return
 at launch, and the export path re-reads it again. A stale dialog or a recreated activity
 cannot produce or export a document while the mode is off.
 
-## The three confidences
+## The five evidence classes
 
 Every statement that is not a plain count carries a `confidence`:
 
@@ -58,6 +58,16 @@ Every statement that is not a plain count carries a `confidence`:
   so in the same object.
 * `unknown` — the data is there but no parser here can read it (stage and boss bytecode), or
   it is not in the containers at all (score rules). Unknowns are listed with their reason.
+* `unsupported` — a part of the format this build deliberately does not implement. Different
+  from `unknown`: the reader knows what the bytes mean and knows it chose not to read them,
+  and `unsupported_features` names the feature.
+* `failed` — a reader was applied and refused the bytes. The document carries the error code,
+  the archive and the entry, so a failure is a starting point for a fix rather than a gap.
+
+The same five words are used for every entry's `decoding_status` and for the completeness
+block, so "the sheet failed to parse" and "no reader exists for `.bgm`" can never be read as
+the same result. `evidence_legend` restates all five in the document itself, with the meaning
+each one has here.
 
 Nothing in the document is copied from the game. Entry *names*, sizes, offsets and decoded
 *metadata* are facts about the containers; not one pixel, sample, glyph or script body is
@@ -73,16 +83,20 @@ Top level: `schema`, `schema_version`, `generated_at`, `generated_at_unix`,
 |---|---|
 | `game` | `id`, `title`, `import_root` (`<files>/games/<id>`), `archive_file`, `detected_version` (`value`, `source`, `confidence`), `data_directory_structure` (every expected file with `role`, `location`, `size_bytes`, `present`, `problem`), `required_files`, `optional_files` (music included), `import_completeness` (`complete`, `playable-without-music`, `incomplete`), `file_signatures` |
 | `environment` | Platform, engine id and version, app version, Android release/SDK, device model, ABIs, selected game, `developer_mode` |
+| `evidence_legend` | The five evidence classes with the meaning each one has in this document: `verified`, `inferred`, `unknown`, `unsupported`, `failed` |
+| `completeness` | Files and entries `discovered` / `decoded` / `failed` / `unsupported` / `unopened`, `decoded_by_kind` (sheets, pages, waves, shot tables, music), `percent_of_entries_decoded`, `complete` and `why_not_complete`, `references_resolved` / `references_unresolved`, and `by_extension[]` — one row per extension with `reader` and `status`. `complete` is only true when every discovered entry was decoded and every reference resolved |
 | `import_validation` | `verdict` (`passed`/`failed`), `playable`, `missing_required`, `files`, `problems`, `problems_omitted` |
-| `archives` | Per container: `file`, `format`, `status`, `entries_total`, `total_uncompressed_bytes`, `entries_by_extension`, `entries_read`, `entries_read_failed`, `entries_not_opened`, `entries_not_opened_reason`, `compression`, `entries[]` (`name`, `offset`, `stored_size`, `size`, `compressed`, `category`), `entries_omitted`, `problems` |
+| `archives` | Per container: `file`, `format`, `status`, `entries_total`, `total_uncompressed_bytes`, `entries_by_extension`, `entries_read`, `entries_read_failed`, `entries_not_opened`, `entries_not_opened_reason`, `compression`, `entries[]` (`index`, `name`, `offset`, `stored_size`, `size`, `compressed`, `format`, `category`, `decoding_status`, `evidence`), `entries_omitted`, `problems`. `index` is the entry's own position in the container, so a resource can be cited as (archive, index) rather than by a name that may repeat |
 | `resources` | One bucket per category, always present: `sprites`, `textures`, `backgrounds`, `character_graphics`, `enemy_graphics`,
 `boss_graphics`, `stage_graphics`, `effects`, `fonts`, `music`, `sound_effects`, `text`,
-`stage_scripts`, `shot_tables`, `configuration`, `other`. Each has `count`, `classification`, `items[]` (`name`, `size`, `confidence`), `items_omitted`. Plus `parsed_sheets[]` (version, page size, texture format, sprite-record layout, table-size layout, sprite and script counts), `parsed_textures[]` (width, height, bit depth, colour type), `parsed_sounds[]` (sample rate, channels, frames, looped) |
+`stage_scripts`, `shot_tables`, `configuration`, `other`. Each has `count`, `classification`, `items[]` (`archive`, `index`, `name`, `size`, `format`, `decoding_status`, `usage`, `confidence`), `items_omitted`. `usage` says what is known about how the game uses the entry — for most entries, that nothing is established beyond its name and kind. Plus `parsed_sheets[]` (version, page size, texture format, sprite-record layout, table-size layout, sprite and script counts), `parsed_textures[]` (width, height, bit depth, colour type), `parsed_sounds[]` (sample rate, channels, frames, looped). Every parsed object carries `archive`, `index`, `format` and `decoding_status`, so it can be traced back to one entry |
 | `characters`, `stages`, `enemies`, `bosses` | Resource stems and names that the entry tables carry, each with its `evidence` and `confidence: inferred`. Empty when no entry name identifies one |
-| `animations` | Per parsed sheet: `sprite_record_layout`, `table_size_layout`, sprite and script counts, `script_list[]` (`name`, `instructions`), an `opcodes` histogram, and a note that instruction *semantics* are not implemented. `table_size_layout` is `u32-at-0` when the header holds two 32-bit counts, as the format reference describes, and `u16-at-4` when it holds a version word followed by two 16-bit counts, which is what TH20's own sheets do: read the other way their first word is 8 and their second claims millions of scripts |
+| `animations` | Per parsed sheet: `sprite_record_layout`, `table_size_layout`, sprite and script counts, `script_list[]` (`name`, `instructions`), an `opcodes` histogram, `duration_frames` (the last instruction time plus one), the page's `page_width`/`page_height`/`texture_format`, `sprite_rects[]` (up to sixteen `{id, x, y, width, height}`) with `sprite_rects_omitted`, and a note that instruction *semantics* are not implemented. `table_size_layout` is `u32-at-0` when the header holds two 32-bit counts, as the format reference describes, and `u16-at-4` when it holds a version word followed by two 16-bit counts, which is what TH20's own sheets do: read the other way their first word is 8 and their second claims millions of scripts |
 | `audio` | `music` (file, tracks, looped tracks, seconds, track names, confidence) or `absent` — the index is read from a loose `thbgm.fmt` or from the copy inside the title's archive; `sound_effects` (parsed count, formats by rate and channel count, playback requirement) |
 | `gameplay_metadata` | `{id, value, source, confidence}` rows. Only what the data proves: one row pair per shot table read from the archive (`shot_table.<entry>.patterns`, `.rows`, `.first_record` — TH20's tables are `pl00.sht` and `pl01.sht`, inside `th20.dat`), the engine family. Rules that are not in the containers are an explicit `unknown` row |
 | `engine_requirements` | `{area, requirement, confidence}` — what an engine has to implement, derived from what was detected. `unknown` where the launcher's own mapping is all there is |
+| `engine_blueprint` | That title's own engine, as a specification: `title`, `game_id`, `engine_crate`, `how_to_read`, `items[]` (`id`, `topic`, `statement`, `evidence`, `basis`, `resources`, `open_questions`), and `observed_in_this_import` (counts, so a statement can be read against what this import actually holds). Ids are `<game_id>.<topic>` — `th20.incident_stones` — unique within the title and stable across versions, so a section can be cited. The three blueprints differ completely: TH07.5 is a fighting game with weather, a roster and two-player rounds; TH19 is a versus danmaku game with two fields and animal spirits; TH20 is a vertical danmaku game with Incident Stones, four equipment modes, Incident Attacks and grazing |
+| `engine_development_notes` | `engine_crate`, `runtime_modules[]`, `must_implement[]`, `open_questions[]`, `recommended_next_steps[]`, `blocked_by_evidence[]` — what a developer has to write, what cannot be settled from the data, and what to investigate next. This is the section meant to be read by an assistant as the starting brief for that title |
 | `unsupported_features` | `{feature, evidence, reason}` for everything present but not decodable here: `stage-and-boss-scripts`, `anm-opcode-semantics`, `shot-table-lasers` (TH20), `th19-shot-tables` (TH19's tables are not the layout this crate documents, so they are named and counted, not decoded), `th075-gameplay-data` (TH07.5's own `.dat`, `.pat` and `.sce`) |
 | `errors`, `warnings` | `{code, source, message}`. Codes include `archive-open-failed`, `entry-read-failed`, `anm-parse-failed`, `png-header-failed`, `wav-parse-failed`, `sht-parse-failed`, `import-problem` |
 | `inspection_summary` | `game_id`, `verdict` (`import-usable`/`import-unusable`), counts (archives, archive entries, parsed sheets/textures/sounds, errors, warnings), `biggest_gaps[]`, and a note that this describes an import rather than a running game |
@@ -109,7 +123,10 @@ and failed, not when they were never reached.
 The document never exceeds the ceiling. It is rendered at four detail levels — `full`,
 `compact`, `minimal`, `errors-only` — and the most detailed level that fits is the one
 written. If the smallest level does not fit, the build fails with `DataError::Unsupported`
-instead of writing an oversized file.
+instead of writing an oversized file. The smallest form is about 19 KiB, because the evidence
+legend, the completeness block and the title's blueprint are carried at every level: a
+shortened document still says what the import holds, what was read of it, and what its engine
+has to implement. What truncation shortens is the per-entry and per-resource listings.
 
 When anything is left out, `truncated` is `true` and `truncation_reason` names each shortened
 list with its count, e.g.
@@ -147,5 +164,13 @@ cargo test -p tha-data inspection     # the generator's own unit tests
 The Python suite covers the schema and every section, one document per supported title,
 title identification, the closed gate, a missing import, a corrupted archive, a decode
 failure, the size cap, both truncation paths, and that no payload or absolute path reaches
-the document. Its Kotlin half is checked by reading the sources, because there is no JDK in
+the document. It also compares the keys the code writes with the keys
+`docs/inspection-schema-v2.json` requires, for all three titles, so a section added in Rust
+without a matching line in the schema — and in this page — fails a test rather than drifting
+quietly.
+
+The completeness block has its own Rust tests, because it is the section most able to lie:
+an entry a parser read counts as `decoded`, a sheet a parser refused counts as `failed`, an
+extension with no reader counts as `unsupported`, and `complete` stays false while any of
+those remain. Its Kotlin half is checked by reading the sources, because there is no JDK in
 the CI image that runs it.

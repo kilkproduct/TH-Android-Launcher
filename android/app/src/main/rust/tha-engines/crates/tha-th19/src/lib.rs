@@ -15,6 +15,7 @@
 pub mod ai;
 pub mod characters;
 pub mod android;
+pub mod lifecycle;
 pub mod game;
 pub mod hud;
 pub mod render;

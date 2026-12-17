@@ -30,13 +30,13 @@ import java.io.OutputStream
 internal object GameInspection {
 
     /**
-     * The document's ceiling: 7 MiB, matching `tha_data::inspection::MAX_DOCUMENT_BYTES`.
+     * The document's ceiling: 10 MiB, matching `tha_data::inspection::MAX_DOCUMENT_BYTES`.
      *
      * A full title's entry listing, sheet metadata and track tables fit inside it; a
      * document that would not still fits because the generator shortens it, and this check
      * is what refuses a hand-edited or corrupted file that does not.
      */
-    const val MAX_BYTES: Int = 7_340_032
+    const val MAX_BYTES: Int = 10_485_760
 
     /** The `schema` value the generator writes. */
     const val SCHEMA: String = "tha-game-inspection"

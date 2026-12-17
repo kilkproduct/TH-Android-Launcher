@@ -12,6 +12,7 @@
 #![deny(clippy::float_cmp)]
 
 pub mod android;
+pub mod lifecycle;
 pub mod bombs;
 pub mod game;
 pub mod progress;
