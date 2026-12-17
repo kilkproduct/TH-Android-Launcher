@@ -137,6 +137,28 @@ pub struct FileStatus {
     pub size: Option<u64>,
     /// Why it could not be used, when it is present but unreadable.
     pub problem: Option<String>,
+    /// Where the file was found: `loose` beside the others, or `archive` inside the
+    /// title's own archive. A TH19/TH20 import may carry `thbgm.fmt` only in the archive,
+    /// and that is the game's own index, not a missing file.
+    pub location: Location,
+}
+
+/// Where an imported file lives.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Location {
+    /// A file of its own in the title's directory.
+    Loose,
+    /// An entry of the title's archive, which is the only copy the import has.
+    Archive,
+}
+
+impl Location {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Location::Loose => "loose",
+            Location::Archive => "archive",
+        }
+    }
 }
 
 impl FileStatus {
@@ -302,12 +324,23 @@ pub fn scan(root: impl AsRef<Path>, game: Game, options: ScanOptions) -> Manifes
     ] {
         for name in names {
             let found = by_name.get(&name.to_ascii_lowercase());
-            manifest.files.push(FileStatus {
+            let mut status = FileStatus {
                 name: (*name).to_string(),
                 role,
                 size: found.map(|(_, size)| *size),
                 problem: None,
-            });
+                location: Location::Loose,
+            };
+            // The releases ship `thbgm.fmt` both loose and inside the title's archive. An
+            // import that carries only the archive copy has the index the game itself
+            // reads, so the file is present — it is just not a file of its own.
+            if status.size.is_none() && role == "music" {
+                if let Some(size) = archive_entry_size(game, &root, name) {
+                    status.size = Some(size);
+                    status.location = Location::Archive;
+                }
+            }
+            manifest.files.push(status);
         }
     }
     for (names, role) in [(game.required(), "required"), (game.music(), "music")] {
@@ -400,6 +433,18 @@ pub fn scan(root: impl AsRef<Path>, game: Game, options: ScanOptions) -> Manifes
     }
 
     manifest
+}
+
+/// The size of `name` as an entry of the title's own archive, when the archive holds it.
+///
+/// Used for `thbgm.fmt`, which the releases ship both loose and inside `<title>.dat`.
+fn archive_entry_size(game: Game, directory: &Path, name: &str) -> Option<u64> {
+    let path = directory.join(game.archive_name());
+    if !path.is_file() {
+        return None;
+    }
+    let archive = Archive::open(&path).ok()?;
+    archive.entry(name).map(|entry| entry.size)
 }
 
 /// The mismatch, when an archive is not the container this title uses.
@@ -502,8 +547,15 @@ fn read_music(
         }
         Game::Th19 | Game::Th20 => {
             let dat = by_name.get("thbgm.dat")?.0.clone();
-            let fmt = by_name.get("thbgm.fmt")?.0.clone();
-            match Bgm::open(root.join(&dat), root.join(&fmt)) {
+            let index = match crate::soundtrack::index_bytes(game, root) {
+                Ok(Some(index)) => index,
+                Ok(None) => return None,
+                Err(error) => {
+                    problems.push(format!("{dat}: {error}"));
+                    return None;
+                }
+            };
+            match Bgm::open_indexed(root.join(&dat), &index) {
                 Ok(bgm) => {
                     let fmt = bgm.fmt();
                     let mut seconds = 0f32;
@@ -525,7 +577,7 @@ fn read_music(
                     })
                 }
                 Err(error) => {
-                    problems.push(format!("{dat}/{fmt}: {error}"));
+                    problems.push(format!("{dat} with the thbgm.fmt index: {error}"));
                     None
                 }
             }
@@ -735,6 +787,44 @@ mod tests {
         let music = manifest.music.clone().expect("music was imported");
         assert_eq!(music.tracks, 1);
         assert_eq!(music.loops, 1, "the WAV's smpl chunk must be seen");
+    }
+
+    #[test]
+    fn an_index_inside_the_archive_makes_the_import_complete() {
+        // What the TH20 import on the device looked like: thbgm.dat present, no loose
+        // thbgm.fmt, and a thbgm.fmt entry inside th20.dat. Calling that "thbgm.fmt is
+        // missing" told the player to import files that were already there.
+        let root = scratch("index-in-archive");
+        let games = root.join("th20");
+        fs::create_dir_all(&games).unwrap();
+        let (dat, fmt) = crate::bgm::tests::pair();
+        write_file(&games.join("thbgm.dat"), &dat);
+        write_file(
+            &games.join("th20.dat"),
+            &th19_archive(&[("thbgm.fmt", &fmt), ("st01enm.anm", b"not read by the scan")]),
+        );
+
+        let manifest = scan(&root, Game::Th20, ScanOptions::default());
+        let status = manifest
+            .files
+            .iter()
+            .find(|file| file.name == "thbgm.fmt")
+            .expect("thbgm.fmt is in the expected list");
+        assert_eq!(status.location, Location::Archive);
+        assert_eq!(status.size, Some(fmt.len() as u64));
+        assert!(status.ok());
+        assert!(
+            !manifest
+                .problems
+                .iter()
+                .any(|problem| problem.contains("thbgm.fmt")),
+            "{:?}",
+            manifest.problems
+        );
+        assert!(manifest.is_complete(), "the soundtrack is there, in the archive");
+        let music = manifest.music.expect("the index was read");
+        assert_eq!(music.tracks, 2);
+        assert_eq!(music.names, vec!["th19_01".to_string(), "th19_02".to_string()]);
     }
 
     #[test]

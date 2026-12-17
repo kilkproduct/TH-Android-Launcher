@@ -351,6 +351,8 @@ struct FileFacts {
     role: String,
     size: Option<u64>,
     problem: Option<String>,
+    /// `loose` or `archive`; see [`manifest::Location`].
+    location: &'static str,
 }
 
 #[derive(Debug)]
@@ -441,6 +443,7 @@ impl Facts {
                 role: file.role.to_string(),
                 size: file.size,
                 problem: file.problem.clone(),
+                location: file.location.as_str(),
             });
             if !file.ok() && file.role != "optional" {
                 facts.missing.push(file.name.clone());
@@ -914,9 +917,11 @@ fn render_game(out: &mut String, request: &Request<'_>, facts: &Facts) {
         .iter()
         .map(|file| {
             format!(
-                "        {{\"name\": {}, \"role\": {}, \"size\": {}, \"problem\": {}}}",
+                "        {{\"name\": {}, \"role\": {}, \"location\": {}, \"size\": {}, \
+                 \"problem\": {}}}",
                 quote(&file.name),
                 quote(&file.role),
+                quote(file.location),
                 file.size.map(|size| size.to_string()).unwrap_or_else(|| "null".into()),
                 file.problem.as_deref().map(quote).unwrap_or_else(|| "null".into())
             )

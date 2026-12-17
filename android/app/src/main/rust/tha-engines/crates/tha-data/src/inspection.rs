@@ -84,6 +84,14 @@ const SAMPLED_ENTRIES: usize = 1_000;
 /// How many bytes the sampled entries may total before sampling stops.
 const SAMPLED_BYTES: u64 = 64 * 1024 * 1024;
 
+/// The largest entry the sampler opens, in bytes.
+///
+/// A texture page at 5 MiB is ordinary for a stage background, so the ceiling has to be
+/// well above that; what it still refuses is a single entry large enough to matter on its
+/// own, and anything refused this way is counted so the document never implies it was
+/// opened.
+const SAMPLED_ENTRY_BYTES: u64 = 16 * 1024 * 1024;
+
 /// Everything [`build`] needs. All of it comes from the caller except the import itself.
 #[derive(Debug, Clone)]
 pub struct Request<'a> {
@@ -400,6 +408,77 @@ struct ArchiveFacts {
     problems: Vec<String>,
     read_ok: usize,
     read_failed: usize,
+    /// Entries the sampler left alone, and why, so that a reader can tell "nothing of this
+    /// kind was found" from "nothing of this kind was looked at".
+    skipped: usize,
+    skipped_reason: &'static str,
+}
+
+/// The order the sampler opens entries in: one of each kind in turn, smallest first inside
+/// a kind.
+///
+/// Archive order is not a useful order to sample in. A TH20 `th20.dat` holds 74 sheets and
+/// 142 MB of them before the first PNG, so a sample that followed the archive would spend
+/// its whole budget on sheets and then report no textures — not because none decode, but
+/// because none were opened. Spreading the sample across kinds, smallest files first, is
+/// what lets the rest of the document be true about resources it claims nothing for, and
+/// it keeps the work bounded: a kind's files are opened in the order a reader would want
+/// them anyway, the small ones whose contents are cheap to describe.
+fn sample_order(entries: &[EntryFacts]) -> Vec<usize> {
+    // Kinds are visited in the order a reader can do something with them: the formats
+    // this crate parses come before the ones it only names, and within that, pages and
+    // waves (which decode) come before text (which is only counted).
+    let priority = |extension: &str| match extension {
+        "anm" => 0,
+        "png" => 1,
+        "wav" => 2,
+        "sht" => 3,
+        "ver" | "fmt" => 4,
+        "ecl" | "std" => 5,
+        "msg" | "txt" => 6,
+        "rpy" => 7,
+        _ => 8,
+    };
+
+    let mut by_kind: BTreeMap<(u8, String), Vec<usize>> = BTreeMap::new();
+    for (index, entry) in entries.iter().enumerate() {
+        // Over the per-entry ceiling: named in the document, but never opened, and counted
+        // as skipped so that nothing here reads as "opened and found empty".
+        if entry.size > SAMPLED_ENTRY_BYTES {
+            continue;
+        }
+        let extension = match entry.name.rsplit_once('.') {
+            Some((_, extension)) => extension.to_ascii_lowercase(),
+            None => String::new(),
+        };
+        by_kind
+            .entry((priority(&extension), extension))
+            .or_default()
+            .push(index);
+    }
+
+    // Smallest first inside a kind, then take one from each kind per pass.
+    let mut queues: Vec<Vec<usize>> = Vec::new();
+    for (_, mut indices) in by_kind {
+        indices.sort_by_key(|index| (entries[*index].size, entries[*index].name.clone()));
+        queues.push(indices);
+    }
+    let mut order = Vec::new();
+    let mut pass = 0usize;
+    loop {
+        let mut took = false;
+        for queue in &queues {
+            if let Some(index) = queue.get(pass) {
+                order.push(*index);
+                took = true;
+            }
+        }
+        if !took {
+            break;
+        }
+        pass += 1;
+    }
+    order
 }
 
 #[derive(Debug)]
@@ -420,6 +499,9 @@ struct SheetFacts {
     height: u32,
     format: u32,
     layout: &'static str,
+    /// How the header stored its two table sizes; a reader has to handle whichever form
+    /// the file uses, so the report names it.
+    counts: &'static str,
     sprites: usize,
     scripts: Vec<ScriptFacts>,
     omitted_scripts: usize,
@@ -504,6 +586,8 @@ impl Facts {
                 problems: Vec::new(),
                 read_ok: 0,
                 read_failed: 0,
+                skipped: 0,
+                skipped_reason: "every entry was opened",
             };
             match Archive::open(&path) {
                 Ok(mut archive) => {
@@ -532,13 +616,14 @@ impl Facts {
                     }
                     // Prove the transform and LZSS on a sample: a name list that cannot be
                     // decompressed is not something an engine can plan against.
-                    let sample = entries.len().min(SAMPLED_ENTRIES);
+                    let order = sample_order(&facts_archive.entries);
                     let mut sampled_bytes: u64 = 0;
-                    for index in 0..sample {
-                        if entries[index].size > 4 * 1024 * 1024 {
-                            continue;
-                        }
-                        if sampled_bytes > SAMPLED_BYTES {
+                    let mut limited = false;
+                    for index in order {
+                        if facts_archive.read_ok + facts_archive.read_failed >= SAMPLED_ENTRIES
+                            || sampled_bytes > SAMPLED_BYTES
+                        {
+                            limited = true;
                             break;
                         }
                         sampled_bytes += entries[index].size;
@@ -568,6 +653,22 @@ impl Facts {
                                 });
                             }
                         }
+                    }
+                    facts_archive.skipped = facts_archive
+                        .entries_total
+                        .saturating_sub(facts_archive.read_ok + facts_archive.read_failed);
+                    if facts_archive.skipped > 0 {
+                        facts_archive.skipped_reason = if limited {
+                            "the sample budget was reached"
+                        } else if facts_archive
+                            .entries
+                            .iter()
+                            .any(|entry| entry.size > SAMPLED_ENTRY_BYTES)
+                        {
+                            "entries larger than the per-entry limit"
+                        } else {
+                            "left unopened"
+                        };
                     }
                 }
                 Err(error) => {
@@ -684,6 +785,7 @@ impl Facts {
                             crate::anm::SpriteLayout::Classic => "classic-20-byte",
                             crate::anm::SpriteLayout::Th19 => "th19-44-byte",
                         },
+                        counts: anm.counts.name(),
                         sprites,
                         omitted_scripts: total.saturating_sub(scripts.len()),
                         scripts,
@@ -1037,6 +1139,7 @@ fn render_game(out: &mut String, request: &Request<'_>, facts: &Facts, scrub: &S
         out.push_str("      {\n");
         report::field_str(out, 4, "name", &file.name, true);
         report::field_str(out, 4, "role", file.role, true);
+        report::field_str(out, 4, "location", file.location.as_str(), true);
         match file.size {
             Some(size) => report::field_num(out, 4, "size_bytes", size, true),
             None => report::field_null(out, 4, "size_bytes", true),
@@ -1191,6 +1294,7 @@ fn render_validation(out: &mut String, facts: &Facts, detail: Detail, scrub: &Sc
         out.push_str("      {\n");
         report::field_str(out, 4, "name", &file.name, true);
         report::field_str(out, 4, "role", file.role, true);
+        report::field_str(out, 4, "location", file.location.as_str(), true);
         report::field_bool(out, 4, "ok", file.ok(), true);
         match file.size {
             Some(size) => report::field_num(out, 4, "size_bytes", size, true),
@@ -1255,6 +1359,8 @@ fn render_archives(out: &mut String, facts: &Facts, detail: Detail, scrub: &Scru
         out.push_str("      },\n");
         report::field_num(out, 3, "entries_read", archive.read_ok as u64, true);
         report::field_num(out, 3, "entries_read_failed", archive.read_failed as u64, true);
+        report::field_num(out, 3, "entries_not_opened", archive.skipped as u64, true);
+        report::field_str(out, 3, "entries_not_opened_reason", archive.skipped_reason, true);
         report::field_str(
             out,
             3,
@@ -1387,6 +1493,7 @@ fn render_resources(out: &mut String, facts: &Facts, detail: Detail) {
         report::field_num(out, 4, "page_height", u64::from(sheet.height), true);
         report::field_num(out, 4, "texture_format", u64::from(sheet.format), true);
         report::field_str(out, 4, "sprite_record_layout", sheet.layout, true);
+        report::field_str(out, 4, "table_size_layout", sheet.counts, true);
         report::field_num(out, 4, "sprites", sheet.sprites as u64, true);
         report::field_num(out, 4, "scripts", sheet.scripts.len() as u64 + sheet.omitted_scripts as u64, true);
         report::field_str(out, 4, "confidence", Confidence::Verified.as_str(), false);
@@ -1572,6 +1679,7 @@ fn render_animations(out: &mut String, facts: &Facts, detail: Detail) {
         out.push_str("    {\n");
         report::field_str(out, 3, "sheet", &sheet.name, true);
         report::field_str(out, 3, "sprite_record_layout", sheet.layout, true);
+        report::field_str(out, 3, "table_size_layout", sheet.counts, true);
         report::field_num(out, 3, "sprites", sheet.sprites as u64, true);
         report::field_num(
             out,
@@ -2079,6 +2187,126 @@ mod tests {
         let games = files.join("games");
         fs::create_dir_all(games.join("th19")).unwrap();
         games
+    }
+
+    fn entry_fact(name: &str, size: u64) -> EntryFacts {
+        EntryFacts {
+            name: name.to_string(),
+            offset: 0,
+            stored_size: size,
+            size,
+            compressed: false,
+        }
+    }
+
+    fn kinds_of(entries: &[EntryFacts], order: &[usize]) -> Vec<String> {
+        order
+            .iter()
+            .map(|index| {
+                entries[*index]
+                    .name
+                    .rsplit_once('.')
+                    .map(|(_, extension)| extension.to_string())
+                    .unwrap_or_default()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_sample_opens_one_of_each_kind_before_spending_its_budget_on_sheets() {
+        // The shape of a real TH20 archive: dozens of sheets first, pages and waves last.
+        let mut entries: Vec<EntryFacts> = (0..74)
+            .map(|index| entry_fact(&format!("st{index:02}.anm"), 2_000_000))
+            .collect();
+        entries.push(entry_fact("title.png", 10_000));
+        entries.push(entry_fact("se_talk.wav", 40_000));
+        entries.push(entry_fact("th20.sht", 5_000));
+        entries.push(entry_fact("th20.ver", 12));
+
+        let order = sample_order(&entries);
+        assert_eq!(
+            kinds_of(&entries, &order[..5]),
+            vec!["anm", "png", "wav", "sht", "ver"],
+            "a budget that stops early must still have opened one of each kind"
+        );
+
+        let mut opened = order.clone();
+        opened.sort_unstable();
+        opened.dedup();
+        assert_eq!(opened.len(), entries.len(), "every entry is offered exactly once");
+    }
+
+    #[test]
+    fn an_entry_over_the_per_entry_ceiling_is_not_opened() {
+        let entries = vec![
+            entry_fact("small.anm", 4_096),
+            entry_fact("title.anm", SAMPLED_ENTRY_BYTES + 1),
+        ];
+        assert_eq!(sample_order(&entries), vec![0]);
+    }
+
+    #[test]
+    fn a_sheet_that_stores_its_counts_as_sixteen_bit_fields_is_reported_as_parsed() {
+        // The shape of every ANM entry in a real TH20 archive: a version word, then the two
+        // counts as 16-bit fields. Read the documented way these claimed between 262,145
+        // and 7,209,042 scripts, and all twenty-four sheets were reported as unparseable.
+        let games = scratch("th20-counts");
+        // The page tuple is (format, width, height, payload); format 1 is BGRA8888.
+        let mut sheet = crate::fixtures::anm_entry(
+            true,
+            (1, 16, 16, vec![0u8; 16 * 16 * 4]),
+            &[(0, 0.0, 0.0, 8.0, 8.0)],
+            &["idle"],
+        );
+        sheet[0..4].copy_from_slice(&8u32.to_le_bytes());
+        sheet[4..6].copy_from_slice(&1u16.to_le_bytes());
+        sheet[6..8].copy_from_slice(&1u16.to_le_bytes());
+        write_file(
+            &games.join("th19").join("th19.dat"),
+            &th19_archive(&[("pl00.anm", &sheet)]),
+        );
+
+        let document = build_for(Game::Th19, &games);
+        assert!(
+            document.contains("\"table_size_layout\": \"u16-at-4\""),
+            "{document}"
+        );
+        assert!(!document.contains("anm-parse-failed"), "{document}");
+        assert!(document.contains("\"scripts\": 1"), "{document}");
+    }
+
+    #[test]
+    fn a_page_behind_a_wall_of_sheets_is_still_opened() {
+        // The archive lists thirty sheets before the one page. The first sampler stopped
+        // after twenty-four entries, so this page was never opened and the document said
+        // the import held no textures — a claim about data nobody had looked at.
+        let games = scratch("behind-sheets");
+        let sheet = crate::fixtures::anm_entry(
+            true,
+            (16, 16, 1, vec![0u8; 16 * 16 * 4]),
+            &[(0, 0.0, 0.0, 8.0, 8.0)],
+            &["idle"],
+        );
+        let mut entries: Vec<(String, Vec<u8>)> = (0..30)
+            .map(|index| (format!("st{index:02}.anm"), sheet.clone()))
+            .collect();
+        entries.push(("z_page.png".to_string(), crate::png::tests::fixture_rgba(2, 2)));
+        let borrowed: Vec<(&str, &[u8])> = entries
+            .iter()
+            .map(|(name, data)| (name.as_str(), data.as_slice()))
+            .collect();
+        write_file(&games.join("th19").join("th19.dat"), &th19_archive(&borrowed));
+
+        let document = build_for(Game::Th19, &games);
+        assert!(
+            document.contains("\n        \"name\": \"z_page.png\""),
+            "the page at the end of the archive is decoded and reported: {document}"
+        );
+        assert!(document.contains("\"entries_not_opened\": 0"), "{document}");
+        assert!(
+            document.contains("\"entries_not_opened_reason\": \"every entry was opened\""),
+            "{document}"
+        );
     }
 
     fn import_with_payloads(name: &str) -> PathBuf {

@@ -76,6 +76,34 @@ pub struct SpriteRect {
     pub height: f32,
 }
 
+/// How an entry header stores its two table sizes.
+///
+/// `anm_types.h` describes both as `u32`, which is the layout the format reference
+/// documents and the one every fixture here is built to. TH20's own sheets do not follow
+/// it: the first word is `8` in all twenty-four of them,
+/// and words four and six split cleanly into two small numbers that fit the files — a
+/// font page of 320 sprites over 14 scripts, `help` 13/13, `pl00`/`pl01` both 24/6,
+/// `sig`/`st01wl` 1/1. Read as one 32-bit number those same bytes claim millions of
+/// scripts in a file of a few hundred kilobytes. So the first word is a version, and the
+/// counts are 16-bit and eight bytes earlier than the documented layout puts them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CountLayout {
+    /// `u32 sprites; u32 scripts;` at the start of the header, as documented.
+    U32At0,
+    /// `u32 version; u16 sprites; u16 scripts;` at the start of the header.
+    U16At4,
+}
+
+impl CountLayout {
+    /// The name this layout is reported under.
+    pub fn name(self) -> &'static str {
+        match self {
+            CountLayout::U32At0 => "u32-at-0",
+            CountLayout::U16At4 => "u16-at-4",
+        }
+    }
+}
+
 /// How wide a sprite record is. TH19 and TH20 add five floats ("usually {0, 0, 1, 1, 0}").
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SpriteLayout {
@@ -140,6 +168,8 @@ pub struct Anm {
     pub entries: Vec<Entry>,
     /// Which sprite record width the file turned out to use.
     pub layout: SpriteLayout,
+    /// How the header's two table sizes turned out to be stored.
+    pub counts: CountLayout,
 }
 
 impl Anm {
@@ -147,31 +177,48 @@ impl Anm {
     ///
     /// TH19 and TH20 widened the sprite record by twenty-four bytes, and the header's
     /// version field does not distinguish them (`anm_types.h` maps version 8 to "TH13 and
-    /// later"). Rather than guess from the version, both widths are tried and the one
-    /// whose script table reads as names wins; a file that cannot be read either way is
-    /// refused instead of half-parsed.
+    /// later"). TH20 also moved the two table sizes from 32-bit fields at the start of the
+    /// header to 16-bit fields after a version word — see [`CountLayout`]. Neither the
+    /// record width nor the count layout can be read off the version, so every
+    /// combination is tried and the one whose script table reads as names wins; a file
+    /// that cannot be read any way is refused instead of half-parsed.
     pub fn parse(bytes: &[u8]) -> Result<Anm> {
-        // The narrow record is the common case, and its failure is the informative one
-        // when neither width works: reporting "neither width reads this" would hide which
+        // The documented layout is the common case, and its failure is the informative one
+        // when nothing works: reporting "none of four layouts reads this" would hide which
         // part of the file was wrong.
-        match Anm::parse_with(bytes, SpriteLayout::Classic) {
-            Ok(anm) => Ok(anm),
-            Err(classic) => match Anm::parse_with(bytes, SpriteLayout::Th19) {
-                Ok(anm) => Ok(anm),
-                Err(_) => Err(classic),
-            },
+        let mut first: Option<DataError> = None;
+        for (layout, counts) in [
+            (SpriteLayout::Classic, CountLayout::U32At0),
+            (SpriteLayout::Th19, CountLayout::U32At0),
+            (SpriteLayout::Classic, CountLayout::U16At4),
+            (SpriteLayout::Th19, CountLayout::U16At4),
+        ] {
+            match Anm::parse_layout(bytes, layout, counts) {
+                Ok(anm) => return Ok(anm),
+                Err(error) => {
+                    if first.is_none() {
+                        first = Some(error);
+                    }
+                }
+            }
         }
+        Err(first.expect("the loop above always sets an error"))
     }
 
     /// Parses an ANM file whose sprite record width is already known.
     pub fn parse_with(bytes: &[u8], layout: SpriteLayout) -> Result<Anm> {
+        Anm::parse_layout(bytes, layout, CountLayout::U32At0)
+    }
+
+    /// Parses an ANM file with both layout choices given.
+    pub fn parse_layout(bytes: &[u8], layout: SpriteLayout, counts: CountLayout) -> Result<Anm> {
         let mut entries = Vec::new();
         let mut offset = 0usize;
         loop {
             if entries.len() > 64 {
                 return Err(DataError::corrupt("ANM: entry chain does not end"));
             }
-            let (entry, next) = parse_entry(bytes, offset, layout)?;
+            let (entry, next) = parse_entry(bytes, offset, layout, counts)?;
             entries.push(entry);
             match next {
                 0 => break,
@@ -181,23 +228,50 @@ impl Anm {
                 next => offset = next as usize,
             }
         }
-        Ok(Anm { entries, layout })
+        Ok(Anm { entries, layout, counts })
     }
 }
 
-fn parse_entry(bytes: &[u8], offset: usize, layout: SpriteLayout) -> Result<(Entry, u32)> {
+fn parse_entry(
+    bytes: &[u8],
+    offset: usize,
+    layout: SpriteLayout,
+    counts: CountLayout,
+) -> Result<(Entry, u32)> {
     let header = read(bytes, offset, HEADER_LEN, "ANM header")?;
-    let sprites = u32_at(header, 0)? as usize;
-    let scripts = u32_at(header, 4)? as usize;
+    let (sprites, scripts) = match counts {
+        CountLayout::U32At0 => (u32_at(header, 0)? as usize, u32_at(header, 4)? as usize),
+        CountLayout::U16At4 => (
+            u16_at(header, 4)? as usize,
+            u16_at(header, 6)? as usize,
+        ),
+    };
     let width = u32_at(header, 16)?;
     let height = u32_at(header, 20)?;
     let format = u32_at(header, 24)?;
-    let version = u32_at(header, 40)?;
+    // Where the version sits depends on the same choice: the documented layout keeps it at
+    // word ten, while the layout that stores 16-bit counts starts with the version word,
+    // which is 8 in every TH20 sheet read so far — the same value `anm_types.h` gives for
+    // TH13 and later.
+    let version = match counts {
+        CountLayout::U32At0 => u32_at(header, 40)?,
+        CountLayout::U16At4 => u32_at(header, 0)?,
+    };
     let pixel_offset = u32_at(header, 48)?;
     let next_offset = u32_at(header, 60)?;
-    if sprites > 4096 || scripts > 65_536 {
+    // A 16-bit count layout can read four zero bytes as "no scripts", which would make a
+    // corrupt file look like a valid entry with nothing in it; the documented layout can
+    // genuinely hold a page with no scripts, so zero is only refused for the new one.
+    let implausible = sprites > 4096
+        || scripts > 65_536
+        || (counts == CountLayout::U16At4 && scripts == 0);
+    if implausible {
         return Err(DataError::corrupt(format!(
-            "ANM: implausible table sizes ({sprites} sprites, {scripts} scripts)"
+            "ANM: implausible table sizes ({sprites} sprites, {scripts} scripts) as {}, \
+             in a {} byte file; first header words {}",
+            counts.name(),
+            bytes.len(),
+            header_words(header),
         )));
     }
 
@@ -398,6 +472,21 @@ fn u32_at(bytes: &[u8], offset: usize) -> Result<u32> {
 fn u16_at(bytes: &[u8], offset: usize) -> Result<u16> {
     let chunk = read(bytes, offset, 2, "ANM field")?;
     Ok(u16::from_le_bytes([chunk[0], chunk[1]]))
+}
+
+/// The first six words of a header, for the message a refused file carries.
+///
+/// When a layout does not fit a file, the numbers that decided it are the only way to tell
+/// a newer header from a damaged one without the file in hand, so they travel with the
+/// error rather than being dropped.
+fn header_words(header: &[u8]) -> String {
+    (0..6)
+        .map(|index| match u32_at(header, index * 4) {
+            Ok(word) => word.to_string(),
+            Err(_) => "?".to_string(),
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 fn f32_at(bytes: &[u8], offset: usize) -> Result<f32> {
@@ -650,10 +739,70 @@ mod tests {
         assert!(error.contains("ANM"), "{error}");
     }
 
+    /// The same file as TH20 stores it: a version word, then the two counts as 16-bit
+    /// fields. Taken from the shape of a real TH20 archive, where the first word is 8 in
+    /// all twenty-four sheets and words four and six read as counts the files can hold.
+    fn as_th20_counts(bytes: &[u8], sprites: u16, scripts: u16) -> Vec<u8> {
+        let mut out = bytes.to_vec();
+        out[0..4].copy_from_slice(&8u32.to_le_bytes());
+        out[4..6].copy_from_slice(&sprites.to_le_bytes());
+        out[6..8].copy_from_slice(&scripts.to_le_bytes());
+        out
+    }
+
     #[test]
     fn an_implausible_table_size_is_refused_rather_than_allocated() {
         let mut bytes = build(SpriteLayout::Classic, &[], &[]);
         bytes[0..4].copy_from_slice(&u32::MAX.to_le_bytes());
         assert!(Anm::parse(&bytes).is_err());
+    }
+
+    #[test]
+    fn a_sheet_with_sixteen_bit_counts_parses_after_the_documented_layout_fails() {
+        let documented = build(
+            SpriteLayout::Th19,
+            &[(0, [0.0, 0.0, 16.0, 16.0]), (1, [16.0, 0.0, 16.0, 16.0])],
+            &[("idle", vec![(0, 6, 0, vec![1])]), ("walk", vec![(0, 6, 0, vec![2])])],
+        );
+        let bytes = as_th20_counts(&documented, 2, 2);
+        // Read the documented way, the second word now claims 131074 scripts for a file of
+        // a few hundred bytes, which is the failure the TH20 export shows.
+        let documented_error = Anm::parse_layout(&bytes, SpriteLayout::Th19, CountLayout::U32At0)
+            .unwrap_err()
+            .to_string();
+        assert!(documented_error.contains("implausible table sizes"), "{documented_error}");
+        let anm = Anm::parse(&bytes).expect("the 16-bit counts are tried once the 32-bit ones fail");
+        assert_eq!(anm.counts, CountLayout::U16At4);
+        assert_eq!(anm.layout, SpriteLayout::Th19);
+        let entry = &anm.entries[0];
+        assert_eq!(entry.version, 8, "the version word is the one at the start");
+        assert_eq!(entry.sprites.len(), 2);
+        assert_eq!(entry.sprites[1].x, 16.0);
+        assert_eq!(entry.sprites[1].width, 16.0);
+        assert_eq!(entry.width, 256);
+        assert_eq!(entry.scripts.len(), 2);
+        assert_eq!(entry.scripts[0].name, "idle");
+        assert_eq!(entry.scripts[1].name, "walk");
+        assert_eq!(entry.scripts[1].instructions[0].args, vec![2]);
+    }
+
+    #[test]
+    fn a_plain_documented_sheet_still_reports_the_documented_layout() {
+        // The new candidate must not quietly take over files that already read.
+        let bytes = build(SpriteLayout::Classic, &[(0, [0.0, 0.0, 8.0, 8.0])], &[("a", vec![])]);
+        let anm = Anm::parse(&bytes).unwrap();
+        assert_eq!(anm.counts, CountLayout::U32At0);
+        assert_eq!(anm.layout, SpriteLayout::Classic);
+    }
+
+    #[test]
+    fn a_sheet_no_layout_reads_carries_the_words_that_decided_it() {
+        let mut bytes = build(SpriteLayout::Classic, &[], &[("a", vec![])]);
+        bytes[0..4].copy_from_slice(&u32::MAX.to_le_bytes());
+        bytes[4..8].copy_from_slice(&0x0001_0001u32.to_le_bytes());
+        let message = Anm::parse(&bytes).unwrap_err().to_string();
+        assert!(message.contains("implausible table sizes"), "{message}");
+        assert!(message.contains("first header words 4294967295, 65537"), "{message}");
+        assert!(message.contains(&format!("{} byte file", bytes.len())), "{message}");
     }
 }

@@ -205,6 +205,39 @@ fn copy_stereo(source: &[i16], channels: usize, out: &mut [i16]) {
     }
 }
 
+/// The bytes of a title's `thbgm.fmt`: the loose file, or the copy inside the title's
+/// archive.
+///
+/// The PC releases ship the index both ways. A TH20 import read here carried
+/// `thbgm.dat` (429 MiB) and no loose `thbgm.fmt`, while `th20.dat` held a
+/// `thbgm.fmt` entry — so insisting on the loose file reported a soundtrack as absent
+/// when the index was in the archive the launcher had just verified.
+///
+/// `Ok(None)` means the index is neither loose nor in the archive: the music was not
+/// imported, which is a supported state.
+pub fn index_bytes(game: Game, directory: &Path) -> Result<Option<Vec<u8>>> {
+    let loose = directory.join("thbgm.fmt");
+    if loose.is_file() {
+        return std::fs::read(&loose).map(Some).map_err(|error| {
+            DataError::Io(format!("cannot read {}: {error}", loose.display()))
+        });
+    }
+    // TH07.5's soundtrack is a WAV archive with no index file at all.
+    if !game.music().contains(&"thbgm.fmt") {
+        return Ok(None);
+    }
+    let archive_path = directory.join(game.archive_name());
+    if !archive_path.is_file() {
+        return Ok(None);
+    }
+    let mut archive = Archive::open(&archive_path)?;
+    let Some(entry) = archive.entry("thbgm.fmt") else {
+        return Ok(None);
+    };
+    let index = entry.index;
+    Ok(Some(archive.read_entry(index)?))
+}
+
 /// The names of the tracks `game`'s imported soundtrack provides, in play order.
 ///
 /// This reads the index only. `Ok(None)` when the music was not imported at all.
@@ -220,11 +253,13 @@ pub fn tracks(game: Game, directory: &Path) -> Result<Option<Vec<String>>> {
         }
         Game::Th19 | Game::Th20 => {
             let dat = directory.join("thbgm.dat");
-            let fmt = directory.join("thbgm.fmt");
-            if !dat.is_file() || !fmt.is_file() {
+            if !dat.is_file() {
                 return Ok(None);
             }
-            let bgm = Bgm::open(&dat, &fmt)?;
+            let Some(index) = index_bytes(game, directory)? else {
+                return Ok(None);
+            };
+            let bgm = Bgm::open_indexed(&dat, &index)?;
             Ok(Some(
                 bgm.fmt()
                     .tracks
@@ -275,11 +310,13 @@ pub fn open_track(game: Game, directory: &Path, index: usize) -> Result<Option<S
         }
         Game::Th19 | Game::Th20 => {
             let dat = directory.join("thbgm.dat");
-            let fmt = directory.join("thbgm.fmt");
-            if !dat.is_file() || !fmt.is_file() {
+            if !dat.is_file() {
                 return Ok(None);
             }
-            let mut bgm = Bgm::open(&dat, &fmt)?;
+            let Some(table) = index_bytes(game, directory)? else {
+                return Ok(None);
+            };
+            let mut bgm = Bgm::open_indexed(&dat, &table)?;
             let name = bgm
                 .fmt()
                 .track(index)
@@ -328,7 +365,7 @@ fn wav_entries(archive: &Archive) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::archive::tests_fixtures::{th075_archive, write_file};
+    use crate::archive::tests_fixtures::{th075_archive, th19_archive, write_file};
     use crate::bgm::tests::pair;
     use std::path::PathBuf;
 
@@ -414,6 +451,31 @@ mod tests {
         let mut out = vec![0i16; 4];
         assert_eq!(track.read_stereo(&mut out).unwrap(), 2);
         assert_eq!(out, vec![5, 6, 7, 8], "past the intro it loops");
+        let _ = std::fs::remove_dir_all(directory);
+    }
+
+    #[test]
+    fn an_index_inside_the_archive_opens_the_music_too() {
+        // The releases ship thbgm.fmt both loose and inside <title>.dat. The TH20 import
+        // that produced the inspection document carried only the archive copy, with a
+        // 429 MiB thbgm.dat beside it; insisting on the loose file reported the music
+        // absent and played nothing.
+        let directory = scratch("index-in-archive");
+        let (dat, fmt) = pair();
+        write_file(&directory.join("thbgm.dat"), &dat);
+        write_file(
+            &directory.join("th20.dat"),
+            &th19_archive(&[("thbgm.fmt", &fmt), ("th20_00.anm", b"not read here")]),
+        );
+
+        let names = tracks(Game::Th20, &directory).unwrap().unwrap();
+        assert_eq!(names, vec!["th19_01".to_string(), "th19_02".to_string()]);
+
+        let mut track = open(Game::Th20, &directory).unwrap().unwrap();
+        assert_eq!(track.name(), "th19_01");
+        let mut out = vec![0i16; 8];
+        assert_eq!(track.read_stereo(&mut out).unwrap(), 4);
+        assert_eq!(out, vec![1, 2, 3, 4, 5, 6, 7, 8], "the archive index plays the same audio");
         let _ = std::fs::remove_dir_all(directory);
     }
 

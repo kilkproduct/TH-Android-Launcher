@@ -59,15 +59,15 @@ Top level: `schema`, `schema_version`, `generated_at`, `generated_at_unix`,
 
 | Section | What it holds |
 |---|---|
-| `game` | `id`, `title`, `import_root` (`<files>/games/<id>`), `archive_file`, `detected_version` (`value`, `source`, `confidence`), `data_directory_structure` (every expected file with `role`, `size_bytes`, `present`, `problem`), `required_files`, `optional_files` (music included), `import_completeness` (`complete`, `playable-without-music`, `incomplete`), `file_signatures` |
+| `game` | `id`, `title`, `import_root` (`<files>/games/<id>`), `archive_file`, `detected_version` (`value`, `source`, `confidence`), `data_directory_structure` (every expected file with `role`, `location`, `size_bytes`, `present`, `problem`), `required_files`, `optional_files` (music included), `import_completeness` (`complete`, `playable-without-music`, `incomplete`), `file_signatures` |
 | `environment` | Platform, engine id and version, app version, Android release/SDK, device model, ABIs, selected game, `developer_mode` |
 | `import_validation` | `verdict` (`passed`/`failed`), `playable`, `missing_required`, `files`, `problems`, `problems_omitted` |
-| `archives` | Per container: `file`, `format`, `status`, `entries_total`, `total_uncompressed_bytes`, `entries_by_extension`, `entries_read`, `entries_read_failed`, `compression`, `entries[]` (`name`, `offset`, `stored_size`, `size`, `compressed`, `category`), `entries_omitted`, `problems` |
+| `archives` | Per container: `file`, `format`, `status`, `entries_total`, `total_uncompressed_bytes`, `entries_by_extension`, `entries_read`, `entries_read_failed`, `entries_not_opened`, `entries_not_opened_reason`, `compression`, `entries[]` (`name`, `offset`, `stored_size`, `size`, `compressed`, `category`), `entries_omitted`, `problems` |
 | `resources` | One bucket per category, always present: `sprites`, `textures`, `backgrounds`, `character_graphics`, `enemy_graphics`,
 `boss_graphics`, `stage_graphics`, `effects`, `fonts`, `music`, `sound_effects`, `text`,
-`stage_scripts`, `shot_tables`, `configuration`, `other`. Each has `count`, `classification`, `items[]` (`name`, `size`, `confidence`), `items_omitted`. Plus `parsed_sheets[]` (version, page size, texture format, sprite-record layout, sprite and script counts), `parsed_textures[]` (width, height, bit depth, colour type), `parsed_sounds[]` (sample rate, channels, frames, looped) |
+`stage_scripts`, `shot_tables`, `configuration`, `other`. Each has `count`, `classification`, `items[]` (`name`, `size`, `confidence`), `items_omitted`. Plus `parsed_sheets[]` (version, page size, texture format, sprite-record layout, table-size layout, sprite and script counts), `parsed_textures[]` (width, height, bit depth, colour type), `parsed_sounds[]` (sample rate, channels, frames, looped) |
 | `characters`, `stages`, `enemies`, `bosses` | Resource stems and names that the entry tables carry, each with its `evidence` and `confidence: inferred`. Empty when no entry name identifies one |
-| `animations` | Per parsed sheet: `sprite_record_layout`, sprite and script counts, `script_list[]` (`name`, `instructions`), an `opcodes` histogram, and a note that instruction *semantics* are not implemented |
+| `animations` | Per parsed sheet: `sprite_record_layout`, `table_size_layout`, sprite and script counts, `script_list[]` (`name`, `instructions`), an `opcodes` histogram, and a note that instruction *semantics* are not implemented. `table_size_layout` is `u32-at-0` when the header holds two 32-bit counts, as the format reference describes, and `u16-at-4` when it holds a version word followed by two 16-bit counts, which is what TH20's own sheets do: read the other way their first word is 8 and their second claims millions of scripts |
 | `audio` | `music` (file, tracks, looped tracks, seconds, track names, confidence) or `absent`; `sound_effects` (parsed count, formats by rate and channel count, playback requirement) |
 | `gameplay_metadata` | `{id, value, source, confidence}` rows. Only what the data proves: the TH20 shot table's pattern and row counts, the engine family. Rules that are not in the containers are an explicit `unknown` row |
 | `engine_requirements` | `{area, requirement, confidence}` — what an engine has to implement, derived from what was detected. `unknown` where the launcher's own mapping is all there is |
@@ -81,9 +81,16 @@ Top level: `schema`, `schema_version`, `generated_at`, `generated_at_unix`,
 The listing caps are set above what a real title holds, so a full inspection lists the whole
 archive: up to 20,000 entries per archive and per resource category, 1,000 sheets with their
 script lists, 200 problems. Separately from listing, the generator *opens* up to 1,000 entries
-(64 MiB of entry data, entries over 4 MiB skipped) so a sheet, page or sound can be reported
-with its real metadata; `entries_read` says how many were opened, and an entry that is only
-listed is still `inferred`, never `verified`.
+(64 MiB of entry data, entries over 16 MiB skipped) so a sheet, page or sound can be reported
+with its real metadata; `entries_read` says how many were opened, `entries_not_opened` how many
+were not and why, and an entry that is only listed is still `inferred`, never `verified`.
+
+The sample is spread across kinds — one sheet, one page, one wave, one table, then the next of
+each — rather than following archive order. Archive order is useless for this: a TH20 `th20.dat`
+holds 74 sheets and 142 MiB of them before its first PNG, so a sample that walked the archive
+spent its whole budget on sheets and then reported no textures. Spreading the sample is what
+lets `parsed_textures` and `parsed_sounds` be empty only when those files were actually opened
+and failed, not when they were never reached.
 
 ## Truncation
 

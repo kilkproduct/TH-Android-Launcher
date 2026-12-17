@@ -234,6 +234,18 @@ impl Bgm {
         Ok(Self { fmt, source: Box::new(source) })
     }
 
+    /// Open a `thbgm.dat` with an index found somewhere other than beside it.
+    ///
+    /// The releases keep `thbgm.fmt` both loose and inside the title's own archive, so an
+    /// import can carry only the second form. That is still the game's own index, and both
+    /// the player and the inspection read it rather than reporting the music absent.
+    pub fn open_indexed(dat: impl AsRef<Path>, index: &[u8]) -> Result<Self> {
+        let source = FileSource::open(dat.as_ref())?;
+        let length = source.len();
+        let fmt = BgmFmt::parse(index, length)?;
+        Ok(Self { fmt, source: Box::new(source) })
+    }
+
     /// Build from an in-memory `thbgm.dat` and `thbgm.fmt`. Used by the tests.
     pub fn from_parts(dat: Vec<u8>, fmt_bytes: &[u8]) -> Result<Self> {
         let fmt = BgmFmt::parse(fmt_bytes, dat.len() as u64)?;
