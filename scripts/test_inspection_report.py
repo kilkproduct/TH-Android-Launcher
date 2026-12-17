@@ -616,11 +616,45 @@ class LauncherHalfTest(unittest.TestCase):
         self.assertIsNotNone(relative)
         self.assertIn(f'const val REPORT_PATH: String = "saves/%s/{relative.group(1)}"', kotlin)
 
-        # And the version is the one `validate` compares against, not only a constant.
+        # And the version is the one `validate` checks, not only a constant: the range the
+        # reader accepts, whose upper end is the constant the check above compares.
         start = kotlin.index("fun validate(")
         body = kotlin[start : kotlin.index("fun summarise(", start)]
         self.assertIn("document.optInt(\"schema_version\", -1)", body)
-        self.assertIn("version != SCHEMA_VERSION", body)
+        self.assertIn("if (!reads(version))", body)
+
+    def test_the_launcher_still_reads_the_documents_it_already_has(self) -> None:
+        # The version bump that hid six documents is the reason this is checked. A player who
+        # inspected before it holds schema-1 files; refusing them would mean exporting nothing
+        # until every title was played again. They are read, the dialog says the percentage is
+        # unknown instead of zero, and the newest version is the only one written.
+        kotlin = self.source("GameInspection.kt")
+        self.assertIn("const val SCHEMA_VERSION: Int = 2", kotlin)
+        self.assertIn("const val OLDEST_SCHEMA_VERSION: Int = 1", kotlin)
+        self.assertIn(
+            "fun reads(version: Int): Boolean = version in OLDEST_SCHEMA_VERSION..SCHEMA_VERSION",
+            kotlin,
+        )
+        start = kotlin.index("fun validate(")
+        body = kotlin[start : kotlin.index("fun summarise(", start)]
+        self.assertIn("if (!reads(version))", body)
+        self.assertNotIn("version != SCHEMA_VERSION", body)
+        # A document with no `completeness` block is a version-1 document, and the dialog must
+        # not turn its absence into a claim: the counts default and the line is skipped.
+        summarise = kotlin[kotlin.index("fun summarise(") : kotlin.index("fun describe(")]
+        self.assertIn('document.optJSONObject("completeness")', summarise)
+        self.assertIn("entriesDecoded = completeness?.optInt(\"entries_decoded\", 0) ?: 0", summarise)
+        self.assertIn("if (summary.entriesDiscovered > 0) {", kotlin)
+
+    def test_an_unreadable_row_says_where_the_file_is(self) -> None:
+        # "report.json cannot be read" is true of three titles at once. The row names the
+        # path the launcher uses, so it can be found in a file manager.
+        reports = self.source("Reports.kt")
+        self.assertIn("GameInspection.REPORT_PATH.format(engine.id)", reports)
+        self.assertIn("DiagnosticsExport.REPORT_PATH.format(engine.id)", reports)
+        start = reports.index("fun describe(): String =")
+        body = reports[start : reports.index("\n    }", start)]
+        self.assertIn("path()", body)
 
     def test_play_inspects_before_it_plays(self) -> None:
         source = self.source("MainActivity.kt")

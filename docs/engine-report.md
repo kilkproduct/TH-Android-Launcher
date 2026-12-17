@@ -85,7 +85,9 @@ evidence classes say what has actually been checked here.
    "Nothing captured yet". The constant is now 2, `scripts/test_inspection_report.py`
    compares it with `tha_data::inspection::SCHEMA_VERSION` (and the schema name, the size cap
    and the report path), and a file that exists but cannot be read is listed in red with its
-   reason instead of being dropped.
+   reason and its path instead of being dropped. The documents you already have are **not**
+   thrown away: version 1 is read as well as written-as-2, so the files on your phone can be
+   exported now rather than after another launch of each title.
 7. **Art loading now says which entry failed and why.** `[TESTED]` A count of "74 entries
    refused" is not a diagnosis; the load keeps the first refusal, with the entry's name and
    the reader's words, and the engine log line carries it.

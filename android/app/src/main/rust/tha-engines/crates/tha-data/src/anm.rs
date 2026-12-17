@@ -228,7 +228,7 @@ impl Anm {
             entries.push(entry);
             match next {
                 0 => break,
-                next if next as usize >= bytes.len() - offset => {
+                next if (next as usize) >= bytes.len() - offset => {
                     return Err(DataError::Truncated("ANM entry chain"))
                 }
                 next => offset += next as usize,
@@ -363,11 +363,11 @@ fn parse_entry(bytes: &[u8], offset: usize) -> Result<(Entry, SpriteLayout)> {
         }
         let limit = if index + 1 < scripts {
             let next = u32_at(bytes, script_table + (index + 1) * SCRIPT_ENTRY_LEN + 4)?;
-            (offset + next as usize).min(bytes.len())
+            offset.saturating_add(next as usize).min(bytes.len())
         } else if texture_offset != 0 {
-            (offset + texture_offset as usize).min(bytes.len())
+            offset.saturating_add(texture_offset as usize).min(bytes.len())
         } else if next_offset != 0 {
-            (offset + next_offset as usize).min(bytes.len())
+            offset.saturating_add(next_offset as usize).min(bytes.len())
         } else {
             bytes.len()
         };
@@ -383,9 +383,11 @@ fn parse_entry(bytes: &[u8], offset: usize) -> Result<(Entry, SpriteLayout)> {
 
     let texture = match (has_data, texture_offset) {
         (0, _) | (_, 0) => None,
+        // Saturating, not `+`: a 32-bit ARM build is a supported target, and a corrupt
+        // offset must be a refused page rather than a wrapped address.
         _ => Some(read_texture_page(
             bytes,
-            offset + texture_offset as usize,
+            offset.saturating_add(texture_offset as usize),
             format,
         )?),
     };

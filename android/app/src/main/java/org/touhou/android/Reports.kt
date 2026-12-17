@@ -76,8 +76,16 @@ internal object Reports {
         val file: File,
         val reason: String,
     ) {
+        /** Where the file is, in the launcher's own terms: `saves/tha20/inspection/report.json`. */
+        fun path(): String =
+            if (kind == Kind.Inspection) {
+                GameInspection.REPORT_PATH.format(engine.id)
+            } else {
+                DiagnosticsExport.REPORT_PATH.format(engine.id)
+            }
+
         fun describe(): String =
-            engine.title + "'s " + kind.label + " at " + file.name + " cannot be read: " + reason
+            engine.title + "'s " + kind.label + " at " + path() + " cannot be read: " + reason
     }
 
     /** What an export produced, in the screen's terms. */

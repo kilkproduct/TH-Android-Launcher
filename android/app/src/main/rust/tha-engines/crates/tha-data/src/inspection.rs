@@ -3100,7 +3100,7 @@ fn render_development_notes(out: &mut String, request: &Request<'_>, facts: &Fac
             "map ability cards to characters from the original's data",
         ],
         Game::Th20 => &[
-            "fix the `.sht` truncation the errors section reports, then read every pattern",
+            "apply the laser groups' firing rule, which the row reader does not do",
             "decode the stage scripts for wave timing and spell names",
             "map animation sheets to characters and to effects",
         ],
@@ -3170,9 +3170,9 @@ fn render_unsupported(out: &mut String, request: &Request<'_>, facts: &Facts) {
         items.push((
             "th19-shot-tables",
             "plNN.sht entries".to_string(),
-            "TH20's player shot table layout (a 0x5d4 header and 0x78-byte rows) does not \
-             describe TH19's tables, so they are counted and named and not decoded; reading \
-             them with that layout would be a guess"
+            "TH19's shot tables are a different layout from TH20's, and this build reads \
+             TH20's three layouts only; a TH19 table is counted and named, and its reader has \
+             to be written against a reference rather than guessed at"
                 .to_string(),
         ));
     }
@@ -3183,6 +3183,16 @@ fn render_unsupported(out: &mut String, request: &Request<'_>, facts: &Facts) {
          a reference"
             .to_string(),
     ));
+    if extensions_present.contains("anm") {
+        items.push((
+            "anm-jpeg-pages",
+            "TH19 and TH20 sheets whose page is a JPEG stream".to_string(),
+            "a THTX page is decoded when it is a PNG stream or stored raw in the page's \
+             own format; TH19 and TH20 can also store one as JPEG (`anm_header11_t.jpeg_quality`), \
+             and such a page is refused by name with its size rather than decoded"
+                .to_string(),
+        ));
+    }
     for (position, (feature, evidence, reason)) in items.iter().enumerate() {
         out.push_str("    {\n");
         report::field_str(out, 3, "feature", feature, true);

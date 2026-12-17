@@ -42,7 +42,7 @@ internal object GameInspection {
     const val SCHEMA: String = "tha-game-inspection"
 
     /**
-     * The schema version this build understands.
+     * The schema version this build writes, and the newest it reads.
      *
      * Must equal `tha_data::inspection::SCHEMA_VERSION`. It was left at 1 when the generator
      * moved to 2, and the effect was silent and total: every document the engine wrote was
@@ -52,6 +52,21 @@ internal object GameInspection {
      * one.
      */
     const val SCHEMA_VERSION: Int = 2
+
+    /**
+     * The oldest schema version this build still reads.
+     *
+     * Version 1 is a document of the same schema with no `completeness` block; every other
+     * field [summarise] reads is there, and the missing one already has a default. Refusing
+     * those files would leave a player holding documents they cannot export until they
+     * press Play on each title again, which is the state this build is trying to leave
+     * behind. Reading them is safe because [validate] still checks the schema, the shape and
+     * the cap, and the dialog says the percentage is unknown rather than zero.
+     */
+    const val OLDEST_SCHEMA_VERSION: Int = 1
+
+    /** True for a version this build can read. */
+    fun reads(version: Int): Boolean = version in OLDEST_SCHEMA_VERSION..SCHEMA_VERSION
 
     /** Where the engine leaves the document, relative to the app's files directory. */
     const val REPORT_PATH: String = "saves/%s/inspection/report.json"
@@ -250,13 +265,13 @@ internal object GameInspection {
             return "The document's schema is \"" + schema + "\", not \"" + SCHEMA + "\"."
         }
         val version = document.optInt("schema_version", -1)
-        if (version != SCHEMA_VERSION) {
+        if (!reads(version)) {
             // Said with what to do about it: a document from an older build is replaced by
             // the next inspection, and a refusal that only states two numbers reads like a
             // broken app rather than an old file.
-            return "The document is schema version $version; this build writes and reads " +
-                "version $SCHEMA_VERSION. Starting this title again with Developer Mode on " +
-                "writes a current one."
+            return "The document is schema version $version; this build reads versions " +
+                "$OLDEST_SCHEMA_VERSION to $SCHEMA_VERSION and writes $SCHEMA_VERSION. " +
+                "Starting this title again with Developer Mode on writes a current one."
         }
         if (!document.has("game") || !document.has("inspection_summary")) {
             return "The document is missing the game or inspection_summary section."
