@@ -107,8 +107,10 @@ class GameDataFormatsTest(unittest.TestCase):
         result = probe(self.root, "th19")
         self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
         report = result.stdout
-        self.assertIn("th19.dat — THA1 v19, 3 entries", report)
-        self.assertIn("anm x1, msg x1, png x1", report)
+        self.assertIn("th19.dat — THA1 v19, 4 entries", report)
+        # Two sheets: one built to the TH13 layout, and one that is not a sheet at all, so
+        # the report distinguishes "read" from "present" instead of counting names.
+        self.assertIn("anm x2, msg x1, png x1", report)
         # Eight pixels is a 4×2 PNG; a failed decode reports zero and a problem.
         self.assertIn("1 sheets, 1 decoded, 8 pixels", report)
         self.assertIn("2 tracks, 2 with loop points", report)
@@ -116,14 +118,23 @@ class GameDataFormatsTest(unittest.TestCase):
         self.assertIn("no problems found", report)
 
     def test_th20_reports_its_missing_music_instead_of_pretending(self) -> None:
-        result = probe(self.root, "th20")
-        report = result.stdout
-        self.assertEqual(result.returncode, 1, "an incomplete import must not report success")
-        self.assertIn("th20.dat — THA1 v20, 2 entries", report)
-        self.assertIn("1 sheets, 1 decoded, 64 pixels", report)
-        self.assertIn("music: none imported", report)
-        self.assertIn("thbgm.dat", report)
-        self.assertIn("thbgm.fmt", report)
+        # TH20's fixture now carries its soundtrack, as the title does. The path this test
+        # is about is the one where it is *missing*, so the tree is copied and the two music
+        # files are removed: an import with the archive and no soundtrack must not pass.
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "files" / "games"
+            root.mkdir(parents=True)
+            generate(root, "th20")
+            for name in ("thbgm.dat", "thbgm.fmt"):
+                (root / "th20" / name).unlink()
+            result = probe(root, "th20")
+            report = result.stdout
+            self.assertEqual(result.returncode, 1, "an incomplete import must not report success")
+            self.assertIn("th20.dat — THA1 v20, 3 entries", report)
+            self.assertIn("1 sheets, 1 decoded, 64 pixels", report)
+            self.assertIn("music: none imported", report)
+            self.assertIn("thbgm.dat", report)
+            self.assertIn("thbgm.fmt", report)
 
     def test_a_file_from_another_game_is_refused_rather_than_guessed(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

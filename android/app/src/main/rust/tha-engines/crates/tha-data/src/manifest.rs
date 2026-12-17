@@ -209,6 +209,12 @@ pub struct MusicReport {
     pub seconds: u32,
     /// Track names, in table order — these are the identifiers the games select by.
     pub names: Vec<String>,
+    /// How the index's own records were read, when it was an index at all.
+    ///
+    /// TH07.5's soundtrack is a WAV archive with no index, so this is `None` there; TH19's
+    /// and TH20's indexes are read by finding the record layout that validates against the
+    /// `thbgm.dat`, and this says which one that was.
+    pub index_layout: Option<String>,
 }
 
 /// The whole inventory.
@@ -537,6 +543,7 @@ fn read_music(
                         loops,
                         seconds: seconds as u32,
                         names,
+                        index_layout: None,
                     })
                 }
                 Err(error) => {
@@ -574,6 +581,11 @@ fn read_music(
                         loops,
                         seconds: seconds as u32,
                         names: fmt.tracks.iter().map(|track| track.name.clone()).collect(),
+                        index_layout: Some(format!(
+                            "{} (table start {})",
+                            fmt.layout.describe(),
+                            fmt.table_start
+                        )),
                     })
                 }
                 Err(error) => {

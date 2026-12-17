@@ -61,6 +61,13 @@ pub struct ImportedArt {
     pages: Vec<ArtPage>,
     /// Entries that were found but could not be decoded.
     failed: usize,
+    /// The first refusal, in the reader's own words.
+    ///
+    /// A count alone is what made the ANM defect invisible: "74 entries refused" says
+    /// nothing about whether the header, the sprite table or the image page was wrong, and
+    /// the answer decided the fix. The log line carries the first one, so the next device
+    /// report explains itself.
+    first_failure: Option<String>,
 }
 
 impl ImportedArt {
@@ -82,21 +89,24 @@ impl ImportedArt {
             .collect();
         let mut pages = Vec::new();
         let mut failed = 0;
+        let mut first_failure: Option<String> = None;
         for name in names {
             let Some(entry) = archive.entry(&name) else {
                 continue;
             };
             let bytes = match archive.read_entry(entry.index) {
                 Ok(bytes) => bytes,
-                Err(_) => {
+                Err(error) => {
                     failed += 1;
+                    first_failure.get_or_insert_with(|| format!("{name}: {error}"));
                     continue;
                 }
             };
             let parsed = match Anm::parse(&bytes) {
                 Ok(parsed) => parsed,
-                Err(_) => {
+                Err(error) => {
                     failed += 1;
+                    first_failure.get_or_insert_with(|| format!("{name}: {error}"));
                     continue;
                 }
             };
@@ -110,7 +120,11 @@ impl ImportedArt {
                 sprites: entry.sprites,
             }));
         }
-        Ok(Some(ImportedArt { pages, failed }))
+        Ok(Some(ImportedArt {
+            pages,
+            failed,
+            first_failure,
+        }))
     }
 
     /// The pages that decoded.
@@ -123,6 +137,11 @@ impl ImportedArt {
         self.failed
     }
 
+    /// The first refusal, in the reader's words: the name, then what was wrong with it.
+    pub fn first_failure(&self) -> Option<&str> {
+        self.first_failure.as_deref()
+    }
+
     /// Total sprites across every page.
     pub fn sprites(&self) -> usize {
         self.pages.iter().map(|page| page.sprites.len()).sum()
@@ -133,7 +152,11 @@ impl ImportedArt {
     /// The engines only ever get their pages from [`ImportedArt::open`]; this exists so the
     /// drawing path can be tested without an archive on disk.
     pub fn from_pages(pages: Vec<ArtPage>) -> ImportedArt {
-        ImportedArt { pages, failed: 0 }
+        ImportedArt {
+            pages,
+            failed: 0,
+            first_failure: None,
+        }
     }
 
     /// The first page whose entry name contains `needle` (case-insensitive) and that has a
@@ -195,10 +218,10 @@ impl ImportedArt {
             self.pages.len(),
             self.sprites(),
             self.textures(),
-            if self.failed == 0 {
-                String::new()
-            } else {
-                format!(", {} entry/entries refused", self.failed)
+            match (self.failed, self.first_failure()) {
+                (0, _) => String::new(),
+                (count, Some(reason)) => format!(", {count} entry/entries refused ({reason})"),
+                (count, None) => format!(", {count} entry/entries refused"),
             }
         )
     }
@@ -225,10 +248,29 @@ mod tests {
             true,
             (1, 2, 1, page),
             &[(0, 0.0, 0.0, 2.0, 1.0)],
-            &["idle"],
+            1,
         );
         let archive = fixtures_archive::th19(&[("player.anm", &anm)]);
         std::fs::write(directory.join("th19.dat"), archive).unwrap();
+    }
+
+    #[test]
+    fn an_entry_that_cannot_be_read_says_which_one_and_why() {
+        // "74 entries refused" is not a diagnosis. The first refusal, with the entry's name
+        // and the reader's own words, is what a device report needs to be actionable — and
+        // it is what would have shown, without another round trip, that every TH19 and TH20
+        // sheet was being read with the TH06 layout.
+        let directory = scratch("refused");
+        let not_a_sheet = vec![0xAAu8; 96];
+        let archive = fixtures_archive::th19(&[("broken.anm", &not_a_sheet)]);
+        std::fs::write(directory.join("th19.dat"), archive).unwrap();
+        let art = ImportedArt::open(Game::Th19, &directory).unwrap().unwrap();
+        assert_eq!(art.pages().len(), 0);
+        assert_eq!(art.failed(), 1);
+        let reason = art.first_failure().expect("the refusal is kept");
+        assert!(reason.starts_with("broken.anm: "), "{reason}");
+        assert!(art.describe().contains("broken.anm"), "{}", art.describe());
+        let _ = std::fs::remove_dir_all(&directory);
     }
 
     #[test]
@@ -305,7 +347,7 @@ mod tests {
     fn an_entry_that_does_not_decode_is_counted_and_the_rest_still_load() {
         let directory = scratch("partial");
         let page: Vec<u8> = vec![0, 255, 0, 255];
-        let good = anm_entry(true, (1, 1, 1, page), &[(0, 0.0, 0.0, 1.0, 1.0)], &["ok"]);
+        let good = anm_entry(true, (1, 1, 1, page), &[(0, 0.0, 0.0, 1.0, 1.0)], 1);
         let archive = fixtures_archive::th19(&[
             ("good.anm", &good),
             ("broken.anm", b"not an anm file at all"),

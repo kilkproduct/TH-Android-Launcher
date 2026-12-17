@@ -22,8 +22,8 @@ Every claim carries one of these labels, and nothing carries a label it has not 
 
 The honest summary, before the details:
 
-* The inspection half is `[TESTED]` for all three titles: 34 Python checks driving the real
-  probe over generated import trees, plus 670 Rust tests across the workspace.
+* The inspection half is `[TESTED]` for all three titles: 37 Python checks driving the real
+  probe over generated import trees, plus 676 Rust tests across the workspace.
 * The three engines exist and are `[IMPLEMENTED]` and `[COMPILED]`, with 111, 158 and 135
   tests respectively. They read your archives — `[REAL-DATA-VERIFIED]` for the containers,
   texture pages, sound effects and the TH07.5 soundtrack.
@@ -32,6 +32,63 @@ The honest summary, before the details:
   JDK/Gradle/NDK and no real game archives. The last device documents predate the fixes in
   this branch, so anything below that needs a phone is marked `[BLOCKED]` rather than
   assumed.
+
+---
+
+## What changed after the last documents you sent
+
+Five defects, each of which your documents pointed at, and each fixed at its cause. The
+evidence classes say what has actually been checked here.
+
+1. **The animation sheets, which is why TH19 showed 0 of 115 and TH20 0 of 74.**
+   `[TESTED]` The reader was written for the **TH06** layout — sprite and script records
+   sitting inline after the header — while every TH13-and-later sheet stores two offset
+   tables and points at its records. Your own document held the header words
+   `8, 65537, 16777216, 327712, 76, 0`; read as the TH13 layout that is version 8, one
+   sprite, one script, a 256x32 page, and a name table at 76 = `64 + 1*4 + 1*8`, exactly
+   the size of the header and its two tables. The reader now uses that layout (from thtk's
+   `anm_header11_t`), reads sprite records where their own offsets point, and takes the
+   script table as `{id, code_offset}` pairs. A file whose version is not 8 is refused by
+   version, with its header words quoted, rather than guessed at.
+2. **Sprite record width, 20 bytes for TH06–TH18 and 44 for TH19 and TH20.** `[TESTED]` A
+   rectangle does not need the five extra floats, and every sprite has its own offset, so
+   the width is worked out from the spacing between neighbouring offsets and reported as
+   `resources.parsed_sheets[].sprite_record_layout` (`offset-table-20-byte` or
+   `offset-table-th19-44-byte`) — evidence from the file, not a guess from its name.
+3. **A page that is a JPEG stream now says so.** `[TESTED]` TH19 and TH20 can store a
+   THTX page as JPEG (`anm_header11_t.jpeg_quality`), and thtk prints that byte without
+   decoding it. The reader decodes PNG and raw pixels; a JPEG page is refused with
+   `ANM: the WxH page is a JPEG stream (N bytes)`, with a test that asserts the message.
+   This build does not decode JPEG, and the document says that instead of reporting a
+   truncated page.
+4. **`thbgm.fmt`, which TH19 and TH20 could not read.** `[TESTED]` Both indexes are 17 bytes
+   longer than a whole number of 52-byte records (1,265 = 17 + 24*52, 1,005 = 17 + 19*52).
+   The documented record has `offset` at +16, `intro` +24, `loop` +28 and the `WAVEFORMATEX`
+   at +32, and read that way their tracks claim to run past the end of the `thbgm.dat`. The
+   reader now finds the table start from the file's size and searches the record layouts,
+   accepting one only when **every** record validates — PCM, channels, rate, block
+   alignment, lengths, offsets that start at zero and never go backwards, and a range inside
+   the dat. A file that is a whole number of records long is read with the documented layout
+   only, so a damaged documented file is still reported as damaged. Which layout was used is
+   written into the document as `audio.music.index_layout`.
+5. **TH20's `.sht` tables, which failed with "data ended while reading SHT shot record".**
+   `[TESTED]` `pl00.sht` and `pl01.sht` on your device are 57,012 and 51,252 bytes: both are
+   12 bytes plus a whole number of 120-byte records (475 and 427). No 0x5d4-byte header can
+   describe either file, and read with one, the last pattern runs off the end. The reader
+   now tries three layouts — the documented 0x5d4 header with an offset table, a 12-byte
+   header with one, and a 12-byte header with the patterns packed back to back — and accepts
+   a layout only when every pattern ends with its own terminator and the rows reach the end
+   of the file. The layout is reported as `shot_table.*.layout`.
+6. **No inspection documents in the launcher, which you reported.** `[TESTED]` The generator
+   wrote schema 2 and `GameInspection` validated for 1, so `validate` refused every document
+   and `Reports` left out what it could not validate: six files on disk, an empty screen, and
+   "Nothing captured yet". The constant is now 2, `scripts/test_inspection_report.py`
+   compares it with `tha_data::inspection::SCHEMA_VERSION` (and the schema name, the size cap
+   and the report path), and a file that exists but cannot be read is listed in red with its
+   reason instead of being dropped.
+7. **Art loading now says which entry failed and why.** `[TESTED]` A count of "74 entries
+   refused" is not a diagnosis; the load keeps the first refusal, with the entry's name and
+   the reader's words, and the engine log line carries it.
 
 ---
 
@@ -116,16 +173,20 @@ is its own table, and the crate's own modules (`routes`, `taming`, `net`) do not
 the other two.
 
 ### 2. Import structure
-`[REAL-DATA-VERIFIED]` 353 entries indexed. `[REAL-DATA-VERIFIED]` Before the Shift-JIS fix
-in this branch, 115 of 115 `.anm` entries failed to parse and the cause was hidden. The
-names are now read through one decision point (`names::from_field`), and the failure code
-names all four attempted layouts instead of the first. `[BLOCKED]` The effect of that fix on
-a real archive is not yet observed on a device.
+`[REAL-DATA-VERIFIED]` 353 entries indexed. `[REAL-DATA-VERIFIED]` 115 of 115 `.anm` entries
+failed in your document. Two bugs were behind that number and both are fixed: the names were
+being refused as non-UTF-8 (now read through one decision point, `names::from_field`, which
+keeps Shift-JIS bytes as `sjis:<hex>`), and — the larger one — the sheets were being read
+with the **TH06** layout, which is why a sheet whose header the same document quoted parsed
+as nothing. `[BLOCKED]` The effect on a real archive is not yet observed on a device.
 
 ### 3. Data actually decoded
 `[REAL-DATA-VERIFIED]` 14 texture pages, 72 sound effects, the music index (24 tracks,
-1,265 bytes). `[BLOCKED]` 0 of 115 animation sheets before the fix; the next device document
-is what will say whether that number moved.
+1,265 bytes — 17 bytes of prefix and 24 records). `[TESTED]` The animation sheets are read
+with the TH13 layout and the 44-byte TH19 sprite records, and the sheet's own image page is
+decoded (PNG or raw pixels) — on generated sheets, since no real `.anm` is here.
+`[BLOCKED]` 0 of 115 animation sheets in your last document; the next document is what will
+say whether that number moved.
 
 ### 4. Engine
 `[IMPLEMENTED]` `characters`, `world`, `routes`, `taming`, `net`, `render`, `hud`, `game`:
@@ -159,13 +220,18 @@ Feel unverified on hardware.
 for every entry that failed, each carrying the archive and entry index.
 
 ### 10. What is not known
-`[BLOCKED]` Whether the Shift-JIS fix makes the sheets parse on your data; whether the two
+`[BLOCKED]` Whether the layout rewrite makes the sheets parse on your data; whether any of
+your pages are JPEG, which this build refuses by name rather than decodes; whether the two
 fields are positioned the way the original does; the network protocol against a real second
 device.
 
 ### 11. Next steps
-Read back a TH19 document from the device: `completeness.by_extension` row for `.anm` is the
-single number that says whether the fix worked.
+Read back a TH19 document from the device: the `completeness.by_extension` row for `.anm` is
+the single number that says whether the fix worked, and `resources.parsed_sheets[].table_size_layout` and
+`resources.parsed_sheets[].sprite_record_layout` say which layout the reader found in your
+files.
+`errors[]` now carries the header words of the first sheet that failed, so a wrong layout
+cannot hide again.
 
 ---
 
@@ -177,13 +243,18 @@ table; its own modules `stones`, `weapons`, `shot`, `bombs`, `stage`, `progress`
 
 ### 2. Import structure
 `[REAL-DATA-VERIFIED]` 285 entries indexed. `[REAL-DATA-VERIFIED]` 9 texture pages and 56
-sound effects decoded; 0 of 57 `.anm` sheets and 0 of 2 `.sht` tables decoded before the
-name fix, with 60 errors that named a symptom rather than the cause.
+sound effects decoded; 0 of 57 `.anm` sheets and 0 of 2 `.sht` tables decoded, with 60 errors
+that named a symptom rather than the cause. `[TESTED]` Both causes are fixed: the sheets were
+read with the TH06 layout (see above), and the shot tables were read with a 0x5d4-byte header
+that neither of your two files can be — both are 12 bytes plus a whole number of 120-byte
+records. The reader now decides the table layout from the file and validates it.
 
 ### 3. Data actually decoded
-`[REAL-DATA-VERIFIED]` Pages, waves, music index (19 tracks, 1,005 bytes), the shot tables
-`pl00.sht` and `pl01.sht` located through `Character::roster_index()`. `[BLOCKED]` Sheet and
-shot-table decoding against a real `.anm` after the fix.
+`[REAL-DATA-VERIFIED]` Pages, waves, music index (19 tracks, 1,005 bytes — again 17 bytes of
+prefix plus 19 records), the shot tables `pl00.sht` and `pl01.sht` located through
+`Character::roster_index()`. `[TESTED]` The sheets, their TH19 44-byte sprite records, their
+image pages, and the shot tables in all three layouts, against files built to those layouts.
+`[BLOCKED]` The same readers against your real `.anm` and `.sht` files.
 
 ### 4. Engine
 `[IMPLEMENTED]` A vertical-scrolling danmaku game: six stages (`stage`), two playable
@@ -222,12 +293,12 @@ import could not establish.
 completeness block counts failures per extension so a mass failure cannot hide in a list.
 
 ### 10. What is not known
-`[BLOCKED]` Whether the `.sht` tables now decode; the Incident Attack data; whether six
-stages means the same thing in the original.
+`[BLOCKED]` Whether the `.sht` tables and the sheets now decode on your files; the Incident
+Attack data; whether six stages means the same thing in the original.
 
 ### 11. Next steps
 One device document from TH20 answers three questions at once: the `.anm` row, the `.sht`
-row, and whether the music index parses.
+row (with `shot_table.*.layout`), and `audio.music.index_layout` for the music index.
 
 ---
 
@@ -238,7 +309,10 @@ row, and whether the music index parses.
 2. `completeness.complete` and `why_not_complete` — never true unless everything was read.
 3. `engine_blueprint.observed_in_this_import` — how much of the blueprint this import can
    support today.
-4. `errors[]` — each carries the archive, the entry index and a code that names the layout
+4. `resources.parsed_sheets[].sprite_record_layout`, `shot_table.*.layout` and
+   `audio.music.index_layout` — which of the layouts each reader found in *your* files. These
+   are the fields that make the next document shorter than this one.
+5. `errors[]` — each carries the archive, the entry index and a code that names the layout
    that was tried, so a failure can be fixed rather than worked around.
 
 ## What this page does not claim

@@ -41,8 +41,17 @@ internal object GameInspection {
     /** The `schema` value the generator writes. */
     const val SCHEMA: String = "tha-game-inspection"
 
-    /** The schema version this build understands. */
-    const val SCHEMA_VERSION: Int = 1
+    /**
+     * The schema version this build understands.
+     *
+     * Must equal `tha_data::inspection::SCHEMA_VERSION`. It was left at 1 when the generator
+     * moved to 2, and the effect was silent and total: every document the engine wrote was
+     * refused by [validate], and [Reports] leaves out a document it cannot validate, so the
+     * Reports screen showed no inspection documents at all while six files sat on disk. A
+     * test in `scripts/test_inspection_report.py` now compares this constant with the Rust
+     * one.
+     */
+    const val SCHEMA_VERSION: Int = 2
 
     /** Where the engine leaves the document, relative to the app's files directory. */
     const val REPORT_PATH: String = "saves/%s/inspection/report.json"
@@ -242,8 +251,12 @@ internal object GameInspection {
         }
         val version = document.optInt("schema_version", -1)
         if (version != SCHEMA_VERSION) {
+            // Said with what to do about it: a document from an older build is replaced by
+            // the next inspection, and a refusal that only states two numbers reads like a
+            // broken app rather than an old file.
             return "The document is schema version $version; this build writes and reads " +
-                "version $SCHEMA_VERSION."
+                "version $SCHEMA_VERSION. Starting this title again with Developer Mode on " +
+                "writes a current one."
         }
         if (!document.has("game") || !document.has("inspection_summary")) {
             return "The document is missing the game or inspection_summary section."

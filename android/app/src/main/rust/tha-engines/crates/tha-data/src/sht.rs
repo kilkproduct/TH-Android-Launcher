@@ -6,14 +6,29 @@
 //! module reads that table so the engine can fire the game's own shots instead of an
 //! invented cadence.
 //!
-//! Layout (from `eagler-touhou`, `ports/th20/src/player_entity/{shot_data,firing}.hpp,
-//! which documents the strides the game itself validates):
+//! Layouts, in the order they are tried:
 //!
 //! ```text
-//! 0x000  header, 0x5d4 bytes; u16 count at +2
-//! 0x5d4  count * i32 offsets, each relative to the file start
-//!        at each offset: ShotRecord rows, stride 0x78, terminated by period < 0
+//! documented  0x000 header, 0x5d4 bytes; u16 count at +2
+//!             0x5d4 count * i32 offsets, relative to the file start
+//!                   at each offset: ShotRecord rows, stride 0x78, ended by period < 0
+//! short table 0x000 header, 12 bytes; u16 count at +2
+//!             0x00c count * i32 offsets, then the rows
+//! packed      0x000 header, 12 bytes; u16 count at +2
+//!             0x00c the rows themselves, one pattern after another, each ended by
+//!                   period < 0, with the file consumed exactly
 //! ```
+//!
+//! Why three. The documented layout comes from `eagler-touhou`,
+//! `ports/th20/src/player_entity/{shot_data,firing}.hpp`, which describes the strides the
+//! game validates. TH20's own `pl00.sht` and `pl01.sht` on a device are 57,012 and 51,252
+//! bytes, and **both are 12 bytes plus a whole number of 120-byte records** — 475 and 427
+//! of them — which no 0x5d4-byte header can be. Read with the documented header, the first
+//! offsets point into the middle of records and the last pattern runs off the end of the
+//! file, which is exactly the `data ended while reading SHT shot record` the device
+//! documents carry. So the reader treats the header size as something the file decides: a
+//! layout is accepted only when every offset is inside the file, no pattern overlaps
+//! another, and every pattern ends with its own terminator.
 //!
 //! `ShotRecord` (120 bytes): `i8 period, i8 phase, i16 damage, Vec2 offset, Vec2 size,
 //! f32 angle, f32 field_18, f32 speed, u32 fields_20[2], i8 source, i8 type,
@@ -28,6 +43,8 @@ use crate::{DataError, Result};
 pub const HEADER_LEN: usize = 0x5d4;
 /// Bytes of one shot record.
 pub const RECORD_LEN: usize = 0x78;
+/// Bytes of the header TH20's own files show, where the documented one does not fit.
+pub const SHORT_HEADER_LEN: usize = 12;
 
 /// One row of a shot pattern.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -76,36 +93,90 @@ impl ShotRecord {
     }
 }
 
+/// How a shot table's rows were located.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TableLayout {
+    /// A 0x5d4-byte header, then an offset table, then the rows.
+    Documented,
+    /// A 12-byte header, then an offset table, then the rows.
+    ShortHeader,
+    /// A 12-byte header, then the rows back to back, each ended by its own terminator.
+    Packed,
+}
+
+impl TableLayout {
+    /// The name this layout is reported under.
+    pub fn name(self) -> &'static str {
+        match self {
+            TableLayout::Documented => "0x5d4 header + offset table",
+            TableLayout::ShortHeader => "12-byte header + offset table",
+            TableLayout::Packed => "12-byte header + packed rows",
+        }
+    }
+
+    /// Bytes before the offset table or the first row.
+    pub fn header_len(self) -> usize {
+        match self {
+            TableLayout::Documented => HEADER_LEN,
+            TableLayout::ShortHeader | TableLayout::Packed => SHORT_HEADER_LEN,
+        }
+    }
+}
+
 /// Every shot pattern the resource holds, in index order.
 #[derive(Clone, Debug)]
 pub struct Sht {
     pub patterns: Vec<Vec<ShotRecord>>,
+    /// How the rows were found, so the document can say.
+    pub layout: TableLayout,
 }
 
 impl Sht {
-    /// Reads the table.
+    /// Reads the table, working out which of the three layouts the file uses.
+    ///
+    /// The check is the same for all of them and it is the reason this can be tried rather
+    /// than guessed: every pattern has to end with its own terminator before the next
+    /// pattern starts, and the rows have to be inside the file. A layout that produces a
+    /// pattern running past the end is not this file's layout.
     pub fn parse(bytes: &[u8]) -> Result<Sht> {
-        if bytes.len() < HEADER_LEN {
+        if bytes.len() < SHORT_HEADER_LEN {
             return Err(DataError::Truncated("SHT header"));
         }
         let count = u16::from_le_bytes([bytes[2], bytes[3]]) as usize;
-        let table_end = HEADER_LEN
-            .checked_add(count * 4)
-            .ok_or_else(|| DataError::corrupt("SHT offset table overflows"))?;
-        if table_end > bytes.len() {
-            return Err(DataError::Truncated("SHT offset table"));
-        }
-        let mut patterns = Vec::with_capacity(count);
-        for index in 0..count {
-            let at = HEADER_LEN + index * 4;
-            let offset = i32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]]);
-            if offset < 0 {
-                patterns.push(Vec::new());
-                continue;
+        let mut reasons: Vec<String> = Vec::new();
+
+        // The documented layout keeps its first word, because a file built to it must read
+        // the way its own description says; the two shorter layouts are what a file whose
+        // size contradicts the 0x5d4 header has to be.
+        for layout in [TableLayout::Documented, TableLayout::ShortHeader] {
+            let header = layout.header_len();
+            match parse_with_table(bytes, header, count) {
+                Ok(patterns) => return Ok(Sht { patterns, layout }),
+                Err(error) => reasons.push(format!("{}: {error}", layout.name())),
             }
-            patterns.push(read_pattern(bytes, offset as usize)?);
         }
-        Ok(Sht { patterns })
+        match parse_packed(bytes, count) {
+            Ok(patterns) => return Ok(Sht { patterns, layout: TableLayout::Packed }),
+            Err(error) => reasons.push(format!("{}: {error}", TableLayout::Packed.name())),
+        }
+        Err(DataError::corrupt(format!(
+            "SHT: no layout reads this {}-byte table of {count} patterns: {}. First words: {}",
+            bytes.len(),
+            reasons.join("; "),
+            first_words(bytes),
+        )))
+    }
+
+    /// A table assembled in code rather than read from a file.
+    ///
+    /// The layout is reported as packed, because that is the layout the TH20 tables the
+    /// reader has to handle use; a table built by hand is not a file's table and its
+    /// layout is only ever read back by tests.
+    pub fn built(patterns: Vec<Vec<ShotRecord>>) -> Sht {
+        Sht {
+            patterns,
+            layout: TableLayout::Packed,
+        }
     }
 
     /// How many patterns there are.
@@ -123,11 +194,131 @@ impl Sht {
     }
 }
 
-fn read_pattern(bytes: &[u8], start: usize) -> Result<Vec<ShotRecord>> {
+/// Reads a table that has an offset table at `header_len`: `count` i32 offsets, then rows.
+fn parse_with_table(bytes: &[u8], header_len: usize, count: usize) -> Result<Vec<Vec<ShotRecord>>> {
+    if count == 0 {
+        return Err(DataError::corrupt("SHT lists no patterns"));
+    }
+    let table_end = header_len
+        .checked_add(count * 4)
+        .ok_or_else(|| DataError::corrupt("SHT offset table overflows"))?;
+    if table_end > bytes.len() {
+        return Err(DataError::Truncated("SHT offset table"));
+    }
+    // `None` is a pattern with nothing in it, which the games store as a negative offset.
+    let mut offsets: Vec<Option<usize>> = Vec::with_capacity(count);
+    for index in 0..count {
+        let at = header_len + index * 4;
+        let offset = i32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]]);
+        if offset < 0 {
+            offsets.push(None);
+            continue;
+        }
+        let offset = offset as usize;
+        if offset < table_end || offset + RECORD_LEN > bytes.len() {
+            return Err(DataError::corrupt(format!(
+                "offset {offset} of pattern {index} is outside the rows ({table_end}..{})",
+                bytes.len()
+            )));
+        }
+        if let Some(previous) = offsets.iter().rev().find_map(|value| *value) {
+            if offset < previous {
+                return Err(DataError::corrupt(format!(
+                    "pattern {index} starts at {offset}, before the pattern before it"
+                )));
+            }
+        }
+        offsets.push(Some(offset));
+    }
+    let mut starts: Vec<usize> = offsets.iter().filter_map(|value| *value).collect();
+    starts.sort_unstable();
+    let mut patterns = Vec::with_capacity(count);
+    let mut end = table_end;
+    for (index, offset) in offsets.iter().enumerate() {
+        let Some(offset) = *offset else {
+            patterns.push(Vec::new());
+            continue;
+        };
+        let limit = starts
+            .iter()
+            .find(|candidate| **candidate > offset)
+            .copied()
+            .unwrap_or(bytes.len());
+        let rows = read_pattern(bytes, offset, limit)
+            .map_err(|error| DataError::corrupt(format!("pattern {index}: {error}")))?;
+        // The terminator is part of the pattern on disk.
+        end = end.max(offset + (rows.len() + 1) * RECORD_LEN);
+        patterns.push(rows);
+    }
+    // A table whose rows do not reach the end of the file is not this file's table: an
+    // all-negative offset table, which records nothing, would otherwise read as a valid
+    // one. One record of slack allows for padding.
+    if bytes.len().saturating_sub(end) > RECORD_LEN {
+        return Err(DataError::corrupt(format!(
+            "the rows end at {end}, {} bytes before the end of the file",
+            bytes.len() - end
+        )));
+    }
+    Ok(patterns)
+}
+
+/// Reads a table whose rows follow a short header back to back, one pattern per terminator.
+///
+/// The count in the header is checked against the number of patterns the file actually
+/// holds: a layout that gets that right on both counts is the file's layout.
+fn parse_packed(bytes: &[u8], count: usize) -> Result<Vec<Vec<ShotRecord>>> {
+    let mut patterns = Vec::new();
+    let mut at = SHORT_HEADER_LEN;
+    while at < bytes.len() {
+        let rows = read_pattern(bytes, at, bytes.len())
+            .map_err(|error| DataError::corrupt(format!("pattern {}: {error}", patterns.len())))?;
+        // The terminator's own record is where the next pattern starts.
+        let consumed = (rows.len() + 1) * RECORD_LEN;
+        if consumed == 0 || at + consumed > bytes.len() {
+            return Err(DataError::Truncated("SHT pattern list"));
+        }
+        patterns.push(rows);
+        at += consumed;
+        if patterns.len() > 1_024 {
+            return Err(DataError::corrupt("SHT pattern list does not end"));
+        }
+    }
+    if at != bytes.len() {
+        return Err(DataError::Truncated("SHT pattern list"));
+    }
+    if count != 0 && count != patterns.len() {
+        return Err(DataError::corrupt(format!(
+            "the header says {count} patterns and the rows hold {}",
+            patterns.len()
+        )));
+    }
+    if patterns.is_empty() {
+        return Err(DataError::corrupt("SHT holds no patterns"));
+    }
+    Ok(patterns)
+}
+
+/// The first eight words of a table, for the message a refused file carries.
+fn first_words(bytes: &[u8]) -> String {
+    (0..8)
+        .map(|index| {
+            let at = index * 4;
+            match bytes.get(at..at + 4) {
+                Some(chunk) => u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]).to_string(),
+                None => "?".to_string(),
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// Reads one pattern's rows, stopping at its terminator and never past `limit`.
+fn read_pattern(bytes: &[u8], start: usize, limit: usize) -> Result<Vec<ShotRecord>> {
     let mut rows = Vec::new();
     let mut at = start;
+    let limit = limit.min(bytes.len());
     loop {
-        if at + RECORD_LEN > bytes.len() {
+        if at + RECORD_LEN > limit {
             return Err(DataError::Truncated("SHT shot record"));
         }
         let record = &bytes[at..at + RECORD_LEN];
@@ -272,6 +463,60 @@ mod tests {
         bad[2..4].copy_from_slice(&1u16.to_le_bytes());
         bad.extend_from_slice(&(HEADER_LEN as i32 + 4).to_le_bytes());
         assert!(Sht::parse(&bad).is_err(), "record runs past the end");
+    }
+
+    #[test]
+    fn the_shape_a_th20_table_has_is_read_as_packed_rows() {
+        // pl00.sht on a device is 57,012 bytes and pl01.sht 51,252: both are 12 bytes plus
+        // a whole number of 120-byte records, 475 and 427 of them. A 0x5d4-byte header
+        // cannot describe either file, and read that way the last pattern ran off the end —
+        // the `data ended while reading SHT shot record` in the device documents.
+        let mut rows = Vec::new();
+        for _ in 0..3 {
+            // Three patterns of two rows each, every one ended by its own terminator.
+            rows.extend_from_slice(&record(4, 0, 10, 0.0, 6.0, 0));
+            rows.extend_from_slice(&record(0, 2, 12, 0.1, 8.0, 2));
+            rows.extend_from_slice(&record(-1, 0, 0, 0.0, 0.0, 0));
+        }
+        let mut bytes = vec![0u8; SHORT_HEADER_LEN];
+        bytes[2..4].copy_from_slice(&3u16.to_le_bytes());
+        bytes.extend_from_slice(&rows);
+        assert_eq!((bytes.len() - SHORT_HEADER_LEN) % RECORD_LEN, 0);
+        let sht = Sht::parse(&bytes).expect("packed rows are read");
+        assert_eq!(sht.layout, TableLayout::Packed);
+        assert_eq!(sht.len(), 3);
+        assert_eq!(sht.pattern(0).unwrap().len(), 2);
+        assert_eq!(sht.pattern(2).unwrap()[1].damage, 12);
+    }
+
+    #[test]
+    fn a_table_that_is_twelve_bytes_and_an_offset_table_is_read_too() {
+        // The other shape a short header could take, kept working so the choice is made by
+        // the file rather than by whichever reader happened to be written first.
+        let mut rows = record(3, 0, 9, 0.0, 5.0, 0);
+        rows.extend_from_slice(&record(-1, 0, 0, 0.0, 0.0, 0));
+        let base = SHORT_HEADER_LEN + 8;
+        let mut bytes = vec![0u8; SHORT_HEADER_LEN];
+        bytes[2..4].copy_from_slice(&2u16.to_le_bytes());
+        bytes.extend_from_slice(&(base as i32).to_le_bytes());
+        bytes.extend_from_slice(&((base + rows.len()) as i32).to_le_bytes());
+        bytes.extend_from_slice(&rows);
+        bytes.extend_from_slice(&rows);
+        let sht = Sht::parse(&bytes).expect("a short header with a table is read");
+        assert_eq!(sht.layout, TableLayout::ShortHeader);
+        assert_eq!(sht.len(), 2);
+        assert_eq!(sht.pattern(1).unwrap()[0].damage, 9);
+    }
+
+    #[test]
+    fn a_table_no_layout_reads_says_what_it_holds() {
+        let mut bytes = vec![0u8; SHORT_HEADER_LEN];
+        bytes[2..4].copy_from_slice(&7u16.to_le_bytes());
+        bytes.extend_from_slice(&[0xCD; 200]);
+        let error = Sht::parse(&bytes).unwrap_err().to_string();
+        assert!(error.contains("no layout reads"), "{error}");
+        assert!(error.contains("First words"), "{error}");
+        assert!(error.contains("0x5d4 header"), "each attempt is named: {error}");
     }
 
     #[test]

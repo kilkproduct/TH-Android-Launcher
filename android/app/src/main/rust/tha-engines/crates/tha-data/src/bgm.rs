@@ -130,11 +130,117 @@ fn record_starts(bytes: &[u8]) -> Vec<usize> {
         .collect()
 }
 
+/// Where a record keeps each of its fields.
+///
+/// The documented record is `name[16]; u32 offset; u32 preload; i32 intro; i32 loop;
+/// WAVEFORMATEX wfx; u16 pad`, and TH07.5's soundtrack reads with exactly that. TH19's and
+/// TH20's indexes do not: both are a whole number of 52-byte records after a 17-byte
+/// prefix — 24 and 19 tracks — but read with the documented field positions their tracks
+/// claim to run past the end of a 430 MiB `thbgm.dat`, so those two titles moved a field.
+///
+/// Which field, and where to, is not something to guess from a list of names: the
+/// `WAVEFORMATEX` block is eighteen bytes of highly constrained values, so it can be found
+/// in the record, and the three lengths have to sit before it. [`RecordLayout::candidates`]
+/// enumerates that space, and a layout is only accepted when **every** record validates
+/// against it: PCM tag, channels, sample rate, block alignment, non-zero lengths, offsets
+/// that start at zero and never go backwards, and a range inside `thbgm.dat`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RecordLayout {
+    /// Byte offset of the track's start in `thbgm.dat`.
+    pub offset_at: usize,
+    /// Byte offset of the intro's length.
+    pub intro_at: usize,
+    /// Byte offset of the looped section's length.
+    pub loop_at: usize,
+    /// Byte offset of the `WAVEFORMATEX` block.
+    pub format_at: usize,
+}
+
+impl RecordLayout {
+    /// The layout `thtypes/bgm_types.h` documents, and the one TH07.5 reads with.
+    pub const DOCUMENTED: RecordLayout = RecordLayout {
+        offset_at: 16,
+        intro_at: 24,
+        loop_at: 28,
+        format_at: 32,
+    };
+
+    /// The layouts to try, documented one first.
+    ///
+    /// A `WAVEFORMATEX` is 18 bytes and has to fit inside the 52-byte record, so the block
+    /// cannot start later than byte 34. The three lengths are 4-byte fields between the
+    /// name and that block, and they are tried in every order because the intro and the
+    /// loop can swap places as easily as one of them can move.
+    pub fn candidates() -> Vec<RecordLayout> {
+        let mut out = vec![RecordLayout::DOCUMENTED];
+        let mut rest: Vec<RecordLayout> = Vec::new();
+        for format_at in (24..=34).step_by(2) {
+            let positions: Vec<usize> = (16..format_at).step_by(4).collect();
+            if positions.len() < 3 {
+                continue;
+            }
+            for (a, offset_at) in positions.iter().enumerate() {
+                for b in 0..positions.len() {
+                    if b == a {
+                        continue;
+                    }
+                    for c in 0..positions.len() {
+                        if c == a || c == b {
+                            continue;
+                        }
+                        let layout = RecordLayout {
+                            offset_at: *offset_at,
+                            intro_at: positions[b],
+                            loop_at: positions[c],
+                            format_at,
+                        };
+                        if !out.contains(&layout) && !rest.contains(&layout) {
+                            rest.push(layout);
+                        }
+                    }
+                }
+            }
+        }
+        // Several layouts can validate a small table, so the one nearest the documented
+        // positions is tried first: the fields moved as little as the file needed, not as
+        // far as the search happens to reach.
+        rest.sort_by_key(|layout| {
+            let distance = |at: usize, documented: usize| at.abs_diff(documented);
+            let score = distance(layout.offset_at, 16)
+                + distance(layout.intro_at, 24)
+                + distance(layout.loop_at, 28)
+                + distance(layout.format_at, 32);
+            // An intro before its loop, which is the order every index writes them.
+            (score, layout.loop_at < layout.intro_at, layout.format_at)
+        });
+        out.extend(rest);
+        out
+    }
+
+    /// How this layout would be described in a report.
+    pub fn describe(&self) -> String {
+        format!(
+            "52-byte records: offset at +{}, intro +{}, loop +{}, format +{}",
+            self.offset_at, self.intro_at, self.loop_at, self.format_at
+        )
+    }
+
+    /// True for the layout the format reference documents.
+    pub fn is_documented(&self) -> bool {
+        *self == RecordLayout::DOCUMENTED
+    }
+}
+
 /// The parsed `thbgm.fmt`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BgmFmt {
     /// Every track, in table order.
     pub tracks: Vec<Track>,
+    /// Where the fields sat in this file's records. Reported so a document says how the
+    /// index was read rather than only that it was.
+    pub layout: RecordLayout,
+    /// Byte offset of the table inside `thbgm.fmt`: 0, or 17 for TH19 and TH20.
+    pub table_start: usize,
 }
 
 impl BgmFmt {
@@ -147,32 +253,63 @@ impl BgmFmt {
             return Err(DataError::Truncated("thbgm.fmt"));
         }
         let starts = record_starts(bytes);
-        let mut failures = Vec::new();
+        // A file that is a whole number of records long is the documented format by
+        // construction, and its fields are where the format reference puts them; searching
+        // other layouts there would only find one that happens to fit a damaged file. The
+        // search exists for the prefixed indexes, where the format clearly changed.
+        let layouts = if bytes.len() % RECORD_LEN == 0 {
+            vec![RecordLayout::DOCUMENTED]
+        } else {
+            RecordLayout::candidates()
+        };
+        let mut reasons: Vec<String> = Vec::new();
+        // The documented layout, read at a table start the file's own size points at, gets
+        // the first word: when a file *is* the documented format, its own refusal is the
+        // one that explains it, and burying it under a hundred candidates would repeat the
+        // mistake the ANM reader made.
+        let mut documented_failure: Option<DataError> = None;
+        let mut tried_documented = false;
         for start in &starts {
-            match BgmFmt::parse_from(bytes, *start, data_length) {
-                Ok(fmt) => return Ok(fmt),
-                // A file that is a whole number of records long has only one candidate, the
-                // documented one, so its own error is the one that explains the file.
-                Err(error) if *start == 0 => return Err(error),
-                Err(error) => failures.push(error),
+            for layout in &layouts {
+                if !layout.is_documented() && !tried_documented {
+                    tried_documented = true;
+                }
+                match BgmFmt::parse_with(bytes, *start, *layout, data_length) {
+                    Ok(fmt) => return Ok(fmt),
+                    Err(error) => {
+                        if layout.is_documented() && *start == 0 {
+                            documented_failure = Some(error);
+                        } else if reasons.len() < 2 {
+                            reasons.push(format!("{}: {error}", layout.describe()));
+                        }
+                    }
+                }
+            }
+        }
+        if starts == vec![0] {
+            if let Some(error) = documented_failure {
+                return Err(error);
             }
         }
         let whole = bytes.len() / RECORD_LEN;
         let over = bytes.len() % RECORD_LEN;
         Err(DataError::Unsupported(format!(
             "thbgm.fmt is {} bytes: {whole} whole {RECORD_LEN}-byte records and {over} bytes \
-             over, and no prefix of fewer than {RECORD_LEN} bytes leaves a table whose records \
-             name tracks that fit the thbgm.dat{}",
+             over, and no table start ({starts:?}) or field layout reads it as tracks that fit \
+             a {data_length}-byte thbgm.dat. First record words: {}; first refusal: {}",
             bytes.len(),
-            match failures.first() {
-                Some(error) => format!("; the first attempt said: {error}"),
-                None => String::new(),
-            }
+            first_record_words(bytes, *starts.first().unwrap_or(&0)),
+            reasons.first().cloned().unwrap_or_else(|| "none".to_string()),
         )))
     }
 
-    /// Parses the table whose records start at `start`.
-    fn parse_from(bytes: &[u8], start: usize, data_length: u64) -> Result<Self> {
+    /// Parses the table whose records start at `start`, with `layout`'s field positions.
+    fn parse_with(
+        bytes: &[u8],
+        start: usize,
+        layout: RecordLayout,
+        data_length: u64,
+    ) -> Result<Self> {
         if start >= bytes.len() {
             return Err(DataError::Truncated("thbgm.fmt"));
         }
@@ -192,16 +329,41 @@ impl BgmFmt {
             let name = crate::names::from_field(name_field).ok_or_else(|| {
                 DataError::corrupt("thbgm.fmt holds a track name with control bytes in it")
             })?;
-            let offset = u64::from(u32_at(bytes, base + 16, "thbgm.fmt offset")?);
-            let intro = sample_bytes(bytes, base + 24, &name)?;
-            let looped = sample_bytes(bytes, base + 28, &name)?;
+            let offset = u64::from(u32_at(
+                bytes,
+                base + layout.offset_at as u64,
+                "thbgm.fmt offset",
+            )?);
+            let intro = sample_bytes(bytes, base + layout.intro_at as u64, &name)?;
+            let looped = sample_bytes(bytes, base + layout.loop_at as u64, &name)?;
+            // `WAVEFORMATEX`: tag, channels, rate, bytes/second, block align, bits, cbSize.
             let format = TrackFormat {
-                format_tag: u16_at(bytes, base + 32, "thbgm.fmt tag")?,
-                channels: u16_at(bytes, base + 34, "thbgm.fmt channels")?,
-                sample_rate: u32_at(bytes, base + 36, "thbgm.fmt rate")?,
-                avg_bytes_per_sec: u32_at(bytes, base + 40, "thbgm.fmt rate")?,
-                block_align: u16_at(bytes, base + 44, "thbgm.fmt align")?,
-                bits_per_sample: u16_at(bytes, base + 46, "thbgm.fmt bits")?,
+                format_tag: u16_at(bytes, base + layout.format_at as u64, "thbgm.fmt tag")?,
+                channels: u16_at(
+                    bytes,
+                    base + layout.format_at as u64 + 2,
+                    "thbgm.fmt channels",
+                )?,
+                sample_rate: u32_at(
+                    bytes,
+                    base + layout.format_at as u64 + 4,
+                    "thbgm.fmt rate",
+                )?,
+                avg_bytes_per_sec: u32_at(
+                    bytes,
+                    base + layout.format_at as u64 + 8,
+                    "thbgm.fmt rate",
+                )?,
+                block_align: u16_at(
+                    bytes,
+                    base + layout.format_at as u64 + 12,
+                    "thbgm.fmt align",
+                )?,
+                bits_per_sample: u16_at(
+                    bytes,
+                    base + layout.format_at as u64 + 14,
+                    "thbgm.fmt bits",
+                )?,
             };
             if format.format_tag != 1 {
                 return Err(DataError::Unsupported(format!(
@@ -216,10 +378,32 @@ impl BgmFmt {
                 )));
             }
             let total = u64::from(intro) + u64::from(looped);
+            // An intro of zero is a track that loops from its first sample, which the games
+            // do ship; a track with no samples at all is not a track.
+            if total == 0 {
+                return Err(DataError::corrupt(format!(
+                    "{name}: intro {intro} bytes and loop {looped} bytes is not a track"
+                )));
+            }
             if offset + total > data_length {
                 return Err(DataError::corrupt(format!(
                     "{name}: occupies {offset}..{} of a {data_length}-byte thbgm.dat",
                     offset + total
+                )));
+            }
+            // A track starts where the previous one ended or later, and the first starts at
+            // zero. A layout that puts the lengths in the wrong fields breaks this on the
+            // second record, which is what makes the search safe.
+            if let Some(previous) = tracks.last() {
+                let previous: &Track = previous;
+                if offset < previous.offset + previous.total_bytes() {
+                    return Err(DataError::corrupt(format!(
+                        "{name}: starts at {offset}, inside the previous track"
+                    )));
+                }
+            } else if offset != 0 {
+                return Err(DataError::corrupt(format!(
+                    "{name}: the first track starts at {offset}, not at 0"
                 )));
             }
             tracks.push(Track { index, name, offset, intro_bytes: intro, loop_bytes: looped, format });
@@ -227,7 +411,7 @@ impl BgmFmt {
         if tracks.is_empty() {
             return Err(DataError::corrupt("thbgm.fmt lists no tracks"));
         }
-        Ok(Self { tracks })
+        Ok(Self { tracks, layout, table_start: start })
     }
 
     /// Track by table position.
@@ -340,6 +524,20 @@ impl Bgm {
 ///
 /// The lengths are byte counts, so a negative value is a broken table rather than a
 /// meaningful number, and is refused.
+/// The first eight words of the first record, for the message a refused index carries.
+///
+/// This is what turned the ANM reader around: the numbers the file actually holds, in one
+/// line, are enough to tell a moved field from a damaged file without the bytes in hand.
+fn first_record_words(bytes: &[u8], start: usize) -> String {
+    (0..8)
+        .map(|index| match u32_at(bytes, (start + index * 4) as u64, "thbgm.fmt word") {
+            Ok(word) => word.to_string(),
+            Err(_) => "?".to_string(),
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 fn sample_bytes(bytes: &[u8], offset: u64, name: &str) -> Result<u32> {
     let field = i32::from_le_bytes(
         read_at(bytes, offset, 4, "thbgm.fmt length")?
@@ -552,6 +750,63 @@ pub(crate) mod tests {
         }
         let index = BgmFmt::parse(&fmt, 64).expect("a Shift-JIS name is a name");
         assert_eq!(index.tracks[0].name, "sjis:82a082a2");
+    }
+
+    #[test]
+    fn a_prefixed_index_whose_fields_moved_is_read_by_searching_for_them() {
+        // TH19 and TH20 indexes are 17 bytes longer than a whole number of records, and the
+        // documented field positions do not fit them: read that way, their tracks run past
+        // the end of a 430 MiB thbgm.dat. Here the preload word is gone and everything
+        // after it sits four bytes earlier — a change the search has to find on its own,
+        // because the size of the file does not say where the fields went.
+        let frames = 4u32; // 2 channels of 16 bits
+        let mut dat = Vec::new();
+        let mut records = Vec::new();
+        for (index, name) in ["th20_01", "th20_02", "th20_03"].iter().enumerate() {
+            let intro = frames * 2;
+            let looped = frames * 3;
+            let offset = dat.len() as u32;
+            dat.extend(std::iter::repeat(0u8).take((intro + looped) as usize));
+            let mut record = vec![0u8; RECORD_LEN];
+            record[..name.len()].copy_from_slice(name.as_bytes());
+            record[16..20].copy_from_slice(&(index as u32).to_le_bytes()); // the spare word
+            record[20..24].copy_from_slice(&offset.to_le_bytes()); // offset moved to +20
+            record[24..28].copy_from_slice(&intro.to_le_bytes());
+            record[28..32].copy_from_slice(&looped.to_le_bytes());
+            record[32..34].copy_from_slice(&1u16.to_le_bytes()); // PCM
+            record[34..36].copy_from_slice(&2u16.to_le_bytes()); // stereo
+            record[36..40].copy_from_slice(&44100u32.to_le_bytes());
+            record[40..44].copy_from_slice(&(44100u32 * 4).to_le_bytes());
+            record[44..46].copy_from_slice(&4u16.to_le_bytes());
+            record[46..48].copy_from_slice(&16u16.to_le_bytes());
+            records.push(record);
+        }
+        let mut index = b"Touhou Music File".to_vec(); // the 17-byte prefix
+        for record in &records {
+            index.extend_from_slice(record);
+        }
+        let fmt = BgmFmt::parse(&index, dat.len() as u64).expect("the fields are found");
+        assert_eq!(fmt.tracks.len(), 3);
+        assert_eq!(fmt.table_start, 17);
+        assert_eq!(
+            fmt.layout,
+            RecordLayout { offset_at: 20, intro_at: 24, loop_at: 28, format_at: 32 }
+        );
+        assert_eq!(fmt.tracks[2].name, "th20_03");
+        assert_eq!(fmt.tracks[1].offset, 20, "the previous track is 8 intro + 12 loop");
+        assert_eq!(fmt.tracks[1].format.channels, 2);
+        assert!(!fmt.layout.is_documented());
+    }
+
+    #[test]
+    fn an_index_that_no_layout_reads_says_what_the_first_record_holds() {
+        // The line that made the ANM fix possible: the file's own numbers, in the error.
+        let mut index = b"Touhou Music File".to_vec();
+        index.extend_from_slice(&vec![0xABu8; RECORD_LEN * 2]);
+        let error = BgmFmt::parse(&index, 1_000).unwrap_err().to_string();
+        assert!(error.contains("First record words"), "{error}");
+        assert!(error.contains("2880154539"), "the bytes are named: {error}");
+        assert!(error.contains("17"), "the table start is named: {error}");
     }
 
     #[test]

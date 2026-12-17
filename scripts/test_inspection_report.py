@@ -176,6 +176,41 @@ class InspectionDocumentTest(unittest.TestCase):
         # Decoded strictly: a document an agent cannot read is a document that fails.
         return json.loads(raw.decode("utf-8"))
 
+    def test_the_keys_the_launcher_reads_are_the_keys_the_document_has(self) -> None:
+        # `GameInspection.summarise` reads a dozen keys by name and falls back to zero for
+        # each one it cannot find. A renamed key would therefore not fail: "0 sheets parsed"
+        # would simply be untrue. The document is real output from the real probe here, so
+        # the names are checked against it rather than against a copy of the schema.
+        reads = {
+            "": ("schema", "schema_version", "game", "inspection_summary", "truncated"),
+            "game": ("id",),
+            "inspection_summary": (
+                "verdict",
+                "archives",
+                "archive_entries",
+                "parsed_sheets",
+                "parsed_textures",
+                "parsed_sounds",
+                "errors",
+                "warnings",
+            ),
+            "completeness": (
+                "entries_decoded",
+                "entries_discovered",
+                "percent_of_entries_decoded",
+                "complete",
+                "why_not_complete",
+            ),
+        }
+        for game in ("th075", "th19", "th20"):
+            document = self.inspect(game)
+            for section, keys in reads.items():
+                block = document if not section else document[section]
+                for key in keys:
+                    self.assertIn(key, block, f"{game}: {section or 'top level'}.{key} is missing")
+            for key in ("characters", "stages"):
+                self.assertIsInstance(document[key], list, f"{game}: {key} is not a list")
+
     def test_the_document_has_a_versioned_schema_and_every_section(self) -> None:
         document = self.inspect("th19")
         self.assertEqual(document["schema"], SCHEMA)
@@ -222,9 +257,29 @@ class InspectionDocumentTest(unittest.TestCase):
             self.assertEqual(notes["engine_crate"], blueprint["engine_crate"])
             self.assertTrue(notes["must_implement"])
             self.assertTrue(notes["recommended_next_steps"])
+            # TH20's fixture is now read in full — its PNG, its sheet and its shot table
+            # all decode — so "complete" is a claim the document may make there. TH19's is
+            # not: it carries a `.msg` no reader claims and one `.anm` that is not a sheet.
+            # What must hold either way is that the flag agrees with the rows beneath it.
             completeness = document["completeness"]
-            self.assertFalse(completeness["complete"], "a fixture import is never complete")
-            self.assertTrue(completeness["why_not_complete"])
+            failures = sum(
+                row["failed"] + row["unsupported"] + row["unopened"]
+                for row in completeness["by_extension"]
+            )
+            self.assertEqual(
+                completeness["complete"],
+                failures == 0,
+                f"{game}: complete={completeness['complete']} over {failures} undecoded entries",
+            )
+            if completeness["complete"]:
+                # Either nothing to explain, or the generator's own sentence saying so.
+                why = completeness["why_not_complete"]
+                self.assertTrue(
+                    why is None or "every entry" in why,
+                    f"{game}: complete, but the reason reads {why!r}",
+                )
+            else:
+                self.assertTrue(completeness["why_not_complete"])
             for row in completeness["by_extension"]:
                 self.assertIn(
                     row["status"],
@@ -315,14 +370,52 @@ class InspectionDocumentTest(unittest.TestCase):
         self.assertGreater(texture["width"], 0)
         self.assertGreater(texture["height"], 0)
 
-    def test_an_entry_that_cannot_be_decoded_is_an_error_not_a_claim(self) -> None:
-        # The generated tree's `face_01.anm` is a name without a sheet behind it. A document
-        # that reported it as a parsed sheet would be inventing an ANM layout.
+    def test_an_entry_that_cannot_be_decoded_is_an_error_beside_the_ones_that_can(self) -> None:
+        # The tree carries two sheets: `face_01.anm`, built to the TH13 layout with a THTX
+        # page and a script, and `broken_01.anm`, which is a name with no sheet behind it.
+        # Both halves matter. A document that reported the broken one as parsed would be
+        # inventing an ANM layout; one that reported neither would repeat the defect the
+        # last device documents showed, where every sheet failed and the count was all a
+        # reader had to go on.
         document = self.inspect("th19")
-        codes = [error["code"] for error in document["errors"]]
-        self.assertIn("anm-parse-failed", codes)
-        self.assertEqual(document["resources"]["parsed_sheets"], [])
+        sheets = {sheet["name"]: sheet for sheet in document["resources"]["parsed_sheets"]}
+        self.assertIn("face_01.anm", sheets)
+        self.assertNotIn("broken_01.anm", sheets)
+        parsed = sheets["face_01.anm"]
+        self.assertEqual(parsed["version"], 8)
+        self.assertEqual(parsed["sprites"], 2)
+        self.assertEqual(parsed["scripts"], 1)
+        self.assertEqual(parsed["sprite_record_layout"], "offset-table-th19-44-byte")
+        self.assertEqual(parsed["decoding_status"], "decoded")
+        refused = [error for error in document["errors"] if error["source"] == "broken_01.anm"]
+        self.assertTrue(refused, "the sheet that is not one is named in errors[]")
+        self.assertEqual(refused[0]["code"], "anm-parse-failed")
         self.assertGreaterEqual(document["inspection_summary"]["errors"], 1)
+
+    def test_the_reader_says_which_layout_it_found_in_the_files(self) -> None:
+        # These are the three numbers that make the next device document short: which
+        # sprite-record width the sheets use, which table layout the shot tables use, and
+        # where the music index's records sit. Each is evidence read from the file, and the
+        # fixture writes TH19's and TH20's own shapes — 44-byte records, a 12-byte shot
+        # header with packed rows, and a 17-byte prefix before the music records.
+        for game in ("th19", "th20"):
+            document = self.inspect(game)
+            sheet = document["resources"]["parsed_sheets"][0]
+            self.assertEqual(
+                sheet["sprite_record_layout"], "offset-table-th19-44-byte", game
+            )
+            self.assertIn("offset tables", sheet["table_size_layout"], game)
+            music = document["audio"]["music"]
+            self.assertIn("table start 17", music["index_layout"], game)
+            self.assertEqual(music["file"], "thbgm.dat")
+
+        shots = {
+            item["id"]: item["value"]
+            for item in self.inspect("th20")["gameplay_metadata"]
+            if item["id"].startswith("shot_table")
+        }
+        self.assertEqual(shots["shot_table.pl00.sht.patterns"], "2")
+        self.assertEqual(shots["shot_table.pl00.sht.layout"], "12-byte header + packed rows")
 
     def test_audio_metadata_is_reported_without_the_audio(self) -> None:
         music = self.inspect("th19")["audio"]["music"]
@@ -488,6 +581,47 @@ class LauncherHalfTest(unittest.TestCase):
             self.fail(f"{name} is missing")
         return path.read_text(encoding="utf-8")
 
+    def test_the_launcher_reads_the_version_the_generator_writes(self) -> None:
+        # The failure this exists for: the generator moved to schema 2, `GameInspection`
+        # stayed at 1, `validate` refused every document, and the Reports screen showed
+        # nothing at all while six documents sat on disk. Nothing compiled wrong. With no
+        # JDK here the Kotlin constant cannot be compared by running it, so it is compared
+        # by reading it, in the same suite that runs the real probe.
+        rust = (ENGINES / "crates" / "tha-data" / "src" / "inspection.rs").read_text(
+            encoding="utf-8"
+        )
+        kotlin = self.source("GameInspection.kt")
+
+        version = re.search(r"pub const SCHEMA_VERSION: u32 = (\d+);", rust)
+        self.assertIsNotNone(version, "tha_data::inspection no longer declares SCHEMA_VERSION")
+        schema = re.search(r'pub const SCHEMA: &str = "([^"]+)";', rust)
+        self.assertIsNotNone(schema, "tha_data::inspection no longer declares SCHEMA")
+        cap = re.search(r"pub const MAX_DOCUMENT_BYTES: usize = ([\d_]+);", rust)
+        self.assertIsNotNone(cap, "tha_data::inspection no longer declares MAX_DOCUMENT_BYTES")
+
+        self.assertIn(
+            f"const val SCHEMA_VERSION: Int = {version.group(1)}",
+            kotlin,
+            "GameInspection.SCHEMA_VERSION disagrees with tha_data::inspection::SCHEMA_VERSION",
+        )
+        self.assertIn(f'const val SCHEMA: String = "{schema.group(1)}"', kotlin)
+        self.assertEqual(
+            int(cap.group(1).replace("_", "")),
+            MAX_BYTES,
+            "MAX_DOCUMENT_BYTES and GameInspection.MAX_BYTES disagree",
+        )
+        self.assertIn(f"const val MAX_BYTES: Int = {MAX_BYTES:,}".replace(",", "_"), kotlin)
+        # The launcher's path is the engine's, under the app's `saves/` root.
+        relative = re.search(r'pub const REPORT_RELATIVE_PATH: &str = "([^"]+)";', rust)
+        self.assertIsNotNone(relative)
+        self.assertIn(f'const val REPORT_PATH: String = "saves/%s/{relative.group(1)}"', kotlin)
+
+        # And the version is the one `validate` compares against, not only a constant.
+        start = kotlin.index("fun validate(")
+        body = kotlin[start : kotlin.index("fun summarise(", start)]
+        self.assertIn("document.optInt(\"schema_version\", -1)", body)
+        self.assertIn("version != SCHEMA_VERSION", body)
+
     def test_play_inspects_before_it_plays(self) -> None:
         source = self.source("MainActivity.kt")
         start = source.index("private fun launchGame(")
@@ -602,12 +736,30 @@ class LauncherHalfTest(unittest.TestCase):
         self.assertIn("for (engine in RustEngine.entries)", reports)
         self.assertIn("inspection(context, engine)?.let", reports)
         self.assertIn("diagnostics(context, engine)?.let", reports)
-        # Nothing is listed, and nothing is exported, while the switch is off.
-        self.assertEqual(reports.count("DeveloperMode.isEnabled(context)"), 2, reports)
+        # Nothing is listed, and nothing is exported, while the switch is off: `available`,
+        # `unreadable` and `export` each ask the gate themselves.
+        self.assertEqual(reports.count("DeveloperMode.isEnabled(context)"), 3, reports)
+        for name in ("fun available(", "fun unreadable(", "fun export("):
+            start = reports.index(name)
+            body = reports[start : reports.index("\n    }", start)]
+            self.assertIn(
+                "DeveloperMode.isEnabled(context)",
+                body,
+                f"{name} does not ask the Developer Mode gate",
+            )
         # A file the validators reject is not offered: a row that always refuses is worse
-        # than no row.
-        self.assertIn("if (GameInspection.validate(bytes) != null) return null", reports)
-        self.assertIn("if (DiagnosticsExport.validate(bytes) != null) return null", reports)
+        # than no row. It is not dropped either — the reason is listed, because a list that
+        # silently omits a file it cannot read cannot say "nothing yet" honestly.
+        self.assertIn(
+            "GameInspection.validate(bytes)?.let { return Unreadable(engine, Kind.Inspection, file, it) }",
+            reports,
+        )
+        self.assertIn(
+            "DiagnosticsExport.validate(bytes)?.let { return Unreadable(engine, Kind.Diagnostics, file, it) }",
+            reports,
+        )
+        self.assertIn("if (inspectionProblem(context, engine) != null) return null", reports)
+        self.assertIn("if (diagnosticsProblem(context, engine) != null) return null", reports)
         # Export goes through the existing per-title paths, so the gate and the schema
         # checks are not reimplemented here.
         self.assertIn("GameInspection.export(context, document.engine, sink)", reports)

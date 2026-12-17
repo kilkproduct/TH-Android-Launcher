@@ -205,10 +205,27 @@ class DiagnosticReportTest(unittest.TestCase):
         self.assertEqual(parsers["wav+smpl"]["status"], "passed")
 
     def test_a_title_without_its_music_is_playable_but_reported_incomplete(self) -> None:
-        # TH20 in the generated tree has its archive and no soundtrack. The launcher offers
-        # Play on the archive alone, so the engine must start; the report still has to say
-        # the music is missing instead of calling the import complete.
-        document = self.report("th20")
+        # The generated tree now carries TH20's soundtrack, as the title does, so the shape
+        # this test is about is made on purpose: the same tree with the two music files
+        # removed. The launcher offers Play on the archive alone, so the engine must start;
+        # the report still has to say the music is missing instead of calling the import
+        # complete.
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "files" / "games"
+            root.mkdir(parents=True)
+            subprocess.run(
+                [sys.executable, str(GENERATOR), str(root), "--games", "th20"],
+                check=True,
+                capture_output=True,
+            )
+            for name in ("thbgm.dat", "thbgm.fmt"):
+                (root / "th20" / name).unlink()
+            path = Path(directory) / "report.json"
+            result = probe(
+                ["--json", str(path), "--developer-mode", str(root), "th20"]
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            document = json.loads(path.read_text("utf-8"))
         game = document["sections"]["game"]
         self.assertEqual(game["validation"], "passed")
         self.assertEqual(game["music_validation"], "failed")
@@ -506,9 +523,14 @@ class LauncherContractTest(unittest.TestCase):
         source = self.source("LauncherScreens.kt")
         section = source[source.index("private fun DeveloperSection("):]
         section = section[:section.index("private fun CreditListCard(")]
-        self.assertIn("if (reports.isEmpty())", section)
+        self.assertIn("if (reports.isEmpty() && unreadableReports.isEmpty())", section)
         self.assertIn("reports.forEach { document ->", section)
         self.assertIn("ReportCard(", section)
+        # A file on disk this build cannot read is named with its reason instead of being
+        # dropped: "Nothing captured yet" over existing files is the screen lying by
+        # omission, and that is exactly how the schema mismatch hid itself.
+        self.assertIn("unreadableReports.forEach { problem ->", section)
+        self.assertIn("problem.describe()", section)
         # The fallback button appears only when no engine wrote a report at all.
         self.assertIn("reports.none { it.kind == Reports.Kind.Diagnostics }", section)
 

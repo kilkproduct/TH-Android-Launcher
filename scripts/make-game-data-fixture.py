@@ -15,8 +15,13 @@ If the Rust reader and this writer agree on a file neither of them has seen befo
 format work is right to the extent the specification is. If they disagree, one of them is
 wrong and the test fails — which is the point.
 
-The archives it writes contain synthetic payloads (a 2×2 PNG, a short WAV, a text file).
-Nothing here is, or is derived from, any part of a Touhou game.
+The archives it writes contain synthetic payloads: a 2×2 PNG, a short WAV, a text file, one
+`.anm` sheet built to the TH13-and-later layout (a THTX page, sprite records and a script
+with a real instruction and its end marker), one `.sht` shot table in the packed shape
+TH20's own files have, and — kept on purpose — one `.anm` that is not a sheet, so the
+document's error path is exercised beside its success path. The `thbgm.fmt` files carry the
+17-byte prefix TH19's and TH20's indexes have. Nothing here is, or is derived from, any part
+of a Touhou game.
 
 Usage:
     make-game-data-fixture.py <directory> [--skip th19]...
@@ -228,14 +233,25 @@ def tiny_wav(samples: list[int], loop: tuple[int, int] | None) -> bytes:
     return b"RIFF" + struct.pack("<I", len(body)) + body
 
 
-def bgm_pair(tracks: list[tuple[str, list[int], int, int]]) -> tuple[bytes, bytes]:
+#: What TH19's and TH20's `thbgm.fmt` carries before its first record.
+#:
+#: Their indexes on a device are 1,265 and 1,005 bytes: 24 and 19 records of 52 bytes plus
+#: 17 either way. The fixture writes the same prefix, so the probe's documents exercise the
+#: path those two titles actually take rather than the documented one they do not.
+BGM_PREFIX = b"Touhou Music File"
+
+
+def bgm_pair(
+    tracks: list[tuple[str, list[int], int, int]], *, prefix: bytes = b""
+) -> tuple[bytes, bytes]:
     """`thbgm.fmt` records plus the `thbgm.dat` they index.
 
     Each track is `(name, samples, intro_frames, loop_frames)`; samples are stereo at
-    44100 Hz, so four bytes per frame.
+    44100 Hz, so four bytes per frame. `prefix` is written before the first record, as
+    TH19's and TH20's own indexes do.
     """
     dat = bytearray()
-    fmt = bytearray()
+    fmt = bytearray(prefix)
     for name, samples, intro, looped in tracks:
         offset = len(dat)
         dat.extend(b"".join(struct.pack("<h", sample) for sample in samples))
@@ -256,6 +272,103 @@ def bgm_pair(tracks: list[tuple[str, list[int], int, int]]) -> tuple[bytes, byte
     return bytes(dat), bytes(fmt)
 
 
+def anm_sheet(
+    *,
+    sprites: list[tuple[int, float, float, float, float]],
+    wide_sprites: bool,
+    page: tuple[int, int, int, bytes] | None = None,
+    scripts: int = 1,
+    name: bytes = b"@!fixture",
+) -> bytes:
+    """A TH13-and-later `.anm` entry, written independently of the Rust reader.
+
+    Layout (thtk's `anm_header11_t`): a 64-byte header, one `u32` offset per sprite, one
+    `{i32 id, u32 code_offset}` per script, the name padded to 16 bytes, the sprite records
+    (20 bytes, or 44 when `wide_sprites` — TH19 and TH20), the script code, then the THTX
+    page. Every offset is relative to the entry, which is what the reader checks.
+
+    `scripts` scripts each hold one real instruction and the `0xffff` end marker, so a
+    reader that walks code to the marker has something to walk.
+    """
+    stride = 44 if wide_sprites else 20
+    header_len = 64
+    script_entry_len = 8
+    name_padded = (len(name) + 15) // 16 * 16
+    name_offset = header_len + len(sprites) * 4 + scripts * script_entry_len
+    sprites_at = name_offset + name_padded
+    code_at = sprites_at + len(sprites) * stride
+    per_script = 12 + 8  # one instruction with a single argument, then the marker
+
+    out = bytearray(header_len)
+    struct.pack_into("<I", out, 0, 8)  # version: TH13 and later
+    struct.pack_into("<H", out, 4, len(sprites))
+    struct.pack_into("<H", out, 6, scripts)
+    if page is not None:
+        struct.pack_into("<H", out, 10, page[1])
+        struct.pack_into("<H", out, 12, page[2])
+        struct.pack_into("<H", out, 14, page[0])
+    struct.pack_into("<I", out, 16, name_offset)
+    if page is not None:
+        struct.pack_into("<I", out, 28, code_at + per_script * scripts)
+        struct.pack_into("<H", out, 32, 1)  # has_data
+    for index in range(len(sprites)):
+        out += struct.pack("<I", sprites_at + index * stride)
+    for index in range(scripts):
+        out += struct.pack("<iI", index, code_at + index * per_script)
+    out += name + bytes(name_padded - len(name))
+    for identifier, x, y, width, height in sprites:
+        record = bytearray(stride)
+        struct.pack_into("<I", record, 0, identifier & 0xFFFFFFFF)
+        struct.pack_into("<ffff", record, 4, x, y, width, height)
+        out += record
+    for index in range(scripts):
+        out += struct.pack("<HHhH", 6, 12, 0, 0)  # opcode, length, time, mask
+        out += struct.pack("<I", index)  # one argument
+        out += struct.pack("<HHhH", 0xFFFF, 0, 0, 0)  # end marker
+    if page is not None:
+        out += b"THTX"
+        out += struct.pack("<HHHHI", 0, page[0], page[1], page[2], len(page[3]))
+        out += page[3]
+    return bytes(out)
+
+
+def shot_table(patterns: list[list[dict]]) -> bytes:
+    """A TH20 `.sht` in the shape its own files have: 12 bytes, then packed patterns.
+
+    `pl00.sht` and `pl01.sht` on a device are 57,012 and 51,252 bytes — 12 bytes plus a
+    whole number of 120-byte records, 475 and 427 of them — so the header is 12 bytes and
+    the patterns follow each other, every one ended by its own terminator (`period < 0`).
+    A reader that wants a 0x5d4-byte header cannot describe a file of this shape.
+    """
+    out = bytearray(12)
+    struct.pack_into("<H", out, 2, len(patterns))
+    for rows in patterns:
+        for row in rows:
+            record = bytearray(120)
+            struct.pack_into("<bB", record, 0, row["period"], row.get("phase", 0))
+            struct.pack_into("<H", record, 2, row.get("damage", 1))
+            struct.pack_into("<ffff", record, 4, row.get("x", 0.0), row.get("y", 0.0), 8.0, 8.0)
+            struct.pack_into("<f", record, 20, row.get("angle", 0.0))
+            struct.pack_into("<f", record, 28, row.get("speed", 2.0))
+            record[40] = row.get("source", 0)
+            out += record
+        terminator = bytearray(120)
+        struct.pack_into("<b", terminator, 0, -1)
+        out += terminator
+    return bytes(out)
+
+
+def sample_sheet(*, wide_sprites: bool) -> bytes:
+    """One 2x1 BGRA page with two sprites: red on the left, blue on the right."""
+    page = (1, 2, 1, bytes([0, 0, 255, 255, 255, 0, 0, 255]))
+    return anm_sheet(
+        sprites=[(0, 0.0, 0.0, 1.0, 1.0), (1, 1.0, 0.0, 1.0, 1.0)],
+        wide_sprites=wide_sprites,
+        page=page,
+        scripts=1,
+    )
+
+
 # ── the trees ────────────────────────────────────────────────────────────────
 
 
@@ -267,7 +380,8 @@ def write_tree(root: Path, games: set[str]) -> None:
             19,
             [
                 ("th19_01.png", tiny_png(4, 2)),
-                ("face_01.anm", b"synthetic animation payload"),
+                ("face_01.anm", sample_sheet(wide_sprites=True)),
+                ("broken_01.anm", b"synthetic animation payload"),
                 ("ecldata.msg", b"synthetic dialogue payload"),
             ],
         )
@@ -276,7 +390,8 @@ def write_tree(root: Path, games: set[str]) -> None:
             [
                 ("th19_01", [100] * 40, 4, 8),
                 ("th19_02", [200] * 40, 8, 4),
-            ]
+            ],
+            prefix=BGM_PREFIX,
         )
         (directory / "thbgm.dat").write_bytes(dat)
         (directory / "thbgm.fmt").write_bytes(fmt)
@@ -288,10 +403,22 @@ def write_tree(root: Path, games: set[str]) -> None:
             20,
             [
                 ("th20_stage1.png", tiny_png(8, 8)),
-                ("th20_01.anm", b"synthetic animation payload"),
+                ("th20_01.anm", sample_sheet(wide_sprites=True)),
+                (
+                    "pl00.sht",
+                    shot_table(
+                        [
+                            [{"period": 4, "damage": 30, "speed": 6.0}],
+                            [{"period": 0, "damage": 12, "speed": 3.0, "source": 2}],
+                        ]
+                    ),
+                ),
             ],
         )
         (directory / "th20.dat").write_bytes(archive)
+        dat, fmt = bgm_pair([("th20_01", [300] * 40, 4, 8)], prefix=BGM_PREFIX)
+        (directory / "thbgm.dat").write_bytes(dat)
+        (directory / "thbgm.fmt").write_bytes(fmt)
 
     if "th075" in games:
         directory = root / "th075"

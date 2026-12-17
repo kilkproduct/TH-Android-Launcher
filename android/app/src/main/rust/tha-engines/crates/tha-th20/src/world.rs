@@ -1620,9 +1620,7 @@ mod tests {
     #[test]
     fn a_shot_table_decides_when_the_shots_fire() {
         let mut run = run().with_shot_table(
-            Sht {
-                patterns: vec![vec![row(4, 0, 120)]],
-            },
+            Sht::built(vec![vec![row(4, 0, 120)]]),
             0,
         );
         for _ in 0..8 {
@@ -1636,9 +1634,7 @@ mod tests {
     #[test]
     fn a_zero_period_row_fires_every_frame() {
         let mut run = run().with_shot_table(
-            Sht {
-                patterns: vec![vec![row(0, 0, 40)]],
-            },
+            Sht::built(vec![vec![row(0, 0, 40)]]),
             0,
         );
         for _ in 0..5 {
@@ -1650,16 +1646,14 @@ mod tests {
     #[test]
     fn a_laser_row_is_counted_not_faked_as_a_bullet() {
         let mut run = run().with_shot_table(
-            Sht {
-                patterns: vec![vec![
+            Sht::built(vec![vec![
                     {
                         let mut laser = row(1, 0, 400);
                         laser.kind = 2;
                         laser.group = 3;
                         laser
                     },
-                ]],
-            },
+                ]]),
             0,
         );
         for _ in 0..3 {
@@ -1672,15 +1666,13 @@ mod tests {
     #[test]
     fn one_live_shot_per_group() {
         let mut run = run().with_shot_table(
-            Sht {
-                patterns: vec![vec![
+            Sht::built(vec![vec![
                     {
                         let mut grouped = row(0, 0, 60);
                         grouped.group = 7;
                         grouped
                     },
-                ]],
-            },
+                ]]),
             0,
         );
         for _ in 0..4 {
@@ -1696,9 +1688,7 @@ mod tests {
     #[test]
     fn the_table_uses_the_pattern_asked_for() {
         let mut run = run().with_shot_table(
-            Sht {
-                patterns: vec![vec![row(1, 0, 10)], vec![row(1, 0, 99)]],
-            },
+            Sht::built(vec![vec![row(1, 0, 10)], vec![row(1, 0, 99)]]),
             1,
         );
         run.step(&shooting());
@@ -1708,9 +1698,7 @@ mod tests {
     #[test]
     fn focusing_uses_the_second_pattern_when_the_table_has_one() {
         let mut run = run().with_shot_table(
-            Sht {
-                patterns: vec![vec![row(1, 0, 10)], vec![row(1, 0, 77)]],
-            },
+            Sht::built(vec![vec![row(1, 0, 10)], vec![row(1, 0, 77)]]),
             0,
         );
         run.step(&RunInput { shot: true, focus: true, ..RunInput::idle() });
@@ -1720,9 +1708,7 @@ mod tests {
     #[test]
     fn focusing_without_a_second_pattern_keeps_the_first() {
         let mut run = run().with_shot_table(
-            Sht {
-                patterns: vec![vec![row(1, 0, 10)]],
-            },
+            Sht::built(vec![vec![row(1, 0, 10)]]),
             0,
         );
         run.step(&RunInput { shot: true, focus: true, ..RunInput::idle() });
@@ -1731,7 +1717,7 @@ mod tests {
 
     #[test]
     fn an_empty_table_leaves_the_built_in_cadence_alone() {
-        let run = run().with_shot_table(Sht { patterns: Vec::new() }, 0);
+        let run = run().with_shot_table(Sht::built(Vec::new()), 0);
         assert!(run.shot.is_none());
     }
 

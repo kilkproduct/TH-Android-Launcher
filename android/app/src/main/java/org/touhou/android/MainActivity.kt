@@ -207,6 +207,14 @@ class MainActivity : ComponentActivity() {
      */
     private var reportDocuments by mutableStateOf<List<Reports.Document>>(emptyList())
 
+    /**
+     * Documents on disk this build cannot read, with the reason.
+     *
+     * The Reports list only offers what it can export, which is right; but a file that
+     * exists and is refused has to be visible as that, or the screen lies by omission.
+     */
+    private var unreadableReports by mutableStateOf<List<Reports.Unreadable>>(emptyList())
+
     /** The row whose export button opened the file picker, read back when it returns. */
     private var reportExportTarget: Reports.Document? = null
     private var darkTheme by mutableStateOf(true)
@@ -654,6 +662,7 @@ class MainActivity : ComponentActivity() {
                     onToggleDeveloperMode = ::applyDeveloperMode,
                     diagnosticsNotice = diagnosticsNotice,
                     reports = reportDocuments,
+                    unreadableReports = unreadableReports,
                     onExportReport = ::requestReportExport,
                     fallbackReportAvailable = diagnosticsPreview?.synthesized == true,
                     onExportFallbackReport = ::requestDiagnosticsExport,
@@ -1547,6 +1556,13 @@ class MainActivity : ComponentActivity() {
         // document overall.
         reportDocuments = if (DeveloperMode.isEnabled(this)) {
             runCatching { Reports.available(this) }.getOrDefault(emptyList())
+        } else {
+            emptyList()
+        }
+        // Documents that exist but this build cannot read are named rather than hidden: a
+        // schema mismatch once made six files on disk look like no files at all.
+        unreadableReports = if (DeveloperMode.isEnabled(this)) {
+            runCatching { Reports.unreadable(this) }.getOrDefault(emptyList())
         } else {
             emptyList()
         }

@@ -379,6 +379,10 @@ internal fun TouhouApp(
     // report and an inspection document, and with three titles "the newest report" made
     // the others unreachable.
     reports: List<Reports.Document> = emptyList(),
+    // Files that exist but this build cannot read. They are not exportable, so they are not
+    // rows; they are named below the list, because "nothing captured yet" over six files
+    // on disk is the screen lying by omission.
+    unreadableReports: List<Reports.Unreadable> = emptyList(),
     onExportReport: (Reports.Document) -> Unit = {},
     // When no engine has written a report at all — a launch that died before its first
     // write — the launcher can still describe what it knows. That document is not in the
@@ -578,6 +582,7 @@ internal fun TouhouApp(
                     onToggleDeveloperMode = onToggleDeveloperMode,
                     diagnosticsNotice = diagnosticsNotice,
                     reports = reports,
+                    unreadableReports = unreadableReports,
                     onExportReport = onExportReport,
                     fallbackReportAvailable = fallbackReportAvailable,
                     onExportFallbackReport = onExportFallbackReport,
@@ -1523,6 +1528,10 @@ private fun SettingsScreen(
     // report and an inspection document, and with three titles "the newest report" made
     // the others unreachable.
     reports: List<Reports.Document> = emptyList(),
+    // Files that exist but this build cannot read. They are not exportable, so they are not
+    // rows; they are named below the list, because "nothing captured yet" over six files
+    // on disk is the screen lying by omission.
+    unreadableReports: List<Reports.Unreadable> = emptyList(),
     onExportReport: (Reports.Document) -> Unit = {},
     // When no engine has written a report at all — a launch that died before its first
     // write — the launcher can still describe what it knows. That document is not in the
@@ -2478,6 +2487,7 @@ private fun SettingsScreen(
                         onToggleDeveloperMode = onToggleDeveloperMode,
                         diagnosticsNotice = diagnosticsNotice,
                         reports = reports,
+                        unreadableReports = unreadableReports,
                         onExportReport = onExportReport,
                         fallbackReportAvailable = fallbackReportAvailable,
                         onExportFallbackReport = onExportFallbackReport,
@@ -2549,6 +2559,10 @@ private fun DeveloperSection(
     // report and an inspection document, and with three titles "the newest report" made
     // the others unreachable.
     reports: List<Reports.Document> = emptyList(),
+    // Files that exist but this build cannot read. They are not exportable, so they are not
+    // rows; they are named below the list, because "nothing captured yet" over six files
+    // on disk is the screen lying by omission.
+    unreadableReports: List<Reports.Unreadable> = emptyList(),
     onExportReport: (Reports.Document) -> Unit = {},
     // When no engine has written a report at all — a launch that died before its first
     // write — the launcher can still describe what it knows. That document is not in the
@@ -2620,7 +2634,7 @@ private fun DeveloperSection(
                 // Everything on disk, one row per title and kind. Listing only the newest
                 // made the other titles' documents unreachable, which is the whole reason
                 // this is a list: a launch of each title has to be exportable afterwards.
-                if (reports.isEmpty()) {
+                if (reports.isEmpty() && unreadableReports.isEmpty()) {
                     Text(
                         text = "Nothing captured yet. With Developer Mode on, press Play on a title — " +
                             "its launch describes itself instead of starting — then return here.",
@@ -2634,6 +2648,13 @@ private fun DeveloperSection(
                             onExport = { onExportReport(document) },
                         )
                     }
+                }
+                unreadableReports.forEach { problem ->
+                    Text(
+                        text = "•  " + problem.describe(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
                 }
                 if (fallbackReportAvailable && reports.none { it.kind == Reports.Kind.Diagnostics }) {
                     Text(

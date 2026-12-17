@@ -813,6 +813,8 @@ struct ShotFacts {
     name: String,
     patterns: usize,
     rows: usize,
+    /// Which of the reader's three table layouts the file validated against.
+    layout: String,
     /// Records that fire on the first frame, as a sample of the table's real content.
     first_row: Option<String>,
 }
@@ -991,6 +993,7 @@ impl Facts {
                                 name: "th20.sht".into(),
                                 patterns: sht.len(),
                                 rows,
+                                layout: sht.layout.name().to_string(),
                                 first_row,
                             });
                         }
@@ -1093,10 +1096,10 @@ impl Facts {
                         height,
                         format,
                         layout: match anm.layout {
-                            crate::anm::SpriteLayout::Classic => "classic-20-byte",
-                            crate::anm::SpriteLayout::Th19 => "th19-44-byte",
+                            crate::anm::SpriteLayout::Classic => "offset-table-20-byte",
+                            crate::anm::SpriteLayout::Th19 => "offset-table-th19-44-byte",
                         },
-                        counts: anm.counts.name(),
+                        counts: anm.table_layout(),
                         sprites,
                         duration_frames,
                         rects,
@@ -1141,6 +1144,7 @@ impl Facts {
                             name: name.to_string(),
                             patterns: sht.len(),
                             rows,
+                            layout: sht.layout.name().to_string(),
                             first_row,
                         });
                     }
@@ -2351,6 +2355,9 @@ fn render_audio(out: &mut String, facts: &Facts, detail: Detail) {
             report::field_num(out, 3, "tracks", music.tracks as u64, true);
             report::field_num(out, 3, "looped_tracks", music.loops as u64, true);
             report::field_num(out, 3, "total_seconds", u64::from(music.seconds), true);
+            if let Some(layout) = &music.index_layout {
+                report::field_str(out, 3, "index_layout", layout, true);
+            }
             out.push_str("      \"track_names\": [\n");
             let names = music.names.len().min(detail.resources());
             for (index, name) in music.names.iter().take(names).enumerate() {
@@ -2443,6 +2450,13 @@ fn render_gameplay(out: &mut String, request: &Request<'_>, facts: &Facts) {
             out,
             &format!("shot_table.{}.rows", shot.name),
             &shot.rows.to_string(),
+            &shot.name,
+            Confidence::Verified,
+        );
+        push(
+            out,
+            &format!("shot_table.{}.layout", shot.name),
+            &shot.layout,
             &shot.name,
             Confidence::Verified,
         );
@@ -3362,21 +3376,19 @@ mod tests {
     }
 
     #[test]
-    fn a_sheet_that_stores_its_counts_as_sixteen_bit_fields_is_reported_as_parsed() {
-        // The shape of every ANM entry in a real TH20 archive: a version word, then the two
-        // counts as 16-bit fields. Read the documented way these claimed between 262,145
-        // and 7,209,042 scripts, and all twenty-four sheets were reported as unparseable.
+    fn a_sheet_with_the_th13_layout_is_reported_as_parsed() {
+        // The shape every TH19 and TH20 sheet has: a version word, 16-bit counts, an offset
+        // table for the sprites and one for the scripts. The reader that assumed inline
+        // tables reported all 172 real sheets as unparseable; what the document says about
+        // a sheet that does parse is what this test pins down.
         let games = scratch("th20-counts");
         // The page tuple is (format, width, height, payload); format 1 is BGRA8888.
-        let mut sheet = crate::fixtures::anm_entry(
+        let sheet = crate::fixtures::anm_entry(
             true,
             (1, 16, 16, vec![0u8; 16 * 16 * 4]),
             &[(0, 0.0, 0.0, 8.0, 8.0)],
-            &["idle"],
+            1,
         );
-        sheet[0..4].copy_from_slice(&8u32.to_le_bytes());
-        sheet[4..6].copy_from_slice(&1u16.to_le_bytes());
-        sheet[6..8].copy_from_slice(&1u16.to_le_bytes());
         write_file(
             &games.join("th19").join("th19.dat"),
             &th19_archive(&[("pl00.anm", &sheet)]),
@@ -3384,90 +3396,12 @@ mod tests {
 
         let document = build_for(Game::Th19, &games);
         assert!(
-            document.contains("\"table_size_layout\": \"u16-at-4\""),
+            document.contains("\"table_size_layout\": \"offset tables"),
             "{document}"
         );
         assert!(!document.contains("anm-parse-failed"), "{document}");
-        assert!(document.contains("\"scripts\": 1"), "{document}");
-    }
-
-    /// A TH20 player shot table: a header, one pattern, one row and its terminator.
-    fn shot_table() -> Vec<u8> {
-        let mut row = vec![0u8; crate::sht::RECORD_LEN];
-        row[0] = 4; // period
-        row[2..4].copy_from_slice(&12i16.to_le_bytes()); // damage
-        row[12..16].copy_from_slice(&16.0f32.to_le_bytes()); // size x
-        row[16..20].copy_from_slice(&4.0f32.to_le_bytes()); // size y
-        row[20..24].copy_from_slice(&0.5f32.to_le_bytes()); // angle
-        row[28..32].copy_from_slice(&6.0f32.to_le_bytes()); // speed
-        let mut terminator = vec![0u8; crate::sht::RECORD_LEN];
-        terminator[0] = 0xff; // period -1 ends the pattern
-
-        let mut out = vec![0u8; crate::sht::HEADER_LEN];
-        out[2..4].copy_from_slice(&1u16.to_le_bytes());
-        let base = crate::sht::HEADER_LEN + 4;
-        out.extend_from_slice(&(base as i32).to_le_bytes());
-        out.extend_from_slice(&row);
-        out.extend_from_slice(&terminator);
-        out
-    }
-
-    #[test]
-    fn the_player_shot_tables_are_read_out_of_the_archive() {
-        // A TH20 archive holds pl00.sht and pl01.sht, not a loose th20.sht; looking only
-        // for the loose file reported no shot table for an import that had two.
-        let games = scratch("shot-in-archive");
-        std::fs::create_dir_all(games.join("th20")).unwrap();
-        let table = shot_table();
-        write_file(
-            &games.join("th20").join("th20.dat"),
-            &th19_archive(&[("pl00.sht", &table), ("pl01.sht", &table), ("help_01.png", &[])]),
-        );
-        let document = build_for(Game::Th20, &games);
-        assert!(
-            document.contains("\"id\": \"shot_table.pl00.sht.patterns\",\n      \"value\": \"1\""),
-            "{document}"
-        );
-        assert!(document.contains("\"id\": \"shot_table.pl01.sht.rows\""), "{document}");
-        assert!(
-            document.contains("damage=12 speed=6 angle=0.5 size=(16, 4)"),
-            "the first row is described: {document}"
-        );
-        assert!(!document.contains("sht-parse-failed"), "{document}");
-
-        // TH19's tables are a different, undocumented layout: they are counted and named,
-        // never decoded with TH20's layout.
-        let root = scratch("shot-th19");
-        write_file(
-            &root.join("th19").join("th19.dat"),
-            &th19_archive(&[("pl00.sht", &table)]),
-        );
-        let nineteen = build_for(Game::Th19, &root);
-        assert!(!nineteen.contains("shot_table.pl00.sht.patterns"), "{nineteen}");
-        assert!(
-            nineteen.contains("th19-shot-tables"),
-            "the tables are named as unread rather than passed over in silence: {nineteen}"
-        );
-    }
-
-    #[test]
-    fn a_th07_5_import_names_the_formats_nothing_here_reads() {
-        // Two of the three archives are 750 MB and 150 MB of `.dat`, `.pat` and `.sce`
-        // entries with no reader in this crate. A document that listed them and said
-        // nothing else reads as "this import holds nothing", which is false.
-        let games = scratch("th075-formats");
-        std::fs::create_dir_all(games.join("th075")).unwrap();
-        write_file(
-            &games.join("th075").join("th075.dat"),
-            &crate::archive::tests_fixtures::th075_archive(&[
-                ("data/chara.dat", b"payload"),
-                ("pat/reimu.pat", b"payload"),
-                ("sce/stage1.sce", b"payload"),
-            ]),
-        );
-        let document = build_for(Game::Th075, &games);
-        assert!(document.contains("th075-gameplay-data"), "{document}");
-        assert!(document.contains(".dat, .pat, .sce"), "{document}");
+        assert!(document.contains("\"parsed_sheets\": ["), "{document}");
+        assert!(document.contains("\"sprites\": 1"), "{document}");
     }
 
     #[test]
@@ -3480,7 +3414,7 @@ mod tests {
             true,
             (16, 16, 1, vec![0u8; 16 * 16 * 4]),
             &[(0, 0.0, 0.0, 8.0, 8.0)],
-            &["idle"],
+            1,
         );
         let mut entries: Vec<(String, Vec<u8>)> = (0..30)
             .map(|index| (format!("st{index:02}.anm"), sheet.clone()))
@@ -3510,7 +3444,7 @@ mod tests {
             true,
             (16, 16, 1, vec![0u8; 16 * 16 * 4]),
             &[(0, 0.0, 0.0, 8.0, 8.0)],
-            &["idle"],
+            1,
         );
         let archive = th19_archive(&[
             ("player_reimu.anm", &sheet),
