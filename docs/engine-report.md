@@ -23,7 +23,11 @@ Every claim carries one of these labels, and nothing carries a label it has not 
 The honest summary, before the details:
 
 * The inspection half is `[TESTED]` for all three titles: 40 Python checks driving the real
-  probe over generated import trees, plus 680 Rust tests across the workspace.
+  probe over generated import trees, plus 680 Rust tests across the workspace. Three of
+  those tests feed every reader random bytes, every truncation of a valid file and every
+  single-byte change of a sheet, and assert that a refusal cannot panic and that an accepted
+  parse cannot describe something an engine would then draw with — that is how a sheet whose
+  rectangle floats were NaN was found and turned into a refusal.
 * The three engines exist and are `[IMPLEMENTED]` and `[COMPILED]`, with 111, 158 and 135
   tests respectively. They read your archives — `[REAL-DATA-VERIFIED]` for the containers,
   texture pages, sound effects and the TH07.5 soundtrack.
