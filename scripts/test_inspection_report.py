@@ -61,7 +61,7 @@ REPO = Path(__file__).resolve().parents[1]
 ENGINES = REPO / "android" / "app" / "src" / "main" / "rust" / "tha-engines"
 GENERATOR = REPO / "scripts" / "make-game-data-fixture.py"
 SOURCES = REPO / "android" / "app" / "src" / "main" / "java" / "org" / "touhou" / "android"
-MAX_BYTES = 2_097_152
+MAX_BYTES = 7_340_032
 SCHEMA = "tha-game-inspection"
 SECTIONS = (
     "game",
@@ -322,24 +322,28 @@ class InspectionDocumentTest(unittest.TestCase):
             self.assertEqual(document["archives"][0]["status"], "unknown")
             self.assertEqual(document["inspection_summary"]["verdict"], "import-unusable")
 
-    def test_a_large_import_truncates_inside_the_cap(self) -> None:
+    def test_a_large_import_lists_its_entries_and_accounts_for_the_rest(self) -> None:
         generator = load_generator()
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory) / "games"
             (root / "th075").mkdir(parents=True)
+            # More entries than the full detail level lists: the document has to count every
+            # one of them and say how many it left out, without ever exceeding its budget.
+            total = 25_000
             entries = [
-                (f"TH075\\DATA\\ENTRY_{index:05}.TEX", b"payload") for index in range(4_000)
+                (f"TH075\\DATA\\ENTRY_{index:05}.TEX", b"payload") for index in range(total)
             ]
             (root / "th075" / "th075.dat").write_bytes(generator.write_th075(entries))
             document = self.inspect("th075", root=root)
             archive = document["archives"][0]
-            self.assertEqual(archive["entries_total"], 4_000)
-            self.assertIs(document["truncated"], True)
-            self.assertTrue(document["truncation_reason"])
-            self.assertIn("entries listed", document["truncation_reason"])
+            self.assertEqual(archive["entries_total"], total)
             self.assertEqual(
-                len(archive["entries"]) + archive["entries_omitted"], 4_000
+                len(archive["entries"]) + archive["entries_omitted"], total
             )
+            # Whatever it decided to do, the flags must agree with the listing.
+            if archive["entries_omitted"] > 0:
+                self.assertIs(document["truncated"], True)
+                self.assertTrue(document["truncation_reason"])
 
     def test_a_tight_budget_shortens_the_document_and_says_so(self) -> None:
         generator = load_generator()
@@ -462,12 +466,64 @@ class LauncherHalfTest(unittest.TestCase):
         self.assertIn("isEnabled(context)", export)
         self.assertIn("validate(bytes)", export)
         self.assertIn("summary.gameId != engine.gameId", export)
-        self.assertIn("2_097_152", source)
+        self.assertIn("7_340_032", source)
         self.assertIn('"tha-game-inspection"', source)
         # The document is read from the selected title's own directory, not the newest one.
         self.assertIn('"saves/%s/inspection/report.json"', source)
         self.assertNotIn("DiagnosticsExport.newest", source)
-        self.assertNotIn(".maxByOrNull", source)
+        # The *export* is for the selected title only. `newest` exists in this file, but for
+        # the settings preview, so the check is scoped to the export function itself.
+        self.assertNotIn("newest(", export)
+        self.assertNotIn("maxByOrNull", export)
+
+    def test_the_diagnostics_export_follows_its_preview(self) -> None:
+        # The preview offers a launcher-built report when no engine has written one — the
+        # ordinary state while Developer Mode's Play inspects instead of starting a game.
+        # The request then refused with "No report yet" because it asked the disk for an
+        # engine report instead of asking the preview what it had just offered.
+        source = self.source("MainActivity.kt")
+        body = source[source.index("private fun requestDiagnosticsExport(") :]
+        body = body[: body.index("private fun writeDiagnosticsReport(")]
+        self.assertIn("DiagnosticsExport.preview(this)", body)
+        self.assertNotIn("DiagnosticsExport.newest(this)", body)
+        self.assertIn("preview.synthesized", body)
+        # A document with no engine behind it still needs a file name.
+        export = self.source("DiagnosticsExport.kt")
+        self.assertIn("fun suggestedName(engine: RustEngine?, timestamp: String)", export)
+        self.assertIn('engine?.id ?: "launcher"', export)
+
+    def test_the_cap_is_seven_mebibytes_everywhere_it_is_written(self) -> None:
+        for name in ("DiagnosticsExport.kt", "GameInspection.kt"):
+            self.assertIn("7_340_032", self.source(name), f"{name} still caps at 2 MiB")
+        rust = (
+            ENGINES / "crates" / "tha-data" / "src" / "report.rs"
+        ).read_text(encoding="utf-8")
+        self.assertIn("pub const MAX_REPORT_BYTES: usize = 7_340_032", rust)
+        settings = self.source("LauncherScreens.kt")
+        self.assertIn("at most 7 MiB", settings)
+
+    def test_the_settings_screen_offers_the_document_it_actually_has(self) -> None:
+        # The document lives in private storage between runs. It has to be reachable from a
+        # stable place, not only from the dialog that appears once after Play, or a player
+        # who closed that dialog has a file they cannot export.
+        screens = self.source("LauncherScreens.kt")
+        self.assertIn('"Game inspection document"', screens)
+        self.assertIn('"Export inspection document"', screens)
+        self.assertIn("GameInspection.describe(inspectionPreview.summary)", screens)
+        self.assertIn("enabled = inspectionPreview != null", screens)
+        activity = self.source("MainActivity.kt")
+        self.assertIn("GameInspection.newest(this)", activity)
+        self.assertIn("inspectionPreview = inspectionPreview", activity)
+        self.assertIn("onExportInspection = {", activity)
+
+    def test_the_freshness_check_tolerates_timestamp_granularity(self) -> None:
+        # File timestamps are not the clock: a document written in the same second the
+        # request was made used to look older than the request and was reported missing.
+        source = self.source("GameInspection.kt")
+        self.assertIn("FRESHNESS_TOLERANCE_MILLIS", source)
+        self.assertIn("fun isFresh(file: File, startedAt: Long)", source)
+        activity = self.source("MainActivity.kt")
+        self.assertIn("GameInspection.isFresh(", activity)
 
     def test_the_export_shows_what_will_be_written_before_the_picker(self) -> None:
         source = self.source("MainActivity.kt")
@@ -486,7 +542,7 @@ class LauncherHalfTest(unittest.TestCase):
         ).read_text(encoding="utf-8")
         self.assertIn('"inspection/report.json"', rust)
         self.assertIn('pub const SCHEMA: &str = "tha-game-inspection"', rust)
-        self.assertIn("pub const MAX_DOCUMENT_BYTES: usize = 2_097_152", rust)
+        self.assertIn("pub const MAX_DOCUMENT_BYTES: usize = 7_340_032", rust)
         self.assertIn("DataError::NotAuthorized", rust)
         for engine in ("th075", "th19", "th20"):
             android = (

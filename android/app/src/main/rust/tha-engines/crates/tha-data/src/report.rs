@@ -35,8 +35,12 @@ pub const SCHEMA: &str = "tha-diagnostics";
 /// The schema version. Bumped when a reader of these documents would have to change.
 pub const SCHEMA_VERSION: u32 = 1;
 
-/// The exported report's hard ceiling: 2 MiB.
-pub const MAX_REPORT_BYTES: usize = 2_097_152;
+/// The exported report's hard ceiling: 7 MiB.
+///
+/// The cap is about what a bug report can carry, not about what the device can spare: a
+/// title's archive listing, its parser results and an engine log fit well inside it, and a
+/// document that would not fit is truncated (or refused) rather than written oversized.
+pub const MAX_REPORT_BYTES: usize = 7_340_032;
 
 /// Archive entries listed per archive at full detail.
 const ENTRIES_FULL: usize = 200;

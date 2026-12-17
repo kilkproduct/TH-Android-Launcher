@@ -29,8 +29,14 @@ import java.io.OutputStream
  */
 internal object GameInspection {
 
-    /** The document's ceiling, matching `tha_data::inspection::MAX_DOCUMENT_BYTES`. */
-    const val MAX_BYTES: Int = 2_097_152
+    /**
+     * The document's ceiling: 7 MiB, matching `tha_data::inspection::MAX_DOCUMENT_BYTES`.
+     *
+     * A full title's entry listing, sheet metadata and track tables fit inside it; a
+     * document that would not still fits because the generator shortens it, and this check
+     * is what refuses a hand-edited or corrupted file that does not.
+     */
+    const val MAX_BYTES: Int = 7_340_032
 
     /** The `schema` value the generator writes. */
     const val SCHEMA: String = "tha-game-inspection"
@@ -43,6 +49,23 @@ internal object GameInspection {
 
     /** Where an engine that failed leaves its reason. */
     const val ERROR_PATH: String = "saves/%s/inspection_error.txt"
+
+    /**
+     * How much older than the request a document may look and still belong to it.
+     *
+     * File timestamps are not the clock: some filesystems store whole seconds, and the
+     * engine's process can be a moment behind the launcher's. Two seconds is far longer
+     * than any of that and far shorter than a previous run, and this tolerance is what
+     * stops a document that *was* just written from being reported as missing.
+     */
+    const val FRESHNESS_TOLERANCE_MILLIS: Long = 2_000L
+
+    /** True when [file] was written at or after [startedAt], within the tolerance above. */
+    fun isFresh(file: File, startedAt: Long): Boolean =
+        file.isFile && (startedAt <= 0L || file.lastModified() + FRESHNESS_TOLERANCE_MILLIS >= startedAt)
+
+    /** The path, as the player sees it in the app's own terms, for an error message. */
+    fun describePath(engine: RustEngine): String = REPORT_PATH.format(engine.id)
 
     /** The file this title's document lives in. */
     fun reportFile(context: Context, engine: RustEngine): File =
@@ -154,16 +177,17 @@ internal object GameInspection {
             }
             return Outcome.Failed(
                 engine,
-                engine.title + "'s engine did not write an inspection document. Starting the " +
-                    "title again may help; its log is in saves/" + engine.id + "/.",
+                engine.title + "'s engine did not write an inspection document (" +
+                    describePath(engine) + " is missing). Starting the title again may help; " +
+                    "its log is in saves/" + engine.id + "/.",
             )
         }
-        if (launchedAtMillis > 0L && file.lastModified() < launchedAtMillis) {
+        if (!isFresh(file, launchedAtMillis)) {
             return Outcome.Failed(
                 engine,
-                "No document was written by this run; the one on disk is older than the " +
-                    "request. " + engine.title + "'s engine may have stopped before it could " +
-                    "inspect the import.",
+                "The document at " + describePath(engine) + " is older than this request, so " +
+                    "it is not what this run produced. " + engine.title + "'s engine may have " +
+                    "stopped before it could inspect the import.",
             )
         }
         val bytes = runCatching { file.readBytes() }.getOrElse { error ->
@@ -260,6 +284,35 @@ internal object GameInspection {
             lines += "The document was shortened to fit its size limit; it says which lists were cut."
         }
         return lines
+    }
+
+    /**
+     * An inspection document that exists right now, for the Developer Mode settings screen.
+     *
+     * The post-Play dialog is not the only place a document should be reachable from: a
+     * player who has inspected a title, closed the dialog and opened Settings still has the
+     * file, and an export button that says there is nothing to export while it sits there
+     * is wrong. The newest document across the three engines wins, and it is described by
+     * the same [Summary] the dialog uses.
+     */
+    data class Preview(val engine: RustEngine, val bytes: Int, val summary: Summary)
+
+    /** The newest inspection document, or null when there is none this build can read. */
+    fun newest(context: Context): Preview? {
+        if (!isEnabled(context)) return null
+        val newest = RustEngine.entries
+            .mapNotNull { engine ->
+                reportFile(context, engine)
+                    .takeIf { it.isFile }
+                    ?.let { engine to it }
+            }
+            .maxByOrNull { (_, file) -> file.lastModified() }
+            ?: return null
+        val bytes = runCatching { newest.second.readBytes() }.getOrNull() ?: return null
+        if (validate(bytes) != null) return null
+        val summary = summarise(String(bytes, Charsets.UTF_8)) ?: return null
+        if (summary.gameId != newest.first.gameId) return null
+        return Preview(newest.first, bytes.size, summary)
     }
 
     /** What an export produced, mirroring [DiagnosticsExport.Outcome]. */

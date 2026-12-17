@@ -44,26 +44,45 @@ pub const SCHEMA: &str = "tha-game-inspection";
 /// The schema version. Bumped when a reader of these documents would have to change.
 pub const SCHEMA_VERSION: u32 = 1;
 
-/// The document's hard ceiling: 2 MiB, the same budget as the diagnostic report.
-pub const MAX_DOCUMENT_BYTES: usize = 2_097_152;
+/// The document's hard ceiling: 7 MiB, the same budget as the diagnostic report.
+///
+/// An inspection of a full title carries thousands of entry names, sheet metadata and
+/// track tables; 7 MiB is enough for the whole listing at the top detail level, and a
+/// document that still would not fit is shortened and says what it shortened.
+pub const MAX_DOCUMENT_BYTES: usize = 7_340_032;
 
 /// Archive entries listed per archive at full detail.
-const ENTRIES_FULL: usize = 400;
+///
+/// These are *listing* caps, not budget caps: they exist so a pathological archive cannot
+/// make the document unbounded, and they are set above what a real title holds, so a full
+/// inspection lists the whole archive and the budget is what decides when to shorten. The
+/// earlier 400 was a leftover from the 2 MiB ceiling and hid most of a real title's entries.
+const ENTRIES_FULL: usize = 20_000;
 /// Archive entries listed per archive at the compact level.
 const ENTRIES_COMPACT: usize = 60;
 /// ANM sheets parsed for their script metadata at full detail.
-const SHEETS_FULL: usize = 24;
+const SHEETS_FULL: usize = 1_000;
 /// ANM sheets parsed at the compact level.
 const SHEETS_COMPACT: usize = 6;
 /// Scripts listed per parsed sheet.
-const SCRIPTS_FULL: usize = 120;
+const SCRIPTS_FULL: usize = 500;
 const SCRIPTS_COMPACT: usize = 30;
 /// Resource items listed per category.
-const RESOURCES_FULL: usize = 120;
+const RESOURCES_FULL: usize = 20_000;
 const RESOURCES_COMPACT: usize = 30;
 /// Problems and warnings kept per list.
-const PROBLEMS_FULL: usize = 40;
+const PROBLEMS_FULL: usize = 200;
 const PROBLEMS_COMPACT: usize = 10;
+
+/// How many entries of an archive are opened and parsed, not only named.
+///
+/// A document that lists names but never opens them says nothing about what is inside. The
+/// cap is a limit on work, not on honesty: entries past it are still counted and listed,
+/// and the document's `entries_read` says how many were actually opened.
+const SAMPLED_ENTRIES: usize = 1_000;
+
+/// How many bytes the sampled entries may total before sampling stops.
+const SAMPLED_BYTES: u64 = 64 * 1024 * 1024;
 
 /// Everything [`build`] needs. All of it comes from the caller except the import itself.
 #[derive(Debug, Clone)]
@@ -513,11 +532,16 @@ impl Facts {
                     }
                     // Prove the transform and LZSS on a sample: a name list that cannot be
                     // decompressed is not something an engine can plan against.
-                    let sample = entries.len().min(24);
+                    let sample = entries.len().min(SAMPLED_ENTRIES);
+                    let mut sampled_bytes: u64 = 0;
                     for index in 0..sample {
                         if entries[index].size > 4 * 1024 * 1024 {
                             continue;
                         }
+                        if sampled_bytes > SAMPLED_BYTES {
+                            break;
+                        }
+                        sampled_bytes += entries[index].size;
                         match archive.read_entry(index) {
                             Ok(bytes) if bytes.len() as u64 == entries[index].size => {
                                 facts_archive.read_ok += 1;

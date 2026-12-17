@@ -14,7 +14,7 @@ Covered here:
   `parsers`, `errors`, `engine`).
 * **Developer Mode** — without `--developer-mode` the probe writes nothing and fails;
   with it, a report appears.
-* **Size** — a report at, below and above the 2 MiB budget: the generator truncates
+* **Size** — a report at, below and above the 7 MiB budget: the generator truncates
   instead of growing, and an impossible budget is refused rather than exceeded.
 * **Malformed archives** — a garbage `th075.dat` is reported as a failed validation with
   its error code, in a document that still parses.
@@ -51,7 +51,7 @@ REPO = Path(__file__).resolve().parents[1]
 ENGINES = REPO / "android" / "app" / "src" / "main" / "rust" / "tha-engines"
 GENERATOR = REPO / "scripts" / "make-game-data-fixture.py"
 SOURCES = REPO / "android" / "app" / "src" / "main" / "java" / "org" / "touhou" / "android"
-MAX_BYTES = 2_097_152
+MAX_BYTES = 7_340_032
 
 
 def cargo() -> str | None:
@@ -260,9 +260,10 @@ class DiagnosticReportTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory) / "games"
             (root / "th075").mkdir(parents=True)
-            # 4,000 entries: far more than the document lists at full detail.
+            # More entries than the document lists at full detail.
+            total = 25_000
             entries = [
-                (f"TH075\\DATA\\ENTRY_{index:05}.TEX", b"payload") for index in range(4_000)
+                (f"TH075\\DATA\\ENTRY_{index:05}.TEX", b"payload") for index in range(total)
             ]
             (root / "th075" / "th075.dat").write_bytes(
                 generator.write_th075([(name, data) for name, data in entries])
@@ -276,15 +277,15 @@ class DiagnosticReportTest(unittest.TestCase):
             # Whether this tree needs truncation or not, the contract is the same: when
             # anything is dropped the flags say so, and when nothing is, they do not lie.
             archive = document["sections"]["archives"][0]
-            self.assertEqual(archive["entries_total"], 4_000)
-            # 4,000 entries can never all be listed in 2 MiB, so the document must say so
-            # and account for every one it did not list.
-            self.assertIs(document["truncated"], True)
-            self.assertTrue(document["truncation_reason"])
-            self.assertIn("entries listed", document["truncation_reason"])
+            self.assertEqual(archive["entries_total"], total)
+            # Every entry is accounted for, and the flags agree with the listing.
             self.assertEqual(
-                len(archive["entries"]) + archive["entries_omitted"], 4_000
+                len(archive["entries"]) + archive["entries_omitted"], total
             )
+            if archive["entries_omitted"] > 0:
+                self.assertIs(document["truncated"], True)
+                self.assertTrue(document["truncation_reason"])
+                self.assertIn("entries listed", document["truncation_reason"])
 
     def test_no_game_content_or_path_leaks_into_the_report(self) -> None:
         generator = load_generator()
@@ -517,7 +518,7 @@ class LauncherContractTest(unittest.TestCase):
     def test_the_report_is_written_by_the_engine_and_read_by_the_launcher(self) -> None:
         source = self.source("DiagnosticsExport.kt")
         self.assertIn("saves/%s/diagnostics/report.json", source)
-        self.assertIn("const val MAX_BYTES: Int = 2_097_152", source)
+        self.assertIn("const val MAX_BYTES: Int = 7_340_032", source)
 
     def test_nothing_here_uploads_or_telemetries(self) -> None:
         # The launcher already has INTERNET for its update check; what must not happen is

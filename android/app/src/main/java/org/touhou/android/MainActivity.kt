@@ -190,6 +190,15 @@ class MainActivity : ComponentActivity() {
      * can see that a failed launch left something behind without pressing Export blindly.
      */
     private var diagnosticsPreview by mutableStateOf<DiagnosticsExport.Preview?>(null)
+
+    /**
+     * The inspection document that exists for the most recently inspected title, if any.
+     *
+     * Kept beside the diagnostic preview because the two are exported from the same screen
+     * and by the same rules, but it is a different file and a different schema: a document
+     * Play wrote must be visible here even when no engine has written a diagnostic report.
+     */
+    private var inspectionPreview by mutableStateOf<GameInspection.Preview?>(null)
     private var darkTheme by mutableStateOf(true)
     /**
      * Which side the in-game buttons go on. Read by Th06GameActivity.
@@ -626,6 +635,10 @@ class MainActivity : ComponentActivity() {
                     onExportDiagnostics = ::requestDiagnosticsExport,
                     diagnosticsNotice = diagnosticsNotice,
                     diagnosticsPreview = diagnosticsPreview,
+                    inspectionPreview = inspectionPreview,
+                    onExportInspection = {
+                        inspectionPreview?.let { requestInspectionExport(it.engine) }
+                    },
                 )
             }
         }
@@ -785,21 +798,34 @@ class MainActivity : ComponentActivity() {
      *
      * Refuses before doing anything when Developer Mode is off — the button is hidden in
      * that case, so this is the second line rather than the only one.
+     *
+     * The decision is made from the same document the preview shows, not from "is there an
+     * engine report on disk". Those two disagreed: when no engine had written one — the
+     * ordinary state while Developer Mode's Play inspects instead of starting a game — the
+     * preview called a launcher-built report exportable and this function then refused the
+     * export with "No report yet". [DiagnosticsExport.export] writes whichever document
+     * that preview described, so asking for the preview here is what keeps the two in step.
      */
     private fun requestDiagnosticsExport() {
         if (!DeveloperMode.isEnabled(this)) {
             diagnosticsNotice = "Developer Mode is off, so no report can be exported."
             return
         }
-        val newest = DiagnosticsExport.newest(this)
-        if (newest == null) {
+        val preview = diagnosticsPreview
+            ?: runCatching { DiagnosticsExport.preview(this) }.getOrNull()
+        if (preview == null) {
             diagnosticsNotice =
-                "No report yet. Turn on Developer Mode, start the title once, then export."
+                "Nothing captured yet. Start a title once, or press Play with Developer " +
+                    "Mode on to inspect one, then export."
             return
         }
-        diagnosticsNotice = "Report from " + newest.first.title + ", ready to save."
+        diagnosticsNotice = if (preview.synthesized) {
+            "A report built by the launcher is ready to save."
+        } else {
+            "Report from " + (preview.engine?.title ?: "an engine") + ", ready to save."
+        }
         diagnosticsExportPicker.launch(
-            DiagnosticsExport.suggestedName(newest.first, saveStamp())
+            DiagnosticsExport.suggestedName(preview.engine, saveStamp())
         )
     }
 
@@ -1337,10 +1363,10 @@ class MainActivity : ComponentActivity() {
             showInspectionDialog(engine, GameInspection.read(this, engine, 0L))
             return
         }
-        val report = GameInspection.reportFile(this, engine)
         // A document from an earlier run is not this run's result: the file has to be at
-        // least as new as the request, or the engine is still writing and waiting is right.
-        val ready = report.isFile && (startedAt <= 0L || report.lastModified() >= startedAt)
+        // least as new as the request (within a tolerance that allows for timestamp
+        // granularity and a process a moment behind), or the engine is still writing.
+        val ready = GameInspection.isFresh(GameInspection.reportFile(this, engine), startedAt)
         val failed = File(filesDir, GameInspection.ERROR_PATH.format(engine.id)).isFile
         if (!ready && !failed) {
             // Still running: the engine has not returned yet.
@@ -1403,10 +1429,10 @@ class MainActivity : ComponentActivity() {
             announcement = "Developer Mode is off, so no inspection document can be exported."
             return
         }
-        val file = GameInspection.reportFile(this, engine)
-        if (!file.isFile) {
-            announcement = "No inspection document for " + engine.title + " yet. Press Play " +
-                "with Developer Mode on to produce one."
+        if (!GameInspection.reportFile(this, engine).isFile) {
+            announcement = "No inspection document for " + engine.title + " yet (" +
+                GameInspection.describePath(engine) + " is missing). Press Play with " +
+                "Developer Mode on to produce one."
             return
         }
         // What is about to be written, in the player's words, before the picker opens: the
@@ -1442,14 +1468,23 @@ class MainActivity : ComponentActivity() {
             is GameInspection.ExportOutcome.Refused -> outcome.reason
             is GameInspection.ExportOutcome.Failed -> outcome.reason
             GameInspection.ExportOutcome.NoReport ->
-                "No inspection document for " + engine.title + " yet."
+                "No inspection document for " + engine.title + " yet (" +
+                    GameInspection.describePath(engine) + " is missing)."
         }
     }
 
-    /** Recomputes the diagnostics preview the settings screen shows. */
+    /** Recomputes the previews the settings screen shows. */
     private fun refreshDiagnosticsPreview() {
         diagnosticsPreview = if (DeveloperMode.isEnabled(this)) {
             runCatching { DiagnosticsExport.preview(this) }.getOrNull()
+        } else {
+            null
+        }
+        // The inspection document is its own file: an install that has inspected a title but
+        // never launched one has this one and no diagnostic report, which is exactly the
+        // state in which the export button must not claim there is nothing.
+        inspectionPreview = if (DeveloperMode.isEnabled(this)) {
+            runCatching { GameInspection.newest(this) }.getOrNull()
         } else {
             null
         }
@@ -2270,8 +2305,15 @@ class MainActivity : ComponentActivity() {
         /** How often a missing inspection document is looked for again. */
         private const val INSPECTION_WAIT_MILLIS = 250L
 
-        /** How many times: five seconds, which is longer than any import needs to be read. */
-        private const val INSPECTION_WAIT_ATTEMPTS = 20
+        /**
+         * How many times: fifteen seconds.
+         *
+         * A full inspection opens up to a thousand entries to read their real metadata, which
+         * a slow device can take seconds over. Waiting longer is right: a dialog that calls a
+         * document missing a moment before it appears is the failure this loop exists to
+         * prevent.
+         */
+        private const val INSPECTION_WAIT_ATTEMPTS = 60
         // Public because Th07GameActivity is Java, and `internal` Kotlin members
         // are not visible to Java sources compiled in the same module. A `const`
         // already compiles to a static field, so @JvmField cannot be added to it.

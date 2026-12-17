@@ -18,7 +18,7 @@ import java.io.OutputStream
  *
  *  * **Developer Mode first.** [export] re-reads the switch through [DeveloperMode] on
  *    every call; a caller that skipped the check in the UI still gets refused.
- *  * **Size.** The generator caps at 2 MiB ([MAX_BYTES]); this checks the file again
+ *  * **Size.** The generator caps at 7 MiB ([MAX_BYTES]); this checks the file again
  *    before a byte reaches the destination, so a corrupted or hand-edited file cannot be
  *    exported oversized.
  *  * **Valid JSON, with the schema and version present.** A file that is not a report is
@@ -27,7 +27,7 @@ import java.io.OutputStream
 internal object DiagnosticsExport {
 
     /** The exported file's ceiling, matching `tha_data::report::MAX_REPORT_BYTES`. */
-    const val MAX_BYTES: Int = 2_097_152
+    const val MAX_BYTES: Int = 7_340_032
 
     /** The `schema` value the generator writes. */
     const val SCHEMA: String = "tha-diagnostics"
@@ -38,9 +38,14 @@ internal object DiagnosticsExport {
     /** Where the engine leaves its report, relative to the app's files directory. */
     const val REPORT_PATH: String = "saves/%s/diagnostics/report.json"
 
-    /** The name offered to the file picker. */
-    fun suggestedName(engine: RustEngine, timestamp: String): String =
-        "tha-diagnostics-${engine.id}-$timestamp.json"
+    /**
+     * The name offered to the file picker.
+     *
+     * `engine` is null when the document is the launcher's own fallback, which is exactly
+     * the case where there is no engine report to name it after.
+     */
+    fun suggestedName(engine: RustEngine?, timestamp: String): String =
+        "tha-diagnostics-" + (engine?.id ?: "launcher") + "-$timestamp.json"
 
     /**
      * What the report contains, in the player's words, shown before the picker opens.

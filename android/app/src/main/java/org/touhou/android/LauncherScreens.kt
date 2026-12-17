@@ -377,6 +377,10 @@ internal fun TouhouApp(
     onExportDiagnostics: () -> Unit = {},
     diagnosticsNotice: String = "",
     diagnosticsPreview: DiagnosticsExport.Preview? = null,
+    // The inspection document Play writes. Separate from the diagnostic report because
+    // it describes an import rather than a launch, and it has its own export path.
+    inspectionPreview: GameInspection.Preview? = null,
+    onExportInspection: () -> Unit = {},
 ) {
     if (fontSetup?.visible == true) {
         FontSetupScreen(
@@ -571,6 +575,8 @@ internal fun TouhouApp(
                     onExportDiagnostics = onExportDiagnostics,
                     diagnosticsNotice = diagnosticsNotice,
                     diagnosticsPreview = diagnosticsPreview,
+                    inspectionPreview = inspectionPreview,
+                    onExportInspection = onExportInspection,
                 )
             }
             LauncherRoute.TouchLayout -> {
@@ -1511,6 +1517,10 @@ private fun SettingsScreen(
     onExportDiagnostics: () -> Unit = {},
     diagnosticsNotice: String = "",
     diagnosticsPreview: DiagnosticsExport.Preview? = null,
+    // The inspection document Play writes. Separate from the diagnostic report because
+    // it describes an import rather than a launch, and it has its own export path.
+    inspectionPreview: GameInspection.Preview? = null,
+    onExportInspection: () -> Unit = {},
 ) {
     val palette = LocalTouhouPalette.current
     val uriHandler = LocalUriHandler.current
@@ -2461,6 +2471,8 @@ private fun SettingsScreen(
                         onExportDiagnostics = onExportDiagnostics,
                         diagnosticsNotice = diagnosticsNotice,
                         diagnosticsPreview = diagnosticsPreview,
+                        inspectionPreview = inspectionPreview,
+                        onExportInspection = onExportInspection,
                     )
                 }
             }
@@ -2480,6 +2492,10 @@ private fun DeveloperSection(
     onExportDiagnostics: () -> Unit = {},
     diagnosticsNotice: String = "",
     diagnosticsPreview: DiagnosticsExport.Preview? = null,
+    // The inspection document Play writes. Separate from the diagnostic report because
+    // it describes an import rather than a launch, and it has its own export path.
+    inspectionPreview: GameInspection.Preview? = null,
+    onExportInspection: () -> Unit = {},
 ) {
     val palette = LocalTouhouPalette.current
     SettingsSection(title = "Developer") {
@@ -2522,7 +2538,7 @@ private fun DeveloperSection(
                     color = MaterialTheme.colorScheme.onSurface,
                 )
                 Text(
-                    text = "Saved as UTF-8 JSON, at most 2 MiB, written by the engine when a title starts. " +
+                    text = "Saved as UTF-8 JSON, at most 7 MiB, written by the engine when a title starts. " +
                         "It contains no game assets, music, fonts or account details.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -2585,6 +2601,68 @@ private fun DeveloperSection(
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                 ) {
                     Text("Export diagnostic report")
+                }
+                HorizontalDivider(color = palette.hairline)
+                // The inspection document is a different file with a different schema, so it
+                // gets its own line and its own button. It is listed whenever one exists:
+                // a document sitting in private storage must never read as "nothing to
+                // export", which is what sent players to the diagnostic button above.
+                Text(
+                    text = "Game inspection document",
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = "With Developer Mode on, Play describes the selected title's import " +
+                        "instead of starting it. UTF-8 JSON, at most 7 MiB, no game content.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (inspectionPreview != null) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                        border = BorderStroke(1.dp, palette.hairline),
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            Text(
+                                text = "Inspection — " + inspectionPreview.engine.title,
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            GameInspection.describe(inspectionPreview.summary).forEach { line ->
+                                Text(
+                                    text = line,
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Text(
+                                text = inspectionPreview.bytes.toString() + " bytes, exportable",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    }
+                } else {
+                    Text(
+                        text = "No inspection document yet. Press Play on TH07.5, TH19 or TH20 " +
+                            "while Developer Mode is on, then return here.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Button(
+                    onClick = onExportInspection,
+                    enabled = inspectionPreview != null,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                ) {
+                    Text("Export inspection document")
                 }
                 if (diagnosticsNotice.isNotEmpty()) {
                     Text(

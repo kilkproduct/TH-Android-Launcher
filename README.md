@@ -98,7 +98,8 @@ Developer Mode changes what **Play** does on TH07.5, TH19 and TH20. Instead of s
 game it asks that title's engine to describe the import it just read — archives, entry names
 and sizes, resource counts, animation and audio metadata, and what an engine would still have
 to implement — and writes one versioned JSON document (`tha-game-inspection`, never more than
-2 MiB). The launcher shows what was found and offers to save the document wherever you choose;
+7 MiB). The launcher shows what was found and offers to save the document wherever you choose,
+and the same document stays listed under **Settings → Developer** while the mode is on;
 nothing is uploaded and no game content is included. With Developer Mode off, Play starts the
 game exactly as before.
 

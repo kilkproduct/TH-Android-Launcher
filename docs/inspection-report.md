@@ -24,10 +24,11 @@ cargo run -p tha-data --bin tha-data-probe -- \
 |---|---|
 | Path | `saves/<engine id>/inspection/report.json` in the app's private files directory |
 | Schema | `"schema": "tha-game-inspection"`, `"schema_version": 1` |
-| Ceiling | 2,097,152 bytes (`MAX_DOCUMENT_BYTES`) |
+| Ceiling | 7,340,032 bytes (7 MiB, `MAX_DOCUMENT_BYTES`) |
 | Written by | the engine, at `--inspect`, only while `THA_DEVELOPER_MODE=1` |
 | Gated again | by `GameInspection.export` when a destination is chosen |
 | Moved anywhere | only by the player, through the system file picker |
+| Exportable from | the dialog that appears after Play, and **Settings → Developer → Export inspection document** |
 
 The gate lives in the generator, not in the screen that calls it: `build` returns
 `DataError::NotAuthorized` without Developer Mode, `RustEngineActivity` re-reads the switch
@@ -74,6 +75,15 @@ Top level: `schema`, `schema_version`, `generated_at`, `generated_at_unix`,
 | `errors`, `warnings` | `{code, source, message}`. Codes include `archive-open-failed`, `entry-read-failed`, `anm-parse-failed`, `png-header-failed`, `wav-parse-failed`, `sht-parse-failed`, `import-problem` |
 | `inspection_summary` | `game_id`, `verdict` (`import-usable`/`import-unusable`), counts (archives, archive entries, parsed sheets/textures/sounds, errors, warnings), `biggest_gaps[]`, and a note that this describes an import rather than a running game |
 | `privacy` | `contains_asset_content`, `contains_absolute_paths`, `contains_credentials`, `uploaded_by_this_code` (all `false`), and `what_is_kept` |
+
+### What is listed, and what is only counted
+
+The listing caps are set above what a real title holds, so a full inspection lists the whole
+archive: up to 20,000 entries per archive and per resource category, 1,000 sheets with their
+script lists, 200 problems. Separately from listing, the generator *opens* up to 1,000 entries
+(64 MiB of entry data, entries over 4 MiB skipped) so a sheet, page or sound can be reported
+with its real metadata; `entries_read` says how many were opened, and an entry that is only
+listed is still `inferred`, never `verified`.
 
 ## Truncation
 
