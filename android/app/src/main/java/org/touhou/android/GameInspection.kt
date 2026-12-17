@@ -286,35 +286,6 @@ internal object GameInspection {
         return lines
     }
 
-    /**
-     * An inspection document that exists right now, for the Developer Mode settings screen.
-     *
-     * The post-Play dialog is not the only place a document should be reachable from: a
-     * player who has inspected a title, closed the dialog and opened Settings still has the
-     * file, and an export button that says there is nothing to export while it sits there
-     * is wrong. The newest document across the three engines wins, and it is described by
-     * the same [Summary] the dialog uses.
-     */
-    data class Preview(val engine: RustEngine, val bytes: Int, val summary: Summary)
-
-    /** The newest inspection document, or null when there is none this build can read. */
-    fun newest(context: Context): Preview? {
-        if (!isEnabled(context)) return null
-        val newest = RustEngine.entries
-            .mapNotNull { engine ->
-                reportFile(context, engine)
-                    .takeIf { it.isFile }
-                    ?.let { engine to it }
-            }
-            .maxByOrNull { (_, file) -> file.lastModified() }
-            ?: return null
-        val bytes = runCatching { newest.second.readBytes() }.getOrNull() ?: return null
-        if (validate(bytes) != null) return null
-        val summary = summarise(String(bytes, Charsets.UTF_8)) ?: return null
-        if (summary.gameId != newest.first.gameId) return null
-        return Preview(newest.first, bytes.size, summary)
-    }
-
     /** What an export produced, mirroring [DiagnosticsExport.Outcome]. */
     sealed class ExportOutcome {
         data class Written(val engine: RustEngine, val bytes: Int) : ExportOutcome()

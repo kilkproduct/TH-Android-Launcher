@@ -366,6 +366,31 @@ internal object DiagnosticsExport {
             .maxByOrNull { (_, file) -> file.lastModified() }
 
     /**
+     * Export one title's report into [sink].
+     *
+     * With three engines, "the newest report" is not what a developer wants: a report from
+     * TH20 becomes unreachable as soon as TH19 has been launched. This takes the title, and
+     * applies the same gate and the same validation as [export].
+     */
+    fun export(context: Context, engine: RustEngine, sink: OutputStream): Outcome {
+        if (!DeveloperMode.isEnabled(context)) {
+            return Outcome.Refused("Developer Mode is off, so diagnostic reports cannot be exported.")
+        }
+        val file = reportFile(context, engine)
+        if (!file.isFile) return Outcome.NoReport
+        val text = readCapped(file, MAX_BYTES)
+            ?: return Outcome.Failed("The report could not be read.")
+        val bytes = text.toByteArray(Charsets.UTF_8)
+        if (bytes.size > MAX_BYTES) {
+            return Outcome.Failed(
+                "The report is ${bytes.size} bytes, above the $MAX_BYTES-byte limit, so it was not exported."
+            )
+        }
+        validate(bytes)?.let { problem -> return Outcome.Failed(problem) }
+        return write(sink, bytes, engine)
+    }
+
+    /**
      * Export the newest report into [sink].
      *
      * The destination is opened by the caller (a `CreateDocument` result), so this object

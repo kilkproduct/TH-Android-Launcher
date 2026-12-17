@@ -208,14 +208,35 @@ pub fn write_report(
 ///
 /// Returns one of [`INSPECT_WRITTEN`], [`INSPECT_FAILED`] or [`INSPECT_NOT_AUTHORIZED`],
 /// which the engines return as their exit status.
+///
+/// `log_tail` is the engine's log so far, handed to the diagnostic report the same run
+/// writes beside the inspection. One Play leaves both documents for the title, which is
+/// what makes the settings screen able to export a complete picture of a title after a
+/// single launch: the inspection says what is in the import, the diagnostic report says
+/// what the launch did with it.
 pub fn inspect_command(
     game: Game,
     root: &Path,
     save_directory: &Path,
     engine_id: &str,
     engine_version: &str,
+    log_tail: Option<&str>,
 ) -> i32 {
     let enabled = crate::report::developer_mode_enabled(|name| std::env::var(name).ok());
+    inspect_with(enabled, game, root, save_directory, engine_id, engine_version, log_tail)
+}
+
+/// [`inspect_command`] with the switch already decided, so the two documents a launch
+/// leaves can be tested without touching the process environment.
+pub fn inspect_with(
+    enabled: bool,
+    game: Game,
+    root: &Path,
+    save_directory: &Path,
+    engine_id: &str,
+    engine_version: &str,
+    log_tail: Option<&str>,
+) -> i32 {
     match write_report(game, root, save_directory, engine_id, engine_version, enabled) {
         Ok(Some(path)) => {
             eprintln!(
@@ -223,6 +244,23 @@ pub fn inspect_command(
                 path.display(),
                 std::fs::metadata(&path).map(|meta| meta.len()).unwrap_or(0)
             );
+            // The diagnostic report for the same launch. Its own gate is the same variable,
+            // so this call is a no-op only if the mode was turned off between the two
+            // writes; a failure here is reported and does not fail the inspection, which
+            // has already been written.
+            match crate::report::write_startup_report_when(
+                enabled,
+                game,
+                root,
+                save_directory,
+                engine_id,
+                engine_version,
+                log_tail,
+            ) {
+                Ok(Some(path)) => eprintln!("{engine_id}: diagnostic report: {}", path.display()),
+                Ok(None) => {}
+                Err(error) => eprintln!("{engine_id}: diagnostic report not written: {error}"),
+            }
             INSPECT_WRITTEN
         }
         Ok(None) => {
@@ -2492,6 +2530,33 @@ mod tests {
         request.generated_at_unix_seconds = 1_700_000_000;
         request.max_bytes = MAX_DOCUMENT_BYTES;
         build(&request).expect("the fixture import is inspectable")
+    }
+
+    #[test]
+    fn one_inspection_launch_leaves_both_documents() {
+        // The settings screen exports per title, so one Play has to leave everything there
+        // is to say about that title: what the import contains, and what the launch did.
+        let root = import_with_payloads("both-documents");
+        let save = root.parent().unwrap().join("saves").join("tha19");
+        let status = inspect_with(true, Game::Th19, &root, &save, "tha19", "1.0.0", Some("log line"));
+        assert_eq!(status, INSPECT_WRITTEN);
+        assert!(save.join("inspection/report.json").is_file(), "the inspection document");
+        assert!(save.join("diagnostics/report.json").is_file(), "the diagnostic report");
+        let inspection = fs::read_to_string(save.join("inspection/report.json")).unwrap();
+        let diagnostics = fs::read_to_string(save.join("diagnostics/report.json")).unwrap();
+        assert!(inspection.contains("tha-game-inspection"), "{inspection}");
+        assert!(diagnostics.contains("th19"), "{diagnostics}");
+        assert!(diagnostics.contains("log line"), "the log travels with the report");
+    }
+
+    #[test]
+    fn an_inspection_launch_with_the_switch_off_writes_nothing_at_all() {
+        let root = import_with_payloads("both-documents-off");
+        let save = root.parent().unwrap().join("saves").join("tha19");
+        let status = inspect_with(false, Game::Th19, &root, &save, "tha19", "1.0.0", None);
+        assert_eq!(status, INSPECT_NOT_AUTHORIZED);
+        assert!(!save.join("inspection").exists());
+        assert!(!save.join("diagnostics").exists());
     }
 
     #[test]

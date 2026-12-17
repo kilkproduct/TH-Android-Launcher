@@ -374,13 +374,17 @@ internal fun TouhouApp(
     // Developer Mode's other half: the diagnostic report. The controls below are only
     // composed while the switch is on, and the export path re-checks it independently.
     onToggleDeveloperMode: (Boolean) -> Unit = {},
-    onExportDiagnostics: () -> Unit = {},
     diagnosticsNotice: String = "",
-    diagnosticsPreview: DiagnosticsExport.Preview? = null,
-    // The inspection document Play writes. Separate from the diagnostic report because
-    // it describes an import rather than a launch, and it has its own export path.
-    inspectionPreview: GameInspection.Preview? = null,
-    onExportInspection: () -> Unit = {},
+    // Every document on disk, one row per title and kind: a launch leaves a diagnostic
+    // report and an inspection document, and with three titles "the newest report" made
+    // the others unreachable.
+    reports: List<Reports.Document> = emptyList(),
+    onExportReport: (Reports.Document) -> Unit = {},
+    // When no engine has written a report at all — a launch that died before its first
+    // write — the launcher can still describe what it knows. That document is not in the
+    // list because it is not on disk, so it keeps its own row.
+    fallbackReportAvailable: Boolean = false,
+    onExportFallbackReport: () -> Unit = {},
 ) {
     if (fontSetup?.visible == true) {
         FontSetupScreen(
@@ -572,11 +576,11 @@ internal fun TouhouApp(
                     onVersionTap = onVersionTap,
                     onToggleDeveloperMonitor = onToggleDeveloperMonitor,
                     onToggleDeveloperMode = onToggleDeveloperMode,
-                    onExportDiagnostics = onExportDiagnostics,
                     diagnosticsNotice = diagnosticsNotice,
-                    diagnosticsPreview = diagnosticsPreview,
-                    inspectionPreview = inspectionPreview,
-                    onExportInspection = onExportInspection,
+                    reports = reports,
+                    onExportReport = onExportReport,
+                    fallbackReportAvailable = fallbackReportAvailable,
+                    onExportFallbackReport = onExportFallbackReport,
                 )
             }
             LauncherRoute.TouchLayout -> {
@@ -1514,13 +1518,17 @@ private fun SettingsScreen(
     onVersionTap: () -> Unit = {},
     onToggleDeveloperMonitor: () -> Unit = {},
     onToggleDeveloperMode: (Boolean) -> Unit = {},
-    onExportDiagnostics: () -> Unit = {},
     diagnosticsNotice: String = "",
-    diagnosticsPreview: DiagnosticsExport.Preview? = null,
-    // The inspection document Play writes. Separate from the diagnostic report because
-    // it describes an import rather than a launch, and it has its own export path.
-    inspectionPreview: GameInspection.Preview? = null,
-    onExportInspection: () -> Unit = {},
+    // Every document on disk, one row per title and kind: a launch leaves a diagnostic
+    // report and an inspection document, and with three titles "the newest report" made
+    // the others unreachable.
+    reports: List<Reports.Document> = emptyList(),
+    onExportReport: (Reports.Document) -> Unit = {},
+    // When no engine has written a report at all — a launch that died before its first
+    // write — the launcher can still describe what it knows. That document is not in the
+    // list because it is not on disk, so it keeps its own row.
+    fallbackReportAvailable: Boolean = false,
+    onExportFallbackReport: () -> Unit = {},
 ) {
     val palette = LocalTouhouPalette.current
     val uriHandler = LocalUriHandler.current
@@ -2468,13 +2476,60 @@ private fun SettingsScreen(
                         monitorShown = developerMonitorShown,
                         onToggleMonitor = onToggleDeveloperMonitor,
                         onToggleDeveloperMode = onToggleDeveloperMode,
-                        onExportDiagnostics = onExportDiagnostics,
                         diagnosticsNotice = diagnosticsNotice,
-                        diagnosticsPreview = diagnosticsPreview,
-                        inspectionPreview = inspectionPreview,
-                        onExportInspection = onExportInspection,
+                        reports = reports,
+                        onExportReport = onExportReport,
+                        fallbackReportAvailable = fallbackReportAvailable,
+                        onExportFallbackReport = onExportFallbackReport,
                     )
                 }
+            }
+        }
+    }
+}
+
+/**
+ * One captured report: which title, which document, when it was written, what is in it, and
+ * the button that exports exactly that file.
+ *
+ * The row says the title and the kind because six of these can exist at once, and the bytes
+ * and the minute are there so two runs of one title can be told apart. The button names the
+ * kind as well: "Export" alone, three rows down a page, is a guess about what it will write.
+ */
+@Composable
+private fun ReportCard(document: Reports.Document, onExport: () -> Unit) {
+    val palette = LocalTouhouPalette.current
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+        border = BorderStroke(1.dp, palette.hairline),
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                text = document.engine.title + " — " + document.kind.label,
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            document.detail.take(3).forEach { line ->
+                Text(
+                    text = line,
+                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Text(
+                text = document.bytes.toString() + " bytes · " + document.stamp(),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            Button(
+                onClick = onExport,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp),
+            ) {
+                Text("Export " + document.kind.label)
             }
         }
     }
@@ -2489,13 +2544,17 @@ private fun DeveloperSection(
     monitorShown: Boolean,
     onToggleMonitor: () -> Unit,
     onToggleDeveloperMode: (Boolean) -> Unit = {},
-    onExportDiagnostics: () -> Unit = {},
     diagnosticsNotice: String = "",
-    diagnosticsPreview: DiagnosticsExport.Preview? = null,
-    // The inspection document Play writes. Separate from the diagnostic report because
-    // it describes an import rather than a launch, and it has its own export path.
-    inspectionPreview: GameInspection.Preview? = null,
-    onExportInspection: () -> Unit = {},
+    // Every document on disk, one row per title and kind: a launch leaves a diagnostic
+    // report and an inspection document, and with three titles "the newest report" made
+    // the others unreachable.
+    reports: List<Reports.Document> = emptyList(),
+    onExportReport: (Reports.Document) -> Unit = {},
+    // When no engine has written a report at all — a launch that died before its first
+    // write — the launcher can still describe what it knows. That document is not in the
+    // list because it is not on disk, so it keeps its own row.
+    fallbackReportAvailable: Boolean = false,
+    onExportFallbackReport: () -> Unit = {},
 ) {
     val palette = LocalTouhouPalette.current
     SettingsSection(title = "Developer") {
@@ -2529,140 +2588,67 @@ private fun DeveloperSection(
                 )
             }
             HorizontalDivider(color = palette.hairline)
-            // Diagnostic report. Only reachable while the switch above is on: the export
-            // function re-reads the same preference, so this is presentation, not the gate.
+            // Reports. Only reachable while the switch above is on: both export functions
+            // re-read the same preference, so this is presentation, not the gate.
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
-                    text = "Diagnostic report",
+                    text = "Reports",
                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                     color = MaterialTheme.colorScheme.onSurface,
                 )
                 Text(
-                    text = "Saved as UTF-8 JSON, at most 7 MiB, written by the engine when a title starts. " +
-                        "It contains no game assets, music, fonts or account details.",
+                    text = "Each launch of TH07.5, TH19 or TH20 leaves a diagnostic report, and an " +
+                        "inspection document as well while Developer Mode is on. UTF-8 JSON, at " +
+                        "most 7 MiB each, written to private storage; nothing is uploaded.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                DiagnosticsExport.DISCLOSURE.forEach { line ->
+                GameInspection.DISCLOSURE.forEach { line ->
                     Text(
                         text = "•  " + line,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                // What would be exported, in a few lines. Without it the button is blind:
-                // after a title fails to start, the player has no way to tell whether
-                // anything was captured.
-                if (diagnosticsPreview != null) {
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                        border = BorderStroke(1.dp, palette.hairline),
-                    ) {
-                        Column(
-                            modifier = Modifier.fillMaxWidth().padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(3.dp),
-                        ) {
-                            Text(
-                                text = if (diagnosticsPreview.synthesized) {
-                                    "Report preview — built by the launcher"
-                                } else {
-                                    "Report preview — " + (diagnosticsPreview.engine?.title ?: "engine")
-                                },
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
-                            diagnosticsPreview.lines.forEach { line ->
-                                Text(
-                                    text = line,
-                                    style = MaterialTheme.typography.bodySmall.copy(
-                                        fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
-                                    ),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            Text(
-                                text = diagnosticsPreview.bytes.toString() + " bytes, exportable",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary,
-                            )
-                        }
-                    }
-                } else {
-                    Text(
-                        text = "Nothing captured yet. Start a title once, then return here.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Button(
-                    onClick = onExportDiagnostics,
-                    enabled = diagnosticsPreview != null,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                ) {
-                    Text("Export diagnostic report")
-                }
-                HorizontalDivider(color = palette.hairline)
-                // The inspection document is a different file with a different schema, so it
-                // gets its own line and its own button. It is listed whenever one exists:
-                // a document sitting in private storage must never read as "nothing to
-                // export", which is what sent players to the diagnostic button above.
                 Text(
-                    text = "Game inspection document",
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Text(
-                    text = "With Developer Mode on, Play describes the selected title's import " +
-                        "instead of starting it. UTF-8 JSON, at most 7 MiB, no game content.",
+                    text = "A diagnostic report holds the same kind of thing about a launch: device " +
+                        "and engine facts, the import's inventory, the log's last lines — never the " +
+                        "game's content.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                if (inspectionPreview != null) {
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                        border = BorderStroke(1.dp, palette.hairline),
-                    ) {
-                        Column(
-                            modifier = Modifier.fillMaxWidth().padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(3.dp),
-                        ) {
-                            Text(
-                                text = "Inspection — " + inspectionPreview.engine.title,
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
-                            GameInspection.describe(inspectionPreview.summary).forEach { line ->
-                                Text(
-                                    text = line,
-                                    style = MaterialTheme.typography.bodySmall.copy(
-                                        fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
-                                    ),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            Text(
-                                text = inspectionPreview.bytes.toString() + " bytes, exportable",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary,
-                            )
-                        }
-                    }
-                } else {
+                // Everything on disk, one row per title and kind. Listing only the newest
+                // made the other titles' documents unreachable, which is the whole reason
+                // this is a list: a launch of each title has to be exportable afterwards.
+                if (reports.isEmpty()) {
                     Text(
-                        text = "No inspection document yet. Press Play on TH07.5, TH19 or TH20 " +
-                            "while Developer Mode is on, then return here.",
+                        text = "Nothing captured yet. With Developer Mode on, press Play on a title — " +
+                            "its launch describes itself instead of starting — then return here.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                } else {
+                    reports.forEach { document ->
+                        ReportCard(
+                            document = document,
+                            onExport = { onExportReport(document) },
+                        )
+                    }
                 }
-                Button(
-                    onClick = onExportInspection,
-                    enabled = inspectionPreview != null,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                ) {
-                    Text("Export inspection document")
+                if (fallbackReportAvailable && reports.none { it.kind == Reports.Kind.Diagnostics }) {
+                    Text(
+                        text = "No engine report was written. The launcher can describe the last " +
+                            "launch from what it knows: the device, the import's inventory and the " +
+                            "error it saw.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Button(
+                        onClick = onExportFallbackReport,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp),
+                    ) {
+                        Text("Export a report built by the launcher")
+                    }
                 }
                 if (diagnosticsNotice.isNotEmpty()) {
                     Text(

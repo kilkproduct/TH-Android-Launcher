@@ -211,7 +211,32 @@ pub fn write_startup_report(
     log_text: Option<&str>,
 ) -> Result<Option<std::path::PathBuf>> {
     let lookup = |name: &str| std::env::var(name).ok();
-    if !developer_mode_enabled(lookup) {
+    write_startup_report_when(
+        developer_mode_enabled(lookup),
+        game,
+        root,
+        save_directory,
+        engine_id,
+        engine_version,
+        log_text,
+    )
+}
+
+/// [`write_startup_report`] with the switch already decided.
+///
+/// The inspection path asks the switch once and then writes both documents for one launch;
+/// asking it twice leaves a gap in which a report could be written for a title whose
+/// inspection was refused. The environment is read in exactly one place, above.
+pub fn write_startup_report_when(
+    developer_mode: bool,
+    game: Game,
+    root: &Path,
+    save_directory: &Path,
+    engine_id: &str,
+    engine_version: &str,
+    log_text: Option<&str>,
+) -> Result<Option<std::path::PathBuf>> {
+    if !developer_mode {
         return Ok(None);
     }
     let mut environment = Environment::from_lookup(|name| std::env::var(name).ok());

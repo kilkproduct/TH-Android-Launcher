@@ -500,21 +500,81 @@ class LauncherHalfTest(unittest.TestCase):
         ).read_text(encoding="utf-8")
         self.assertIn("pub const MAX_REPORT_BYTES: usize = 7_340_032", rust)
         settings = self.source("LauncherScreens.kt")
-        self.assertIn("at most 7 MiB", settings)
+        self.assertIn('"most 7 MiB each', settings)
 
-    def test_the_settings_screen_offers_the_document_it_actually_has(self) -> None:
+    def test_every_titles_documents_are_listed_and_exportable(self) -> None:
         # The document lives in private storage between runs. It has to be reachable from a
         # stable place, not only from the dialog that appears once after Play, or a player
         # who closed that dialog has a file they cannot export.
+        #
+        # It also has to be reachable for *each* title: with three engines and two documents
+        # per launch, offering "the newest report" made everything else unexportable, which
+        # defeats the point of launching a title to collect its report.
         screens = self.source("LauncherScreens.kt")
-        self.assertIn('"Game inspection document"', screens)
-        self.assertIn('"Export inspection document"', screens)
-        self.assertIn("GameInspection.describe(inspectionPreview.summary)", screens)
-        self.assertIn("enabled = inspectionPreview != null", screens)
+        self.assertIn("ReportCard(", screens)
+        self.assertIn("reports.forEach { document ->", screens)
+        self.assertIn('Text("Export " + document.kind.label)', screens)
+        self.assertIn("document.engine.title + \" — \" + document.kind.label", screens)
+        self.assertIn("Nothing captured yet. With Developer Mode on, press Play on a title", screens)
+        # The list is drawn from the list the activity passes, not from a single preview.
+        self.assertNotIn("inspectionPreview", screens)
+
+        reports = (SOURCES / "Reports.kt").read_text(encoding="utf-8")
+        # One row per title and kind: both documents, all three engines.
+        self.assertIn("for (engine in RustEngine.entries)", reports)
+        self.assertIn("inspection(context, engine)?.let", reports)
+        self.assertIn("diagnostics(context, engine)?.let", reports)
+        # Nothing is listed, and nothing is exported, while the switch is off.
+        self.assertEqual(reports.count("DeveloperMode.isEnabled(context)"), 2, reports)
+        # A file the validators reject is not offered: a row that always refuses is worse
+        # than no row.
+        self.assertIn("if (GameInspection.validate(bytes) != null) return null", reports)
+        self.assertIn("if (DiagnosticsExport.validate(bytes) != null) return null", reports)
+        # Export goes through the existing per-title paths, so the gate and the schema
+        # checks are not reimplemented here.
+        self.assertIn("GameInspection.export(context, document.engine, sink)", reports)
+        self.assertIn("DiagnosticsExport.export(context, document.engine, sink)", reports)
+
         activity = self.source("MainActivity.kt")
-        self.assertIn("GameInspection.newest(this)", activity)
-        self.assertIn("inspectionPreview = inspectionPreview", activity)
-        self.assertIn("onExportInspection = {", activity)
+        self.assertIn("Reports.available(this)", activity)
+        self.assertIn("reports = reportDocuments", activity)
+        self.assertIn("onExportReport = ::requestReportExport", activity)
+        self.assertIn("Reports.export(this, document, stream)", activity)
+        self.assertIn("reportExportPicker.launch(document.suggestedName())", activity)
+
+    def test_a_launch_writes_the_inspection_and_the_diagnostic_report(self) -> None:
+        # One Play has to leave everything there is to say about a title, because the export
+        # is per title: the inspection describes the import, the diagnostic report describes
+        # what the launch did with it.
+        source = (
+            ENGINES / "crates" / "tha-data" / "src" / "inspection.rs"
+        ).read_text(encoding="utf-8")
+        command = source[source.index("pub fn inspect_with(") :]
+        command = command[: command.index("\n    }\n\n")]
+        self.assertIn("crate::report::write_startup_report_when(", command)
+        self.assertIn("log_tail,", command)
+        # The switch is read once, so the two documents cannot disagree about it.
+        self.assertEqual(source.count("developer_mode_enabled(|name| std::env::var(name).ok())"), 1, source)
+        self.assertIn("Ok(Some(path)) => eprintln!(\"{engine_id}: diagnostic report: {}\", path.display())", source)
+        for engine, game in (
+            ("tha-th075", "Th075"),
+            ("tha-th19", "Th19"),
+            ("tha-th20", "Th20"),
+        ):
+            android = (ENGINES / "crates" / engine / "src" / "android.rs").read_text(encoding="utf-8")
+            self.assertIn("Game::" + game, android)
+            # The inspect path names the log tail so its diagnostic report is as complete
+            # as a real launch's.
+            self.assertIn("log_file::tail(LOG_TAIL_BYTES).as_deref(),", android, engine)
+            # And a real launch writes the inspection too, because that is the path that
+            # actually plays the game.
+            self.assertIn("write_startup_report_when(", android, engine)
+            self.assertIn("tha_data::inspection::write_report(", android, engine)
+            startup = android[android.index("let developer_mode =") :]
+            startup = startup[: startup.index("// What the player imported")]
+            self.assertIn("developer_mode,", startup, engine)
+            # One reading of the switch, so the two documents cannot disagree.
+            self.assertEqual(android.count("developer_mode_enabled("), 1, engine)
 
     def test_the_freshness_check_tolerates_timestamp_granularity(self) -> None:
         # File timestamps are not the clock: a document written in the same second the

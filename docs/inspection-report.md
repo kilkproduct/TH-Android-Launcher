@@ -25,10 +25,22 @@ cargo run -p tha-data --bin tha-data-probe -- \
 | Path | `saves/<engine id>/inspection/report.json` in the app's private files directory |
 | Schema | `"schema": "tha-game-inspection"`, `"schema_version": 1` |
 | Ceiling | 7,340,032 bytes (7 MiB, `MAX_DOCUMENT_BYTES`) |
-| Written by | the engine, at `--inspect`, only while `THA_DEVELOPER_MODE=1` |
+| Written by | the engine, at startup and at `--inspect`, only while `THA_DEVELOPER_MODE=1` |
 | Gated again | by `GameInspection.export` when a destination is chosen |
 | Moved anywhere | only by the player, through the system file picker |
-| Exportable from | the dialog that appears after Play, and **Settings → Developer → Export inspection document** |
+| Exportable from | the dialog that appears after Play, and **Settings → Developer → Reports**, which lists one row per title |
+
+One launch leaves two documents for the title it launched: this one, which describes the
+import, and `saves/<engine id>/diagnostics/report.json`, which describes what the launch did.
+Both are written from the same reading of the switch, by `write_startup_report_when`, so they
+cannot disagree about whether the mode was on. The `--inspect` path writes both as well and
+then exits without playing; a real launch writes both and plays.
+
+**Settings → Developer → Reports** lists every document on disk — TH07.5, TH19 and TH20, each
+with its inspection document and its diagnostic report — with its own export button and its
+own file name (`tha-inspection-tha20-20261214-1631.json`). It used to offer only the newest
+document, which made the rest unreachable as soon as another title was launched, and that is
+what "give me a report for every title I launch" needs.
 
 The gate lives in the generator, not in the screen that calls it: `build` returns
 `DataError::NotAuthorized` without Developer Mode, `RustEngineActivity` re-reads the switch
@@ -119,7 +131,7 @@ equals the total. A reader can therefore tell a title with 60 resources from one
   in a container this crate parses, and `gameplay_metadata` says so.
 * It does not describe a game it did not inspect. A document is written for the selected
   title only, exports refuse a document whose `game.id` does not match the selected engine,
-  and there is no "newest report" fallback.
+  and the export refuses a document whose title is not the one its row names.
 
 ## Tests
 

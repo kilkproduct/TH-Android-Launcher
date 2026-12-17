@@ -71,6 +71,13 @@ class MainActivity : ComponentActivity() {
 
     /** The engine whose document the picker is open for. */
     private var inspectionExportEngine: RustEngine? = null
+
+    /**
+     * The picker the report list uses. Separate from the two above because those answer a
+     * dialog that is already on screen and name their document themselves; this one writes
+     * whichever row was tapped.
+     */
+    private lateinit var reportExportPicker: ActivityResultLauncher<String>
     private lateinit var saveImportPicker: ActivityResultLauncher<Array<String>>
     // Developer mode overlay permission
     private lateinit var overlayPermissionLauncher: ActivityResultLauncher<Intent>
@@ -192,13 +199,16 @@ class MainActivity : ComponentActivity() {
     private var diagnosticsPreview by mutableStateOf<DiagnosticsExport.Preview?>(null)
 
     /**
-     * The inspection document that exists for the most recently inspected title, if any.
+     * Every report on disk, one row per title and kind, newest first.
      *
-     * Kept beside the diagnostic preview because the two are exported from the same screen
-     * and by the same rules, but it is a different file and a different schema: a document
-     * Play wrote must be visible here even when no engine has written a diagnostic report.
+     * The settings screen lists these instead of offering only the newest document: with
+     * three titles and two documents each, "the newest" made everything else unreachable,
+     * which defeats the point of launching each title to collect its reports.
      */
-    private var inspectionPreview by mutableStateOf<GameInspection.Preview?>(null)
+    private var reportDocuments by mutableStateOf<List<Reports.Document>>(emptyList())
+
+    /** The row whose export button opened the file picker, read back when it returns. */
+    private var reportExportTarget: Reports.Document? = null
     private var darkTheme by mutableStateOf(true)
     /**
      * Which side the in-game buttons go on. Read by Th06GameActivity.
@@ -360,6 +370,16 @@ class MainActivity : ComponentActivity() {
                 announcement = "Export cancelled. Nothing was written."
             } else {
                 writeInspectionReport(uri, engine)
+            }
+        }
+        // One row, one document: the picker is opened with that row's own file name.
+        reportExportPicker = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+            val target = reportExportTarget
+            reportExportTarget = null
+            if (uri == null || target == null) {
+                diagnosticsNotice = "Export cancelled. Nothing was written."
+            } else {
+                writeReportDocument(uri, target)
             }
         }
         saveImportPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -632,13 +652,11 @@ class MainActivity : ComponentActivity() {
                         if (developerMonitorShown) stopSystemMonitor() else startSystemMonitor()
                     },
                     onToggleDeveloperMode = ::applyDeveloperMode,
-                    onExportDiagnostics = ::requestDiagnosticsExport,
                     diagnosticsNotice = diagnosticsNotice,
-                    diagnosticsPreview = diagnosticsPreview,
-                    inspectionPreview = inspectionPreview,
-                    onExportInspection = {
-                        inspectionPreview?.let { requestInspectionExport(it.engine) }
-                    },
+                    reports = reportDocuments,
+                    onExportReport = ::requestReportExport,
+                    fallbackReportAvailable = diagnosticsPreview?.synthesized == true,
+                    onExportFallbackReport = ::requestDiagnosticsExport,
                 )
             }
         }
@@ -1473,6 +1491,44 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /**
+     * Opens the picker for one row of the report list.
+     *
+     * The refusal is only a courtesy: [Reports.export] re-reads the switch and re-validates
+     * the document, so a row that was drawn before the switch was turned off cannot be
+     * written by tapping it quickly.
+     */
+    private fun requestReportExport(document: Reports.Document) {
+        if (!DeveloperMode.isEnabled(this)) {
+            diagnosticsNotice = "Developer Mode is off, so no report can be exported."
+            return
+        }
+        reportExportTarget = document
+        diagnosticsNotice = "Ready to save " + document.engine.title + "'s " +
+            document.kind.label + "."
+        reportExportPicker.launch(document.suggestedName())
+    }
+
+    /** Writes the row the picker chose a destination for, and says what happened. */
+    private fun writeReportDocument(uri: android.net.Uri, document: Reports.Document) {
+        val outcome = runCatching {
+            contentResolver.openOutputStream(uri)?.let { stream -> Reports.export(this, document, stream) }
+                ?: Reports.Outcome.Failed("The chosen file could not be opened for writing.")
+        }.getOrElse { error ->
+            Reports.Outcome.Failed(error.message ?: error.javaClass.simpleName)
+        }
+        // Re-read the list either way: an export can fail because the file is gone, and the
+        // screen must stop offering a row that no longer exists.
+        refreshDiagnosticsPreview()
+        diagnosticsNotice = when (outcome) {
+            is Reports.Outcome.Written ->
+                "Saved " + outcome.bytes + " bytes of " + outcome.document.engine.title + " " +
+                    outcome.document.kind.label + "."
+            is Reports.Outcome.Refused -> outcome.reason
+            is Reports.Outcome.Failed -> outcome.reason
+        }
+    }
+
     /** Recomputes the previews the settings screen shows. */
     private fun refreshDiagnosticsPreview() {
         diagnosticsPreview = if (DeveloperMode.isEnabled(this)) {
@@ -1480,13 +1536,14 @@ class MainActivity : ComponentActivity() {
         } else {
             null
         }
-        // The inspection document is its own file: an install that has inspected a title but
-        // never launched one has this one and no diagnostic report, which is exactly the
-        // state in which the export button must not claim there is nothing.
-        inspectionPreview = if (DeveloperMode.isEnabled(this)) {
-            runCatching { GameInspection.newest(this) }.getOrNull()
+        // Every document on disk, one row per title and kind. The inspection document is
+        // its own file with its own schema, and a launch of a title writes both, so this
+        // list is what the settings screen exports from — a row per title, not the newest
+        // document overall.
+        reportDocuments = if (DeveloperMode.isEnabled(this)) {
+            runCatching { Reports.available(this) }.getOrDefault(emptyList())
         } else {
-            null
+            emptyList()
         }
     }
 

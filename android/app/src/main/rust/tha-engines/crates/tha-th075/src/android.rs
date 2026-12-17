@@ -164,6 +164,7 @@ pub fn run_engine(args: Args) -> i32 {
             &paths.save,
             ENGINE_ID,
             VERSION,
+            log_file::tail(LOG_TAIL_BYTES).as_deref(),
         );
     }
 
@@ -179,7 +180,12 @@ pub fn run_engine(args: Args) -> i32 {
     // The log tail is handed over rather than `None`: a report exported after a failed
     // launch used to say `log_present: "no"` for a log that was sitting next to it.
     let log_tail = log_file::tail(LOG_TAIL_BYTES);
-    match tha_data::report::write_startup_report(
+    // One reading of the switch for the whole launch: the two documents it gates must agree
+    // about it, and a toggle in between them would leave a report with no inspection beside
+    // it or the other way round.
+    let developer_mode = tha_data::report::developer_mode_enabled(|name| std::env::var(name).ok());
+    match tha_data::report::write_startup_report_when(
+        developer_mode,
         tha_data::manifest::Game::Th075,
         &import_root,
         &paths.save,
@@ -190,6 +196,23 @@ pub fn run_engine(args: Args) -> i32 {
         Ok(Some(path)) => engine_log!("diagnostic report: {}", path.display()),
         Ok(None) => {}
         Err(error) => log_file::write_line("error", &format!("diagnostic report not written: {error}")),
+    }
+    // And the inspection document for the same launch. Play writes both: the report above
+    // says what this run did, this one says what the title's import contains. A launch
+    // reaches the game through more than `--inspect` — "Play anyway" after a failed
+    // inspection, and any start with the switch flipped on mid-folder — so the document is
+    // written here too, rather than only by the inspect path that returns before this line.
+    match tha_data::inspection::write_report(
+        tha_data::manifest::Game::Th075,
+        &import_root,
+        &paths.save,
+        ENGINE_ID,
+        VERSION,
+        developer_mode,
+    ) {
+        Ok(Some(path)) => engine_log!("inspection document: {}", path.display()),
+        Ok(None) => {}
+        Err(error) => engine_log!("inspection document not written: {}", error),
     }
 
     // What the player imported, stated before anything is drawn. If the archives are not

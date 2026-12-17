@@ -456,7 +456,9 @@ class LauncherContractTest(unittest.TestCase):
         section_start = source.index("private fun DeveloperSection(")
         self.assertLess(branch, section_start)
         section = source[section_start:source.index("private fun CreditListCard(")]
-        self.assertIn("onExportDiagnostics", section)
+        self.assertIn("onExportReport", section)
+        # The launcher-built fallback keeps its own button, still inside the section.
+        self.assertIn("onExportFallbackReport", section)
         # And the section is only composed from that branch.
         self.assertEqual(source.count("DeveloperSection("), 2, "one definition, one call site")
 
@@ -496,12 +498,19 @@ class LauncherContractTest(unittest.TestCase):
         self.assertIn('"unverified"', source)
         self.assertIn("not run: the engine did not start", source)
 
-    def test_the_settings_screen_shows_the_preview_and_hides_the_button_without_one(self) -> None:
+    def test_the_settings_screen_lists_what_is_actually_there(self) -> None:
+        # The screen used to show one preview and one button that was disabled without it.
+        # Now it shows a row per document on disk — every title, both kinds — and says so
+        # when there is nothing, so a player is never left guessing whether a launch
+        # captured anything.
         source = self.source("LauncherScreens.kt")
         section = source[source.index("private fun DeveloperSection("):]
         section = section[:section.index("private fun CreditListCard(")]
-        self.assertIn("diagnosticsPreview", section)
-        self.assertIn("enabled = diagnosticsPreview != null", section)
+        self.assertIn("if (reports.isEmpty())", section)
+        self.assertIn("reports.forEach { document ->", section)
+        self.assertIn("ReportCard(", section)
+        # The fallback button appears only when no engine wrote a report at all.
+        self.assertIn("reports.none { it.kind == Reports.Kind.Diagnostics }", section)
 
     def test_a_failed_engine_launch_is_reported_to_the_player(self) -> None:
         source = self.source("MainActivity.kt")
