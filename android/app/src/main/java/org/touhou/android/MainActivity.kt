@@ -1550,22 +1550,18 @@ class MainActivity : ComponentActivity() {
         } else {
             null
         }
-        // Every document on disk, one row per title and kind. The inspection document is
-        // its own file with its own schema, and a launch of a title writes both, so this
-        // list is what the settings screen exports from — a row per title, not the newest
-        // document overall.
-        reportDocuments = if (DeveloperMode.isEnabled(this)) {
-            runCatching { Reports.available(this) }.getOrDefault(emptyList())
+        // Every document on disk, one row per title and kind, read once. The inspection
+        // document is its own file with its own schema, and a launch of a title writes both,
+        // so this list is what the settings screen exports from — a row per title, not the
+        // newest document overall. Files that exist but cannot be read are named rather than
+        // hidden: a schema mismatch once made six files on disk look like no files at all.
+        val reports = if (DeveloperMode.isEnabled(this)) {
+            runCatching { Reports.snapshot(this) }.getOrNull()
         } else {
-            emptyList()
+            null
         }
-        // Documents that exist but this build cannot read are named rather than hidden: a
-        // schema mismatch once made six files on disk look like no files at all.
-        unreadableReports = if (DeveloperMode.isEnabled(this)) {
-            runCatching { Reports.unreadable(this) }.getOrDefault(emptyList())
-        } else {
-            emptyList()
-        }
+        reportDocuments = reports?.readable ?: emptyList()
+        unreadableReports = reports?.unreadable ?: emptyList()
     }
 
     private fun reportTh20Error() {

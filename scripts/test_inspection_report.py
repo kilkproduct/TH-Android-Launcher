@@ -766,14 +766,16 @@ class LauncherHalfTest(unittest.TestCase):
         self.assertNotIn("inspectionPreview", screens)
 
         reports = (SOURCES / "Reports.kt").read_text(encoding="utf-8")
-        # One row per title and kind: both documents, all three engines.
+        # One row per title and kind: both documents, all three engines, each file read once.
         self.assertIn("for (engine in RustEngine.entries)", reports)
-        self.assertIn("inspection(context, engine)?.let", reports)
-        self.assertIn("diagnostics(context, engine)?.let", reports)
-        # Nothing is listed, and nothing is exported, while the switch is off: `available`,
-        # `unreadable` and `export` each ask the gate themselves.
-        self.assertEqual(reports.count("DeveloperMode.isEnabled(context)"), 3, reports)
-        for name in ("fun available(", "fun unreadable(", "fun export("):
+        self.assertIn("collect(context, engine, Kind.Inspection, readable, unreadable)", reports)
+        self.assertIn("collect(context, engine, Kind.Diagnostics, readable, unreadable)", reports)
+        self.assertIn("val bytes = runCatching { file.readBytes() }.getOrNull()", reports)
+        # Nothing is listed, and nothing is exported, while the switch is off: `snapshot` asks
+        # the gate before it reads a file, and `export` asks it again. The two list functions
+        # are views of the snapshot, so they cannot bypass it.
+        self.assertEqual(reports.count("DeveloperMode.isEnabled(context)"), 2, reports)
+        for name in ("fun snapshot(", "fun export("):
             start = reports.index(name)
             body = reports[start : reports.index("\n    }", start)]
             self.assertIn(
@@ -781,26 +783,26 @@ class LauncherHalfTest(unittest.TestCase):
                 body,
                 f"{name} does not ask the Developer Mode gate",
             )
+        self.assertIn(
+            "fun available(context: Context): List<Document> = snapshot(context).readable", reports
+        )
+        self.assertIn(
+            "fun unreadable(context: Context): List<Unreadable> = snapshot(context).unreadable",
+            reports,
+        )
         # A file the validators reject is not offered: a row that always refuses is worse
         # than no row. It is not dropped either — the reason is listed, because a list that
         # silently omits a file it cannot read cannot say "nothing yet" honestly.
-        self.assertIn(
-            "GameInspection.validate(bytes)?.let { return Unreadable(engine, Kind.Inspection, file, it) }",
-            reports,
-        )
-        self.assertIn(
-            "DiagnosticsExport.validate(bytes)?.let { return Unreadable(engine, Kind.Diagnostics, file, it) }",
-            reports,
-        )
-        self.assertIn("if (inspectionProblem(context, engine) != null) return null", reports)
-        self.assertIn("if (diagnosticsProblem(context, engine) != null) return null", reports)
+        self.assertIn("GameInspection.validate(bytes)?.let { return it }", reports)
+        self.assertIn("DiagnosticsExport.validate(bytes)?.let { return it }", reports)
+        self.assertIn("if (kind == Kind.Inspection) {", reports)
         # Export goes through the existing per-title paths, so the gate and the schema
         # checks are not reimplemented here.
         self.assertIn("GameInspection.export(context, document.engine, sink)", reports)
         self.assertIn("DiagnosticsExport.export(context, document.engine, sink)", reports)
 
         activity = self.source("MainActivity.kt")
-        self.assertIn("Reports.available(this)", activity)
+        self.assertIn("Reports.snapshot(this)", activity)
         self.assertIn("reports = reportDocuments", activity)
         self.assertIn("onExportReport = ::requestReportExport", activity)
         self.assertIn("Reports.export(this, document, stream)", activity)

@@ -22,7 +22,7 @@ import java.util.Locale
  * and the schema checks are not duplicated here.
  *
  * Nothing is uploaded and nothing leaves private storage until the player picks a
- * destination, and `available` returns nothing at all while the switch is off.
+ * destination, and [snapshot] returns nothing at all while the switch is off.
  */
 internal object Reports {
 
@@ -96,110 +96,118 @@ internal object Reports {
     }
 
     /**
-     * Every document on disk, newest first, one row per title and kind.
+     * Everything on disk right now: the documents this build can read, and the files it
+     * cannot with the reason for each.
      *
-     * A file that fails its own validator is left out rather than listed: an entry that
-     * cannot be exported is not an entry, and a row whose button always refuses is worse
-     * than no row. `?` in the ordering keeps the list stable when two files share a minute.
+     * A row that cannot be exported is not a row, so a file the validators reject is not
+     * offered; it is named with its reason instead, because a list that silently omits what
+     * it cannot read has no standing to say "nothing captured yet".
      */
-    fun available(context: Context): List<Document> {
-        if (!DeveloperMode.isEnabled(context)) return emptyList()
-        val rows = ArrayList<Document>()
-        for (engine in RustEngine.entries) {
-            inspection(context, engine)?.let { rows.add(it) }
-            diagnostics(context, engine)?.let { rows.add(it) }
-        }
-        return rows.sortedWith(
-            compareByDescending<Document> { it.modifiedAtMillis }.thenBy { it.key }
-        )
+    data class Snapshot(
+        val readable: List<Document>,
+        val unreadable: List<Unreadable>,
+    ) {
+        /** True when there is nothing to show at all. */
+        val isEmpty: Boolean get() = readable.isEmpty() && unreadable.isEmpty()
     }
 
     /**
-     * Every document on disk this build cannot read, with the reason.
+     * Reads every document once, newest first.
      *
-     * Nothing here is exportable — [Reports.export] would refuse it — but the screen can
-     * say the file exists and why it is not offered, which is the difference between a
-     * broken build and an empty one.
+     * One read per file, not one per list: the screen asks for both lists at the same moment,
+     * and reading each document twice — up to ten megabytes each, on the main thread — was
+     * work the launcher did for nothing. The gate is asked once here and again by [export];
+     * a switch turned off between the two cannot be routed around.
      */
-    fun unreadable(context: Context): List<Unreadable> {
-        if (!DeveloperMode.isEnabled(context)) return emptyList()
-        val rows = ArrayList<Unreadable>()
+    fun snapshot(context: Context): Snapshot {
+        if (!DeveloperMode.isEnabled(context)) return Snapshot(emptyList(), emptyList())
+        val readable = ArrayList<Document>()
+        val unreadable = ArrayList<Unreadable>()
         for (engine in RustEngine.entries) {
-            inspectionProblem(context, engine)?.let { rows.add(it) }
-            diagnosticsProblem(context, engine)?.let { rows.add(it) }
+            collect(context, engine, Kind.Inspection, readable, unreadable)
+            collect(context, engine, Kind.Diagnostics, readable, unreadable)
         }
-        return rows
+        readable.sortWith(
+            compareByDescending<Document> { it.modifiedAtMillis }.thenBy { it.key }
+        )
+        return Snapshot(readable, unreadable)
     }
 
-    /** Why [engine]'s inspection document cannot be read, or null when it can be or is absent. */
-    private fun inspectionProblem(context: Context, engine: RustEngine): Unreadable? {
-        val file = GameInspection.reportFile(context, engine)
-        if (!file.isFile) return null
+    /** The rows the screen can export, newest first. */
+    fun available(context: Context): List<Document> = snapshot(context).readable
+
+    /** The files that exist but cannot be read, with the reason for each. */
+    fun unreadable(context: Context): List<Unreadable> = snapshot(context).unreadable
+
+    /** Reads one document once and files it as a row or as a reason. */
+    private fun collect(
+        context: Context,
+        engine: RustEngine,
+        kind: Kind,
+        readable: MutableList<Document>,
+        unreadable: MutableList<Unreadable>,
+    ) {
+        val file = if (kind == Kind.Inspection) {
+            GameInspection.reportFile(context, engine)
+        } else {
+            DiagnosticsExport.reportFile(context, engine)
+        }
+        if (!file.isFile) return
         val bytes = runCatching { file.readBytes() }.getOrNull()
-            ?: return Unreadable(engine, Kind.Inspection, file, "the file could not be read")
-        GameInspection.validate(bytes)?.let { return Unreadable(engine, Kind.Inspection, file, it) }
-        val summary = GameInspection.summarise(String(bytes, Charsets.UTF_8))
-            ?: return Unreadable(engine, Kind.Inspection, file, "no summary could be built from it")
-        if (summary.gameId != engine.gameId) {
-            return Unreadable(
-                engine,
-                Kind.Inspection,
-                file,
-                "it describes " + summary.gameId + ", not " + engine.gameId,
-            )
+        if (bytes == null) {
+            unreadable.add(Unreadable(engine, kind, file, "the file could not be read"))
+            return
         }
-        return null
-    }
-
-    /** Why [engine]'s diagnostic report cannot be read, or null when it can be or is absent. */
-    private fun diagnosticsProblem(context: Context, engine: RustEngine): Unreadable? {
-        val file = DiagnosticsExport.reportFile(context, engine)
-        if (!file.isFile) return null
-        val bytes = runCatching { file.readBytes() }.getOrNull()
-            ?: return Unreadable(engine, Kind.Diagnostics, file, "the file could not be read")
-        if (bytes.isEmpty()) return Unreadable(engine, Kind.Diagnostics, file, "it is empty")
-        if (bytes.size > DiagnosticsExport.MAX_BYTES) {
-            return Unreadable(engine, Kind.Diagnostics, file, "it is over the size limit")
+        val reason = if (kind == Kind.Inspection) {
+            inspectionReason(engine, bytes)
+        } else {
+            diagnosticsReason(bytes)
         }
-        DiagnosticsExport.validate(bytes)?.let { return Unreadable(engine, Kind.Diagnostics, file, it) }
-        return null
-    }
-
-    /** The inspection document for [engine], or null when there is none this build reads. */
-    private fun inspection(context: Context, engine: RustEngine): Document? {
-        if (inspectionProblem(context, engine) != null) return null
-        val file = GameInspection.reportFile(context, engine)
-        if (!file.isFile) return null
-        val bytes = runCatching { file.readBytes() }.getOrNull() ?: return null
+        if (reason != null) {
+            unreadable.add(Unreadable(engine, kind, file, reason))
+            return
+        }
         val text = String(bytes, Charsets.UTF_8)
-        val summary = GameInspection.summarise(text) ?: return null
+        val detail = if (kind == Kind.Inspection) {
+            GameInspection.summarise(text)?.let { GameInspection.describe(it) }
+        } else {
+            DiagnosticsExport.summarise(text)
+        }
+        if (detail == null) {
+            unreadable.add(Unreadable(engine, kind, file, "no summary could be built from it"))
+            return
+        }
+        readable.add(
+            Document(
+                engine = engine,
+                kind = kind,
+                file = file,
+                bytes = bytes.size,
+                modifiedAtMillis = file.lastModified(),
+                detail = detail,
+            )
+        )
+    }
+
+    /** Why [engine]'s inspection document cannot be read, or null when it can. */
+    private fun inspectionReason(engine: RustEngine, bytes: ByteArray): String? {
+        GameInspection.validate(bytes)?.let { return it }
+        val summary = GameInspection.summarise(String(bytes, Charsets.UTF_8))
+            ?: return "no summary could be built from it"
         // A document that describes another title is not this title's report, however it
         // came to be in this directory.
-        if (summary.gameId != engine.gameId) return null
-        return Document(
-            engine = engine,
-            kind = Kind.Inspection,
-            file = file,
-            bytes = bytes.size,
-            modifiedAtMillis = file.lastModified(),
-            detail = GameInspection.describe(summary),
-        )
+        if (summary.gameId != engine.gameId) {
+            return "it describes " + summary.gameId + ", not " + engine.gameId
+        }
+        return null
     }
 
-    /** The diagnostic report for [engine], or null when there is none this build reads. */
-    private fun diagnostics(context: Context, engine: RustEngine): Document? {
-        if (diagnosticsProblem(context, engine) != null) return null
-        val file = DiagnosticsExport.reportFile(context, engine)
-        if (!file.isFile) return null
-        val bytes = runCatching { file.readBytes() }.getOrNull() ?: return null
-        return Document(
-            engine = engine,
-            kind = Kind.Diagnostics,
-            file = file,
-            bytes = bytes.size,
-            modifiedAtMillis = file.lastModified(),
-            detail = DiagnosticsExport.summarise(String(bytes, Charsets.UTF_8)),
-        )
+    /** Why [engine]'s diagnostic report cannot be read, or null when it can. */
+    private fun diagnosticsReason(bytes: ByteArray): String? {
+        if (bytes.isEmpty()) return "it is empty"
+        if (bytes.size > DiagnosticsExport.MAX_BYTES) return "it is over the size limit"
+        DiagnosticsExport.validate(bytes)?.let { return it }
+        return null
     }
 
     /**

@@ -22,8 +22,8 @@ Every claim carries one of these labels, and nothing carries a label it has not 
 
 The honest summary, before the details:
 
-* The inspection half is `[TESTED]` for all three titles: 37 Python checks driving the real
-  probe over generated import trees, plus 676 Rust tests across the workspace.
+* The inspection half is `[TESTED]` for all three titles: 40 Python checks driving the real
+  probe over generated import trees, plus 680 Rust tests across the workspace.
 * The three engines exist and are `[IMPLEMENTED]` and `[COMPILED]`, with 111, 158 and 135
   tests respectively. They read your archives — `[REAL-DATA-VERIFIED]` for the containers,
   texture pages, sound effects and the TH07.5 soundtrack.
