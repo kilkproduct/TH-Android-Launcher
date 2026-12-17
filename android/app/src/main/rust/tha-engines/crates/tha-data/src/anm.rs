@@ -62,6 +62,7 @@
 //! device import that could be opened were PNG), and no ANM VM runs yet, so nothing here is
 //! drawn by the game loop.
 
+use crate::jpeg;
 use crate::png::{self, Image};
 use crate::{DataError, Result};
 
@@ -470,15 +471,25 @@ fn decode_page(payload: &[u8], width: u32, height: u32, format: u32, entry_forma
         return png::decode(payload);
     }
     // TH19 and TH20 can store the page as a JPEG stream instead — `anm_header11_t` has a
-    // `jpeg_quality` byte from TH19 on, and `thanm.c` prints it without decoding. Saying so
-    // is worth more than letting it fall into the raw-pixel branch and be reported as a
-    // truncated image, which is what a device report would otherwise have to guess from.
-    if payload.len() >= 3 && payload[0] == 0xFF && payload[1] == 0xD8 && payload[2] == 0xFF {
-        return Err(DataError::Unsupported(format!(
-            "ANM: the {width}x{height} page is a JPEG stream ({} bytes), and this build \
-             decodes PNG and raw pixels only",
-            payload.len()
-        )));
+    // `jpeg_quality` byte from TH19 on, and `thanm.c` prints it without decoding. A device
+    // inspection of a TH19 import found thirty-three such pages, every one of them a
+    // baseline stream, so they are decoded rather than reported.
+    if jpeg::is_jpeg(payload) {
+        // Name the page in every error: a sheet can hold more than one, and "a JPEG page
+        // failed" does not say which 1280x960 of them it was.
+        let page = format!("the {width}x{height} page ({} bytes)", payload.len());
+        return jpeg::decode(payload).map_err(|error| match error {
+            DataError::Unsupported(what) => DataError::Unsupported(format!("ANM: {page} is {what}")),
+            DataError::Corrupt(what) => {
+                DataError::corrupt(format!("ANM: {page} does not decode: {what}"))
+            }
+            // A page that ends early is a truncation of the page, and `Truncated`'s message
+            // is built from a fixed description, so this states it as the page's own fault.
+            DataError::Truncated(what) => {
+                DataError::corrupt(format!("ANM: {page} ends early, in {what}"))
+            }
+            other => other,
+        });
     }
     // thtk checks `w * h * bpp <= size` only before TH19; a payload smaller than its own
     // declared pixels is corrupt rather than a compressed form we could mistake for raw.
@@ -981,10 +992,32 @@ mod tests {
     }
 
     #[test]
-    fn a_page_stored_as_jpeg_says_so_instead_of_looking_truncated() {
-        // TH19 and TH20 can hold a JPEG stream in a THTX page. Falling into the raw-pixel
-        // branch would report "truncated texture pixels", which names the wrong fault and
-        // would send the next reading of a device report in the wrong direction.
+    fn a_page_stored_as_jpeg_is_decoded_as_one() {
+        // TH19 and TH20 can hold a JPEG stream in a THTX page, and thirty-three sheets of a
+        // device-reported TH19 import do. The page below is the 16x16 baseline fixture the
+        // JPEG tests use, so a sheet holding one has to come back with pixels, not an error.
+        let jpeg: &[u8] = include_bytes!("../tests/data/jpeg/flat-16x16-444.jpg");
+        let file = build(
+            &[(0, [0.0, 0.0, 16.0, 16.0])],
+            &[(0, vec![(0, 6, 0, vec![0])], true)],
+            Some((6, 16, 16, jpeg.to_vec())),
+            true,
+        );
+        let anm = Anm::parse(&file).expect("a page that is a JPEG decodes");
+        let page = anm
+            .entries
+            .first()
+            .and_then(|entry| entry.texture.as_ref())
+            .expect("the entry holds the decoded page");
+        assert_eq!((page.width, page.height), (16, 16));
+        assert_eq!(page.rgba.len(), 16 * 16 * 4);
+    }
+
+    #[test]
+    fn a_page_that_says_jpeg_without_being_one_names_the_page() {
+        // Bytes that start with the JPEG signature but are not a stream. The message has to
+        // say which page and how big: a sheet can hold several, and a report that says only
+        // "a JPEG failed" cannot be acted on.
         let jpeg = vec![0xFFu8, 0xD8, 0xFF, 0xE0, 0x00, 0x10, b'J', b'F', b'I', b'F'];
         let file = build(
             &[(0, [0.0, 0.0, 8.0, 8.0])],
@@ -993,8 +1026,9 @@ mod tests {
             true,
         );
         let error = Anm::parse(&file).unwrap_err().to_string();
+        assert!(error.contains("8x8 page"), "{error}");
+        assert!(error.contains("10 bytes"), "{error}");
         assert!(error.contains("JPEG"), "{error}");
-        assert!(error.contains("10 bytes"), "it says how much: {error}");
     }
 
     #[test]

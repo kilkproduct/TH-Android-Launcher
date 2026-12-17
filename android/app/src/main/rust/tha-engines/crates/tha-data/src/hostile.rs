@@ -17,6 +17,7 @@
 mod tests {
     use crate::anm::Anm;
     use crate::bgm::BgmFmt;
+    use crate::jpeg;
     use crate::png;
     use crate::sht::Sht;
 
@@ -102,6 +103,13 @@ mod tests {
         }
         let _ = png::header(bytes);
         let _ = png::decode(bytes);
+        if let Ok(image) = jpeg::decode(bytes) {
+            assert_eq!(
+                image.rgba.len(),
+                image.width as usize * image.height as usize * 4,
+                "a decoded JPEG page is not width * height * 4"
+            );
+        }
     }
 
     #[test]
@@ -141,6 +149,9 @@ mod tests {
                 vec![(0, 2, 12, 0.1, 8.0, 2)],
             ]),
             crate::fixtures::bgm_pair(&[("th19_01", 40, 4, 8)], b"Touhou Music File").1,
+            // A real baseline JPEG, so the truncation test gets into the entropy decoder
+            // rather than stopping at the signature.
+            include_bytes!("../tests/data/jpeg/flat-16x16-444.jpg").to_vec(),
         ];
         for bytes in &fixtures {
             for length in 0..bytes.len() {
@@ -165,6 +176,21 @@ mod tests {
         for position in 0..bytes.len() {
             for replacement in [0u8, 0xFF, bytes[position] ^ 0x80] {
                 let mut copy = bytes.clone();
+                copy[position] = replacement;
+                parse_everything(&copy);
+            }
+        }
+    }
+
+    #[test]
+    fn every_single_byte_change_of_a_jpeg_page_is_survived() {
+        // A JPEG's tables and its entropy stream are both delicate: a flipped length, a
+        // Huffman count that no longer adds up, a quantisation byte zero. None of them may
+        // panic, and none may produce a page whose buffer disagrees with its own size.
+        let page: &[u8] = include_bytes!("../tests/data/jpeg/flat-16x16-444.jpg");
+        for position in 0..page.len() {
+            for replacement in [0u8, 0xFF, page[position] ^ 0x80] {
+                let mut copy = page.to_vec();
                 copy[position] = replacement;
                 parse_everything(&copy);
             }

@@ -23,11 +23,13 @@ Every claim carries one of these labels, and nothing carries a label it has not 
 The honest summary, before the details:
 
 * The inspection half is `[TESTED]` for all three titles: 40 Python checks driving the real
-  probe over generated import trees, plus 680 Rust tests across the workspace. Three of
+  probe over generated import trees, plus 696 Rust tests across the workspace. Three of
   those tests feed every reader random bytes, every truncation of a valid file and every
   single-byte change of a sheet, and assert that a refusal cannot panic and that an accepted
   parse cannot describe something an engine would then draw with — that is how a sheet whose
-  rectangle floats were NaN was found and turned into a refusal.
+  rectangle floats were NaN was found and turned into a refusal. The JPEG page reader is in
+  those three tests as well, which is how its Huffman tables and its restart handling are
+  held to the same rule.
 * The three engines exist and are `[IMPLEMENTED]` and `[COMPILED]`, with 111, 158 and 135
   tests respectively. They read your archives — `[REAL-DATA-VERIFIED]` for the containers,
   texture pages, sound effects and the TH07.5 soundtrack.
@@ -41,8 +43,9 @@ The honest summary, before the details:
 
 ## What changed after the last documents you sent
 
-Five defects, each of which your documents pointed at, and each fixed at its cause. The
-evidence classes say what has actually been checked here.
+Eleven defects, each of which your documents pointed at (or, for the last two, which the
+tests written for the others found), and each fixed at its cause. The evidence classes say
+what has actually been checked here.
 
 1. **The animation sheets, which is why TH19 showed 0 of 115 and TH20 0 of 74.**
    `[TESTED]` The reader was written for the **TH06** layout — sprite and script records
@@ -59,12 +62,18 @@ evidence classes say what has actually been checked here.
    the width is worked out from the spacing between neighbouring offsets and reported as
    `resources.parsed_sheets[].sprite_record_layout` (`offset-table-20-byte` or
    `offset-table-th19-44-byte`) — evidence from the file, not a guess from its name.
-3. **A page that is a JPEG stream now says so.** `[TESTED]` TH19 and TH20 can store a
+3. **A page that is a JPEG stream is now decoded.** `[TESTED]` TH19 and TH20 can store a
    THTX page as JPEG (`anm_header11_t.jpeg_quality`), and thtk prints that byte without
-   decoding it. The reader decodes PNG and raw pixels; a JPEG page is refused with
-   `ANM: the WxH page is a JPEG stream (N bytes)`, with a test that asserts the message.
-   This build does not decode JPEG, and the document says that instead of reporting a
-   truncated page.
+   decoding it. Your TH19 document showed thirty-three sheets whose pages begin `FFD8FF` —
+   `ebg00`…`ebg08`, `end00`…`end18`, `sig`, `staff` and `pl14b`…`pl18b`, at 1280x960,
+   1280x4096 and 512x512 — so the refusal is gone and `tha_data::jpeg` decodes them:
+   baseline and extended-sequential 8-bit Huffman streams, all four chroma subsampling
+   ratios, restart intervals, grey and YCbCr and direct-RGB pages. Progressive, lossless
+   and arithmetic-coded streams are refused **by name**, because each is a second decoder
+   rather than a flag. The decoder is checked against ImageMagick's own decode of five
+   fixtures (4:4:4, 4:2:0, 4:2:2 with an odd size, grey, a gradient) and agrees within two
+   levels per channel; a stream built byte by byte in the tests covers restart markers,
+   which this `convert` cannot be asked to emit.
 4. **`thbgm.fmt`, which TH19 and TH20 could not read.** `[TESTED]` Both indexes are 17 bytes
    longer than a whole number of 52-byte records (1,265 = 17 + 24*52, 1,005 = 17 + 19*52).
    The documented record has `offset` at +16, `intro` +24, `loop` +28 and the `WAVEFORMATEX`
@@ -95,6 +104,33 @@ evidence classes say what has actually been checked here.
 7. **Art loading now says which entry failed and why.** `[TESTED]` A count of "74 entries
    refused" is not a diagnosis; the load keeps the first refusal, with the entry's name and
    the reader's words, and the engine log line carries it.
+8. **The zlib trailer, which is how twelve TH19 sheets failed with "zlib checksum
+   mismatch".** `[TESTED]` The reader took the Adler-32 from the last four bytes of the page
+   and assumed the page was exactly one zlib stream. Your TH19 document showed twelve pages
+   whose data inflates perfectly and whose checksum then disagreed — the signature of a
+   trailer that is not where the code looked. The trailer is now read where the DEFLATE
+   stream actually ends, padding after it is allowed, and a mismatch names both offsets it
+   tried (`the stream says X at offset N`). A test appends padding to a real stream and
+   decodes it, and another checks that a checksum which matches neither position is still
+   reported.
+9. **The LZSS last match, which is how `help_01.png` failed in TH20.** `[TESTED]` An LZSS
+   stream may end with a back-reference that runs a few bytes past the declared length; the
+   original copies all of it and the caller keeps the declared bytes, which is what thtk's
+   `th_unlzss` does. The reader refused it, so a valid page was reported as corrupt. It now
+   copies the whole match and keeps the declared length, and a test pins that — the old
+   test that asserted the refusal says the opposite, because the evidence said the opposite.
+10. **TH19's shot tables were counted as `unopened`, and they are `unsupported`.**
+    `[TESTED]` Nineteen `.sht` entries in your TH19 document were read, deliberately not
+    parsed (only TH20's layout is documented here), and then counted as "the sample budget
+    ran out" — which sends a reader looking for a budget instead of a format. A title's
+    readers are now asked for by name: a TH19 `.sht` is `unsupported` with `"reader": "none
+    in this build"`, one warning says why, and `unsupported_features` still lists it.
+11. **A PNG row filter could crash the reader.** `[TESTED]` Found while adding the JPEG
+    fixtures: ImageMagick's plain RGB PNGs filter their first row with Paeth, whose
+    predictor is `left + above - upper_left`, and those were added as unsigned bytes — so a
+    dark pixel under a bright one panicked the debug build that Android tests run and wrapped
+    in release. The arithmetic is signed now, a fixture set caught it, and a unit test pins
+    the case.
 
 ---
 
@@ -226,16 +262,19 @@ Feel unverified on hardware.
 for every entry that failed, each carrying the archive and entry index.
 
 ### 10. What is not known
-`[BLOCKED]` Whether the layout rewrite makes the sheets parse on your data; whether any of
-your pages are JPEG, which this build refuses by name rather than decodes; whether the two
-fields are positioned the way the original does; the network protocol against a real second
-device.
+`[BLOCKED]` Whether the layout rewrite makes the sheets parse on your data; whether the
+thirty-three JPEG pages decode on your data — the decoder matches libjpeg to within two
+levels on the fixtures, and your pages have not been through it yet; whether the
+1280x4096 page is one image or a strip of several; whether the two fields are positioned the
+way the original does; the network protocol against a real second device.
 
 ### 11. Next steps
 Read back a TH19 document from the device: the `completeness.by_extension` row for `.anm` is
 the single number that says whether the fix worked, and `resources.parsed_sheets[].table_size_layout` and
 `resources.parsed_sheets[].sprite_record_layout` say which layout the reader found in your
-files.
+files. The thirty-three JPEG-paged sheets should move from `errors` into the `.anm` row; a
+`errors[]` entry beginning `ANM: the WxH page (N bytes) is a progressive JPEG` would say the
+one thing the decoder still refuses, and that is a second decoder rather than a bug.
 `errors[]` now carries the header words of the first sheet that failed, so a wrong layout
 cannot hide again.
 

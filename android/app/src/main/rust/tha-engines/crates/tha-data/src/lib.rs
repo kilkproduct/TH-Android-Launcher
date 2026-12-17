@@ -18,6 +18,7 @@
 //! | [`bgm`] | `thbgm.fmt` + `thbgm.dat`: track offsets, loop lengths and sample format |
 //! | [`inflate`] | zlib streams, which every PNG sprite sheet is stored in |
 //! | [`png`] | PNG sprite sheets, including the palette and `tRNS` forms |
+//! | [`jpeg`] | the JPEG pages TH19 and TH20 can store in place of a PNG |
 //! | [`manifest`] | the inventory: what a game directory actually contains |
 //!
 //! # Where the formats come from
@@ -51,6 +52,7 @@ pub mod bgm;
 pub mod crypt;
 pub mod inflate;
 pub mod inspection;
+pub mod jpeg;
 pub mod lzss;
 pub mod manifest;
 mod names;

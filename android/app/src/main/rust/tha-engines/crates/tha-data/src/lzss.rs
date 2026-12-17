@@ -85,17 +85,18 @@ pub fn decompress(input: &[u8], output_size: usize) -> Result<Vec<u8>> {
                 ));
             }
             let length = reader.read(4)? as usize + MIN_MATCH;
-            // A match may run past the end of the declared output: the original stops
-            // at `output_size` and so does this, but the excess is a sign of a
-            // mismatched header rather than normal data, so it is reported.
-            if output.len() + length > output_size {
-                return Err(DataError::Corrupt(format!(
-                    "LZSS match of {length} bytes overruns the declared length {output_size}"
-                )));
-            }
+            // The last match of a real stream may end a few bytes past the declared
+            // length: the original copies all of it and stops afterwards, and the caller
+            // keeps the declared number of bytes. `help_01.png` in a TH20 archive ends
+            // with a match of 18 bytes against a length that leaves room for fewer, which
+            // the original decodes without complaint — so the excess is dropped here
+            // rather than reported. Every byte of the match is still written to the
+            // dictionary, because the original's decoder does that too.
             for step in 0..length {
                 let byte = dictionary[(offset + step) & DICT_MASK];
-                output.push(byte);
+                if output.len() < output_size {
+                    output.push(byte);
+                }
                 dictionary[head] = byte;
                 head = (head + 1) & DICT_MASK;
             }
@@ -199,15 +200,15 @@ mod tests {
     }
 
     #[test]
-    fn a_match_that_overruns_the_declared_length_is_refused() {
+    fn a_final_match_may_end_past_the_declared_length() {
+        // One literal and a match that would produce 18 more bytes than the declared
+        // length allows: the original copies the whole match and stops, and so does this.
+        // `help_01.png` in a TH20 archive really ends this way.
         let mut builder = StreamBuilder::default();
         builder.literal(b'a');
         builder.back_reference(1, 18);
         let stream = builder.finish();
-        assert!(matches!(
-            decompress(&stream, 4),
-            Err(DataError::Corrupt(message)) if message.contains("overruns")
-        ));
+        assert_eq!(decompress(&stream, 4).unwrap(), b"aaaa");
     }
 
     #[test]

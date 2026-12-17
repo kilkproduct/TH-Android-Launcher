@@ -23,6 +23,18 @@ use crate::{DataError, Result};
 const MAX_OUTPUT: usize = 256 << 20;
 
 /// Decompress a zlib stream (`0x78 ..` header, DEFLATE body, Adler-32 trailer).
+///
+/// The trailer is read where the DEFLATE stream *ends*, not at the end of the slice.
+/// A TH19 ANM page can be followed by padding inside the length the page header declares,
+/// and assuming the last four bytes are the checksum then compares the data against bytes
+/// that belong to something else — which is exactly how a set of TH19 pages were reported
+/// as "zlib checksum mismatch" by a device build while their data decoded fine.
+///
+/// When the two positions differ, both are accepted: a stream whose trailer sits at the
+/// end of the slice is the shape PNG's image data has, and one whose trailer is followed
+/// by padding is the shape the ANM pages have. A mismatch at both is an error that names
+/// both offsets, so a report can tell "the data is wrong" from "the trailer is somewhere
+/// this code did not look".
 pub fn zlib_decompress(input: &[u8]) -> Result<Vec<u8>> {
     if input.len() < 6 {
         return Err(DataError::Truncated("zlib stream"));
@@ -43,27 +55,60 @@ pub fn zlib_decompress(input: &[u8]) -> Result<Vec<u8>> {
             "a zlib stream with a preset dictionary".into(),
         ));
     }
-    // The trailer is the last four bytes; the body between the header and it.
-    let body_end = input.len() - 4;
-    let output = inflate(&input[2..body_end])?;
-
-    let expected = u32::from_be_bytes([
-        input[body_end],
-        input[body_end + 1],
-        input[body_end + 2],
-        input[body_end + 3],
-    ]);
+    let (output, consumed) = inflate_from(&input[2..])?;
+    let after_body = 2 + consumed;
     let actual = adler32(&output);
-    if expected != actual {
-        return Err(DataError::corrupt(format!(
-            "zlib checksum mismatch: the stream says {expected:08x}, the data is {actual:08x}"
-        )));
+
+    // Where the stream says its trailer is: straight after the last DEFLATE block.
+    let trailer_at_body_end = input.len() >= after_body + 4;
+    if trailer_at_body_end {
+        let expected = u32::from_be_bytes([
+            input[after_body],
+            input[after_body + 1],
+            input[after_body + 2],
+            input[after_body + 3],
+        ]);
+        if expected == actual {
+            return Ok(output);
+        }
     }
-    Ok(output)
+    // The other candidate: the last four bytes of the slice, which is where the trailer
+    // sits when the stream is exactly as long as the caller says it is.
+    let tail = input.len() - 4;
+    let tail_expected = u32::from_be_bytes([input[tail], input[tail + 1], input[tail + 2], input[tail + 3]]);
+    if tail_expected == actual {
+        return Ok(output);
+    }
+    let message = if trailer_at_body_end {
+        let expected = u32::from_be_bytes([
+            input[after_body],
+            input[after_body + 1],
+            input[after_body + 2],
+            input[after_body + 3],
+        ]);
+        format!(
+            "zlib checksum mismatch: the stream says {expected:08x} at offset {after_body}, \
+             the data is {actual:08x}"
+        )
+    } else {
+        format!(
+            "zlib checksum mismatch: the stream says {tail_expected:08x} at offset {tail}, \
+             the data is {actual:08x}"
+        )
+    };
+    Err(DataError::corrupt(message))
 }
 
 /// Decompress a raw DEFLATE stream (no zlib wrapper).
 pub fn inflate(input: &[u8]) -> Result<Vec<u8>> {
+    inflate_from(input).map(|(output, _)| output)
+}
+
+/// Decompress a raw DEFLATE stream and report how many input bytes it used.
+///
+/// The count is where the next thing in the input starts: a zlib trailer, or the padding
+/// a caller has to skip.
+pub fn inflate_from(input: &[u8]) -> Result<(Vec<u8>, usize)> {
     let mut reader = BitReader::new(input);
     let mut output = Vec::new();
     loop {
@@ -91,7 +136,7 @@ pub fn inflate(input: &[u8]) -> Result<Vec<u8>> {
             return Err(DataError::corrupt("decompressed data exceeds the size limit"));
         }
     }
-    Ok(output)
+    Ok((output, reader.consumed()))
 }
 
 /// Adler-32, as the zlib trailer requires.
@@ -139,6 +184,16 @@ impl<'a> BitReader<'a> {
         self.accumulator >>= count;
         self.available -= count;
         Ok(value)
+    }
+
+    /// How many input bytes the decoder has used so far.
+    ///
+    /// `bits` never leaves a whole byte in the accumulator, so every byte pulled in has
+    /// been consumed at least in part, and the next unused byte is `data[consumed()]`.
+    /// The bits of a half-read final byte count as used: a zlib trailer starts on the
+    /// byte boundary after them.
+    fn consumed(&self) -> usize {
+        self.byte
     }
 
     /// Discard the bits of the current byte, as a stored block requires.
@@ -499,6 +554,41 @@ mod tests {
             zlib_decompress(&corrupted),
             Err(DataError::Corrupt(message)) if message.contains("checksum mismatch")
         ));
+    }
+
+    #[test]
+    fn a_trailer_that_is_followed_by_padding_is_found() {
+        // A TH19 page can carry padding inside the length its header declares, so the
+        // checksum is not the last four bytes of the slice. Reading it from where the
+        // DEFLATE stream ended is what makes those pages decode.
+        for padding in [1usize, 4, 16] {
+            let mut padded = CASES[0].compressed.to_vec();
+            padded.extend(std::iter::repeat(0).take(padding));
+            assert_eq!(
+                zlib_decompress(&padded).unwrap(),
+                CASES[0].expected,
+                "with {padding} bytes of padding"
+            );
+        }
+    }
+
+    #[test]
+    fn a_checksum_that_matches_neither_position_is_reported() {
+        // Append padding *and* flip a byte of the real trailer: the trailer after the
+        // body no longer matches, and the last four bytes of the slice are padding.
+        let mut broken = CASES[0].compressed.to_vec();
+        let real_trailer = broken.len() - 1;
+        broken[real_trailer] ^= 0xff;
+        broken.extend_from_slice(&[0, 0, 0, 0]);
+        match zlib_decompress(&broken) {
+            Err(DataError::Corrupt(message)) => {
+                assert!(message.contains("checksum mismatch"), "{message}");
+                // The message has to say where it looked, or a report cannot tell a
+                // damaged stream from a trailer in an unexpected place.
+                assert!(message.contains("at offset"), "{message}");
+            }
+            other => panic!("expected a checksum error, got {other:?}"),
+        }
     }
 
     #[test]

@@ -336,14 +336,19 @@ fn unfilter(filter: u8, previous: &[u8], current: &mut [u8], filter_bytes: usize
         }
         4 => {
             for index in 0..length {
-                let left = if index >= filter_bytes { u16::from(current[index - filter_bytes]) } else { 0 };
-                let above = u16::from(previous[index]);
-                let upper_left = if index >= filter_bytes { u16::from(previous[index - filter_bytes]) } else { 0 };
-                // The Paeth predictor, RFC 2083 §6.6.
-                let estimate = left + above - upper_left;
-                let distance_left = (estimate as i32 - left as i32).unsigned_abs();
-                let distance_above = (estimate as i32 - above as i32).unsigned_abs();
-                let distance_upper_left = (estimate as i32 - upper_left as i32).unsigned_abs();
+                let left = if index >= filter_bytes { current[index - filter_bytes] } else { 0 };
+                let above = previous[index];
+                let upper_left = if index >= filter_bytes { previous[index - filter_bytes] } else { 0 };
+                // The Paeth predictor, RFC 2083 section 6.6. The estimate is signed: with
+                // `left` and `above` both zero and `upper_left` 255 it is -255, and adding
+                // those as unsigned bytes is an overflow that panics in a debug build (the
+                // one Android tests run) and wraps in a release one. The fixtures under
+                // `tests/data/jpeg` found it: a plain RGB PNG from ImageMagick filters its
+                // first row with Paeth and dies on it here.
+                let estimate = i32::from(left) + i32::from(above) - i32::from(upper_left);
+                let distance_left = (estimate - i32::from(left)).unsigned_abs();
+                let distance_above = (estimate - i32::from(above)).unsigned_abs();
+                let distance_upper_left = (estimate - i32::from(upper_left)).unsigned_abs();
                 let predictor = if distance_left <= distance_above && distance_left <= distance_upper_left {
                     left
                 } else if distance_above <= distance_upper_left {
@@ -351,7 +356,7 @@ fn unfilter(filter: u8, previous: &[u8], current: &mut [u8], filter_bytes: usize
                 } else {
                     upper_left
                 };
-                current[index] = current[index].wrapping_add(predictor as u8);
+                current[index] = current[index].wrapping_add(predictor);
             }
         }
         other => {
@@ -471,6 +476,26 @@ pub(crate) mod tests {
         let file = build(1, 1, 16, 6, &[], &rows);
         let image = decode(&file).unwrap();
         assert_eq!(image.pixel(0, 0), [255, 0, 0, 255]);
+    }
+
+    #[test]
+    fn the_paeth_filter_does_not_overflow_when_its_estimate_goes_negative() {
+        // `left` and `above` are the darkest value and `upper_left` the brightest, so the
+        // estimate is negative. Written in unsigned bytes this panicked in a debug build.
+        let previous = [255u8, 255, 255, 255];
+        let mut current = [0u8, 0, 0, 0];
+        unfilter(4, &previous, &mut current, 4).unwrap();
+        // left = above = 0, upper_left = 255: the estimate is -255, so the distances are
+        // 255 (left), 255 (above) and 0 (upper left), and the predictor is `upper_left`.
+        assert_eq!(current, [255, 255, 255, 255]);
+
+        // The same on a row long enough that the filter reaches past `filter_bytes`, worked
+        // out by hand: the first pixel has no left neighbour, so its predictor is the pixel
+        // above; the second pixel's estimate is its left neighbour, so it copies that.
+        let previous = [200u8, 10, 240, 250, 200, 10, 240, 250];
+        let mut current = [1u8, 2, 3, 4, 5, 6, 7, 8];
+        unfilter(4, &previous, &mut current, 4).unwrap();
+        assert_eq!(current, [201, 12, 243, 254, 206, 18, 250, 6]);
     }
 
     #[test]

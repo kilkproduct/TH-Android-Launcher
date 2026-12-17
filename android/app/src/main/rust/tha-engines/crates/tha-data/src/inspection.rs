@@ -443,6 +443,8 @@ struct Facts {
 /// completeness block cannot disagree about the same entry: a per-entry `decoding_status`
 /// and a per-extension count both come from here.
 struct Tally {
+    /// The title being inspected, which decides which readers exist for it.
+    game: Game,
     /// Entry names a parser read successfully.
     decoded: BTreeSet<String>,
     /// Entry names a parser was run against and refused.
@@ -506,6 +508,7 @@ impl Tally {
         }
         let mut per_extension: BTreeMap<String, ExtensionTally> = BTreeMap::new();
         let mut tally = Tally {
+            game: facts.game,
             decoded: decoded.clone(),
             failed: failed.clone(),
             entries_discovered: 0,
@@ -525,7 +528,7 @@ impl Tally {
                     EntryStatus::Decoded
                 } else if failed.contains(&entry.name) {
                     EntryStatus::Failed
-                } else if PARSED_EXTENSIONS.contains(&extension.as_str()) {
+                } else if has_reader(facts.game, &extension) {
                     EntryStatus::Unopened
                 } else {
                     EntryStatus::Unsupported
@@ -576,7 +579,7 @@ impl Tally {
             Some((_, extension)) => extension.to_ascii_lowercase(),
             None => String::new(),
         };
-        if PARSED_EXTENSIONS.contains(&extension.as_str()) {
+        if has_reader(self.game, &extension) {
             EntryStatus::Unopened
         } else {
             EntryStatus::Unsupported
@@ -726,8 +729,21 @@ impl EntryStatus {
 }
 
 /// The extensions this crate has a parser for, which is what separates "failed" from
-/// "unsupported": an entry is only `failed` if something was run against it.
-const PARSED_EXTENSIONS: &[&str] = &["anm", "png", "wav", "sht"];
+/// "unsupported": an entry is only `failed` if something was run against it, and only
+/// `unopened` if a parser exists but the sampler never reached the entry.
+///
+/// A reader can be title-specific. `sht` is TH20's player shot table and nothing here
+/// documents TH19's layout, so a TH19 `.sht` is an entry with no reader rather than one
+/// left unopened — a distinction a device report for TH19 showed being lost: nineteen
+/// shot tables that were read and never parsed were counted as `unopened`, which reads as
+/// "the budget ran out" when the truth was "this build has nothing to run against them".
+fn has_reader(game: Game, extension: &str) -> bool {
+    match extension {
+        "anm" | "png" | "wav" => true,
+        "sht" => game == Game::Th20,
+        _ => false,
+    }
+}
 
 /// The format an entry's bytes are, as far as its name and this crate's parsers say.
 fn format_of(name: &str) -> &'static str {
@@ -1119,7 +1135,25 @@ impl Facts {
             // Only TH20's player shot table has a layout this crate documents (see
             // `crate::sht`). TH19's tables are a different, undocumented layout, and
             // reading them with this one would be guessing: they stay counted in
-            // `resources.shot_tables` and are named in `unsupported_features`.
+            // `resources.shot_tables` and are named in `unsupported_features`. Saying so
+            // per entry matters, because the alternative is an entry that was read and
+            // then reported as "unopened", which reads as a budget problem.
+            if self.game != Game::Th20
+                && !self.warnings.iter().any(|doc| doc.code == "sht-layout-unknown")
+            {
+                self.warnings.push(Doc {
+                    code: "sht-layout-unknown",
+                    source: name.to_string(),
+                    message: format!(
+                        "this title's shot tables use a layout this build does not read (only \
+                         TH20's is documented); {} was opened ({} bytes) and is counted, not \
+                         parsed, and the per-extension table says the same of every other \
+                         .sht in this archive",
+                        name,
+                        bytes.len()
+                    ),
+                });
+            }
             if self.game == Game::Th20 {
                 match crate::sht::Sht::parse(bytes) {
                     Ok(sht) => {
@@ -1782,7 +1816,7 @@ fn render_completeness(out: &mut String, facts: &Facts, tally: &Tally) {
             out,
             4,
             "reader",
-            if PARSED_EXTENSIONS.contains(&row.extension.as_str()) {
+            if has_reader(facts.game, &row.extension) {
                 "tha_data"
             } else {
                 "none in this build"
@@ -3684,5 +3718,27 @@ mod tests {
         assert!(!twenty.contains("shot_table.patterns") || twenty.contains("shot_table"));
         let nineteen = build_for(Game::Th19, &root);
         assert!(!nineteen.contains("shot_table.patterns"));
+    }
+
+    #[test]
+    fn a_th19_shot_table_is_unsupported_rather_than_unopened() {
+        // A device report for TH19 counted nineteen shot tables as `unopened`, which reads
+        // as the sample budget running out. They were read in full; this build simply has
+        // no reader for their layout, and the per-extension row has to say so.
+        let games = scratch("shot-unsupported");
+        let table = crate::fixtures::sht_table(&[vec![(0, 0, 10, 0.0, 2.0, 0)]]);
+        let archive = th19_archive(&[("pl00.sht", &table)]);
+        write_file(&games.join("th19").join("th19.dat"), &archive);
+        let document = build_for(Game::Th19, &games);
+
+        let row = document
+            .split_once("\"extension\": \"sht\"")
+            .map(|(_, rest)| &rest[..rest.len().min(400)])
+            .unwrap_or_else(|| panic!("no per-extension row for sht:\n{document}"));
+        assert!(row.contains("\"unsupported\": 1"), "{row}");
+        assert!(row.contains("\"unopened\": 0"), "{row}");
+        assert!(row.contains("\"reader\": \"none in this build\""), "{row}");
+        // And the reason is somewhere in the document, not only implied by a count.
+        assert!(document.contains("\"code\": \"sht-layout-unknown\""), "{document}");
     }
 }
