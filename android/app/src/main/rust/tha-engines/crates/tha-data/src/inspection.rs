@@ -1909,6 +1909,7 @@ fn render_archives(
             let status = tally.status_of(entry);
             out.push_str("        {\n");
             report::field_num(out, 5, "index", entry.index as u64, true);
+            report::field_str(out, 5, "resource_id", &resource_id(&entry.archive, entry.index), true);
             report::field_str(out, 5, "name", &entry.name, true);
             report::field_str(out, 5, "format", format_of(&entry.name), true);
             report::field_num(out, 5, "offset", entry.offset, true);
@@ -1980,6 +1981,15 @@ const RESOURCE_CATEGORIES: [&str; 16] = [
 ///
 /// The parsed lists are keyed by entry name because that is what the parsers keep; this
 /// turns the name back into the address an engine would use to open it again.
+/// The id a resource is cited by: `<archive>#<entry index>`.
+///
+/// Entry names repeat inside ThXX archives (two sheets can both be `stg1bg.anm` in
+/// different folders, and a name alone cannot say which one a result came from), while the
+/// pair is unique by construction.
+fn resource_id(archive: &str, index: usize) -> String {
+    format!("{archive}#{index}")
+}
+
 fn origin_of(facts: &Facts, name: &str) -> (String, usize) {
     for archive in &facts.archives {
         for entry in &archive.entries {
@@ -2018,6 +2028,7 @@ fn render_resources(out: &mut String, facts: &Facts, detail: Detail, tally: &Tal
         for (position, entry) in entries.iter().take(limit).enumerate() {
             let status = tally.status_of(entry);
             out.push_str("        {\n");
+            report::field_str(out, 5, "resource_id", &resource_id(&entry.archive, entry.index), true);
             report::field_str(out, 5, "name", &entry.name, true);
             report::field_str(out, 5, "archive", &entry.archive, true);
             report::field_num(out, 5, "index", entry.index as u64, true);
@@ -2056,6 +2067,7 @@ fn render_resources(out: &mut String, facts: &Facts, detail: Detail, tally: &Tal
         report::field_str(out, 4, "name", &sheet.name, true);
         report::field_str(out, 4, "archive", &sheet.archive, true);
         report::field_num(out, 4, "index", sheet.index as u64, true);
+        report::field_str(out, 4, "resource_id", &resource_id(&sheet.archive, sheet.index), true);
         report::field_str(out, 4, "format", "ANM (tha_data::anm)", true);
         report::field_str(out, 4, "decoding_status", "decoded", true);
         report::field_num(out, 4, "version", u64::from(sheet.version), true);
@@ -2081,6 +2093,7 @@ fn render_resources(out: &mut String, facts: &Facts, detail: Detail, tally: &Tal
         report::field_str(out, 4, "name", &texture.name, true);
         report::field_str(out, 4, "archive", &archive, true);
         report::field_num(out, 4, "index", index as u64, true);
+        report::field_str(out, 4, "resource_id", &resource_id(&archive, index), true);
         report::field_str(out, 4, "format", "PNG", true);
         report::field_str(out, 4, "decoding_status", "decoded", true);
         report::field_num(out, 4, "width", u64::from(texture.width), true);
@@ -2102,6 +2115,7 @@ fn render_resources(out: &mut String, facts: &Facts, detail: Detail, tally: &Tal
         report::field_str(out, 4, "name", &wave.name, true);
         report::field_str(out, 4, "archive", &archive, true);
         report::field_num(out, 4, "index", index as u64, true);
+        report::field_str(out, 4, "resource_id", &resource_id(&archive, index), true);
         report::field_str(out, 4, "format", "RIFF WAVE", true);
         report::field_str(out, 4, "decoding_status", "decoded", true);
         report::field_num(out, 4, "sample_rate", u64::from(wave.sample_rate), true);

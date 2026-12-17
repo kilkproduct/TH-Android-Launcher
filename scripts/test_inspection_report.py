@@ -231,6 +231,24 @@ class InspectionDocumentTest(unittest.TestCase):
                     {"decoded", "partially-decoded", "failed", "unsupported", "unopened", "absent"},
                 )
 
+    def test_every_entry_has_an_id_that_names_it_uniquely(self) -> None:
+        # A document an engine is built from has to be citable: "the sheet in th20.dat at
+        # index 41" survives a duplicate name, "stg1bg.anm" does not.
+        document = self.inspect("th20")
+        ids = []
+        for archive in document["archives"]:
+            for entry in archive.get("entries", []):
+                expected = f"{archive['file']}#{entry['index']}"
+                self.assertEqual(entry["resource_id"], expected)
+                ids.append(entry["resource_id"])
+                self.assertIn(entry["decoding_status"], {"decoded", "failed", "unsupported", "unopened"})
+                self.assertIn(
+                    entry["evidence"], {"verified", "inferred", "unknown", "unsupported", "failed"}
+                )
+        self.assertEqual(len(ids), len(set(ids)), "two entries share a resource_id")
+        for sheet in document["resources"]["parsed_sheets"]:
+            self.assertEqual(sheet["resource_id"], f"{sheet['archive']}#{sheet['index']}")
+
     def test_every_supported_title_is_inspected_as_itself(self) -> None:
         expected = {
             "th075": ("th075.dat", "v75 (TH07.5)"),

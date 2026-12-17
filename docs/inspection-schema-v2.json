@@ -168,9 +168,10 @@
             "type": "array",
             "items": {
               "type": "object",
-              "required": ["index", "name", "offset", "size", "compressed", "format", "category", "decoding_status", "evidence"],
+              "required": ["index", "resource_id", "name", "offset", "size", "compressed", "format", "category", "decoding_status", "evidence"],
               "properties": {
                 "index": { "type": "integer", "description": "Position in the container: resources are cited by (archive, index)." },
+                "resource_id": { "type": "string", "description": "<archive>#<entry index>, unique even where entry names repeat: the id to cite a resource by." },
                 "name": { "type": "string" },
                 "offset": { "type": "integer" },
                 "stored_size": { "type": "integer" },
@@ -201,6 +202,7 @@
               "name": { "type": "string" },
               "archive": { "type": "string" },
               "index": { "type": "integer" },
+              "resource_id": { "type": "string" },
               "format": { "type": "string" },
               "decoding_status": { "$ref": "#/definitions/status" }
             }
