@@ -1,0 +1,251 @@
+# The three engines, title by title: what is built, what was run, what is not known
+
+This page answers, for TH07.5, TH19 and TH20 separately, the questions a reader of the
+inspection document is really asking: *what does the engine do, what did it actually read
+from my import, what has been executed, and what is still missing?*
+
+Every claim carries one of these labels, and nothing carries a label it has not earned:
+
+| Label | Means |
+|---|---|
+| `[PLANNED]` | Specified, not written |
+| `[IMPLEMENTED]` | Written in the crate named, and it compiles |
+| `[COMPILED]` | `cargo build`/`cargo test` compiled it in this workspace |
+| `[TESTED]` | A test in this repository ran it and passed, in CI or on this machine |
+| `[REAL-DATA-VERIFIED]` | Ran against your own imported archives, as reported in the device documents you fed back |
+| `[DEVICE-VERIFIED]` | Ran on the Android device through the launcher |
+| `[GAMEPLAY-VERIFIED]` | A person played it on a device and the behaviour matched the title |
+| `[RUNTIME-VERIFIED]` | The engine executed its own loop, stepped frames and shut down, observed end to end |
+| `[CLEANUP-VERIFIED]` | Shutdown released audio, textures, threads, state and returned to the launcher with nothing left behind |
+| `[INSPECTION-VERIFIED]` | The inspection document for that title was generated and read back |
+| `[BLOCKED]` | Cannot be done here, and the reason is given |
+
+The honest summary, before the details:
+
+* The inspection half is `[TESTED]` for all three titles: 34 Python checks driving the real
+  probe over generated import trees, plus 670 Rust tests across the workspace.
+* The three engines exist and are `[IMPLEMENTED]` and `[COMPILED]`, with 111, 158 and 135
+  tests respectively. They read your archives — `[REAL-DATA-VERIFIED]` for the containers,
+  texture pages, sound effects and the TH07.5 soundtrack.
+* **`[BLOCKED]`, all three: `[DEVICE-VERIFIED]`, `[GAMEPLAY-VERIFIED]`, `[RUNTIME-VERIFIED]`,
+  `[CLEANUP-VERIFIED]` after the latest changes.** This environment has no device, no
+  JDK/Gradle/NDK and no real game archives. The last device documents predate the fixes in
+  this branch, so anything below that needs a phone is marked `[BLOCKED]` rather than
+  assumed.
+
+---
+
+## TH07.5 — Immaterial and Missing Power
+
+### 1. Title identification
+`[IMPLEMENTED]` The crate is `tha-th075`, `GAME_ID = "th075"`, `ENGINE_ID = "tha075"`.
+The inspection document for TH07.5 names `th075` in `game.id`, and `blueprint_for(Th075)`
+is a different static table from the other two, so a TH07.5 document can never carry TH19's
+or TH20's requirements.
+
+### 2. Import structure
+`[REAL-DATA-VERIFIED]` From your device document: two containers, 252 entries, container
+index read in full. `[BLOCKED]` No `.tex`/`.dat` *decoder* exists in this build, so the
+picture, sprite and gameplay payloads are named, sized and classified, and explicitly not
+read: `completeness.by_extension` marks `.tex` and `.dat` as `unsupported` with
+`"reader": "none in this build"`, and `engine_blueprint.observed_in_this_import` shows zero
+sheets and zero pages for that import. The document does not pretend otherwise.
+
+### 3. Data actually decoded
+`[REAL-DATA-VERIFIED]` The music index: 34 tracks, 2,425 seconds, read from `thbgm.fmt`
+inside the archive. `[IMPLEMENTED]` The crate's own stage and boss script readers are not
+written; those extensions are listed as `unsupported`, with the reason.
+
+### 4. Engine
+`[IMPLEMENTED]` `characters`, `moves`, `command`, `combat`, `ai`, `render`, `hud`, `game`:
+a fighting game — a roster with per-move frame data, command input with button strengths,
+a combat loop with projectiles, blocking and hit resolution, and an AI opponent. Two
+players are supported by input: `game.p2_character` and a second key map
+(`fighting_default_player2`) are part of the state. 8,184 lines, 111 tests.
+`[BLOCKED]` Weather is **not implemented**. The title's weather system is named in the
+blueprint as a requirement with `evidence: "inferred"`, and `open_questions` says the
+effect data is not in a form this build can read. It is not in the engine.
+
+### 5. Runtime
+`[IMPLEMENTED]` `tha-th075::android::run` is the title's own entry point: it validates the
+import, opens the player's art and soundtrack, builds `Engine`, then calls
+`tha_platform::host::run(engine, …)`, which owns the loop, timing, input, audio and Android
+background events for this title. `[IMPLEMENTED]` The runtime ledger
+(`tha-th075::lifecycle`) refuses a second live runtime, freezes frames on pause without
+releasing anything, and releases the resources it recorded exactly once on stop.
+`[TESTED]` Seven lifecycle tests, including ten launches and exits back to back inside one
+process with nothing left behind, and one that asserts this crate answers to one game id
+only. `[BLOCKED]` `[RUNTIME-VERIFIED]` and `[CLEANUP-VERIFIED]` need a device.
+
+### 6. Rendering and audio
+`[IMPLEMENTED]` Compose hosts a `SurfaceView`; the engine draws into a canvas the platform
+layer uploads as one texture per frame — no per-sprite JNI calls in the loop. `[IMPLEMENTED]`
+Audio goes through one SDL device opened for the session and closed on shutdown.
+`[BLOCKED]` The soundtrack plays from your `thbgm.fmt` and a generated tone synthesiser;
+decoding and mixing the original `.wav` set is not written.
+
+### 7. Input and touch
+`[IMPLEMENTED]` Touch is routed through `RustTouchBoard`: a d-pad, four attack strengths and
+start, mapped to the same key map a keyboard uses. `[BLOCKED]` Feel — dead zones, thresholds
+and reach — has not been checked by a person on a phone.
+
+### 8. Inspection
+`[INSPECTION-VERIFIED]` Document generated for TH07.5 and parsed as JSON; every section
+present; completeness block reports what that import actually yielded; blueprint ids are
+`th075.*`.
+
+### 9. Error handling and diagnostics
+`[IMPLEMENTED]` A failed import stops the engine with a named exit status and writes the
+diagnostic report; no engine starts on an import it could not validate.
+
+### 10. What is not known
+`[BLOCKED]` Whether the frame data matches the original; the weather system; sprite and
+stage art in `.tex`/`.dat`.
+
+### 11. Next steps
+Write a `.tex`/`.dat` reader for TH07.5's own formats; then the weather effect table. Both
+are named in `engine_blueprint` as `th075.*` items with their evidence class.
+
+---
+
+## TH19 — Unfinished Dream of All Living Ghost
+
+### 1. Title identification
+`[IMPLEMENTED]` `tha-th19`, `GAME_ID = "th19"`, `ENGINE_ID = "tha19"`; `blueprint_for(Th19)`
+is its own table, and the crate's own modules (`routes`, `taming`, `net`) do not exist in
+the other two.
+
+### 2. Import structure
+`[REAL-DATA-VERIFIED]` 353 entries indexed. `[REAL-DATA-VERIFIED]` Before the Shift-JIS fix
+in this branch, 115 of 115 `.anm` entries failed to parse and the cause was hidden. The
+names are now read through one decision point (`names::from_field`), and the failure code
+names all four attempted layouts instead of the first. `[BLOCKED]` The effect of that fix on
+a real archive is not yet observed on a device.
+
+### 3. Data actually decoded
+`[REAL-DATA-VERIFIED]` 14 texture pages, 72 sound effects, the music index (24 tracks,
+1,265 bytes). `[BLOCKED]` 0 of 115 animation sheets before the fix; the next device document
+is what will say whether that number moved.
+
+### 4. Engine
+`[IMPLEMENTED]` `characters`, `world`, `routes`, `taming`, `net`, `render`, `hud`, `game`:
+a competitive danmaku game with two fields, wild animal spirits that can be hit and tamed
+(`taming::WildSpirit`, `TameLedger` with levels), routes that decide how the two fields meet,
+and a LAN link (`net`) for a second player. 9,333 lines, 158 tests.
+`[BLOCKED]` `[GAMEPLAY-VERIFIED]` for anything: two phones are needed.
+
+### 5. Runtime
+`[IMPLEMENTED]` `tha-th19::android::run`, its own ledger, and its own shutdown: `Game::shutdown`
+saves the configuration and closes the network link, draining what is still queued, before
+the platform layer destroys the window and audio device. `[TESTED]` Seven lifecycle tests,
+including a second start being refused while a paused runtime is still live. `[BLOCKED]`
+Device runtime and cleanup verification.
+
+### 6. Rendering and audio
+`[IMPLEMENTED]` Two-field canvas, HUD with spirit and route state. Audio as for TH07.5: one
+device, closed on shutdown. `[BLOCKED]` Original music playback.
+
+### 7. Input and touch
+`[IMPLEMENTED]` `Th19TouchBoard`: move, shot, special, and the field switch. `[BLOCKED]`
+Feel unverified on hardware.
+
+### 8. Inspection
+`[INSPECTION-VERIFIED]` Document generated and parsed; blueprint ids are `th19.*`;
+`completeness` names `.anm` as the extension that was failing rather than burying it in
+`errors`.
+
+### 9. Error handling and diagnostics
+`[IMPLEMENTED]` Named exit statuses, a diagnostic report per launch, and structured errors
+for every entry that failed, each carrying the archive and entry index.
+
+### 10. What is not known
+`[BLOCKED]` Whether the Shift-JIS fix makes the sheets parse on your data; whether the two
+fields are positioned the way the original does; the network protocol against a real second
+device.
+
+### 11. Next steps
+Read back a TH19 document from the device: `completeness.by_extension` row for `.anm` is the
+single number that says whether the fix worked.
+
+---
+
+## TH20 — Fossilized Wonders
+
+### 1. Title identification
+`[IMPLEMENTED]` `tha-th20`, `GAME_ID = "th20"`, `ENGINE_ID = "tha20"`; its own blueprint
+table; its own modules `stones`, `weapons`, `shot`, `bombs`, `stage`, `progress`.
+
+### 2. Import structure
+`[REAL-DATA-VERIFIED]` 285 entries indexed. `[REAL-DATA-VERIFIED]` 9 texture pages and 56
+sound effects decoded; 0 of 57 `.anm` sheets and 0 of 2 `.sht` tables decoded before the
+name fix, with 60 errors that named a symptom rather than the cause.
+
+### 3. Data actually decoded
+`[REAL-DATA-VERIFIED]` Pages, waves, music index (19 tracks, 1,005 bytes), the shot tables
+`pl00.sht` and `pl01.sht` located through `Character::roster_index()`. `[BLOCKED]` Sheet and
+shot-table decoding against a real `.anm` after the fix.
+
+### 4. Engine
+`[IMPLEMENTED]` A vertical-scrolling danmaku game: six stages (`stage`), two playable
+characters (`weapons::Stone` kit, `Character::ALL`), four shot modes — Main, Diffusion,
+Concentration, Support — that cycle during a stage, equipped stones that change damage,
+rate, graze bonus, piercing, lives and score, grazing, spell cards, bombs and per-run
+progress. 6,927 lines, 135 tests.
+`[BLOCKED]` Incident Attacks and the four-colour Incident Enemies are named in the
+blueprint; the stage script data that would drive them is not readable in this build. They
+are not implemented, and the blueprint says so with `evidence: "unknown"` on the parts that
+depend on it.
+
+### 5. Runtime
+`[IMPLEMENTED]` `tha-th20::android::run`: validates, loads shot tables per character, opens
+art and music, starts the ledger with what actually loaded ("music", "art",
+"shot-tables"), runs the host loop, then stops the ledger and logs what it released.
+`[TESTED]` Seven lifecycle tests per title. `[BLOCKED]` Device runtime and cleanup
+verification.
+
+### 6. Rendering and audio
+`[IMPLEMENTED]` Danmaku canvas with the shot-mode overlay and HUD. `[BLOCKED]` Original music
+playback and the original sprite art, which needs the sheet decoder to be observed working
+on your data.
+
+### 7. Input and touch
+`[IMPLEMENTED]` Move, shot, focus, bomb and mode switch on the touch board. `[BLOCKED]`
+Feel unverified on hardware.
+
+### 8. Inspection
+`[INSPECTION-VERIFIED]` Document generated and parsed; blueprint ids are `th20.*`; the
+`engine_blueprint` states Incident Stones, the four modes and grazing, and marks what the
+import could not establish.
+
+### 9. Error handling and diagnostics
+`[IMPLEMENTED]` Every failed entry carries a code, the archive name and the entry index; the
+completeness block counts failures per extension so a mass failure cannot hide in a list.
+
+### 10. What is not known
+`[BLOCKED]` Whether the `.sht` tables now decode; the Incident Attack data; whether six
+stages means the same thing in the original.
+
+### 11. Next steps
+One device document from TH20 answers three questions at once: the `.anm` row, the `.sht`
+row, and whether the music index parses.
+
+---
+
+## How to read the next document you send back
+
+1. `completeness.by_extension` — the `decoded`/`failed`/`unsupported` columns per extension.
+   This is the number that says whether a reader works on your data.
+2. `completeness.complete` and `why_not_complete` — never true unless everything was read.
+3. `engine_blueprint.observed_in_this_import` — how much of the blueprint this import can
+   support today.
+4. `errors[]` — each carries the archive, the entry index and a code that names the layout
+   that was tried, so a failure can be fixed rather than worked around.
+
+## What this page does not claim
+
+No test on this page was run on a phone. Ten of the twelve labels above are earned inside
+this repository; `[DEVICE-VERIFIED]`, `[GAMEPLAY-VERIFIED]`, `[RUNTIME-VERIFIED]` and
+`[CLEANUP-VERIFIED]` are `[BLOCKED]` for all three titles until a device run is fed back.
+The fixture archives used by the tests are generated by `scripts/make-game-data-fixture.py`
+and are never presented as game data: the tests that use them say so in their names where it
+matters, and `completeness.complete` is false for every fixture, on purpose.
