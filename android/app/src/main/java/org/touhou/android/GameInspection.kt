@@ -128,6 +128,13 @@ internal object GameInspection {
         val errors: Int,
         val warnings: Int,
         val truncated: Boolean,
+        /** How much of the import the document says it actually read. */
+        val entriesDecoded: Int = 0,
+        /** `entries_discovered` — what the decoded count is out of. */
+        val entriesDiscovered: Int = 0,
+        val percentDecoded: String = "0.0",
+        val complete: Boolean = false,
+        val whyNotComplete: String? = null,
     )
 
     /** What a finished inspection left behind. */
@@ -250,6 +257,10 @@ internal object GameInspection {
         if (document.optString("schema", "") != SCHEMA) return null
         val game = document.optJSONObject("game") ?: return null
         val summary = document.optJSONObject("inspection_summary") ?: JSONObject()
+        // Schema 2 counts what was read, from the same per-entry decisions the listings
+        // carry. Older documents have no such block, so the defaults above stand and the
+        // dialog simply does not claim a percentage it does not have.
+        val completeness = document.optJSONObject("completeness")
         return Summary(
             gameId = game.optString("id", "?"),
             verdict = summary.optString("verdict", "unknown"),
@@ -263,6 +274,12 @@ internal object GameInspection {
             errors = summary.optInt("errors", 0),
             warnings = summary.optInt("warnings", 0),
             truncated = document.optBoolean("truncated", false),
+            entriesDecoded = completeness?.optInt("entries_decoded", 0) ?: 0,
+            entriesDiscovered = completeness?.optInt("entries_discovered", 0) ?: 0,
+            percentDecoded = completeness?.optString("percent_of_entries_decoded", "0.0") ?: "0.0",
+            complete = completeness?.optBoolean("complete", false) ?: false,
+            whyNotComplete = completeness?.optString("why_not_complete")
+                ?.takeIf { it.isNotEmpty() && it != "null" },
         )
     }
 
@@ -277,6 +294,18 @@ internal object GameInspection {
         if (summary.characters > 0 || summary.stages > 0) {
             lines += summary.characters.toString() + " character resources, " +
                 summary.stages + " stage resources"
+        }
+        // What was read, said before what came out of it: "0 sheets parsed" reads like a
+        // missing feature until the line above it says nothing was decoded.
+        if (summary.entriesDiscovered > 0) {
+            val read = summary.percentDecoded + "% of " + summary.entriesDiscovered +
+                if (summary.entriesDiscovered == 1) " entry" else " entries"
+            lines += if (summary.complete) {
+                "Read everything: " + read + "."
+            } else {
+                "Read " + read + " (" + summary.entriesDecoded + " decoded). " +
+                    "This is not a complete inspection."
+            }
         }
         val errors = if (summary.errors == 1) " error" else " errors"
         lines += summary.errors.toString() + errors + ", " + summary.warnings + " warnings"

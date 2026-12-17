@@ -525,6 +525,19 @@ class LauncherHalfTest(unittest.TestCase):
         # An inspection has no game to touch, so no touch board is attached over it.
         self.assertIn("if (!inspecting) {", source)
 
+    def test_the_launcher_dialog_says_how_much_was_read(self) -> None:
+        # "0 sheets parsed, 9 textures" reads like a missing feature until something says
+        # how much of the import was read at all. The summary carries the completeness
+        # counts, and the dialog line refuses to imply a complete inspection.
+        source = self.source("GameInspection.kt")
+        self.assertIn("optJSONObject(\"completeness\")", source)
+        self.assertIn("\"percent_of_entries_decoded\"", source)
+        self.assertIn("\"entries_decoded\"", source)
+        describe = source[source.index("fun describe(summary: Summary)") :]
+        describe = describe[: describe.index("sealed class ExportOutcome")]
+        self.assertIn("not a complete inspection", describe)
+        self.assertIn("Read everything", describe)
+
     def test_the_export_path_checks_the_switch_and_the_schema(self) -> None:
         source = self.source("GameInspection.kt")
         export = source[source.index("fun export(") :]
