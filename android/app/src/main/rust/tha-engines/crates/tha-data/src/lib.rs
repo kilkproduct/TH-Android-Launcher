@@ -50,6 +50,7 @@ pub mod inflate;
 pub mod inspection;
 pub mod lzss;
 pub mod manifest;
+mod names;
 pub mod png;
 pub mod report;
 pub mod sht;

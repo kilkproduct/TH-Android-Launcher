@@ -120,6 +120,14 @@ impl SpriteLayout {
             SpriteLayout::Th19 => 44,
         }
     }
+
+    /// The name this layout is reported under.
+    pub fn name(self) -> &'static str {
+        match self {
+            SpriteLayout::Classic => "classic",
+            SpriteLayout::Th19 => "th19",
+        }
+    }
 }
 
 /// One script: a name and the instructions that drive it.
@@ -183,26 +191,33 @@ impl Anm {
     /// combination is tried and the one whose script table reads as names wins; a file
     /// that cannot be read any way is refused instead of half-parsed.
     pub fn parse(bytes: &[u8]) -> Result<Anm> {
-        // The documented layout is the common case, and its failure is the informative one
-        // when nothing works: reporting "none of four layouts reads this" would hide which
-        // part of the file was wrong.
-        let mut first: Option<DataError> = None;
-        for (layout, counts) in [
+        let layouts = [
             (SpriteLayout::Classic, CountLayout::U32At0),
             (SpriteLayout::Th19, CountLayout::U32At0),
             (SpriteLayout::Classic, CountLayout::U16At4),
             (SpriteLayout::Th19, CountLayout::U16At4),
-        ] {
+        ];
+        let mut reasons: Vec<String> = Vec::with_capacity(layouts.len());
+        for (layout, counts) in layouts {
             match Anm::parse_layout(bytes, layout, counts) {
                 Ok(anm) => return Ok(anm),
-                Err(error) => {
-                    if first.is_none() {
-                        first = Some(error);
-                    }
-                }
+                // Every attempt's reason is kept. Reporting only the first one is how a
+                // reader's own defect stayed invisible: the device documents said
+                // "implausible table sizes" for all 172 TH19 and TH20 sheets, because that
+                // is what the documented layout says first, while the informative refusal
+                // was the last one — a Shift-JIS script name read as UTF-8.
+                Err(error) => reasons.push(format!(
+                    "{} counts {}: {}",
+                    layout.name(),
+                    counts.name(),
+                    clip(&error.to_string(), 160)
+                )),
             }
         }
-        Err(first.expect("the loop above always sets an error"))
+        Err(DataError::corrupt(format!(
+            "ANM: no layout reads this file ({})",
+            reasons.join("; ")
+        )))
     }
 
     /// Parses an ANM file whose sprite record width is already known.
@@ -442,17 +457,26 @@ fn decode_script(bytes: &[u8], start: usize) -> Result<Vec<Instruction>> {
 
 /// A script name: NUL-padded, and required to be printable rather than whatever bytes
 /// happen to sit at that offset when the wrong sprite width was assumed.
+/// The script's name, or the reason the field cannot be one.
+///
+/// TH19 and TH20 name scripts in Shift-JIS, so this used to refuse every sheet in both
+/// titles: the field is now read by [`crate::names`], which keeps ASCII as text and keeps
+/// any other encoding as its bytes. A control byte is still a refusal, because that is what
+/// reading the table at the wrong offset looks like.
 fn name_of(raw: &[u8], entry_offset: usize) -> Result<String> {
-    let end = raw.iter().position(|byte| *byte == 0).unwrap_or(raw.len());
-    let text = std::str::from_utf8(&raw[..end]).map_err(|_| {
+    crate::names::from_field(raw).ok_or_else(|| {
         DataError::corrupt(format!("ANM: script name at {entry_offset} is not text"))
-    })?;
-    if text.is_empty() || !text.chars().all(|c| c.is_ascii_graphic() || c == ' ') {
-        return Err(DataError::corrupt(format!(
-            "ANM: script name at {entry_offset} is not text"
-        )));
+    })
+}
+
+/// A message cut to `limit` characters, for combining several into one line.
+fn clip(text: &str, limit: usize) -> String {
+    if text.chars().count() <= limit {
+        return text.to_string();
     }
-    Ok(text.to_string())
+    let mut cut: String = text.chars().take(limit).collect();
+    cut.push('…');
+    cut
 }
 
 fn read<'a>(bytes: &'a [u8], offset: usize, len: usize, what: &'static str) -> Result<&'a [u8]> {
@@ -784,6 +808,71 @@ mod tests {
         assert_eq!(entry.scripts[0].name, "idle");
         assert_eq!(entry.scripts[1].name, "walk");
         assert_eq!(entry.scripts[1].instructions[0].args, vec![2]);
+    }
+
+    #[test]
+    fn a_shift_jis_script_name_still_lets_the_sheet_parse() {
+        // The TH19 and TH20 exports showed all 115 and 57 sheets failing, and the reason was
+        // not the tables: their script names are Shift-JIS, so a reader that demanded UTF-8
+        // refused the whole file. 「通常攻撃」 is the name most sheets start with.
+        let document = build(
+            SpriteLayout::Th19,
+            &[(0, [0.0, 0.0, 16.0, 16.0])],
+            &[("placeholder", vec![(0, 6, 0, vec![1])])],
+        );
+        let mut bytes = as_th20_counts(&document, 1, 1);
+        // Put the Shift-JIS bytes in the first script's name field.
+        let table = HEADER_LEN + SpriteLayout::Th19.stride();
+        let sjis = [0x92u8, 0xca, 0x92, 0xca, 0x8d, 0x55, 0x8c, 0x82];
+        for (index, byte) in sjis.iter().enumerate() {
+            bytes[table + index] = *byte;
+        }
+        for index in sjis.len()..SCRIPT_NAME_LEN {
+            bytes[table + index] = 0;
+        }
+        let anm = Anm::parse(&bytes).expect("a Shift-JIS name is a name");
+        assert_eq!(anm.counts, CountLayout::U16At4);
+        assert_eq!(anm.entries[0].scripts[0].name, "sjis:92ca92ca8d558c82");
+    }
+
+    #[test]
+    fn a_script_name_with_control_bytes_is_still_refused() {
+        // What reading the script table at the wrong offset looks like, and the check that
+        // stops a file being half-parsed by whichever layout happens to fit.
+        let document = build(
+            SpriteLayout::Th19,
+            &[(0, [0.0, 0.0, 16.0, 16.0])],
+            &[("placeholder", vec![(0, 6, 0, vec![1])])],
+        );
+        let mut bytes = as_th20_counts(&document, 1, 1);
+        let table = HEADER_LEN + SpriteLayout::Th19.stride();
+        bytes[table] = 0x02;
+        let error = Anm::parse(&bytes).unwrap_err().to_string();
+        assert!(error.contains("not text") || error.contains("implausible"), "{error}");
+    }
+
+    #[test]
+    fn every_layout_attempt_is_named_when_none_reads_the_file() {
+        // The device documents showed one reason — the documented layout's — for all 172
+        // failing TH19 and TH20 sheets, and the informative refusal was a different
+        // attempt's. A reader that hides its own reasons hides its own bugs.
+        let mut bytes = build(
+            SpriteLayout::Classic,
+            &[(0, [0.0, 0.0, 16.0, 16.0])],
+            &[("idle", vec![(0, 6, 0, vec![1])])],
+        );
+        bytes[0..4].copy_from_slice(&u32::MAX.to_le_bytes());
+        bytes[4..8].copy_from_slice(&0u32.to_le_bytes());
+        let error = Anm::parse(&bytes).unwrap_err().to_string();
+        assert!(error.contains("no layout reads this file"), "{error}");
+        for attempt in [
+            "classic counts u32-at-0",
+            "th19 counts u32-at-0",
+            "classic counts u16-at-4",
+            "th19 counts u16-at-4",
+        ] {
+            assert!(error.contains(attempt), "{attempt} missing from {error}");
+        }
     }
 
     #[test]

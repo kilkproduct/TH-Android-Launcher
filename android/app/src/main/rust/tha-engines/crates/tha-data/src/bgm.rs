@@ -184,22 +184,14 @@ impl BgmFmt {
             if name_field[0] == 0 {
                 break;
             }
-            let end = name_field
-                .iter()
-                .position(|byte| *byte == 0)
-                .unwrap_or(name_field.len());
-            let name = std::str::from_utf8(&name_field[..end])
-                .map_err(|_| DataError::corrupt("a thbgm.fmt track name is not valid UTF-8"))?
-                .trim_end_matches('\u{0}')
-                .to_string();
-            // A record read at the wrong offset holds whatever bytes happen to be there.
-            // Track names are text; anything with a control byte in it is not a table this
-            // module will read, which is what stops a 17-byte prefix being guessed wrong.
-            if name.bytes().any(|byte| byte < 0x20 || byte == 0x7f) {
-                return Err(DataError::corrupt(
-                    "thbgm.fmt holds a track name with control bytes in it",
-                ));
-            }
+            // A record read at the wrong offset holds whatever bytes happen to be there,
+            // so a control byte in the name field means this is not the table. TH19's and
+            // TH20's real names are Shift-JIS, which this keeps as its bytes rather than
+            // refusing: demanding UTF-8 here rejected both titles' whole music index while
+            // TH07.5's ASCII one parsed, which is exactly what the device reports showed.
+            let name = crate::names::from_field(name_field).ok_or_else(|| {
+                DataError::corrupt("thbgm.fmt holds a track name with control bytes in it")
+            })?;
             let offset = u64::from(u32_at(bytes, base + 16, "thbgm.fmt offset")?);
             let intro = sample_bytes(bytes, base + 24, &name)?;
             let looped = sample_bytes(bytes, base + 28, &name)?;
@@ -544,6 +536,22 @@ pub(crate) mod tests {
         assert_eq!(index.track_named("TH19_02").unwrap().index, 1);
         assert!(index.find(&["th19_03", "th19_02"]).is_some());
         assert!(index.find(&["th19_09"]).is_none());
+    }
+
+    #[test]
+    fn a_shift_jis_track_name_still_parses() {
+        // TH19 and TH20 name their tracks in Shift-JIS. Demanding UTF-8 rejected both
+        // whole indexes on device — "no prefix of fewer than 52 bytes leaves a table whose
+        // records name tracks that fit the thbgm.dat" — while TH07.5's ASCII table parsed
+        // its 34 tracks, so the names, not the tables, were the problem.
+        let mut fmt = record("placeholder", 0, 4, 4, 1, 1000);
+        let sjis = [0x82u8, 0xa0, 0x82, 0xa2]; // 「あい」 in Shift-JIS
+        fmt[..sjis.len()].copy_from_slice(&sjis);
+        for byte in fmt.iter_mut().take(16).skip(sjis.len()) {
+            *byte = 0;
+        }
+        let index = BgmFmt::parse(&fmt, 64).expect("a Shift-JIS name is a name");
+        assert_eq!(index.tracks[0].name, "sjis:82a082a2");
     }
 
     #[test]

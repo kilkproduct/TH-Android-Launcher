@@ -127,6 +127,10 @@ equals the total. A reader can therefore tell a title with 60 resources from one
 
 * It does not claim a mechanic from a file name. `characters` and `stages` are resource
   names, marked `inferred`, with the entry they came from.
+* It does not translate names. TH19 and TH20 name their animation scripts and music tracks
+  in Shift-JIS, and this crate has no Shift-JIS table, so such a name is reported as `sjis:`
+  followed by its bytes in hex (`sjis:92ca92ca8d558c82`) rather than as a guess or as a
+  replacement character. Names that are already text are reported as themselves.
 * It does not invent spell cards, boss patterns, damage values or scoring: none of those are
   in a container this crate parses, and `gameplay_metadata` says so.
 * It does not describe a game it did not inspect. A document is written for the selected
