@@ -43,6 +43,9 @@
 pub mod anm;
 #[cfg(any(test, feature = "fixtures"))]
 pub mod fixtures;
+
+#[cfg(test)]
+mod hostile;
 pub mod archive;
 pub mod bgm;
 pub mod crypt;

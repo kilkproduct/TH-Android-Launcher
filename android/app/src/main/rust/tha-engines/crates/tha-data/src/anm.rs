@@ -315,13 +315,34 @@ fn parse_entry(bytes: &[u8], offset: usize) -> Result<(Entry, SpriteLayout)> {
             .checked_add(relative)
             .ok_or_else(|| DataError::corrupt("ANM: sprite offset overflows"))?;
         let record = read(bytes, at, SPRITE_RECORD_LEN, "ANM sprite record")?;
-        rects.push(SpriteRect {
+        let rect = SpriteRect {
             id: u32_at(record, 0)? as i32,
             x: f32_at(record, 4)?,
             y: f32_at(record, 8)?,
             width: f32_at(record, 12)?,
             height: f32_at(record, 16)?,
-        });
+        };
+        // A rectangle is four floats; a corrupt file can hold a NaN or an infinity in them.
+        // Returning `Ok` would hand the renderer a target it cannot draw and poison every
+        // frame after it, so the sheet is refused with the sprite's own words instead.
+        if ![rect.x, rect.y, rect.width, rect.height]
+            .iter()
+            .all(|value| value.is_finite())
+        {
+            return Err(DataError::corrupt(format!(
+                "ANM: sprite {index} of this entry is ({}, {}, {}, {}), which is not a \
+                 rectangle; raw words {}",
+                rect.x,
+                rect.y,
+                rect.width,
+                rect.height,
+                (0..5)
+                    .map(|word| u32_at(record, word * 4).map(|v| v.to_string()).unwrap_or_default())
+                    .collect::<Vec<_>>()
+                    .join(", "),
+            )));
+        }
+        rects.push(rect);
         sprite_offsets.push(relative);
     }
     // Two sprites that sit 44 bytes apart are TH19 records; 20 apart are classic ones. The
@@ -938,6 +959,25 @@ mod tests {
         assert_eq!(anm.entries[0].scripts[1].id, 4);
         assert_eq!(anm.entries[0].scripts[1].name, "@!fixture");
         assert_eq!(anm.instruction_count(), 0);
+    }
+
+    #[test]
+    fn a_sprite_rectangle_that_is_not_finite_is_refused() {
+        // The robustness suite found this: a sheet whose rectangle floats were damaged parsed
+        // as `Ok` and handed the renderer NaN, which poisons every frame after it. The file is
+        // refused with the sprite's index and its raw words instead.
+        let mut file = build(
+            &[(0, [0.0, 0.0, 8.0, 8.0])],
+            &[(0, vec![(0, 6, 0, vec![0])], true)],
+            None,
+            false,
+        );
+        let record_at = u32_at(&file, HEADER_LEN).unwrap() as usize;
+        file[record_at + 4..record_at + 8].copy_from_slice(&f32::NAN.to_le_bytes());
+        let error = Anm::parse(&file).unwrap_err().to_string();
+        assert!(error.contains("not a rectangle"), "{error}");
+        assert!(error.contains("sprite 0"), "{error}");
+        assert!(error.contains("raw words"), "{error}");
     }
 
     #[test]

@@ -101,6 +101,74 @@ pub fn anm_entry(
     out
 }
 
+/// Builds one TH20 shot table in the shape its own files have: 12 bytes, then packed rows.
+///
+/// Each pattern is a list of `(period, phase, damage, angle, speed, source)` rows, written as
+/// 120-byte records and ended by a terminator (`period < 0`). `pl00.sht` and `pl01.sht` are
+/// 57,012 and 51,252 bytes on a device — 12 bytes plus 475 and 427 records — so this is the
+/// layout a reader has to handle, not the 0x5d4-byte header the format notes describe.
+pub fn sht_table(patterns: &[Vec<(i8, u8, u16, f32, f32, u8)>]) -> Vec<u8> {
+    let mut out = vec![0u8; 12];
+    out[2..4].copy_from_slice(&(patterns.len() as u16).to_le_bytes());
+    for rows in patterns {
+        for (period, phase, damage, angle, speed, source) in rows {
+            let mut record = vec![0u8; SHT_RECORD_LEN];
+            record[0] = *period as u8;
+            record[1] = *phase;
+            record[2..4].copy_from_slice(&damage.to_le_bytes());
+            record[12..16].copy_from_slice(&8.0f32.to_le_bytes());
+            record[16..20].copy_from_slice(&8.0f32.to_le_bytes());
+            record[20..24].copy_from_slice(&angle.to_le_bytes());
+            record[28..32].copy_from_slice(&speed.to_le_bytes());
+            record[40] = *source;
+            out.extend_from_slice(&record);
+        }
+        let mut terminator = vec![0u8; SHT_RECORD_LEN];
+        terminator[0] = (-1i8) as u8;
+        out.extend_from_slice(&terminator);
+    }
+    out
+}
+
+/// Bytes of one shot record: what `pl00.sht` and `pl01.sht` are made of.
+const SHT_RECORD_LEN: usize = 120;
+
+/// Builds a `thbgm.fmt` and the `thbgm.dat` it indexes.
+///
+/// Each track is `(name, frames, intro_frames, loop_frames)` at 44.1 kHz stereo 16-bit, so
+/// four bytes per frame. `prefix` is written before the first record: TH19's and TH20's own
+/// indexes carry 17 bytes there, and 1,265 = 17 + 24*52 is where that number comes from.
+pub fn bgm_pair(
+    tracks: &[(&str, usize, usize, usize)],
+    prefix: &[u8],
+) -> (Vec<u8>, Vec<u8>) {
+    let mut dat = Vec::new();
+    let mut fmt = prefix.to_vec();
+    for (name, frames, intro, looped) in tracks {
+        let offset = dat.len() as u32;
+        dat.extend(std::iter::repeat(0u8).take(frames * 4));
+        let mut record = vec![0u8; BGM_RECORD_LEN];
+        let bytes = name.as_bytes();
+        record[..bytes.len().min(16)].copy_from_slice(&bytes[..bytes.len().min(16)]);
+        record[16..20].copy_from_slice(&offset.to_le_bytes());
+        record[20..24].copy_from_slice(&((looped * 4) as u32).to_le_bytes());
+        record[24..28].copy_from_slice(&((intro * 4) as i32).to_le_bytes());
+        record[28..32].copy_from_slice(&((looped * 4) as i32).to_le_bytes());
+        record[32..34].copy_from_slice(&1u16.to_le_bytes()); // PCM
+        record[34..36].copy_from_slice(&2u16.to_le_bytes()); // stereo
+        record[36..40].copy_from_slice(&44_100u32.to_le_bytes());
+        record[40..44].copy_from_slice(&(44_100u32 * 4).to_le_bytes());
+        record[44..46].copy_from_slice(&4u16.to_le_bytes());
+        record[46..48].copy_from_slice(&16u16.to_le_bytes());
+        fmt.extend_from_slice(&record);
+    }
+    fmt.extend_from_slice(&[0u8; BGM_RECORD_LEN]); // the table's zero terminator
+    (dat, fmt)
+}
+
+/// Bytes of one `thbgm.fmt` record.
+const BGM_RECORD_LEN: usize = 52;
+
 /// A `THA1` v19 archive holding these entries, stored raw.
 pub mod fixtures_archive {
     pub fn th19(entries: &[(&str, &[u8])]) -> Vec<u8> {
