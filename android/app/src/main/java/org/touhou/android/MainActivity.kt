@@ -1409,6 +1409,11 @@ class MainActivity : ComponentActivity() {
                     "",
                     "Document: " + outcome.bytes + " bytes of JSON (schema " +
                         GameInspection.SCHEMA + " v" + GameInspection.SCHEMA_VERSION + ").",
+                    // Because "Play" below is a real launch, not a second inspection, and
+                    // that launch rewrites both documents for the title.
+                    "\"Play\" runs " + engine.title + ": that launch writes this document again " +
+                        "and adds its diagnostic report, and both stay in Settings → Developer " +
+                        "→ Reports until the next one.",
                 )
                 builder.setMessage(lines.joinToString("\n"))
                 builder.setPositiveButton("Export…") { _, _ -> requestInspectionExport(engine) }
