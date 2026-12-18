@@ -1,0 +1,31 @@
+   Compiling tha-data v1.0.0 (/home/runner/work/TH-Android-Launcher/TH-Android-Launcher/android/app/src/main/rust/tha-engines/crates/tha-data)
+   Compiling tha-core v1.0.0 (/home/runner/work/TH-Android-Launcher/TH-Android-Launcher/android/app/src/main/rust/tha-engines/crates/tha-core)
+warning: unused doc comment
+   --> crates/tha-data/src/jpeg.rs:677:1
+    |
+677 | / /// Notes about pages that decoded with part of their image missing.
+678 | | ///
+679 | | /// A page whose scan data stops early still has pixels; the note says where it stopped and
+680 | | /// how much is left flat, so the inspection document can report the page as that rather than
+...   |
+684 | | /// Per thread, because who decoded a page and who is writing a document about it are the same
+685 | | /// thread, and two threads' pages must not end up in one another's documents.
+    | |_-----------------------------------------------------------------------------^
+    |   |
+    |   rustdoc does not generate documentation for macro invocations
+    |
+    = help: to document an item produced by a macro, the macro must produce the documentation as part of its expansion
+    = note: `#[warn(unused_doc_comments)]` (part of `#[warn(unused)]`) on by default
+
+error[E0308]: mismatched types
+   --> crates/tha-data/src/inflate.rs:163:68
+    |
+163 |                 DataError::Truncated(what) => DataError::Truncated(format!("{what}{second}")),
+    |                                                                    ^^^^^^^^^^^^^^^^^^^^^^^^^ expected `&str`, found `String`
+
+For more information about this error, try `rustc --explain E0308`.
+warning: `tha-data` (lib) generated 1 warning
+error: could not compile `tha-data` (lib) due to 1 previous error; 1 warning emitted
+warning: build failed, waiting for other jobs to finish...
+warning: `tha-data` (lib test) generated 1 warning (1 duplicate)
+error: could not compile `tha-data` (lib test) due to 1 previous error; 1 warning emitted
