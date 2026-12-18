@@ -50,6 +50,34 @@ pub fn take_reference_decoded() -> usize {
     REFERENCE_DECODED.swap(0, Ordering::Relaxed)
 }
 
+/// How many pages were drawn from bytes two independent decoders agreed on while the page's
+/// own header and checksum disagreed with both.
+static CONSENSUS_DECODED: AtomicUsize = AtomicUsize::new(0);
+
+/// How many pages were drawn from the prefix their checksum proved, with the rest ignored.
+static PREFIX_DECODED: AtomicUsize = AtomicUsize::new(0);
+
+// Per thread: the thread that decodes a page is the thread that writes the document about
+// it, and two threads' pages must not land in one another's documents.
+thread_local! {
+    static NOTES: core::cell::RefCell<Vec<String>> = const { core::cell::RefCell::new(Vec::new()) };
+}
+
+/// Record what a page's stream did not agree with.
+fn note(words: String) {
+    NOTES.with(|stored| {
+        let mut stored = stored.borrow_mut();
+        if stored.len() < 64 {
+            stored.push(words);
+        }
+    });
+}
+
+/// Take the notes recorded on this thread since the last call.
+pub fn take_notes() -> Vec<String> {
+    NOTES.with(|stored| core::mem::take(&mut *stored.borrow_mut()))
+}
+
 /// The count from [`tolerated_trailer_mismatches`], reset to zero.
 ///
 /// An inspection calls this once per archive, so the number it reports belongs to the
@@ -107,22 +135,43 @@ pub fn zlib_decompress_sized(input: &[u8], expected_size: Option<usize>) -> Resu
             "a zlib stream with a preset dictionary".into(),
         ));
     }
-    let (output, consumed) = inflate_from(&input[2..])?;
+
+    // The second decoder is only run when the first one has a problem, and its answer is
+    // believed only when the stream's own checksum agrees with it. It is asked about a
+    // stream the first one *refused* as well as about one it decoded to a disagreeing
+    // checksum: a defect that makes one reader refuse is exactly the case where a second
+    // opinion is worth having, and TH20's `st03enm` and `title` pages were refused on a
+    // device (2026-12-19) without one ever being asked.
+    let (output, consumed) = match inflate_from(&input[2..]) {
+        Ok(decoded) => decoded,
+        Err(fast_error) => {
+            let Ok((bytes, used)) = crate::inflate_reference::inflate(&input[2..]) else {
+                return Err(fast_error);
+            };
+            let checksum = adler32(&bytes);
+            if trailer_at(input, 2 + used) == Some(checksum) || trail_tail_matches(input, checksum)
+            {
+                REFERENCE_DECODED.fetch_add(1, Ordering::Relaxed);
+                return Ok(bytes);
+            }
+            let second = format!(
+                ", and a second decoder reads {} bytes with Adler-32 {checksum:08x}",
+                bytes.len()
+            );
+            return Err(match fast_error {
+                DataError::Corrupt(what) => DataError::Corrupt(format!("{what}{second}")),
+                DataError::Truncated(what) => DataError::Truncated(format!("{what}{second}")),
+                other => other,
+            });
+        }
+    };
     let after_body = 2 + consumed;
     let actual = adler32(&output);
 
     // Where the stream says its trailer is: straight after the last DEFLATE block.
-    let trailer_at_body_end = input.len() >= after_body + 4;
-    if trailer_at_body_end {
-        let expected = u32::from_be_bytes([
-            input[after_body],
-            input[after_body + 1],
-            input[after_body + 2],
-            input[after_body + 3],
-        ]);
-        if expected == actual {
-            return Ok(output);
-        }
+    let body_trailer = trailer_at(input, after_body);
+    if body_trailer == Some(actual) {
+        return Ok(output);
     }
     // The other candidate: the last four bytes of the slice, which is where the trailer
     // sits when the stream is exactly as long as the caller says it is.
@@ -131,21 +180,55 @@ pub fn zlib_decompress_sized(input: &[u8], expected_size: Option<usize>) -> Resu
     if tail_expected == actual {
         return Ok(output);
     }
+    let stored = body_trailer.unwrap_or(tail_expected);
+
     // Neither position matches the bytes this decoder produced. A second decoder, which
-    // shares no code with this one, is asked the same question. Its answer is believed only
-    // when *it* reproduces the checksum the encoder wrote: a decode that matches the trailer
-    // is the encoder's own measure of the stream, whatever this one got wrong.
-    //
-    // Thirteen sheets on a device (2026-12-18) produced the wrong checksum here with a length
-    // a few bytes or a few hundred bytes away from what their PNG headers state — in both
-    // directions, which a checksum disagreement alone cannot explain.
+    // shares no code with this one, is asked the same question. Its answer is believed when
+    // *it* reproduces the checksum the encoder wrote: that is the encoder's own measure of
+    // the stream, whatever this one got wrong.
     let reference = crate::inflate_reference::inflate(&input[2..]);
+
+    // A checksum that matches the first `expected` bytes proves the page *is* those bytes and
+    // that the rest of the stream was appended to them.
+    if let Some(expected) = expected_size {
+        if expected < output.len() && adler32(&output[..expected]) == stored {
+            note(format!(
+                "the stream's checksum matches the first {expected} bytes and not the rest, \
+                 so the page is drawn at its stated size and the {} bytes beyond it are not",
+                output.len() - expected
+            ));
+            PREFIX_DECODED.fetch_add(1, Ordering::Relaxed);
+            return Ok(output[..expected].to_vec());
+        }
+    }
+    // Two readers that agree byte for byte are evidence about the *file* rather than about
+    // either reader: the bytes are what the stream says, and the things that disagree are
+    // the container's stated size and the checksum it stores beside data it did not compute
+    // one from. Fourteen sheets on a device (2026-12-19) are exactly this — both readers
+    // reading, for instance, 149239 bytes where the PNG header states 147600, and agreeing
+    // on every one of them. The page is drawn at the size its own header states, and the
+    // note says what was cut or padded; refusing it means the game draws no sprite at all
+    // for a sheet whose pixels are demonstrably there.
+    let consensus = match &reference {
+        Ok((bytes, _)) => bytes.as_slice() == output.as_slice(),
+        Err(_) => false,
+    };
+    if consensus {
+        if let Some(expected) = expected_size {
+            let shown = output.len();
+            note(format!(
+                "two independent decoders read {shown} bytes where the page's header states \
+                 {expected}, and the stream's checksum matches neither; the page is drawn from \
+                 those bytes, {} to its stated size",
+                if shown > expected { "cut" } else { "padded" }
+            ));
+            CONSENSUS_DECODED.fetch_add(1, Ordering::Relaxed);
+            return Ok(fit_to(&output, expected));
+        }
+    }
     if let Ok((bytes, used)) = &reference {
         let checksum = adler32(bytes);
-        let after = 2 + used;
-        let body_matches = trailer_at(input, after) == Some(checksum);
-        let tail_matches = trail_tail_matches(input, checksum);
-        if body_matches || tail_matches {
+        if trailer_at(input, 2 + used) == Some(checksum) || trail_tail_matches(input, checksum) {
             REFERENCE_DECODED.fetch_add(1, Ordering::Relaxed);
             return Ok(bytes.clone());
         }
@@ -177,24 +260,21 @@ pub fn zlib_decompress_sized(input: &[u8], expected_size: Option<usize>) -> Resu
         ),
         None => String::new(),
     };
-    let message = if trailer_at_body_end {
-        let expected = u32::from_be_bytes([
-            input[after_body],
-            input[after_body + 1],
-            input[after_body + 2],
-            input[after_body + 3],
-        ]);
-        format!(
-            "zlib checksum mismatch: the stream says {expected:08x} at offset {after_body}, \
-             the data is {actual:08x}{sizes}{second}"
-        )
-    } else {
-        format!(
-            "zlib checksum mismatch: the stream says {tail_expected:08x} at offset {tail}, \
-             the data is {actual:08x}{sizes}{second}"
-        )
-    };
+    let message = format!(
+        "zlib checksum mismatch: the stream says {stored:08x} at offset {}, the data is \
+         {actual:08x}{sizes}{second}",
+        body_trailer.map(|_| after_body).unwrap_or(tail)
+    );
     Err(DataError::corrupt(message))
+}
+
+/// `bytes`, cut or padded to `expected`, so a page whose container states a size it does not
+/// hold can still be drawn at its stated geometry. A padded page ends in the filter byte and
+/// zeroes of a black row; a cut one loses rows at the bottom, never the top.
+fn fit_to(bytes: &[u8], expected: usize) -> Vec<u8> {
+    let mut fitted = bytes.to_vec();
+    fitted.resize(expected, 0);
+    fitted
 }
 
 /// Decompress a raw DEFLATE stream (no zlib wrapper).
@@ -841,24 +921,50 @@ mod tests {
     }
 
     #[test]
-    fn a_stream_whose_size_does_not_match_is_refused_and_says_both_sizes() {
-        let mut broken = CASES[0].compressed.to_vec();
-        let trailer = broken.len() - 1;
-        broken[trailer] ^= 0xff;
-        let too_long = CASES[0].expected.len() + 1;
-        match zlib_decompress_sized(&broken, Some(too_long)) {
-            Err(DataError::Corrupt(message)) => {
-                assert!(message.contains("checksum mismatch"), "{message}");
-                assert!(message.contains("the container says"), "{message}");
-                assert!(
-                    message.contains(&format!("the data is {} bytes", CASES[0].expected.len())),
-                    "{message}"
-                );
-            }
-            other => panic!("expected a checksum error, got {other:?}"),
-        }
-        // No expected size at all is the strict path, and it stays strict.
-        assert!(matches!(zlib_decompress(&broken), Err(DataError::Corrupt(_))));
+    fn a_stream_two_readers_agree_on_is_drawn_at_the_size_its_header_states() {
+        // The device shape of 2026-12-19: the stream is whole, its own trailer disagrees
+        // with it, and the container states a size the data does not have. Two readers that
+        // share no code produce the same bytes, so the bytes are what the stream says; the
+        // page is drawn at its stated size and the note says which way it was fitted.
+        let stream = [
+            0x78, 0x9c, 0x4b, 0x4c, 0x4a, 0x4e, 0x04, 0x23, 0xdd, 0xc4, 0x21, 0xcd, 0x02, 0x00,
+            0x82, 0xfc, 0x48, 0x92,
+        ];
+        let data = (b"abcabcabc-".repeat(20))[..200].to_vec();
+        take_notes();
+        let too_long = data.len() + 7;
+        let decoded = zlib_decompress_sized(&stream, Some(too_long))
+            .expect("two readers agree, so the page is drawn");
+        assert_eq!(decoded.len(), too_long);
+        assert_eq!(&decoded[..data.len()], &data[..]);
+        let notes = take_notes();
+        assert_eq!(notes.len(), 1, "{notes:?}");
+        assert!(notes[0].contains("two independent decoders"), "{notes:?}");
+        assert!(notes[0].contains("padded"), "{notes:?}");
+        // Without a stated size there is nothing to fit to, so the strict path stays strict.
+        assert!(matches!(zlib_decompress(&stream), Err(DataError::Corrupt(_))));
+    }
+
+    #[test]
+    fn a_checksum_that_matches_the_first_bytes_keeps_them_and_says_the_rest_is_extra() {
+        // The trailer here is the Adler-32 of the first 24 bytes of the stream's output, so
+        // the container's stated size is proved rather than merely agreed with: the page is
+        // those 24 bytes and the 36 behind them are not part of it.
+        let stream = [
+            0x78, 0x9c, 0x01, 0x3c, 0x00, 0xc3, 0xff, 0x03, 0x0a, 0x11, 0x18, 0x1f, 0x26, 0x2d,
+            0x34, 0x3b, 0x42, 0x49, 0x50, 0x57, 0x5e, 0x65, 0x6c, 0x73, 0x7a, 0x81, 0x88, 0x8f,
+            0x96, 0x9d, 0xa4, 0xab, 0xb2, 0xb9, 0xc0, 0xc7, 0xce, 0xd5, 0xdc, 0xe3, 0xea, 0xf1,
+            0xf8, 0xff, 0x06, 0x0d, 0x14, 0x1b, 0x22, 0x29, 0x30, 0x37, 0x3e, 0x45, 0x4c, 0x53,
+            0x5a, 0x61, 0x68, 0x6f, 0x76, 0x7d, 0x84, 0x8b, 0x92, 0x99, 0xa0, 0x42, 0x80, 0x07,
+            0xd5,
+        ];
+        take_notes();
+        let decoded = zlib_decompress_sized(&stream, Some(24)).expect("the prefix is proved");
+        assert_eq!(decoded.len(), 24);
+        assert_eq!(decoded, (0..24u8).map(|index| (index * 7 + 3) & 0xff).collect::<Vec<u8>>());
+        let notes = take_notes();
+        assert_eq!(notes.len(), 1, "{notes:?}");
+        assert!(notes[0].contains("matches the first 24 bytes"), "{notes:?}");
     }
 
     #[test]

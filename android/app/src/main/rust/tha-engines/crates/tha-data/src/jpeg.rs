@@ -912,6 +912,14 @@ pub fn decode(data: &[u8]) -> Result<Image> {
                 frame.restart_interval = restart_interval;
                 frame.direct_rgb = direct_rgb;
                 frame.decode_scan(&scan, &data[offset..])?;
+                // A scan that stopped early has said everything it has to say. The bytes
+                // behind it are not a marker walk a reader can trust, and following them is
+                // how a half-decoded page came back as "no marker where one is required" on a
+                // device: TH19's `ebg04`, `end03`, `end12` and `title`, TH20's `ebg04`,
+                // `e01a3` and `e00a4` all failed that way *after* their scans had decoded.
+                if !frame.partial.is_empty() {
+                    break;
+                }
                 // Find where the scan's own data ends: the next marker that is not stuffed
                 // data and not a restart.
                 position = scan_end(data, offset);

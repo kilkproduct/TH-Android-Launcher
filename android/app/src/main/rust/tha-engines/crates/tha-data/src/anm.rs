@@ -198,6 +198,12 @@ impl Instruction {
     }
 }
 
+/// How many entries one ANM file may chain before the walk calls it a loop.
+///
+/// An entry is at least its header's length, so this is a bound no real file can reach: the
+/// largest TH19 or TH20 sheet seen is 13 MB and its entries are kilobytes each.
+const MAX_ENTRIES: usize = 4096;
+
 /// Every entry in one ANM file, in file order.
 #[derive(Debug, Clone)]
 pub struct Anm {
@@ -217,9 +223,20 @@ impl Anm {
         let mut entries = Vec::new();
         let mut layout = SpriteLayout::Classic;
         let mut offset = 0usize;
+        // The cap used to be 64, which says "the chain does not end" about a file that is
+        // merely long: `abcard.anm` on a device (2026-12-19) is 3 MB with one entry per card
+        // and ran into it. A chain cannot loop — every `next` offset is an unsigned number
+        // added to the current one, so the walk only ever moves forward — so the count is the
+        // only bound that is needed, and it now names what it found instead of the symptom.
         loop {
-            if entries.len() > 64 {
-                return Err(DataError::corrupt("ANM: entry chain does not end"));
+            if entries.len() >= MAX_ENTRIES {
+                return Err(DataError::corrupt(format!(
+                    "ANM: more than {MAX_ENTRIES} entries in an {} byte file, the {}th at \
+                     offset {offset}; header words {}",
+                    bytes.len(),
+                    entries.len() + 1,
+                    header_words(bytes, offset),
+                )));
             }
             let (entry, entry_layout) = parse_entry(bytes, offset)?;
             if entry_layout == SpriteLayout::Th19 {

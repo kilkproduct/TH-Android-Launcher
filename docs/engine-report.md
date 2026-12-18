@@ -135,6 +135,54 @@ what has actually been checked here.
 
 ---
 
+## What changed after the documents of 2026-12-19, 00:00
+
+Those three documents are the first from a build carrying everything above, and they answered
+the questions the previous section could not: every entry of both titles was opened (353 of
+353 and 285 of 285, `projected_extra_ms` 0), and each page that still fails now names both
+decoders' answers. What they showed, and what was done:
+
+1. **The second decoder earned its place, by disagreeing with nobody.** `[MEASURED]` For all
+   fourteen zlib pages that fail, TH19 and TH20 both, the message reads the same: `a second
+   decoder reads N bytes with Adler-32 X` where N and X are *exactly* the first decoder's own
+   numbers (`the data is N bytes`, `the data is X`). Two readers that share no code produce
+   the same bytes, so the bytes are what the stream says and the thing that is wrong is the
+   container around them: its stated size and the checksum it stores. TH19's `pl15` says it in
+   one line — the header states 147600 bytes, both readers read 149239 from a 31910-byte
+   `IDAT` whose stream ends exactly where the trailer sits.
+   So the reader now draws those pages: when both decoders agree, the page is used at the
+   geometry its own header states, cut or padded to that size (never past it), and the sheet's
+   `page` field says which way it was fitted. A checksum that matches the *first* stated bytes
+   is treated as proof and short-circuits this, since it proves the page is those bytes and the
+   rest was appended. `[UNVERIFIED]` Whether every one of the fourteen comes out pixel-exact
+   cannot be settled without the archive; what can be said is that the top of each image is
+   the bytes the file holds, that a cut never removes anything but the bottom, and that the
+   document names each page and the arithmetic.
+2. **The four JPEG pages that decoded and were then refused.** `[MEASURED]` `ebg04`, `end03`,
+   `end12` and `title` (TH19) and `ebg04`, `e01a3` and `e00a4` (TH20) came back as `JPEG stream
+   holds no marker where one is required` — after their scans had decoded, because the walk
+   carried on into the bytes behind a scan that had already stopped early. The walk now stops
+   where the scan did: the page is decoded as far as its data goes, the blocks it does not hold
+   are left at neutral grey, and the sheet says how many rows are flat. That is seven pages the
+   engine now draws instead of failing on.
+3. **The second decoder is now asked about streams the first one refuses, not only about
+   streams whose checksum disagrees.** `[MEASURED]` TH20's `st03enm` (`invalid Huffman code`,
+   a 512x400 page with a single 62271-byte `IDAT`) and `title` (a 1280x960 page in 46 `IDAT`
+   chunks, `a back-reference points 9290 bytes back, before the start`) were refused without a
+   second opinion ever being taken, because the second decoder was only consulted on a
+   checksum mismatch. It is consulted on refusal now, and believed when the stream's own
+   checksum matches its output.
+4. **A long ANM entry chain was being called a chain that does not end.** `[MEASURED]`
+   TH19's `abcard.anm` (3 MB, one entry per card) hit a cap of 64 entries. Every `next` offset
+   is an unsigned number added to the current one, so a chain can only move forward and cannot
+   loop; the cap is now 4096 and the message says how many entries there were and where the
+   last one started, instead of the symptom.
+5. **What these documents also settled, so that no further export is needed to *decide*:**
+   `bytes_without_a_reader` is 1,036,287 bytes for TH19 and 966,526 for TH20 — the shot
+   tables and the music index, exactly the two things whose bytes are missing here. Nothing
+   else in either title is unread: 142 and 127 entries are formats no engine of this launcher
+   plays, and both counts are named per extension.
+
 ## What changed after the documents of 2026-12-18, 18:02
 
 Those three documents (`app 9.9.9`, schema 2) are the state this branch was fixed from, and

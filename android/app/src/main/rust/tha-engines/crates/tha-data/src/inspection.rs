@@ -1247,6 +1247,10 @@ impl Facts {
     fn collect_entry_inner(&mut self, archive: &str, index: usize, name: &str, bytes: &[u8]) {
         let lower = name.to_ascii_lowercase();
         if lower.ends_with(".anm") {
+            // Any note a page decoded somewhere else left behind belongs to that page, not to
+            // this sheet: the notes are per thread and drained per sheet.
+            let _ = crate::inflate::take_notes();
+            let _ = crate::jpeg::take_partial_notes();
             match crate::anm::Anm::parse(bytes) {
                 Ok(anm) => {
                     let mut opcodes: BTreeMap<u16, usize> = BTreeMap::new();
@@ -1288,14 +1292,16 @@ impl Facts {
                             Some(_) => "declared but not decoded".to_string(),
                         },
                     };
-                    // A page whose scan data stops early still decodes; the decoder leaves a
-                    // note saying how much of the image it left flat, and it belongs beside
-                    // the sheet rather than in a count somewhere else.
-                    let partial = crate::jpeg::take_partial_notes();
-                    let page = if partial.is_empty() {
+                    // A page whose scan data stops early, or whose container states a size
+                    // its stream does not agree with, still decodes; the decoder leaves a note
+                    // saying what it did, and it belongs beside the sheet rather than in a
+                    // count somewhere else.
+                    let mut notes = crate::inflate::take_notes();
+                    notes.extend(crate::jpeg::take_partial_notes());
+                    let page = if notes.is_empty() {
                         page
                     } else {
-                        format!("{page}; {}", partial.join("; "))
+                        format!("{page}; {}", notes.join("; "))
                     };
                     // The longest animation the sheet can play, and enough sprite
                     // rectangles to establish the coordinate convention. Both are metadata
