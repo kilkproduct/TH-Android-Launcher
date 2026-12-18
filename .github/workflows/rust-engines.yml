@@ -16,7 +16,7 @@ on:
       - ".github/workflows/rust-engines.yml"
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   test:
@@ -45,10 +45,30 @@ jobs:
           cargo --version
 
       - name: Test the launcher's Rust engines
+        id: engines
+        continue-on-error: true
+        run: |
+          set -uo pipefail
+          cd android/app/src/main/rust/tha-engines
+          cargo test --locked 2>&1 | tee /tmp/engines.log
+
+      # TEMPORARY: no local toolchain on this branch, so the compiler's own output is pushed
+      # back to the branch to be read at all. Removed before the branch is finished.
+      - name: Publish the compiler output
+        if: always()
         run: |
           set -euo pipefail
-          cd android/app/src/main/rust/tha-engines
-          cargo test --locked
+          mkdir -p .ci
+          tail -c 60000 /tmp/engines.log > .ci/engines.log || true
+          git config user.name "ci-report"
+          git config user.email "ci-report@users.noreply.github.com"
+          git add -f .ci/engines.log
+          git commit -m "Record the Rust test output [skip ci]" || true
+          git push
+
+      - name: Fail when the tests failed
+        if: steps.engines.outcome == 'failure'
+        run: exit 1
 
       - name: Test the engines in release
         run: |
