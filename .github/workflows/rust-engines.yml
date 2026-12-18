@@ -1,0 +1,67 @@
+name: Rust engines
+
+# The launcher's own engines (TH07.5, TH19, TH20) are host-testable: this job runs their
+# whole suite without a device, a window or an audio output, and it is the fast loop for a
+# change to one of the readers. `android-release.yml` runs the same `cargo test` on its way
+# to an APK; this one exists so a reader change can be checked in minutes instead of waiting
+# for a build that also signs and packages.
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "android/app/src/main/rust/tha-engines/**"
+      - "scripts/test_inflate_against_zlib.py"
+      - "scripts/test_inspection_report.py"
+      - ".github/workflows/rust-engines.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Cache Rust toolchain and registry (rust-engines)
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            ~/.rustup/toolchains
+          key: cargo-rust-engines-${{ runner.os }}-${{ hashFiles('android/app/src/main/rust/tha-engines/Cargo.lock') }}
+          restore-keys: |
+            cargo-release-${{ runner.os }}-
+            cargo-multi-abi-${{ runner.os }}-
+
+      - name: Install pinned Rust toolchain
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.98.0 --profile minimal --no-self-update
+          rustup default 1.98.0
+          rustc --version
+          cargo --version
+
+      - name: Test the launcher's Rust engines
+        run: |
+          set -euo pipefail
+          cd android/app/src/main/rust/tha-engines
+          cargo test --locked
+
+      - name: Test the engines in release
+        run: |
+          set -euo pipefail
+          cd android/app/src/main/rust/tha-engines
+          cargo test --locked --release
+
+      - name: Compare the DEFLATE reader with zlib
+        run: |
+          set -euo pipefail
+          python3 scripts/test_inflate_against_zlib.py
+
+      - name: Check the inspection documents
+        run: |
+          set -euo pipefail
+          python3 scripts/test_inspection_report.py
