@@ -172,13 +172,14 @@
           "type": "array",
           "items": {
             "type": "object",
-            "required": ["archive", "entries_opened", "entries_total", "bytes_read", "bytes_total", "reason", "projected_extra_ms"],
+            "required": ["archive", "entries_opened", "entries_total", "bytes_read", "bytes_total", "bytes_without_a_reader", "reason", "projected_extra_ms"],
             "properties": {
               "archive": { "type": "string" },
               "entries_opened": { "type": "integer" },
               "entries_total": { "type": "integer" },
               "bytes_read": { "type": "integer" },
               "bytes_total": { "type": "integer" },
+              "bytes_without_a_reader": { "type": "integer", "description": "Bytes of this archive this build cannot read even with an unlimited budget - the part of the budget that more time does not buy. Zero when every format in the archive has a reader." },
               "reason": { "type": "string", "description": "Why the sampler stopped: every entry was opened, the entry count, the byte budget, or the entry size." },
               "projected_extra_ms": { "type": "integer", "description": "This run's rate applied to the bytes that were not read; an estimate, and the only number in the block that is one." }
             }

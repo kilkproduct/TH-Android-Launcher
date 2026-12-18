@@ -80,7 +80,8 @@ pub fn describe(bytes: &[u8]) -> String {
     }
     let mut header = "no IHDR".to_string();
     let mut idat_chunks = 0u32;
-    let mut idat_bytes: u64 = 0;
+    let mut idat_declared: u64 = 0;
+    let mut idat_present: u64 = 0;
     let mut extra: Vec<String> = Vec::new();
     let mut cursor: u64 = 8;
     let mut walked = 0u32;
@@ -108,6 +109,14 @@ pub fn describe(bytes: &[u8]) -> String {
                 break;
             }
         };
+        if kind == b"IDAT" {
+            // Counted before the end check, so a page that stops inside its image data still
+            // says how much of it is there.
+            idat_chunks += 1;
+            idat_declared += length;
+            let available = (bytes.len() as u64).saturating_sub(body);
+            idat_present += length.min(available);
+        }
         if end > bytes.len() as u64 {
             let available = bytes.len().saturating_sub(body as usize);
             stop = Some(format!(
@@ -135,10 +144,8 @@ pub fn describe(bytes: &[u8]) -> String {
                 );
             }
             b"IHDR" => header = format!("IHDR of {length} bytes"),
-            b"IDAT" => {
-                idat_chunks += 1;
-                idat_bytes += length;
-            }
+            // Counted above, before the end check; nothing more to say about it here.
+            b"IDAT" => {}
             b"IEND" => {
                 saw_end = true;
                 break;
@@ -149,8 +156,12 @@ pub fn describe(bytes: &[u8]) -> String {
     }
     let idat = if idat_chunks == 0 {
         "no IDAT".to_string()
+    } else if idat_present == idat_declared {
+        format!("IDAT {idat_chunks} chunk(s), {idat_declared} bytes")
     } else {
-        format!("IDAT {idat_chunks} chunk(s), {idat_bytes} bytes")
+        format!(
+            "IDAT {idat_chunks} chunk(s), {idat_present} of {idat_declared} bytes present"
+        )
     };
     let extras = if extra.is_empty() {
         String::new()
@@ -523,6 +534,7 @@ pub(crate) mod tests {
         let described = describe(&png[..png.len() / 2]);
         assert!(described.contains("stops at chunk"), "{described}");
         assert!(described.contains("are left"), "{described}");
+        assert!(described.contains("of 456 bytes present"), "{described}");
         assert!(!described.contains("then IEND"), "{described}");
     }
 

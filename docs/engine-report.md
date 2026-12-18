@@ -135,6 +135,77 @@ what has actually been checked here.
 
 ---
 
+## What changed after the documents of 2026-12-18, 18:02
+
+Those three documents (`app 9.9.9`, schema 2) are the state this branch was fixed from, and
+nothing below needs another export to be read: each item says what the reader now does and,
+where it still refuses, what the document now carries instead of a question.
+
+1. **The thirteen sheets that disagree with their own Adler-32 got a second opinion, from a
+   decoder that shares no code with the first.** `[TESTED]` The harness proves the fast
+   decoder matches zlib on 505 streams, so the disagreement is not obviously ours; but
+   "our decoder passes our tests" is not evidence about *those* bytes. So a second DEFLATE
+   reader (`tha-data/src/inflate_reference.rs`) was written from the format description
+   instead of from the first one — different tables, different bit reader, different loop
+   structure — and it is consulted only when the first decoder's trailer check fails. Its
+   answer is believed when *it* reproduces the Adler-32 the encoder wrote, at either of the
+   two positions a stream's trailer can sit at. That checksum is the encoder's own measure
+   of its own output, so agreeing with it is evidence where agreeing with us is not. A page
+   recovered this way is decoded and counted as `zlib-reference-decoded`. A page both
+   decoders disagree with is still refused, and its message now carries both answers
+   (`the data is 147600 bytes and the container says 147746`, then `, and a second decoder
+   reads 147600 bytes with Adler-32 5b0e1f22`), so no further export is needed to compare
+   them. `[UNVERIFIED]` Whether those thirteen pages recover cannot be settled here: the
+   archives are on your device, and the fixtures in this repository are synthetic. What can
+   be said is that the next document will name every page where the two decoders disagree,
+   and its `zlib-trailer-tolerated`/`zlib-reference-decoded` counts will say which of the two
+   the encoder agrees with.
+2. **A PNG page that will not decode now states its own chunk walk.** `[TESTED]` A refusal
+   used to name the page's size and the zlib error. It now also carries the file's structure:
+   `IHDR 256x144 8-bit RGBA (colour type 6), no interlace; IDAT 1 chunk(s), 147600 bytes;
+   also pHYs(9); then IEND at 147641` — colour type and bit depth (which is what decides
+   whether our row arithmetic is even the right arithmetic), the number and total size of
+   the `IDAT` chunks, any other chunks present, and where the walk stopped. A page whose
+   chunk runs past the end of the data says so with the count of bytes present
+   (`IDAT 1 chunk(s), 216 of 456 bytes present`), and a page that is not a PNG at all says
+   `not a PNG stream` rather than pretending to walk it. Three numbers then sit side by side
+   in one document — the PNG header's declared size, the `IDAT` bytes collected, and the
+   bytes the decoder produced — which is what separates "the stream is right and the file's
+   checksum is wrong" from "we collected the wrong bytes".
+3. **The four JPEG pages that stopped mid-scan are decoded as far as they go, and say how
+   far.** `[TESTED]` TH19's `ebg04`, `end03`, `end12` and TH20's `ebg04` are baseline
+   1280x960 pages whose entropy data runs into a marker or a bad coefficient about 27 KiB in.
+   The blocks before that point are pixels the file really holds, so the page is no longer
+   refused whole: the scan decodes until it cannot, the blocks it did not reach are left at
+   the level a zero-coefficient block decodes to (128, neutral grey — not black, and not a
+   tinted chroma plane), and the page's `page` field carries the note
+   `scan[0] decoded 1320 of 1920 blocks; ... the rest of the image is left flat`. A page
+   that ends without its end-of-image marker is likewise taken at its word rather than
+   refused for the want of two bytes. `[TESTED]` A hand-built 32x32 page cut in the middle
+   of its entropy data decodes the eight blocks its two bytes hold and leaves exactly one
+   note; a whole page leaves none.
+4. **A document may no longer run out of budget on a whole title, and says what a budget is
+   made of.** `[TESTED]` At 64 MiB, TH19's document left ten sheets unopened and TH20's
+   seventeen, so those sheets could never be described; `projected_extra_ms` said what
+   reading them would cost (5.9 s and 10.1 s on a 2024 phone). A whole TH19 archive is
+   116 MB and a whole TH20 one 152 MB, so the budget is now 256 MiB and either title fits
+   with room to spare. Each budget row also carries `bytes_without_a_reader`: the bytes no
+   reader in this build can read even with an unlimited budget, which is the part of a
+   budget that more time does not buy. It is 0 where every format has a reader, and it names
+   the size of the remaining hole where one does not.
+5. **A shot table this build cannot read now carries the arithmetic a layout would be
+   measured against.** `[TESTED]` TH19's nineteen `.sht` files are still `unsupported` with
+   `"none in this build"` — there is no fourth layout-by-guess on this branch — but the
+   warning now states the file's size, the documented layout's header (1,492 bytes) and
+   record (120 bytes), and what they leave here (`records and bytes over`), so the question
+   "is this table 120-byte rows after a 1,492-byte header, or something else" can be
+   answered from the document. TH20's `pl00.sht` (57,012 bytes) and `pl01.sht` (51,252) keep
+   their fuller refusal, which quotes the offset table's shape as well.
+6. **What did not change.** The two music indexes are still refused with their record words
+   quoted (see item 6 of the previous section), and TH07.5's `.dat`/`.pat`/`.sce` still have
+   no reader: each is a format this build has no description of, and the document says so
+   per extension, with sizes, rather than reading them as something they are not.
+
 ## What changed after the documents of 2026-12-18
 
 Your three documents of 18 December (`app 9.9.9`, schema 2) show the fixes above working:

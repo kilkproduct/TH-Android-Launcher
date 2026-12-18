@@ -96,7 +96,14 @@ const PROBLEMS_COMPACT: usize = 10;
 const SAMPLED_ENTRIES: usize = 1_000;
 
 /// How many bytes the sampled entries may total before sampling stops.
-const SAMPLED_BYTES: u64 = 64 * 1024 * 1024;
+///
+/// This is what decides whether a document is *complete*: at 64 MiB a TH19 import left ten
+/// sheets unopened and a TH20 import seventeen, so the two titles' own documents could never
+/// say what those sheets hold — and `projected_extra_ms` said what reading them would cost
+/// (5.9 s and 10.1 s on a 2024 phone). A whole TH19 archive is 116 MB and a whole TH20 one
+/// 152 MB, so 256 MiB covers either with room to spare while still bounding a pathological
+/// archive or the 750 MB a TH07.5 import holds.
+const SAMPLED_BYTES: u64 = 256 * 1024 * 1024;
 
 /// The size below which an entry is opened even after the byte budget is spent.
 ///
