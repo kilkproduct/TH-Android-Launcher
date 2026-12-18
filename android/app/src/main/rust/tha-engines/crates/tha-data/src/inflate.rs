@@ -203,6 +203,13 @@ pub fn zlib_decompress_sized(input: &[u8], expected_size: Option<usize>) -> Resu
             return Ok(output[..expected].to_vec());
         }
     }
+    // The size check, before anything has to be cut or padded: the stream ended on its final
+    // block and produced exactly the number of bytes the container states, so nothing about
+    // the page has to be adjusted — only its checksum was wrong.
+    if expected_size == Some(output.len()) {
+        TOLERATED_TRAILER_MISMATCHES.fetch_add(1, Ordering::Relaxed);
+        return Ok(output);
+    }
     // Two readers that agree byte for byte are evidence about the *file* rather than about
     // either reader: the bytes are what the stream says, and the things that disagree are
     // the container's stated size and the checksum it stores beside data it did not compute
@@ -234,12 +241,6 @@ pub fn zlib_decompress_sized(input: &[u8], expected_size: Option<usize>) -> Resu
             REFERENCE_DECODED.fetch_add(1, Ordering::Relaxed);
             return Ok(bytes.clone());
         }
-    }
-    // The size check: the stream ended on its final block, and the container states how
-    // many bytes it should have produced.
-    if expected_size == Some(output.len()) {
-        TOLERATED_TRAILER_MISMATCHES.fetch_add(1, Ordering::Relaxed);
-        return Ok(output);
     }
     if let Ok((bytes, _)) = &reference {
         if expected_size == Some(bytes.len()) {
