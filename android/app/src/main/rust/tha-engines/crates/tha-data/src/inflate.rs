@@ -160,7 +160,9 @@ pub fn zlib_decompress_sized(input: &[u8], expected_size: Option<usize>) -> Resu
             );
             return Err(match fast_error {
                 DataError::Corrupt(what) => DataError::Corrupt(format!("{what}{second}")),
-                DataError::Truncated(what) => DataError::Truncated(format!("{what}{second}")),
+                DataError::Truncated(what) => {
+                    DataError::Corrupt(format!("{what} (the stream ends early){second}"))
+                }
                 other => other,
             });
         }
