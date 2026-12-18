@@ -1651,12 +1651,12 @@ mod tests {
         // reported as whole, so the note says how many blocks are left flat.
         take_partial_notes();
         let stream = hand_built_grey(32, 32, 0);
-        // Cut inside the entropy data, not the headers: the scan starts after the SOS
-        // marker and its length field, and leaving four bytes of it decodes a few blocks and
-        // then runs out.
+        // Cut inside the entropy data, not the headers: the scan starts after the SOS marker
+        // and its length field, and it holds two bits per block (sixteen blocks, four bytes),
+        // so leaving two bytes of it decodes eight blocks and then runs out.
         let sos = find_marker(&stream, 0xDA);
         let scan_start = sos + 2 + usize::from(u16::from_be_bytes([stream[sos + 2], stream[sos + 3]]));
-        let cut = scan_start + 4;
+        let cut = scan_start + 2;
         let image = decode(&stream[..cut]).expect("the blocks before the cut decode");
         assert_eq!(
             image.rgba.len(),
