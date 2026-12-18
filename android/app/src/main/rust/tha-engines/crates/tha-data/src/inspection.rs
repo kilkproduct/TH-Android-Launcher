@@ -1281,6 +1281,15 @@ impl Facts {
                             Some(_) => "declared but not decoded".to_string(),
                         },
                     };
+                    // A page whose scan data stops early still decodes; the decoder leaves a
+                    // note saying how much of the image it left flat, and it belongs beside
+                    // the sheet rather than in a count somewhere else.
+                    let partial = crate::jpeg::take_partial_notes();
+                    let page = if partial.is_empty() {
+                        page
+                    } else {
+                        format!("{page}; {}", partial.join("; "))
+                    };
                     // The longest animation the sheet can play, and enough sprite
                     // rectangles to establish the coordinate convention. Both are metadata
                     // about the table, never pixel content.

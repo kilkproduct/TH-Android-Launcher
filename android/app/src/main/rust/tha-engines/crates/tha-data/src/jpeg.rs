@@ -398,6 +398,8 @@ struct Frame {
     restart_interval: usize,
     /// How to turn the components into red, green and blue: `true` when they already are.
     direct_rgb: bool,
+    /// What a scan did not hold: one entry per scan whose entropy data ended early.
+    partial: Vec<String>,
 }
 
 impl Frame {
@@ -534,6 +536,17 @@ impl Frame {
                     .div_ceil(8 * self.max_v),
             )
         };
+        // How many blocks this scan should hold, so a scan that stops early can say how much
+        // of the image it left flat.
+        let blocks_per_mcu: usize = if interleaved {
+            scan.iter()
+                .map(|index| self.components[*index].h * self.components[*index].v)
+                .sum()
+        } else {
+            1
+        };
+        let total_blocks = columns * rows * blocks_per_mcu;
+        let mut decoded = 0usize;
         let mut since_restart = 0usize;
         for row in 0..rows {
             for column in 0..columns {
@@ -560,25 +573,37 @@ impl Frame {
                             // Every failure inside a block says which block: a sheet can
                             // be a million blocks, and "the scan ran into a marker" alone
                             // does not say whether it broke on the first one.
-                            self.decode_block(&mut bits, &basis, *index, target_x, target_y)
-                                .map_err(|error| {
-                                    let place = format!(
-                                        "JPEG block ({target_x}, {target_y}) of component \
-                                         {index}, MCU ({column}, {row}) of {columns}x{rows}"
-                                    );
-                                    match error {
-                                        DataError::Corrupt(what) => {
-                                            DataError::corrupt(format!("{place}: {what}"))
-                                        }
-                                        DataError::Truncated(what) => {
-                                            DataError::corrupt(format!(
-                                                "{place}: the scan ends before the block \
-                                                 does, in {what}"
-                                            ))
-                                        }
-                                        other => other,
+                            if let Err(error) =
+                                self.decode_block(&mut bits, &basis, *index, target_x, target_y)
+                            {
+                                // The error names the block: a sheet can be a million blocks,
+                                // and "the scan ran into a marker" alone does not say whether
+                                // it broke on the first one.
+                                let place = format!(
+                                    "JPEG block ({target_x}, {target_y}) of component {index}, \
+                                     MCU ({column}, {row}) of {columns}x{rows}"
+                                );
+                                let reason = match error {
+                                    DataError::Corrupt(what) => what,
+                                    DataError::Truncated(what) => {
+                                        format!("the scan ends before the block does, in {what}")
                                     }
-                                })?;
+                                    other => return Err(other),
+                                };
+                                // The scan's own data stops here, and that is the file's
+                                // statement about its image, not a defect in this reader: four
+                                // TH19 and TH20 pages are baseline frames whose entropy data
+                                // ends about halfway and is followed by an APP15 segment.
+                                // Refusing the page leaves the engine with no texture at all;
+                                // decoding the blocks the file does hold leaves it with the
+                                // top of the image and a note saying what is flat.
+                                self.partial.push(format!(
+                                    "{place}: {reason}; {decoded} of {total_blocks} blocks \
+                                     decoded and the rest of the image is left flat"
+                                ));
+                                return Ok(());
+                            }
+                            decoded += 1;
                         }
                     }
                 }
@@ -647,6 +672,37 @@ fn extend(value: i32, size: u32) -> i32 {
     } else {
         value
     }
+}
+
+/// Notes about pages that decoded with part of their image missing.
+///
+/// A page whose scan data stops early still has pixels; the note says where it stopped and
+/// how much is left flat, so the inspection document can report the page as that rather than
+/// as a whole one. Bounded, because a session decodes a handful of pages and a note is only
+/// interesting until it has been read.
+static PARTIAL_NOTES: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+const PARTIAL_NOTES_KEPT: usize = 64;
+
+/// Record what a page did not hold.
+fn record_partial(notes: Vec<String>) {
+    if let Ok(mut stored) = PARTIAL_NOTES.lock() {
+        for note in notes {
+            if stored.len() < PARTIAL_NOTES_KEPT {
+                stored.push(note);
+            }
+        }
+    }
+}
+
+/// Take the notes recorded since the last call.
+///
+/// An inspection collects them per entry, so the sheet that holds a page with a short scan is
+/// named in the document beside it.
+pub fn take_partial_notes() -> Vec<String> {
+    PARTIAL_NOTES
+        .lock()
+        .map(|mut stored| std::mem::take(&mut *stored))
+        .unwrap_or_default()
 }
 
 /// Decodes a JPEG stream into RGBA8 pixels.
@@ -811,6 +867,7 @@ pub fn decode(data: &[u8]) -> Result<Image> {
                     ac_tables: ac_tables.clone(),
                     restart_interval,
                     direct_rgb,
+                    partial: Vec::new(),
                 });
                 position += length;
             }
@@ -874,7 +931,12 @@ pub fn decode(data: &[u8]) -> Result<Image> {
     }
 
     let frame = frame.ok_or_else(|| DataError::corrupt("JPEG stream ends before its frame"))?;
-    assemble(frame)
+    let partial = frame.partial.clone();
+    let image = assemble(frame)?;
+    if !partial.is_empty() {
+        record_partial(partial);
+    }
+    Ok(image)
 }
 
 /// The length field of the segment at `position`, which counts its own two bytes.
@@ -1563,6 +1625,34 @@ mod tests {
             Err(DataError::BadMagic { .. })
         ));
         assert!(matches!(decode(&[]), Err(DataError::BadMagic { .. })));
+    }
+
+    #[test]
+    fn a_scan_that_stops_halfway_decodes_the_half_it_holds_and_says_so() {
+        // A page whose entropy data ends early is not a page this reader made up: the blocks
+        // before the end are pixels the file holds. What must not happen is the page being
+        // reported as whole, so the note says how many blocks are left flat.
+        take_partial_notes();
+        let stream = hand_built_grey(32, 32, 0);
+        let cut = stream.len().saturating_sub(6);
+        let image = decode(&stream[..cut]).expect("the blocks before the cut decode");
+        assert_eq!(
+            image.rgba.len(),
+            image.width as usize * image.height as usize * 4
+        );
+        let notes = take_partial_notes();
+        assert_eq!(notes.len(), 1, "{notes:?}");
+        assert!(notes[0].contains("blocks decoded"), "{notes:?}");
+        assert!(notes[0].contains("left flat"), "{notes:?}");
+    }
+
+    #[test]
+    fn a_whole_page_leaves_no_partial_note_behind() {
+        take_partial_notes();
+        for (name, jpeg, _) in FIXTURES {
+            decode(jpeg).unwrap_or_else(|error| panic!("{name}: {error}"));
+        }
+        assert_eq!(take_partial_notes(), Vec::<String>::new());
     }
 
     #[test]
