@@ -1365,9 +1365,18 @@ impl Facts {
                         "this title's shot tables use a layout this build does not read (only \
                          TH20's is documented); {} was opened ({} bytes) and is counted, not \
                          parsed, and the per-extension table says the same of every other \
-                         .sht in this archive",
+                         .sht in this archive. For scale: the one layout this build reads is \
+                         a {}-byte header and {}-byte records, and this file's size leaves {} \
+                         records and {} bytes over",
                         name,
-                        bytes.len()
+                        bytes.len(),
+                        crate::sht::HEADER_LEN,
+                        crate::sht::RECORD_LEN,
+                        bytes
+                            .len()
+                            .saturating_sub(crate::sht::HEADER_LEN)
+                            / crate::sht::RECORD_LEN,
+                        bytes.len().saturating_sub(crate::sht::HEADER_LEN) % crate::sht::RECORD_LEN
                     ),
                 });
             }
@@ -4129,5 +4138,8 @@ mod tests {
         assert!(row.contains("\"reader\": \"none in this build\""), "{row}");
         // And the reason is somewhere in the document, not only implied by a count.
         assert!(document.contains("\"code\": \"sht-layout-unknown\""), "{document}");
+        // And the arithmetic a future layout would be measured against, so nobody has to ask
+        // for the file's size and a division.
+        assert!(document.contains("bytes over"), "{document}");
     }
 }

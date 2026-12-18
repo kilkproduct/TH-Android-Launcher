@@ -55,8 +55,8 @@ jobs:
       # TEMPORARY: while this branch is being worked on without a local toolchain, the
       # compiler's own output is pushed back to the branch so it can be read at all. Removed
       # before the branch is finished.
-      - name: Publish the compiler output when the tests fail
-        if: steps.engines.outcome == 'failure'
+      - name: Publish the compiler output
+        if: always()
         run: |
           set -euo pipefail
           mkdir -p .ci
