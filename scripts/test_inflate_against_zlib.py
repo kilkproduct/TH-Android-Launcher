@@ -69,6 +69,102 @@ def scanlines(width: int, height: int, channels: int, noise: random.Random) -> b
     return b"".join(rows)
 
 
+def paeth(left: int, up: int, upper_left: int) -> int:
+    """PNG's Paeth predictor, which the encoder uses for its fourth filter."""
+    estimate = left + up - upper_left
+    to_left = abs(estimate - left)
+    to_up = abs(estimate - up)
+    to_upper_left = abs(estimate - upper_left)
+    if to_left <= to_up and to_left <= to_upper_left:
+        return left
+    return up if to_up <= to_upper_left else upper_left
+
+
+def sprite_page(width: int, height: int, seed: int) -> bytes:
+    """A page of the kind these games hold: mostly transparent, with filled shapes.
+
+    The filters are real — every row is filtered the way an encoder filters it, and the
+    filter byte is part of the image data — because a stream a decoder sees in a game is a
+    filtered image, not a generated gradient: the matches, the distances and the run
+    lengths that come out of it are different from anything a plain pattern produces.
+    """
+    noise = random.Random(seed)
+    rows: list[bytes] = []
+    sprites = []
+    for _ in range(40):
+        x = noise.randrange(0, max(1, width - 8))
+        y = noise.randrange(0, max(1, height - 8))
+        w = noise.randrange(4, max(5, width // 6))
+        h = noise.randrange(4, max(5, height // 6))
+        colour = bytes([noise.getrandbits(8), noise.getrandbits(8), noise.getrandbits(8), 255])
+        sprites.append((x, y, w, h, colour))
+    pixels = [[0] * (width * 4) for _ in range(height)]
+    for x, y, w, h, colour in sprites:
+        for row in range(y, min(height, y + h)):
+            line = pixels[row]
+            for column in range(x, min(width, x + w)):
+                base = column * 4
+                line[base : base + 4] = list(colour)
+    # A little noise, because a sprite page has a few dithered patches too.
+    for _ in range(max(1, width * height // 200)):
+        row = noise.randrange(height)
+        column = noise.randrange(width)
+        base = column * 4
+        pixels[row][base : base + 3] = [noise.getrandbits(8) for _ in range(3)]
+    stride = width * 4
+    previous = bytes(stride)
+    for y in range(height):
+        raw = bytes(pixels[y])
+        filter_type = y % 5
+        out = bytearray([filter_type])
+        if filter_type == 0:
+            out += raw
+        elif filter_type == 1:
+            for i in range(stride):
+                left = raw[i - 4] if i >= 4 else 0
+                out.append((raw[i] - left) & 0xFF)
+        elif filter_type == 2:
+            for i in range(stride):
+                out.append((raw[i] - previous[i]) & 0xFF)
+        elif filter_type == 3:
+            for i in range(stride):
+                left = raw[i - 4] if i >= 4 else 0
+                out.append((raw[i] - ((left + previous[i]) >> 1)) & 0xFF)
+        else:
+            for i in range(stride):
+                left = raw[i - 4] if i >= 4 else 0
+                upper_left = previous[i - 4] if i >= 4 else 0
+                out.append((raw[i] - paeth(left, previous[i], upper_left)) & 0xFF)
+        previous = raw
+        rows.append(bytes(out))
+    return b"".join(rows)
+
+
+def geometry_for(size: int) -> tuple[int, int] | None:
+    """The width and height whose filtered RGBA rows add up to `size` bytes.
+
+    `size` is `height * (1 + width * 4)`, the byte count a PNG states in its header, so a
+    page's own numbers say which image it is. The sizes below are the ones a device report
+    named; recovering their geometry here is what lets the harness compress exactly the
+    buffer those pages are supposed to inflate to.
+    """
+    best = None
+    for width in range(8, 2049):
+        stride = 1 + width * 4
+        if size % stride != 0:
+            continue
+        height = size // stride
+        if height < 8 or height > 4096:
+            continue
+        # Several widths can divide the same byte count, and only one of them is a texture:
+        # 147600 is 461 rows of 80 and also 144 rows of 256, and a page's width is a round
+        # number because a sprite sheet is built in tiles. Rank by that, then by width.
+        key = (width % 32 == 0, width % 16 == 0, width)
+        if best is None or key > best[0]:
+            best = (key, width, height)
+    return None if best is None else (best[1], best[2])
+
+
 def shapes() -> list[tuple[str, bytes]]:
     """The payloads every setting is tried against."""
     noise = random.Random(20261218)
@@ -129,6 +225,34 @@ def streams() -> list[tuple[bytes, bytes, str]]:
     large = scanlines(640, 480, 3, random.Random(3))
     for level in (1, 6, 9):
         cases.append((zlib.compress(large, level), large, f"640x480 rgb at level {level}"))
+
+    # The exact buffers a device report said thirteen pages should inflate to. The sizes are
+    # the byte counts of filtered RGBA images, so they pin the geometry as well: a decoder
+    # that is right on a generated gradient and wrong on a filtered sprite page would agree
+    # with zlib everywhere above and still fail on a real sheet.
+    for size in (147_600, 262_400, 655_680, 688_576, 721_152, 1_048_832, 1_049_088):
+        geometry = geometry_for(size)
+        if geometry is None:
+            continue
+        width, height = geometry
+        page = sprite_page(width, height, seed=size)
+        for level in (6, 9):
+            for strategy in (zlib.Z_DEFAULT_STRATEGY, zlib.Z_HUFFMAN_ONLY, zlib.Z_RLE):
+                encoder = zlib.compressobj(level, zlib.DEFLATED, 15, 9, strategy)
+                stream = encoder.compress(page) + encoder.flush()
+                cases.append(
+                    (
+                        stream,
+                        page,
+                        f"filtered sprite page {width}x{height}, level {level}, strategy {strategy}",
+                    )
+                )
+
+    # Many stored blocks in one stream: the case where every block boundary is a byte
+    # boundary the decoder has to resynchronise on.
+    bulk = bytes(random.Random(11).getrandbits(8) for _ in range(300_000))
+    encoder = zlib.compressobj(0)
+    cases.append((encoder.compress(bulk) + encoder.flush(), bulk, "300000 bytes of stored blocks"))
 
     return cases
 
@@ -198,6 +322,7 @@ class InflateAgainstZlibTest(unittest.TestCase):
         self.assertIn("level 0", labels, "stored blocks")
         self.assertIn("in the middle", labels, "flushes between blocks")
         self.assertIn("65536 bytes", labels, "a stored block over 64 KiB")
+        self.assertIn("filtered sprite page", labels, "real PNG filters on a page-sized buffer")
         self.assertGreaterEqual(len(self.cases), 400, "enough streams to mean something")
 
 
