@@ -1014,6 +1014,135 @@ fn read_scan(data: &[u8], position: usize, frame: &mut Frame) -> Result<(Vec<usi
 /// first `0xFF` followed by something that is neither `0x00` (stuffed data) nor a restart
 /// (`0xD0..=0xD7`) finds it; the decoder itself has already refused a marker that appeared
 /// inside the scan, so this only runs past real padding.
+/// A walk of the stream's markers, for the message a page that will not decode carries.
+///
+/// A JPEG that decodes is not interesting; one that does not is, and "the scan ran into a
+/// marker" does not say what the file is. This walks the segments — frame header, restart
+/// interval, each scan and the markers inside it — and states them in one line, so a device
+/// document shows whether a file carries restarts without an interval, several scans, a
+/// frame header that disagrees with its own scans, or a marker where the entropy data
+/// should be. Every read is bounds-checked and the walk stops at the first thing it cannot
+/// follow, naming the offset where it stopped.
+pub fn describe(data: &[u8]) -> String {
+    if !is_jpeg(data) {
+        return "not a JPEG stream".to_string();
+    }
+    let mut frame = "no SOF".to_string();
+    let mut restart = "no DRI".to_string();
+    let mut scans: Vec<String> = Vec::new();
+    let mut position = 2usize;
+    let mut segments = 0usize;
+
+    while segments < 32 && position + 1 < data.len() {
+        segments += 1;
+        if data[position] != 0xFF {
+            scans.push(format!(
+                "the walk stops at offset {position} on byte {:02X}, not a marker",
+                data[position]
+            ));
+            break;
+        }
+        let mut at = position;
+        while data.get(at + 1) == Some(&0xFF) {
+            at += 1;
+        }
+        let Some(&marker) = data.get(at + 1) else {
+            break;
+        };
+        position = at + 2;
+        if marker == 0xD9 {
+            break;
+        }
+        if marker == 0x01 || (0xD0..=0xD7).contains(&marker) {
+            continue;
+        }
+        let Some(length) = segment_length(data, position).ok() else {
+            scans.push(format!("marker FF{marker:02X} at {at} has no length"));
+            break;
+        };
+        let body = position + 2;
+        if (0xC0..=0xC1).contains(&marker) || (0xC5..=0xC7).contains(&marker) {
+            // precision, height, width, components, then each component's sampling byte.
+            let header = data.get(body..body + 6);
+            if let Some(header) = header {
+                let precision = header[0];
+                let height = u16::from_be_bytes([header[1], header[2]]);
+                let width = u16::from_be_bytes([header[3], header[4]]);
+                let components = header[5];
+                let mut sampling = Vec::new();
+                for index in 0..components as usize {
+                    // Each component is `id, sampling, quantisation table`.
+                    let at = body + 6 + index * 3 + 1;
+                    if let Some(byte) = data.get(at) {
+                        sampling.push(format!("{}x{}", byte >> 4, byte & 0x0f));
+                    }
+                }
+                frame = format!(
+                    "SOF{:X} {width}x{height} {precision}-bit, {components} component(s) \
+                     sampled {}",
+                    marker - 0xC0,
+                    sampling.join(" ")
+                );
+            }
+        } else if marker == 0xDD {
+            if let Some(value) = data.get(body..body + 2) {
+                restart = format!(
+                    "DRI every {} MCU(s)",
+                    u16::from_be_bytes([value[0], value[1]])
+                );
+            }
+        } else if marker == 0xDA {
+            // The scan: its entropy data runs until a marker that is not a restart.
+            let mut cursor = position + length - 2;
+            let start = cursor;
+            let mut restarts = 0usize;
+            let mut found = None;
+            while cursor + 1 < data.len() {
+                if data[cursor] == 0xFF {
+                    let next = data[cursor + 1];
+                    if (0xD0..=0xD7).contains(&next) {
+                        restarts += 1;
+                        cursor += 2;
+                        continue;
+                    }
+                    if next != 0x00 && next != 0xFF {
+                        found = Some((cursor, next));
+                        break;
+                    }
+                }
+                cursor += 1;
+            }
+            match found {
+                Some((end, next)) => {
+                    scans.push(format!(
+                        "scan[{}] {} bytes, {restarts} restart(s), then FF{next:02X} at {end}",
+                        scans.len(),
+                        end - start
+                    ));
+                    position = end;
+                }
+                None => {
+                    scans.push(format!(
+                        "scan[{}] {} bytes, {restarts} restart(s), then the stream ends",
+                        scans.len(),
+                        data.len() - start
+                    ));
+                    break;
+                }
+            }
+        }
+        // Any marker that is not a scan is skipped by its own length; a scan moved the
+        // position to the marker that ends it.
+        if marker != 0xDA {
+            position += length;
+        }
+    }
+    if scans.is_empty() {
+        scans.push("no scan".to_string());
+    }
+    format!("{frame}, {restart}, {}", scans.join("; "))
+}
+
 fn scan_end(data: &[u8], position: usize) -> usize {
     let mut cursor = position;
     while cursor + 1 < data.len() {
@@ -1398,6 +1527,33 @@ mod tests {
         let frame = find_marker(&stream, 0xC0);
         stream[frame + 9] = 0;
         assert!(matches!(decode(&stream), Err(DataError::Unsupported(_))));
+    }
+
+    #[test]
+    fn a_page_that_will_not_decode_can_be_described() {
+        // The summary a device document needs: what the frame says, whether there is a
+        // restart interval, and what follows the scan.
+        let flat: &[u8] = include_bytes!("../tests/data/jpeg/flat-16x16-444.jpg");
+        let summary = describe(flat);
+        assert!(summary.contains("SOF0 16x16 8-bit, 3 component(s)"), "{summary}");
+        assert!(summary.contains("no DRI"), "{summary}");
+        assert!(summary.contains("scan[0]"), "{summary}");
+        assert!(summary.contains("0 restart(s)"), "{summary}");
+        assert!(summary.contains("then FFD9"), "{summary}");
+        assert!(summary.contains("sampled 1x1 1x1 1x1"), "{summary}");
+        assert!(describe(b"not a jpeg").contains("not a JPEG"));
+    }
+
+    #[test]
+    fn a_stream_with_restarts_says_so_in_its_summary() {
+        // The hand-built stream the restart tests use: DRI every two MCUs, with markers
+        // where the interval says. The summary has to name both, or a report cannot tell a
+        // miscount from a missing interval.
+        let stream = hand_built_grey(32, 32, 2);
+        let summary = describe(&stream);
+        assert!(summary.contains("DRI every 2 MCU(s)"), "{summary}");
+        assert!(summary.contains("restart(s)"), "{summary}");
+        assert!(!summary.contains("0 restart(s)"), "{summary}");
     }
 
     #[test]

@@ -47,6 +47,13 @@ pub const SCHEMA: &str = "tha-game-inspection";
 /// `decoding_status`, per-resource `archive`/`index`/`format`/`decoding_status`,
 /// animation durations and sprite rectangles, `engine_blueprint` and
 /// `engine_development_notes`.
+///
+/// `inspection_cost`, `completeness.by_extension[].establishes` and
+/// `resources.parsed_sheets[].page` came after that and the version still did not move,
+/// because they are additions: a reader that ignores unknown keys reads the same document.
+/// The one value that changed is `by_extension[].reader`, which was the string `tha_data`
+/// for every kind and now names the module that ran (`tha_data::anm`); the field always
+/// meant "which reader", and it now says which one.
 pub const SCHEMA_VERSION: u32 = 2;
 
 /// The document's hard ceiling: 10 MiB, the same budget as the diagnostic report.
@@ -443,6 +450,26 @@ struct Facts {
     shots: Vec<ShotFacts>,
     errors: Vec<Doc>,
     warnings: Vec<Doc>,
+    /// Microseconds the whole walk took, measured around it.
+    wall_us: u64,
+    /// Microseconds per phase, measured rather than estimated. A document that says what
+    /// a run cost can answer "why is this slow" without another run.
+    phase_us: BTreeMap<&'static str, u64>,
+    /// What each archive's sample spent and what it left, so the cost of a fuller run is
+    /// arithmetic on numbers the document already holds.
+    spends: Vec<Spend>,
+}
+
+/// One archive's share of the sample budget.
+#[derive(Debug)]
+struct Spend {
+    archive: String,
+    entries_opened: usize,
+    entries_total: usize,
+    bytes_read: u64,
+    bytes_total: u64,
+    /// The sampler's own words for why it stopped, or that it did not.
+    reason: &'static str,
 }
 
 /// What the inspection did with every entry, and the statistics `completeness` reports.
@@ -754,6 +781,40 @@ impl EntryStatus {
 /// left unopened — a distinction a device report for TH19 showed being lost: nineteen
 /// shot tables that were read and never parsed were counted as `unopened`, which reads as
 /// "the budget ran out" when the truth was "this build has nothing to run against them".
+/// The reader a kind of file goes through, and how far it goes.
+///
+/// This is what makes `decoded` mean something specific in the document: an `.anm` that is
+/// decoded has had its page turned into an image buffer, while a `.ver` that is decoded has
+/// had three bytes compared with the version this build expects.
+fn reader_of(game: Game, extension: &str) -> Option<(&'static str, &'static str)> {
+    let entry = match extension {
+        "anm" => (
+            "tha_data::anm",
+            "header, sprite and script tables, every instruction, and the page's image data",
+        ),
+        "png" => (
+            "tha_data::png",
+            "the image: header, palette, row filters and the whole image buffer",
+        ),
+        "wav" => (
+            "tha_data::wav",
+            "sample format, every frame and the loop points",
+        ),
+        "sht" if game == Game::Th20 => (
+            "tha_data::sht",
+            "shot patterns and their rows: period, phase, damage, offset, size, angle, \
+             speed, source, kind, animation, sound and group",
+        ),
+        "fmt" => (
+            "tha_data::bgm",
+            "track offsets, intro and loop lengths, and each track's sample format",
+        ),
+        "ver" => ("tha_data::manifest", "the version word against the one this build expects"),
+        _ => return None,
+    };
+    Some(entry)
+}
+
 fn has_reader(game: Game, extension: &str) -> bool {
     match extension {
         "anm" | "png" | "wav" => true,
@@ -763,6 +824,22 @@ fn has_reader(game: Game, extension: &str) -> bool {
 }
 
 /// The format an entry's bytes are, as far as its name and this crate's parsers say.
+/// The name the cost report files an entry under: what kind of reader it went through.
+fn kind_of(name: &str) -> &'static str {
+    let lower = name.to_ascii_lowercase();
+    match lower.rsplit_once('.').map(|(_, extension)| extension) {
+        Some("anm") => "animation sheets",
+        Some("png") => "texture pages",
+        Some("wav") => "waves",
+        Some("sht") => "shot tables",
+        Some("fmt" | "ver") => "small tables",
+        Some("ecl" | "std") => "stage scripts",
+        Some("msg" | "txt") => "text",
+        Some(_) => "other",
+        None => "other",
+    }
+}
+
 fn format_of(name: &str) -> &'static str {
     let lower = name.to_ascii_lowercase();
     if lower.ends_with(".anm") {
@@ -815,6 +892,10 @@ struct SheetFacts {
     omitted_scripts: usize,
     /// The opcodes seen in this sheet, with how often. A VM has to handle these.
     opcodes: BTreeMap<u16, usize>,
+    /// What happened to the sheet's image page: decoded, absent, or why not. A sheet whose
+    /// page the reader refused is a sheet the engine cannot draw, so the two are separate
+    /// claims and the document states which one it is making.
+    page: String,
 }
 
 #[derive(Debug)]
@@ -854,12 +935,15 @@ struct ShotFacts {
 
 impl Facts {
     fn gather(request: &Request<'_>) -> Facts {
+        let started = std::time::Instant::now();
         let options = ScanOptions {
             decode_images: request.decode_images,
             read_music: true,
             ..ScanOptions::default()
         };
+        let scanned_at = std::time::Instant::now();
         let manifest = manifest::scan(request.root, request.game, options);
+        let manifest_us = scanned_at.elapsed().as_micros() as u64;
         let mut facts = Facts {
             game: request.game,
             manifest,
@@ -870,6 +954,11 @@ impl Facts {
             shots: Vec::new(),
             errors: Vec::new(),
             warnings: Vec::new(),
+            wall_us: 0,
+            // The import scan happens before the walk; it is the first phase and the one
+            // that reads the music, so it is measured separately.
+            phase_us: BTreeMap::new(),
+            spends: Vec::new(),
         };
 
         // The archives: names, offsets and how many entries a reader can actually open.
@@ -900,8 +989,11 @@ impl Facts {
                 skipped: 0,
                 skipped_reason: "every entry was opened",
             };
+            let opened_at = std::time::Instant::now();
             match Archive::open(&path) {
                 Ok(mut archive) => {
+                    *facts.phase_us.entry("archive open").or_insert(0) +=
+                        opened_at.elapsed().as_micros() as u64;
                     facts_archive.format = Some(archive.kind().label());
                     facts_archive.status = Confidence::Verified;
                     let entries = archive.entries().to_vec();
@@ -989,6 +1081,24 @@ impl Facts {
                             ),
                         });
                     }
+                    facts.spends.push(Spend {
+                        archive: name.to_string(),
+                        entries_opened: facts_archive.read_ok + facts_archive.read_failed,
+                        entries_total: facts_archive.entries_total,
+                        bytes_read: sampled_bytes.min(facts_archive.total_size),
+                        bytes_total: facts_archive.total_size,
+                        reason: if limited {
+                            "the sample budget was reached"
+                        } else if facts_archive
+                            .entries
+                            .iter()
+                            .any(|entry| entry.size > SAMPLED_ENTRY_BYTES)
+                        {
+                            "entries larger than the per-entry limit"
+                        } else {
+                            "every entry was opened"
+                        },
+                    });
                     facts_archive.skipped = facts_archive
                         .entries_total
                         .saturating_sub(facts_archive.read_ok + facts_archive.read_failed);
@@ -1074,11 +1184,24 @@ impl Facts {
                 message: problem.clone(),
             });
         }
+        facts.phase_us.insert("import scan", manifest_us);
+        facts.wall_us = started.elapsed().as_micros() as u64;
         facts
     }
 
     /// Reads one entry, as far as a parser here can, and files what it says.
+    ///
+    /// The time is taken here, per kind of entry, so the document can say what the run cost
+    /// and which reader it cost in — the difference between "the inspection is slow" and
+    /// "the sheet pages are 90% of it" is one measurement away.
     fn collect_entry(&mut self, archive: &str, index: usize, name: &str, bytes: &[u8]) {
+        let started = std::time::Instant::now();
+        let kind = kind_of(name);
+        self.collect_entry_inner(archive, index, name, bytes);
+        *self.phase_us.entry(kind).or_insert(0) += started.elapsed().as_micros() as u64;
+    }
+
+    fn collect_entry_inner(&mut self, archive: &str, index: usize, name: &str, bytes: &[u8]) {
         let lower = name.to_ascii_lowercase();
         if lower.ends_with(".anm") {
             match crate::anm::Anm::parse(bytes) {
@@ -1113,6 +1236,15 @@ impl Facts {
                     }
                     let total = scripts.len();
                     scripts.truncate(SCRIPTS_FULL);
+                    let page = match anm.entries.first().and_then(|entry| entry.texture.as_ref()) {
+                        Some(image) => {
+                            format!("decoded: {}x{} RGBA", image.width, image.height)
+                        }
+                        None => match anm.entries.first().map(|entry| entry.texture_offset) {
+                            Some(0) | None => "none: the entry declares no page".to_string(),
+                            Some(_) => "declared but not decoded".to_string(),
+                        },
+                    };
                     // The longest animation the sheet can play, and enough sprite
                     // rectangles to establish the coordinate convention. Both are metadata
                     // about the table, never pixel content.
@@ -1162,6 +1294,7 @@ impl Facts {
                         omitted_scripts: total.saturating_sub(scripts.len()),
                         scripts,
                         opcodes,
+                        page,
                     });
                 }
                 Err(error) => self.errors.push(Doc {
@@ -1503,6 +1636,9 @@ fn render(request: &Request<'_>, facts: &Facts, detail: Detail, budget: usize) -
     // Completeness comes before the listings: an agent that reads only the top of the
     // document has to know how much of the import was actually read before it plans work.
     render_completeness(&mut out, facts, &tally);
+    // What the run cost, and what a fuller run would cost: the two numbers that turn "it
+    // is slow" into a decision.
+    render_cost(&mut out, facts);
     render_archives(&mut out, facts, detail, &scrub, &tally);
     render_resources(&mut out, facts, detail, &tally);
     render_characters(&mut out, facts);
@@ -1756,6 +1892,78 @@ fn render_evidence_legend(out: &mut String) {
 /// cannot disagree with them. `complete` is false whenever anything was left unread, and
 /// the reason is named rather than implied: a document that claimed completeness while
 /// holding 200 unopened entries would send an engineer to implement a format nobody read.
+/// What the run cost, and what reading the rest of the import would add.
+///
+/// Two questions arrive together every time a document is slow: *which reader is it*, and
+/// *would it be worth opening everything*. Both are arithmetic on measurements that are
+/// already in hand, so the document answers them instead of leaving them for the next
+/// round: the phases are sorted by cost, and each archive's unopened share is projected
+/// from the rate this very run achieved.
+fn render_cost(out: &mut String, facts: &Facts) {
+    let wall_ms = facts.wall_us / 1000;
+    out.push_str("  \"inspection_cost\": {\n");
+    report::field_num(out, 2, "wall_ms", wall_ms, true);
+    let mut phases: Vec<(&'static str, u64)> = facts
+        .phase_us
+        .iter()
+        .map(|(phase, micros)| (*phase, *micros))
+        .collect();
+    phases.sort_by(|left, right| right.1.cmp(&left.1).then(left.0.cmp(right.0)));
+    out.push_str("    \"phases\": [\n");
+    for (index, (phase, micros)) in phases.iter().enumerate() {
+        out.push_str("      {\n");
+        report::field_str(out, 4, "phase", phase, true);
+        report::field_num(out, 4, "micros", *micros, true);
+        let percent = if facts.wall_us == 0 {
+            0.0
+        } else {
+            *micros as f64 * 100.0 / facts.wall_us as f64
+        };
+        report::field_str(out, 4, "percent_of_wall", &format!("{percent:.1}"), false);
+        out.push_str(if index + 1 < phases.len() {
+            "      },\n"
+        } else {
+            "      }\n"
+        });
+    }
+    out.push_str("    ],\n");
+    out.push_str("    \"budgets\": [\n");
+    for (index, spend) in facts.spends.iter().enumerate() {
+        out.push_str("      {\n");
+        report::field_str(out, 4, "archive", &spend.archive, true);
+        report::field_num(out, 4, "entries_opened", spend.entries_opened as u64, true);
+        report::field_num(out, 4, "entries_total", spend.entries_total as u64, true);
+        report::field_num(out, 4, "bytes_read", spend.bytes_read, true);
+        report::field_num(out, 4, "bytes_total", spend.bytes_total, true);
+        report::field_str(out, 4, "reason", spend.reason, true);
+        // The projection: the same rate this run achieved, applied to what it did not read.
+        // It is an estimate and it says so; what it is not is a number nobody can check.
+        let left = spend.bytes_total.saturating_sub(spend.bytes_read);
+        let extra = if spend.bytes_read == 0 {
+            0
+        } else {
+            facts.wall_us.saturating_mul(left) / spend.bytes_read / 1000
+        };
+        report::field_num(out, 4, "projected_extra_ms", extra, false);
+        out.push_str(if index + 1 < facts.spends.len() {
+            "      },\n"
+        } else {
+            "      }\n"
+        });
+    }
+    out.push_str("    ],\n");
+    report::field_str(
+        out,
+        2,
+        "note",
+        "measured on the device that wrote this document, not estimated, except \
+         projected_extra_ms, which applies this run's rate to the bytes it did not read; \
+         the phases are sorted by cost so the first line is where the time goes",
+        false,
+    );
+    out.push_str("  },\n");
+}
+
 fn render_completeness(out: &mut String, facts: &Facts, tally: &Tally) {
     let files_discovered = facts.manifest.files.len();
     let files_present = facts.manifest.files.iter().filter(|file| file.ok()).count();
@@ -1851,17 +2059,19 @@ fn render_completeness(out: &mut String, facts: &Facts, tally: &Tally) {
         report::field_num(out, 4, "failed", row.failed as u64, true);
         report::field_num(out, 4, "unsupported", row.unsupported as u64, true);
         report::field_num(out, 4, "unopened", row.unopened as u64, true);
-        report::field_str(
-            out,
-            4,
-            "reader",
-            if has_reader(facts.game, &row.extension) {
-                "tha_data"
-            } else {
-                "none in this build"
-            },
-            false,
-        );
+        // The reader is named by module, and the row says what "decoded" means for this
+        // kind of file: the difference between "the header was read" and "every pixel was
+        // built" is the difference between two engines' plans.
+        match reader_of(facts.game, &row.extension) {
+            Some((module, establishes)) => {
+                report::field_str(out, 4, "reader", module, true);
+                report::field_str(out, 4, "establishes", establishes, false);
+            }
+            None => {
+                report::field_str(out, 4, "reader", "none in this build", true);
+                report::field_str(out, 4, "establishes", "nothing: the entry is named and counted only", false);
+            }
+        }
         out.push_str(if index + 1 < tally.by_extension.len() {
             "      },\n"
         } else {
@@ -2155,6 +2365,7 @@ fn render_resources(out: &mut String, facts: &Facts, detail: Detail, tally: &Tal
         report::field_str(out, 4, "table_size_layout", sheet.counts, true);
         report::field_num(out, 4, "sprites", sheet.sprites as u64, true);
         report::field_num(out, 4, "scripts", sheet.scripts.len() as u64 + sheet.omitted_scripts as u64, true);
+        report::field_str(out, 4, "page", &sheet.page, true);
         report::field_str(out, 4, "confidence", Confidence::Verified.as_str(), false);
         out.push_str(if position + 1 < facts.sheets.len().min(detail.sheets()) {
             "      },\n"
@@ -3689,12 +3900,77 @@ mod tests {
         // Nothing of two entries read is never a complete inspection.
         assert!(document.contains("\"complete\": false"), "{document}");
         assert!(document.contains("\"by_extension\": ["), "{document}");
-        assert!(document.contains("\"reader\": \"tha_data\""), "{document}");
+        // The reader is named by module now, not by crate: a reader is only useful if the
+        // document says which one ran and how far it went.
+        assert!(document.contains("\"reader\": \"tha_data::anm\""), "{document}");
+        assert!(document.contains("\"establishes\": "), "{document}");
         // Every entry carries what happened to it, and the two classes differ.
         assert!(document.contains("\"decoding_status\": \"failed\""), "{document}");
         assert!(document.contains("\"decoding_status\": \"unsupported\""), "{document}");
         // And the five evidence classes are spelled out once, at the top.
         assert!(document.contains("\"evidence_legend\": {"), "{document}");
+    }
+
+    #[test]
+    fn a_document_says_what_the_run_cost_and_what_is_left_to_read() {
+        // "The inspection is slow" is not a report anyone can act on. The document carries
+        // the measured phases and each archive's share of the budget, so the next question
+        // is arithmetic rather than another export.
+        let root = import_with_payloads("cost");
+        let document = build_for(Game::Th19, &root);
+        assert!(document.contains("\"inspection_cost\": {"), "{document}");
+        assert!(document.contains("\"wall_ms\":"), "{document}");
+        assert!(document.contains("\"phases\": ["), "{document}");
+        assert!(document.contains("\"phase\": \"import scan\""), "{document}");
+        assert!(document.contains("\"percent_of_wall\": "), "{document}");
+        assert!(document.contains("\"budgets\": ["), "{document}");
+        assert!(document.contains("\"archive\": \"th19.dat\""), "{document}");
+        // Both fixture entries fit the budget, so the projection is zero and the reason
+        // says so rather than leaving the reader to infer it.
+        assert!(document.contains("\"reason\": \"every entry was opened\""), "{document}");
+        assert!(document.contains("\"projected_extra_ms\": 0"), "{document}");
+    }
+
+    #[test]
+    fn a_sheet_says_what_happened_to_its_page() {
+        // A sheet that parsed is not necessarily a sheet that can be drawn: the page is the
+        // half an engine needs, and the document says which of the two it has.
+        let games = scratch("sheet-page");
+        // Format 6 is stored RGBA, so the page decodes without a PNG or a JPEG in the way:
+        // what is under test is what the document says, not which decoder ran.
+        let sheet = crate::fixtures::anm_entry(
+            true,
+            (6, 16, 16, vec![0u8; 16 * 16 * 4]),
+            &[(0, 0.0, 0.0, 8.0, 8.0)],
+            1,
+        );
+        let archive = th19_archive(&[("player_reimu.anm", &sheet)]);
+        write_file(&games.join("th19").join("th19.dat"), &archive);
+        let document = build_for(Game::Th19, &games);
+        assert!(document.contains("\"page\": \"decoded: 16x16 RGBA\""), "{document}");
+    }
+
+    #[test]
+    fn a_page_that_will_not_decode_carries_its_own_marker_walk() {
+        // The four JPEG pages a device refuses are the last unknown in this reader. A
+        // document that says "the scan ran into a marker" leaves that unknown open; one
+        // that also says what the stream is — frame header, restart interval, scans — does
+        // not, so every refused page carries the walk.
+        let games = scratch("jpeg-walk");
+        let jpeg: &[u8] = include_bytes!("../tests/data/jpeg/flat-16x16-444.jpg");
+        let cut = &jpeg[..jpeg.len() * 3 / 4];
+        let sheet = crate::fixtures::anm_entry(
+            true,
+            (6, 16, 16, cut.to_vec()),
+            &[(0, 0.0, 0.0, 8.0, 8.0)],
+            1,
+        );
+        let archive = th19_archive(&[("ebg04.anm", &sheet)]);
+        write_file(&games.join("th19").join("th19.dat"), &archive);
+        let document = build_for(Game::Th19, &games);
+        assert!(document.contains("\"code\": \"anm-parse-failed\""), "{document}");
+        assert!(document.contains("the stream is SOF0 16x16"), "{document}");
+        assert!(document.contains("scan[0]"), "{document}");
     }
 
     #[test]

@@ -18,6 +18,7 @@
     "evidence_legend",
     "import_validation",
     "completeness",
+    "inspection_cost",
     "archives",
     "resources",
     "characters",
@@ -140,10 +141,50 @@
               "failed": { "type": "integer" },
               "unsupported": { "type": "integer" },
               "unopened": { "type": "integer" },
-              "reader": { "type": "string", "description": "The crate that would read this extension, or \"none in this build\"." }
+              "reader": { "type": "string", "description": "The module that read this extension — `tha_data::anm` — or \"none in this build\"." },
+              "establishes": { "type": "string", "description": "What `decoded` means for this kind of file: how far the reader went." }
             }
           }
         }
+      }
+    },
+
+    "inspection_cost": {
+      "type": "object",
+      "description": "What this run cost and what reading the rest would add: measured phases around each reader, and each archive's share of the sample budget with a projection from this run's own rate. This is the block that answers \"why is this slow\" without another export.",
+      "required": ["wall_ms", "phases", "budgets", "note"],
+      "properties": {
+        "wall_ms": { "type": "integer", "description": "Milliseconds the inspection took, measured around the whole walk on the device that wrote the document." },
+        "phases": {
+          "type": "array",
+          "description": "Measured microseconds per phase, sorted by cost, so the first row is where the time goes.",
+          "items": {
+            "type": "object",
+            "required": ["phase", "micros", "percent_of_wall"],
+            "properties": {
+              "phase": { "type": "string", "description": "`import scan`, `archive open`, or one entry per reader class: `animation sheets`, `texture pages`, `waves`, `shot tables`, `small tables`, `stage scripts`, `text`, `other`." },
+              "micros": { "type": "integer" },
+              "percent_of_wall": { "type": "string" }
+            }
+          }
+        },
+        "budgets": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["archive", "entries_opened", "entries_total", "bytes_read", "bytes_total", "reason", "projected_extra_ms"],
+            "properties": {
+              "archive": { "type": "string" },
+              "entries_opened": { "type": "integer" },
+              "entries_total": { "type": "integer" },
+              "bytes_read": { "type": "integer" },
+              "bytes_total": { "type": "integer" },
+              "reason": { "type": "string", "description": "Why the sampler stopped: every entry was opened, the entry count, the byte budget, or the entry size." },
+              "projected_extra_ms": { "type": "integer", "description": "This run's rate applied to the bytes that were not read; an estimate, and the only number in the block that is one." }
+            }
+          }
+        },
+        "note": { "type": "string" }
       }
     },
 
@@ -204,7 +245,8 @@
               "index": { "type": "integer" },
               "resource_id": { "type": "string" },
               "format": { "type": "string" },
-              "decoding_status": { "$ref": "#/definitions/status" }
+              "decoding_status": { "$ref": "#/definitions/status" },
+              "page": { "type": "string", "description": "What happened to the sheet's image page: `decoded: 1280x960 RGBA`, `none: the entry declares no page`, or `declared but not decoded`." }
             }
           }
         }

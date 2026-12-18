@@ -497,17 +497,26 @@ fn decode_page(payload: &[u8], width: u32, height: u32, format: u32, entry_forma
         // Name the page in every error: a sheet can hold more than one, and "a JPEG page
         // failed" does not say which 1280x960 of them it was.
         let page = format!("the {width}x{height} page ({} bytes)", payload.len());
-        return jpeg::decode(payload).map_err(|error| match error {
-            DataError::Unsupported(what) => DataError::Unsupported(format!("ANM: {page} is {what}")),
-            DataError::Corrupt(what) => {
-                DataError::corrupt(format!("ANM: {page} does not decode: {what}"))
+        return jpeg::decode(payload).map_err(|error| {
+            // A page that will not decode carries its own marker walk: frame header,
+            // restart interval, and every scan with the restarts inside it. "The scan ran
+            // into a marker" without that is a question; with it, it is an answer.
+            let walked = jpeg::describe(payload);
+            match error {
+                DataError::Unsupported(what) => {
+                    DataError::Unsupported(format!("ANM: {page} is {what}; the stream is {walked}"))
+                }
+                DataError::Corrupt(what) => {
+                    DataError::corrupt(format!("ANM: {page} does not decode: {what}; the stream is {walked}"))
+                }
+                // A page that ends early is a truncation of the page, and `Truncated`'s
+                // message is built from a fixed description, so this states it as the
+                // page's own fault.
+                DataError::Truncated(what) => DataError::corrupt(format!(
+                    "ANM: {page} ends early, in {what}; the stream is {walked}"
+                )),
+                other => other,
             }
-            // A page that ends early is a truncation of the page, and `Truncated`'s message
-            // is built from a fixed description, so this states it as the page's own fault.
-            DataError::Truncated(what) => {
-                DataError::corrupt(format!("ANM: {page} ends early, in {what}"))
-            }
-            other => other,
         });
     }
     // thtk checks `w * h * bpp <= size` only before TH19; a payload smaller than its own

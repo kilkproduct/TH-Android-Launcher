@@ -170,7 +170,7 @@ pub fn inflate_from(input: &[u8]) -> Result<(Vec<u8>, usize)> {
             0 => stored_block(&mut reader, &mut output)?,
             1 => {
                 let (literals, distances) = fixed_tables();
-                compressed_block(&mut reader, &mut output, &literals, &distances)?;
+                compressed_block(&mut reader, &mut output, literals, distances)?;
             }
             2 => {
                 let (literals, distances) = dynamic_tables(&mut reader)?;
@@ -222,35 +222,69 @@ impl<'a> BitReader<'a> {
         Self { data, byte: 0, accumulator: 0, available: 0 }
     }
 
-    fn bits(&mut self, count: u32) -> Result<u32> {
+    /// Adds bytes to the accumulator until `count` bits are buffered, without consuming
+    /// any. `false` means the input ended first, which is not an error here: the caller
+    /// falls back to a slower path that reports the truncation itself.
+    fn fill(&mut self, count: u32) -> bool {
         debug_assert!(count <= 24);
         while self.available < count {
-            let byte = *self
-                .data
-                .get(self.byte)
-                .ok_or(DataError::Truncated("DEFLATE stream"))?;
-            self.byte += 1;
-            self.accumulator |= u32::from(byte) << self.available;
-            self.available += 8;
+            match self.data.get(self.byte) {
+                Some(byte) => {
+                    self.accumulator |= u32::from(*byte) << self.available;
+                    self.byte += 1;
+                    self.available += 8;
+                }
+                None => return false,
+            }
         }
-        let value = self.accumulator & ((1u32 << count) - 1);
+        true
+    }
+
+    /// Drops `count` buffered bits, which `fill` has already made sure are there.
+    fn skip(&mut self, count: u32) {
+        debug_assert!(count <= self.available);
         self.accumulator >>= count;
         self.available -= count;
+    }
+
+    fn bits(&mut self, count: u32) -> Result<u32> {
+        debug_assert!(count <= 24);
+        if !self.fill(count) {
+            return Err(DataError::Truncated("DEFLATE stream"));
+        }
+        let value = self.accumulator & ((1u32 << count) - 1);
+        self.skip(count);
         Ok(value)
     }
 
     /// How many input bytes the decoder has used so far.
     ///
-    /// `bits` never leaves a whole byte in the accumulator, so every byte pulled in has
-    /// been consumed at least in part, and the next unused byte is `data[consumed()]`.
-    /// The bits of a half-read final byte count as used: a zlib trailer starts on the
-    /// byte boundary after them.
-    fn consumed(&self) -> usize {
+    /// The fast Huffman path reads ahead to fill its lookup table, so whole bytes may sit
+    /// in the accumulator without having been used. Those are handed back before the count
+    /// is taken, which keeps "the next unused byte is `data[consumed()]`" true — it is what
+    /// finds the zlib trailer when a page carries padding after its stream.
+    ///
+    /// The bits of a half-read final byte count as used: a zlib trailer starts on the byte
+    /// boundary after them.
+    fn consumed(&mut self) -> usize {
+        self.rewind();
         self.byte
+    }
+
+    /// Hands back whole bytes that were read ahead into the accumulator but not used.
+    fn rewind(&mut self) {
+        let whole = self.available / 8;
+        if whole == 0 {
+            return;
+        }
+        self.byte -= whole as usize;
+        self.available -= whole * 8;
+        self.accumulator &= (1u32 << self.available) - 1;
     }
 
     /// Discard the bits of the current byte, as a stored block requires.
     fn align_to_byte(&mut self) {
+        self.rewind();
         let drop = self.available % 8;
         self.accumulator >>= drop;
         self.available -= drop;
@@ -301,12 +335,29 @@ fn stored_block(reader: &mut BitReader<'_>, output: &mut Vec<u8>) -> Result<()> 
     Ok(())
 }
 
-/// A canonical Huffman table: the number of codes of each length, and the symbols in
-/// code order.
+/// Bits the fast Huffman table resolves in one lookup.
+///
+/// Nine is what zlib uses: it covers every code a real encoder emits for a sprite sheet —
+/// the longest literal is 15 bits but the common ones are 5 to 9 — and a 512-entry table
+/// costs a kilobyte. Codes longer than this fall back to the bit-by-bit walk, which is what
+/// the whole decoder used to do and is why a 1280x960 page took 75 ms to inflate.
+const FAST_BITS: u32 = 9;
+const FAST_SIZE: usize = 1 << FAST_BITS;
+
+/// A canonical Huffman table: the number of codes of each length, the symbols in code
+/// order, and one lookup table for the codes `FAST_BITS` bits long or shorter.
+///
+/// The lookup table is indexed by the next `FAST_BITS` bits of the stream *as read*, which
+/// is why the entry for a code is stored at its bit-reversed position: DEFLATE sends the
+/// most significant bit of a Huffman code first while every other field is least
+/// significant bit first, so a code that reads `101` occupies the low bits as `101`
+/// reversed. An entry is `0` for "no code that short", otherwise `(length << 9) | symbol`;
+/// every symbol DEFLATE defines is below 512.
 #[derive(Debug)]
 struct Huffman {
     counts: [u16; 16],
     symbols: Vec<u16>,
+    fast: Box<[u16; FAST_SIZE]>,
 }
 
 impl Huffman {
@@ -331,11 +382,52 @@ impl Huffman {
                 offsets[usize::from(*length)] += 1;
             }
         }
-        Ok(Self { counts, symbols })
+        // Canonical codes, assigned in length order and symbol order within a length, then
+        // reversed into the table for every short code's completions.
+        let mut fast = Box::new([0u16; FAST_SIZE]);
+        let mut code: u32 = 0;
+        let mut index = 0usize;
+        for length in 1..=15u32 {
+            for _ in 0..counts[length as usize] {
+                let symbol = symbols[index];
+                index += 1;
+                if length <= FAST_BITS {
+                    let entry = ((length as u16) << 9) | symbol;
+                    let step = 1usize << length;
+                    let mut slot = reverse_bits(code, length) as usize;
+                    while slot < FAST_SIZE {
+                        fast[slot] = entry;
+                        slot += step;
+                    }
+                }
+                code += 1;
+            }
+            code <<= 1;
+        }
+        Ok(Self { counts, symbols, fast })
     }
 
     /// Decode one symbol, or report an invalid code.
+    ///
+    /// One table lookup for every code of `FAST_BITS` bits or fewer, which is nearly all of
+    /// them; anything longer, and the last bits of a stream that cannot fill the table, go
+    /// to the bit-by-bit walk below.
     fn decode(&self, reader: &mut BitReader<'_>) -> Result<u16> {
+        if reader.fill(FAST_BITS) {
+            let entry = self.fast[(reader.accumulator & (FAST_SIZE as u32 - 1)) as usize];
+            let length = u32::from(entry >> 9);
+            if length != 0 {
+                reader.skip(length);
+                return Ok(entry & 0x01ff);
+            }
+        }
+        self.decode_bit_by_bit(reader)
+    }
+
+    /// The walk from RFC 1951's "puff": compare the code read so far against the counts per
+    /// length. It decodes every code the format allows, and it is the reference the table is
+    /// checked against.
+    fn decode_bit_by_bit(&self, reader: &mut BitReader<'_>) -> Result<u16> {
         let mut code: i32 = 0;
         let mut first: i32 = 0;
         let mut index: usize = 0;
@@ -357,8 +449,23 @@ impl Huffman {
     }
 }
 
-/// The fixed tables of RFC 1951 §3.2.6.
-fn fixed_tables() -> (Huffman, Huffman) {
+/// The low `length` bits of `code`, reversed.
+fn reverse_bits(mut code: u32, length: u32) -> u32 {
+    let mut out = 0u32;
+    for _ in 0..length {
+        out = (out << 1) | (code & 1);
+        code >>= 1;
+    }
+    out
+}
+
+/// The fixed tables of RFC 1951 §3.2.6, built once.
+fn fixed_tables() -> &'static (Huffman, Huffman) {
+    static FIXED: std::sync::OnceLock<(Huffman, Huffman)> = std::sync::OnceLock::new();
+    FIXED.get_or_init(fixed_tables_uncached)
+}
+
+fn fixed_tables_uncached() -> (Huffman, Huffman) {
     let mut literal_lengths = [0u8; 288];
     for (symbol, length) in literal_lengths.iter_mut().enumerate() {
         *length = match symbol {

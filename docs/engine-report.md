@@ -24,7 +24,7 @@ The honest summary, before the details:
 
 * The inspection half is `[TESTED]` for all three titles: 40 Python checks driving the real
   probe over generated import trees, a differential harness that decodes 462 zlib streams
-  the reader did not encode, plus 701 Rust tests across the workspace. Three of
+  the reader did not encode, plus 706 Rust tests across the workspace. Three of
   those tests feed every reader random bytes, every truncation of a valid file and every
   single-byte change of a sheet, and assert that a refusal cannot panic and that an accepted
   parse cannot describe something an engine would then draw with — that is how a sheet whose
@@ -205,6 +205,43 @@ What that left, and what was done about it:
 
 Nothing above claims to have run on your device. What the next documents should answer is
 short, and it is in the section below.
+
+---
+
+## Speed — measured, not asserted
+
+`[TESTED]` The engine had never had a stopwatch put to it, and a texture page that takes
+80 milliseconds is 80 milliseconds every time a sheet is opened. So the decoders were
+measured on a desktop core, on the pages the titles actually hold — a 1280×960 page,
+2.5 MB of deflate — before anything was changed, and the same benchmark after. Best of
+three, release build, one core:
+
+| Work | Before | After |
+|---|---|---|
+| Inflate one 1280×960 RGBA page (2,535,469 bytes of zlib, 4,915,200 out) | 75.5 ms | **39.0 ms** |
+| PNG page, whole decode (inflate + unfilter + RGBA) | 79.6 ms | **41.1 ms** |
+| ANM entry end to end, page included | 81.0 ms | **41.5 ms** |
+| LZSS, 32 MiB of literals from a 37,748,736-byte stream | — | 51.3 ms (≈625 MB/s) |
+| JPEG page, baseline 4:2:0 | 60.5 ms | 60.8 ms (unchanged) |
+
+The win is one change: the Huffman decoder was walking codes bit by bit, so every symbol
+cost up to fifteen shifts and compares. It now has a 9-bit lookup table built once per
+block type, and a bit reader that fills 32 bits at a time and hands whole unread bytes back
+(`rewind`) so the byte position a caller asks for is still exact — the test that reads a
+trailer behind padding is what holds that second half in place. Ten of the twelve pages in
+a TH19 import are PNG, so this is the whole of that title's texture load halved.
+
+The JPEG decoder is untouched, and the reason is a measurement rather than a shrug: with
+its inverse DCT skipped entirely the same page decodes in 36.1 ms instead of 62.6 ms, so
+the transform is 42% of it and the entropy decoder is most of the rest. Neither is a bug
+and both are a rewrite, which is a change no device has asked for yet. Four TH19 JPEG
+pages still refuse; `errors[]` now carries their marker walk (below) so the next document
+settles them without another round trip.
+
+The engine's own path is unchanged in behaviour, and every decoder is held to the same
+tests as before: 706 Rust tests, 462 streams against zlib, and the three round-trip
+suites that feed each reader every truncation and every single-byte change of a valid
+file. A faster decoder that accepted a file the slow one refused would fail those.
 
 ---
 
@@ -433,7 +470,12 @@ row (with `shot_table.*.layout`), and `audio.music.index_layout` for the music i
    are the fields that make the next document shorter than this one.
 5. `errors[]` — each carries the archive, the entry index and a code that names the layout
    that was tried, so a failure can be fixed rather than worked around.
-6. `warnings[]` — `zlib-trailer-tolerated` counts the pages that passed on the length their
+6. `inspection_cost` — `wall_ms`, the phases sorted by cost, and per archive the bytes
+   opened against the total with `projected_extra_ms`, which is what reading the rest would
+   add at the rate this run achieved. This is the block to read when the inspection felt
+   slow: it says which reader spent the time, and whether the sample budget or the clock is
+   the limit.
+7. `warnings[]` — `zlib-trailer-tolerated` counts the pages that passed on the length their
    own header states rather than on their checksum, so the number of sheets in that state is
    visible instead of being folded into "decoded". `sht-layout-unknown` is the per-title
    reader rule, and `import-problem` is where a container's index or a music index is
