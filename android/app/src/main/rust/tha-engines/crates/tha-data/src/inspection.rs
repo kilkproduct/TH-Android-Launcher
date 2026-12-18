@@ -4008,11 +4008,18 @@ mod tests {
         // that also says what the stream is — frame header, restart interval, scans — does
         // not, so every refused page carries the walk.
         let games = scratch("jpeg-walk");
-        let jpeg: &[u8] = include_bytes!("../tests/data/jpeg/flat-16x16-444.jpg");
-        let cut = &jpeg[..jpeg.len() * 3 / 4];
+        // A progressive page: refused by name, and with its marker walk attached. (A page
+        // that is merely cut short now decodes what it holds and says so, so the fixture has
+        // to be one this reader genuinely cannot read.)
+        let mut jpeg: Vec<u8> = include_bytes!("../tests/data/jpeg/flat-16x16-444.jpg").to_vec();
+        let sof = jpeg
+            .windows(2)
+            .position(|pair| pair == [0xFF, 0xC0])
+            .expect("the fixture has an SOF0 marker");
+        jpeg[sof + 1] = 0xC2;
         let sheet = crate::fixtures::anm_entry(
             true,
-            (6, 16, 16, cut.to_vec()),
+            (6, 16, 16, jpeg),
             &[(0, 0.0, 0.0, 8.0, 8.0)],
             1,
         );
@@ -4020,8 +4027,8 @@ mod tests {
         write_file(&games.join("th19").join("th19.dat"), &archive);
         let document = build_for(Game::Th19, &games);
         assert!(document.contains("\"code\": \"anm-parse-failed\""), "{document}");
-        assert!(document.contains("the stream is SOF0 16x16"), "{document}");
-        assert!(document.contains("scan[0]"), "{document}");
+        assert!(document.contains("progressive JPEG page (SOF2)"), "{document}");
+        assert!(document.contains("the stream is SOF2 16x16"), "{document}");
     }
 
     #[test]

@@ -726,6 +726,13 @@ pub fn decode(data: &[u8]) -> Result<Image> {
         while data.get(position) == Some(&0xFF) && data.get(position + 1) == Some(&0xFF) {
             position += 1;
         }
+        if position >= data.len() {
+            // The stream ends where a marker would start: every segment and scan it holds has
+            // been read, and what is missing is the end-of-image marker. A page cut short
+            // like this is a page the game's own data may well hold, and refusing it after
+            // decoding all of its scan would throw away the image for the want of two bytes.
+            break;
+        }
         if data.get(position) != Some(&0xFF) {
             return Err(DataError::corrupt(
                 "JPEG stream holds no marker where one is required",
@@ -846,7 +853,11 @@ pub fn decode(data: &[u8]) -> Result<Image> {
                         ));
                     }
                     built.push(Component {
-                        samples: vec![0; stride * padded_rows],
+                        // 128 is what a block of zero coefficients decodes to, so a block
+                        // the file does not hold (a scan that stops early) reads as neutral
+                        // grey rather than as black, and a chroma plane it does not hold does
+                        // not tint the page.
+                        samples: vec![128; stride * padded_rows],
                         stride,
                         width: horizontal,
                         height: vertical,
@@ -1634,7 +1645,12 @@ mod tests {
         // reported as whole, so the note says how many blocks are left flat.
         take_partial_notes();
         let stream = hand_built_grey(32, 32, 0);
-        let cut = stream.len().saturating_sub(6);
+        // Cut inside the entropy data, not the headers: the scan starts after the SOS
+        // marker and its length field, and leaving four bytes of it decodes a few blocks and
+        // then runs out.
+        let sos = find_marker(&stream, 0xDA);
+        let scan_start = sos + 2 + usize::from(u16::from_be_bytes([stream[sos + 2], stream[sos + 3]]));
+        let cut = scan_start + 4;
         let image = decode(&stream[..cut]).expect("the blocks before the cut decode");
         assert_eq!(
             image.rgba.len(),

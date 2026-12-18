@@ -508,7 +508,10 @@ pub(crate) mod tests {
         // the reader of a document does not have to ask what the page was.
         let png: &[u8] = include_bytes!("../tests/data/jpeg/flat-16x16-444.png");
         let described = describe(png);
-        assert!(described.contains("IHDR 16x16 8-bit RGBA"), "{described}");
+        assert!(
+            described.contains("IHDR 16x16 8-bit RGB (colour type 2)"),
+            "{described}"
+        );
         assert!(described.contains("no interlace"), "{described}");
         assert!(described.contains("IDAT 1 chunk(s)"), "{described}");
         assert!(described.contains("then IEND"), "{described}");
