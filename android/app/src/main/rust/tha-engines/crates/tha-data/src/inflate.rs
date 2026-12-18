@@ -13,6 +13,8 @@
 //! Everything here is bounds-checked and every malformed input produces an error: a
 //! damaged sprite must fail to load, not produce a plausible-looking image.
 
+use core::sync::atomic::{AtomicUsize, Ordering};
+
 use crate::{DataError, Result};
 
 /// Largest output this module will produce for one call.
@@ -22,20 +24,58 @@ use crate::{DataError, Result};
 /// launcher loads.
 const MAX_OUTPUT: usize = 256 << 20;
 
+/// How many streams decoded to exactly the size their container states while their zlib
+/// trailer did not match the data.
+///
+/// A mismatch accepted because the size agrees is not an error, but it is not silent
+/// either: an inspection reads this count and puts it in the document, so a page that
+/// passed on its length alone is visible as that, and not as a page whose checksum was
+/// verified.
+static TOLERATED_TRAILER_MISMATCHES: AtomicUsize = AtomicUsize::new(0);
+
+/// How many streams have passed on their size with a trailer that did not match.
+pub fn tolerated_trailer_mismatches() -> usize {
+    TOLERATED_TRAILER_MISMATCHES.load(Ordering::Relaxed)
+}
+
+/// The count from [`tolerated_trailer_mismatches`], reset to zero.
+///
+/// An inspection calls this once per archive, so the number it reports belongs to the
+/// archive it just read.
+pub fn take_tolerated_trailer_mismatches() -> usize {
+    TOLERATED_TRAILER_MISMATCHES.swap(0, Ordering::Relaxed)
+}
+
 /// Decompress a zlib stream (`0x78 ..` header, DEFLATE body, Adler-32 trailer).
 ///
-/// The trailer is read where the DEFLATE stream *ends*, not at the end of the slice.
-/// A TH19 ANM page can be followed by padding inside the length the page header declares,
+/// The trailer is read where the DEFLATE stream *ends*, not at the end of the slice. A
+/// TH19 ANM page can be followed by padding inside the length the page header declares,
 /// and assuming the last four bytes are the checksum then compares the data against bytes
-/// that belong to something else — which is exactly how a set of TH19 pages were reported
-/// as "zlib checksum mismatch" by a device build while their data decoded fine.
-///
-/// When the two positions differ, both are accepted: a stream whose trailer sits at the
-/// end of the slice is the shape PNG's image data has, and one whose trailer is followed
-/// by padding is the shape the ANM pages have. A mismatch at both is an error that names
-/// both offsets, so a report can tell "the data is wrong" from "the trailer is somewhere
-/// this code did not look".
+/// that belong to something else.
 pub fn zlib_decompress(input: &[u8]) -> Result<Vec<u8>> {
+    zlib_decompress_sized(input, None)
+}
+
+/// Decompress a zlib stream whose container states how many bytes it should produce.
+///
+/// Three things are accepted as "the stream is whole", in this order:
+///
+/// 1. an Adler-32 trailer straight after the last DEFLATE block, which is where the format
+///    puts it and where a PNG's image data has it;
+/// 2. the same checksum in the last four bytes of the slice, which is where it sits when
+///    the page carries padding inside its declared length and the caller's slice is
+///    longer than the stream;
+/// 3. `expected_size` bytes out of a stream that ended on its own final block, when the
+///    caller knows the size the container promises.
+///
+/// The third is a tolerance, and it is reported rather than silent. TH19's `pl15.anm`,
+/// `notice.anm` and eight more sheets on a device (2026-12-18) decode to exactly the
+/// number of bytes their own PNG header states, with a trailer that matches neither
+/// position: the data is complete by its container's own measure, so refusing it would
+/// throw away a sheet that draws, and accepting it as "checksum verified" would be a lie.
+/// Every such stream is counted by [`tolerated_trailer_mismatches`], and a stream whose
+/// length does not match what the container states is still an error.
+pub fn zlib_decompress_sized(input: &[u8], expected_size: Option<usize>) -> Result<Vec<u8>> {
     if input.len() < 6 {
         return Err(DataError::Truncated("zlib stream"));
     }
@@ -79,6 +119,19 @@ pub fn zlib_decompress(input: &[u8]) -> Result<Vec<u8>> {
     if tail_expected == actual {
         return Ok(output);
     }
+    // The size check: the stream ended on its final block, and the container states how
+    // many bytes it should have produced.
+    if expected_size == Some(output.len()) {
+        TOLERATED_TRAILER_MISMATCHES.fetch_add(1, Ordering::Relaxed);
+        return Ok(output);
+    }
+    let sizes = match expected_size {
+        Some(expected) => format!(
+            ", the data is {} bytes and the container says {expected}",
+            output.len()
+        ),
+        None => String::new(),
+    };
     let message = if trailer_at_body_end {
         let expected = u32::from_be_bytes([
             input[after_body],
@@ -88,12 +141,12 @@ pub fn zlib_decompress(input: &[u8]) -> Result<Vec<u8>> {
         ]);
         format!(
             "zlib checksum mismatch: the stream says {expected:08x} at offset {after_body}, \
-             the data is {actual:08x}"
+             the data is {actual:08x}{sizes}"
         )
     } else {
         format!(
             "zlib checksum mismatch: the stream says {tail_expected:08x} at offset {tail}, \
-             the data is {actual:08x}"
+             the data is {actual:08x}{sizes}"
         )
     };
     Err(DataError::corrupt(message))
@@ -589,6 +642,41 @@ mod tests {
             }
             other => panic!("expected a checksum error, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn a_stream_whose_size_matches_is_accepted_and_the_mismatch_is_counted() {
+        // The shape a device document showed: a trailer that matches neither position, a
+        // stream that ended on its final block, and a container that states the size.
+        let mut broken = CASES[0].compressed.to_vec();
+        let trailer = broken.len() - 1;
+        broken[trailer] ^= 0xff;
+        let expected_size = CASES[0].expected.len();
+        let before = take_tolerated_trailer_mismatches();
+        let decoded = zlib_decompress_sized(&broken, Some(expected_size)).unwrap();
+        assert_eq!(decoded, CASES[0].expected);
+        assert_eq!(take_tolerated_trailer_mismatches(), before + 1);
+    }
+
+    #[test]
+    fn a_stream_whose_size_does_not_match_is_refused_and_says_both_sizes() {
+        let mut broken = CASES[0].compressed.to_vec();
+        let trailer = broken.len() - 1;
+        broken[trailer] ^= 0xff;
+        let too_long = CASES[0].expected.len() + 1;
+        match zlib_decompress_sized(&broken, Some(too_long)) {
+            Err(DataError::Corrupt(message)) => {
+                assert!(message.contains("checksum mismatch"), "{message}");
+                assert!(message.contains("the container says"), "{message}");
+                assert!(
+                    message.contains(&format!("the data is {} bytes", CASES[0].expected.len())),
+                    "{message}"
+                );
+            }
+            other => panic!("expected a checksum error, got {other:?}"),
+        }
+        // No expected size at all is the strict path, and it stays strict.
+        assert!(matches!(zlib_decompress(&broken), Err(DataError::Corrupt(_))));
     }
 
     #[test]

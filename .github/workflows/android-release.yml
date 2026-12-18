@@ -413,6 +413,10 @@ jobs:
           # the probe has to read what it produced. This is the only check that catches a
           # misreading shared by the readers and their own fixtures.
           python3 "$(git rev-parse --show-toplevel)/scripts/test_game_data_formats.py" -v
+          # The DEFLATE reader against streams zlib itself wrote: every level, window,
+          # memory level, strategy and flush, up to a 640x480 image. A decompressor that
+          # only agrees with its own fixtures proves nothing about a real sheet.
+          python3 "$(git rev-parse --show-toplevel)/scripts/test_inflate_against_zlib.py" -v
           # The diagnostic report's schema, Developer Mode gate, 10 MiB cap and privacy
           # rules, checked against the documents the probe actually writes.
           python3 "$(git rev-parse --show-toplevel)/scripts/test_diagnostics_report.py" -v

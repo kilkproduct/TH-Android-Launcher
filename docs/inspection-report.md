@@ -98,7 +98,7 @@ Top level: `schema`, `schema_version`, `generated_at`, `generated_at_unix`,
 | `engine_blueprint` | That title's own engine, as a specification: `title`, `game_id`, `engine_crate`, `how_to_read`, `items[]` (`id`, `topic`, `statement`, `evidence`, `basis`, `resources`, `open_questions`), and `observed_in_this_import` (counts, so a statement can be read against what this import actually holds). Ids are `<game_id>.<topic>` — `th20.incident_stones` — unique within the title and stable across versions, so a section can be cited. The three blueprints differ completely: TH07.5 is a fighting game with weather, a roster and two-player rounds; TH19 is a versus danmaku game with two fields and animal spirits; TH20 is a vertical danmaku game with Incident Stones, four equipment modes, Incident Attacks and grazing |
 | `engine_development_notes` | `engine_crate`, `runtime_modules[]`, `must_implement[]`, `open_questions[]`, `recommended_next_steps[]`, `blocked_by_evidence[]` — what a developer has to write, what cannot be settled from the data, and what to investigate next. This is the section meant to be read by an assistant as the starting brief for that title |
 | `unsupported_features` | `{feature, evidence, reason}` for everything present but not decodable here: `stage-and-boss-scripts`, `anm-opcode-semantics`, `shot-table-lasers` (TH20), `th19-shot-tables` (TH19's tables are not the layout this crate documents, so they are named and counted, not decoded), `th075-gameplay-data` (TH07.5's own `.dat`, `.pat` and `.sce`) |
-| `errors`, `warnings` | `{code, source, message}`. Codes include `archive-open-failed`, `entry-read-failed`, `anm-parse-failed`, `png-header-failed`, `wav-parse-failed`, `sht-parse-failed`, `sht-layout-unknown`, `import-problem` |
+| `errors`, `warnings` | `{code, source, message}`. Codes include `archive-open-failed`, `entry-read-failed`, `anm-parse-failed`, `png-header-failed`, `wav-parse-failed`, `sht-parse-failed`, `sht-layout-unknown`, `zlib-trailer-tolerated`, `import-problem` |
 | `inspection_summary` | `game_id`, `verdict` (`import-usable`/`import-unusable`), counts (archives, archive entries, parsed sheets/textures/sounds, errors, warnings), `biggest_gaps[]`, and a note that this describes an import rather than a running game |
 | `privacy` | `contains_asset_content`, `contains_absolute_paths`, `contains_credentials`, `uploaded_by_this_code` (all `false`), and `what_is_kept` |
 
@@ -176,5 +176,15 @@ those remain. Which readers exist is a question about the **title**, not only th
 `.sht` is TH20's shot table, so a TH19 `.sht` is `unsupported` — "no reader here" — while an
 entry the sampler never reached is `unopened`, "the budget ran out". A device report showed
 those two being confused, with nineteen TH19 shot tables that had been read in full counted
-as a budget problem. Its Kotlin half is checked by reading the sources, because there is no JDK in
+as a budget problem. The budget itself bounds *bytes*, not entries, and it used to stop the
+sampler outright: TH20's document read 221 of 285 entries and left sixteen waves and
+seventeen sheets behind because the sheets had spent the 64 MiB first. Entries of a
+megabyte or less are now opened after the budget is spent (they are bounded by the entry
+count instead), so a wave is not held hostage by a sheet.
+
+One warning is not a refusal: `zlib-trailer-tolerated` counts the pages whose zlib stream
+ends on its own final block, produces exactly the number of bytes the page's own header
+states, and nonetheless disagrees with its Adler-32 trailer. Those pages are decoded and
+used — the length is their check — but the document says how many there were, so nobody
+reads "decoded" as "checksum verified". Its Kotlin half is checked by reading the sources, because there is no JDK in
 the CI image that runs it.

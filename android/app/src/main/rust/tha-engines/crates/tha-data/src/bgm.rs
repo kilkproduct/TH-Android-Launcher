@@ -293,12 +293,16 @@ impl BgmFmt {
         }
         let whole = bytes.len() / RECORD_LEN;
         let over = bytes.len() % RECORD_LEN;
+        let start = *starts.first().unwrap_or(&0);
         Err(DataError::Unsupported(format!(
             "thbgm.fmt is {} bytes: {whole} whole {RECORD_LEN}-byte records and {over} bytes \
              over, and no table start ({starts:?}) or field layout reads it as tracks that fit \
-             a {data_length}-byte thbgm.dat. First record words: {}; first refusal: {}",
+             a {data_length}-byte thbgm.dat. Record words — first {}; second {}; last {}; \
+             first refusal: {}",
             bytes.len(),
-            first_record_words(bytes, *starts.first().unwrap_or(&0)),
+            record_words(bytes, start, 0),
+            record_words(bytes, start, 1),
+            record_words(bytes, start, whole.saturating_sub(1)),
             reasons.first().cloned().unwrap_or_else(|| "none".to_string()),
         )))
     }
@@ -528,11 +532,21 @@ impl Bgm {
 ///
 /// This is what turned the ANM reader around: the numbers the file actually holds, in one
 /// line, are enough to tell a moved field from a damaged file without the bytes in hand.
-fn first_record_words(bytes: &[u8], start: usize) -> String {
-    (0..8)
-        .map(|index| match u32_at(bytes, (start + index * 4) as u64, "thbgm.fmt word") {
-            Ok(word) => word.to_string(),
-            Err(_) => "?".to_string(),
+/// Every word of record `index`, for the message a refused index carries.
+///
+/// One record's first eight words were enough to show that TH19's and TH20's indexes do
+/// not start with a name — their first byte is zero, which is why every layout this reader
+/// knows sees an empty table — but not enough to say what they do start with. Three whole
+/// records say both: what the first record holds, what changes on the second, and what the
+/// table's last record holds.
+fn record_words(bytes: &[u8], start: usize, index: usize) -> String {
+    (0..(RECORD_LEN / 4))
+        .map(|word| {
+            let at = start + index * RECORD_LEN + word * 4;
+            match u32_at(bytes, at as u64, "thbgm.fmt word") {
+                Ok(value) => value.to_string(),
+                Err(_) => "?".to_string(),
+            }
         })
         .collect::<Vec<_>>()
         .join(", ")
@@ -804,7 +818,7 @@ pub(crate) mod tests {
         let mut index = b"Touhou Music File".to_vec();
         index.extend_from_slice(&vec![0xABu8; RECORD_LEN * 2]);
         let error = BgmFmt::parse(&index, 1_000).unwrap_err().to_string();
-        assert!(error.contains("First record words"), "{error}");
+        assert!(error.contains("Record words"), "{error}");
         assert!(error.contains("2880154539"), "the bytes are named: {error}");
         assert!(error.contains("17"), "the table start is named: {error}");
     }

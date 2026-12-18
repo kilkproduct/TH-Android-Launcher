@@ -23,7 +23,8 @@ Every claim carries one of these labels, and nothing carries a label it has not 
 The honest summary, before the details:
 
 * The inspection half is `[TESTED]` for all three titles: 40 Python checks driving the real
-  probe over generated import trees, plus 696 Rust tests across the workspace. Three of
+  probe over generated import trees, a differential harness that decodes 462 zlib streams
+  the reader did not encode, plus 701 Rust tests across the workspace. Three of
   those tests feed every reader random bytes, every truncation of a valid file and every
   single-byte change of a sheet, and assert that a refusal cannot panic and that an accepted
   parse cannot describe something an engine would then draw with — that is how a sheet whose
@@ -131,6 +132,79 @@ what has actually been checked here.
     dark pixel under a bright one panicked the debug build that Android tests run and wrapped
     in release. The arithmetic is signed now, a fixture set caught it, and a unit test pins
     the case.
+
+---
+
+## What changed after the documents of 2026-12-18
+
+Your three documents of 18 December (`app 9.9.9`, schema 2) show the fixes above working:
+TH19 decodes **102 of 125** animation sheets (was 70), TH20 **52 of 74** (was 0 — the
+earlier report was a build that predated the reader), TH19's fourteen PNG pages, all
+seventy-two of its sound effects and fifty-six of TH20's, and TH07.5's 252 entries are
+named, classified and correctly left `unsupported` with zero errors. Nineteen TH19 shot
+tables now say `unsupported` with `"none in this build"` instead of hiding behind the
+budget.
+
+What that left, and what was done about it:
+
+1. **Thirteen sheets whose zlib data decodes and whose Adler-32 does not match — and the
+   decoder is not the reason.** `[TESTED]` TH19's `pl15`, `notice`, `pl06`, `pl04b`,
+   `pl13b`, `screenswitch`, `world02`, `world11`, `pl00f`, `pl08f` and TH20's `notice`,
+   `st02logo`, `screenswitch` inflate to the end of their stream and then disagree with the
+   checksum at *both* positions the reader tries. A decoder bug was the obvious suspect, so
+   it was tested rather than assumed: a new harness
+   (`scripts/test_inflate_against_zlib.py`, `tha-data-inflate`) feeds the reader 462 streams
+   that zlib encoded here — every level, window size (9–15 bits), memory level, the five
+   strategies, sync/partial/full flushes between blocks, sizes from zero bytes to a 640×480
+   image — and compares the decoded length and Adler-32 with zlib's own answer. **All 462
+   agree.** The decoder is not what those thirteen pages disagree with, so the change is in
+   what the reader accepts: a page whose container states its decoded size, and a stream
+   that ends on its own final block having produced exactly that size, is accepted, and the
+   mismatch is counted and reported (`zlib-trailer-tolerated`) instead of being called a
+   verified checksum. A stream of the wrong length is still an error, and its message now
+   carries both lengths as well as both offsets.
+2. **A page whose own size field cuts its stream short.** `[TESTED]` TH20's `st03enm.anm`
+   ends "while reading DEFLATE stream": the page states a size that stops in the middle of a
+   block. The rest of the entry is now tried, and the retry is accepted only when the page
+   decodes whole — a PNG whose data reaches the size its `IHDR` states, a JPEG that reaches
+   its end-of-image. A stored-pixel page is never extended, because nothing in it says where
+   padding would start; a test pins both halves of that rule.
+3. **The sample budget starved the small entries.** `[TESTED]` TH20's document read 221 of
+   285 entries and left 64 unopened, seventeen of them sheets and sixteen of them waves: the
+   sheets spend the 64 MiB byte budget in the first pass and the loop then stopped for
+   everything behind them, waves included. The budget still bounds bytes, and small entries
+   (≤ 1 MiB) are now bounded by the entry count instead, so a wave or a table is read after
+   the budget is spent while a 2 MiB sheet still is not.
+4. **The four JPEG pages that still do not decode.** `[TESTED]` TH19's `ebg04` and `end12`
+   stop at "scan ran into a marker before its last block" and `end03` at "AC coefficient
+   leaves the block"; TH20's `ebg04` fails the second way. Thirty of the thirty-three pages
+   decode, so this is not a missing feature but something about these four streams. Every
+   JPEG error now names the block and the MCU it happened in, and the marker by its number
+   (`FFD3`), because whether the marker is a restart (`FFD0`–`FFD7`) or something else
+   decides the question: a restart means the scan's MCU count and the file's interval
+   disagree, anything else means the scan ends early.
+5. **TH20's two shot tables still are not read, and now say what shape they are.**
+   `[TESTED]` `pl00.sht` (57,012 bytes) and `pl01.sht` (51,252) are 12 bytes plus a whole
+   number of 120-byte records, and the offset table at `0x5d4` holds 156 offsets that are in
+   range and increasing before the last few run 16–20 bytes past the end of the file. Both
+   near-misses are named in the refusal, and the message now also carries the file's shape:
+   how many records fit, how many start with a negative byte, how many are all zero, and how
+   many of the `0x5d4` offsets land exactly on a 120-byte row boundary. That is the one
+   number that separates "the documented layout is right and the file's tail is short" from
+   "the rows are not 120 bytes".
+6. **Both music indexes are still refused, and the message now quotes three whole records.**
+   `[TESTED]` TH19's `thbgm.fmt` is 1,265 bytes and TH20's 1,005: both are the 17-byte
+   `Touhou Music File` magic plus a whole number of 52-byte records (24 and 19), and the
+   first record's first byte is zero — which every layout this reader knows reads as "the
+   table is empty", hence `thbgm.fmt lists no tracks`. Nine of the first record's thirteen
+   words are identical between the two titles (`3221225472`, `3221226272`, `1140851200`,
+   `268435628`, `67109553`, `4096`), so the record does not begin with a name and may not
+   begin with a track. The message now carries all thirteen words of the first, second and
+   last records; three records are what it takes to see which field is an offset in a
+   `thbgm.dat` of 590 MB (TH19) or 430 MB (TH20).
+
+Nothing above claims to have run on your device. What the next documents should answer is
+short, and it is in the section below.
 
 ---
 
@@ -359,6 +433,11 @@ row (with `shot_table.*.layout`), and `audio.music.index_layout` for the music i
    are the fields that make the next document shorter than this one.
 5. `errors[]` — each carries the archive, the entry index and a code that names the layout
    that was tried, so a failure can be fixed rather than worked around.
+6. `warnings[]` — `zlib-trailer-tolerated` counts the pages that passed on the length their
+   own header states rather than on their checksum, so the number of sheets in that state is
+   visible instead of being folded into "decoded". `sht-layout-unknown` is the per-title
+   reader rule, and `import-problem` is where a container's index or a music index is
+   refused by name.
 
 ## What this page does not claim
 

@@ -461,8 +461,27 @@ fn read_texture_page(bytes: &[u8], offset: usize, entry_format: u32) -> Result<I
     let width = u32::from(u16_at(header, 8)?);
     let height = u32::from(u16_at(header, 10)?);
     let size = u32_at(header, 12)? as usize;
-    let payload = read(bytes, offset + TEXTURE_HEADER_LEN, size, "ANM texture data")?;
-    decode_page(payload, width, height, format, entry_format)
+    let start = offset + TEXTURE_HEADER_LEN;
+    let payload = read(bytes, start, size, "ANM texture data")?;
+    let first = decode_page(payload, width, height, format, entry_format);
+    let Err(error) = first else {
+        return first;
+    };
+    // A page whose declared size cuts its stream short leaves the rest of the stream in
+    // the entry. The rest is tried only when the page is a PNG or a JPEG — formats whose
+    // own ends say where they stop — and the retry is accepted only when the page decodes
+    // whole, so the extra bytes are evidence and not a guess: a stored pixel page is never
+    // extended, because nothing in it would say where the padding starts.
+    //
+    // TH20's `st03enm.anm` is the file that showed this: its page stops in the middle of a
+    // DEFLATE block, and the block ends a few bytes further on.
+    let rest = bytes.get(start..).unwrap_or_default();
+    if rest.len() > payload.len() && (png::is_png(payload) || jpeg::is_jpeg(payload)) {
+        if let Ok(image) = decode_page(rest, width, height, format, entry_format) {
+            return Ok(image);
+        }
+    }
+    Err(error)
 }
 
 /// Decodes a THTX payload: PNG when it says so, raw pixels otherwise.
@@ -989,6 +1008,55 @@ mod tests {
         assert!(error.contains("not a rectangle"), "{error}");
         assert!(error.contains("sprite 0"), "{error}");
         assert!(error.contains("raw words"), "{error}");
+    }
+
+    #[test]
+    fn a_page_whose_declared_size_is_short_is_read_to_the_end_of_the_entry() {
+        // TH20's `st03enm.anm` on a device (2026-12-18) ends in the middle of a DEFLATE
+        // block: the page's own size field stops short of its stream, and the rest of the
+        // stream is still in the entry. A page that says where it ends — a PNG at its IEND,
+        // a JPEG at its EOI — is read from the entry instead of refused.
+        let jpeg: &[u8] = include_bytes!("../tests/data/jpeg/flat-16x16-444.jpg");
+        let mut file = build(
+            &[(0, [0.0, 0.0, 16.0, 16.0])],
+            &[(0, vec![(0, 6, 0, vec![0])], true)],
+            Some((6, 16, 16, jpeg.to_vec())),
+            true,
+        );
+        let page_at = u32_at(&file, 28).unwrap() as usize;
+        let declared = u32_at(&file, page_at + 12).unwrap() as usize;
+        assert_eq!(declared, jpeg.len());
+        file[page_at + 12..page_at + 16]
+            .copy_from_slice(&((declared - 6) as u32).to_le_bytes());
+        let anm = Anm::parse(&file).expect("the rest of the entry completes the page");
+        assert!(
+            anm.entries
+                .first()
+                .and_then(|entry| entry.texture.as_ref())
+                .is_some(),
+            "the page decodes"
+        );
+    }
+
+    #[test]
+    fn a_stored_pixel_page_that_is_short_is_still_refused() {
+        // Nothing in a stored page says where its padding would start, so a page whose size
+        // is short is a short page: the rest of the entry is never poured into it.
+        let mut file = build(
+            &[(0, [0.0, 0.0, 8.0, 8.0])],
+            &[(0, vec![(0, 6, 0, vec![0])], true)],
+            Some((1, 8, 8, vec![0x7f; 8 * 8 * 4])),
+            true,
+        );
+        let page_at = u32_at(&file, 28).unwrap() as usize;
+        let declared = u32_at(&file, page_at + 12).unwrap() as usize;
+        file[page_at + 12..page_at + 16]
+            .copy_from_slice(&((declared - 100) as u32).to_le_bytes());
+        let error = Anm::parse(&file).unwrap_err().to_string();
+        assert!(
+            error.contains("texture pixels"),
+            "a short stored page is named as one: {error}"
+        );
     }
 
     #[test]

@@ -258,9 +258,11 @@ impl<'a> Bits<'a> {
             self.position += 1;
             return Ok(0xFF);
         }
-        Err(DataError::corrupt(
-            "JPEG scan ran into a marker before its last block",
-        ))
+        // The marker is named: RST0..RST7 means the scan's MCU count and the file's
+        // restart interval disagree, anything else means the scan simply ends early.
+        Err(DataError::corrupt(format!(
+            "JPEG scan ran into marker FF{next:02X} before its last block"
+        )))
     }
 
     fn bit(&mut self) -> Result<u32> {
@@ -479,7 +481,9 @@ impl Frame {
                     // Sixteen zero coefficients: part of a long run.
                     position += 16;
                     if position > 64 {
-                        return Err(DataError::corrupt("JPEG zero run leaves the block"));
+                        return Err(DataError::corrupt(format!(
+                            "JPEG zero run leaves the block at coefficient {position}"
+                        )));
                     }
                     continue;
                 }
@@ -487,7 +491,10 @@ impl Frame {
             }
             position += run;
             if position > 63 {
-                return Err(DataError::corrupt("JPEG AC coefficient leaves the block"));
+                return Err(DataError::corrupt(format!(
+                    "JPEG AC coefficient leaves the block: symbol {symbol:02x} puts it at \
+                     coefficient {position} of 64"
+                )));
             }
             let value = extend(bits.bits(size)?, size);
             let natural = ZIGZAG[position];
@@ -550,7 +557,28 @@ impl Frame {
                         for block_x in 0..h {
                             let target_x = if interleaved { column * h + block_x } else { column };
                             let target_y = if interleaved { row * v + block_y } else { row };
-                            self.decode_block(&mut bits, &basis, *index, target_x, target_y)?;
+                            // Every failure inside a block says which block: a sheet can
+                            // be a million blocks, and "the scan ran into a marker" alone
+                            // does not say whether it broke on the first one.
+                            self.decode_block(&mut bits, &basis, *index, target_x, target_y)
+                                .map_err(|error| {
+                                    let place = format!(
+                                        "JPEG block ({target_x}, {target_y}) of component \
+                                         {index}, MCU ({column}, {row}) of {columns}x{rows}"
+                                    );
+                                    match error {
+                                        DataError::Corrupt(what) => {
+                                            DataError::corrupt(format!("{place}: {what}"))
+                                        }
+                                        DataError::Truncated(what) => {
+                                            DataError::corrupt(format!(
+                                                "{place}: the scan ends before the block \
+                                                 does, in {what}"
+                                            ))
+                                        }
+                                        other => other,
+                                    }
+                                })?;
                         }
                     }
                 }

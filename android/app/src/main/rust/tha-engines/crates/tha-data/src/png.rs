@@ -14,7 +14,7 @@
 //! Everything is bounds-checked: a truncated or malformed sheet is an error, never a
 //! partly-filled image.
 
-use crate::inflate::zlib_decompress;
+use crate::inflate::zlib_decompress_sized;
 use crate::{read_at, DataError, Result};
 
 /// A big-endian `u32` at `offset`.
@@ -236,7 +236,10 @@ pub fn decode_with_header(bytes: &[u8]) -> Result<(Header, Vec<u8>)> {
     let stride = ((header.width as usize * bits_per_pixel) + 7) / 8;
     let expected = (stride + 1) * header.height as usize;
 
-    let raw = zlib_decompress(&idat)?;
+    // IHDR states the size the image data must produce, so the stream is checked against
+    // it: `(stride + 1) * height` bytes is the whole frame with its filter bytes, and a
+    // stream that ends on its own final block having produced exactly that is whole.
+    let raw = zlib_decompress_sized(&idat, Some(expected))?;
     if raw.len() < expected {
         return Err(DataError::Truncated("PNG image data"));
     }

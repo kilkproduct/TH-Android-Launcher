@@ -91,6 +91,14 @@ const SAMPLED_ENTRIES: usize = 1_000;
 /// How many bytes the sampled entries may total before sampling stops.
 const SAMPLED_BYTES: u64 = 64 * 1024 * 1024;
 
+/// The size below which an entry is opened even after the byte budget is spent.
+///
+/// The budget bounds bytes, not entries: letting one archive's big sheets use it up would
+/// otherwise leave every small entry after them unopened, which is how a TH20 inspection
+/// came back with sixteen waves and a shot table missing while the sheets it had read had
+/// already answered their question. Small entries are bounded by the entry count instead.
+const SAMPLED_SMALL_BYTES: u64 = 1024 * 1024;
+
 /// The largest entry the sampler opens, in bytes.
 ///
 /// A texture page at 5 MiB is ordinary for a stage background, so the ceiling has to be
@@ -613,6 +621,15 @@ struct ArchiveFacts {
     skipped_reason: &'static str,
 }
 
+/// Whether an entry at `size` may be opened with `sampled_bytes` already read.
+///
+/// The byte budget bounds bytes. An entry small enough costs nothing to open, so it is
+/// still opened after the budget is spent — otherwise the first kind in the order (the
+/// sheets) would use the whole budget and every wave and table after it would go unread.
+fn within_budget(sampled_bytes: u64, size: u64) -> bool {
+    sampled_bytes <= SAMPLED_BYTES || size <= SAMPLED_SMALL_BYTES
+}
+
 /// The order the sampler opens entries in: one of each kind in turn, smallest first inside
 /// a kind.
 ///
@@ -915,14 +932,23 @@ impl Facts {
                     let order = sample_order(&facts_archive.entries);
                     let mut sampled_bytes: u64 = 0;
                     let mut limited = false;
+                    // Pages that passed on their own stated size while their zlib trailer
+                    // matched neither position are counted by the reader; the document says
+                    // so rather than calling those pages verified.
+                    crate::inflate::take_tolerated_trailer_mismatches();
                     for index in order {
-                        if facts_archive.read_ok + facts_archive.read_failed >= SAMPLED_ENTRIES
-                            || sampled_bytes > SAMPLED_BYTES
-                        {
+                        if facts_archive.read_ok + facts_archive.read_failed >= SAMPLED_ENTRIES {
                             limited = true;
                             break;
                         }
-                        sampled_bytes += entries[index].size;
+                        let size = entries[index].size;
+                        if !within_budget(sampled_bytes, size) {
+                            // Over the byte budget and not small: keep looking, because a
+                            // small entry later in the order still costs almost nothing.
+                            limited = true;
+                            continue;
+                        }
+                        sampled_bytes += size;
                         match archive.read_entry(index) {
                             Ok(bytes) if bytes.len() as u64 == entries[index].size => {
                                 facts_archive.read_ok += 1;
@@ -949,6 +975,19 @@ impl Facts {
                                 });
                             }
                         }
+                    }
+                    let tolerated = crate::inflate::tolerated_trailer_mismatches();
+                    if tolerated > 0 {
+                        facts.warnings.push(Doc {
+                            code: "zlib-trailer-tolerated",
+                            source: name.to_string(),
+                            message: format!(
+                                "{tolerated} page(s) decoded to exactly the length their own \
+                                 header states while their zlib trailer matched neither the \
+                                 end of the DEFLATE stream nor the end of the page: the length \
+                                 is the check for those, their checksums are not verified"
+                            ),
+                        });
                     }
                     facts_archive.skipped = facts_archive
                         .entries_total
@@ -3408,6 +3447,22 @@ mod tests {
         opened.sort_unstable();
         opened.dedup();
         assert_eq!(opened.len(), entries.len(), "every entry is offered exactly once");
+    }
+
+    #[test]
+    fn a_small_entry_is_still_opened_after_the_byte_budget_is_spent() {
+        // A TH20 archive holds 74 sheets of 2 MiB each: the sheets alone spend the whole
+        // byte budget, and every wave and table behind them has to stay readable.
+        assert!(
+            within_budget(SAMPLED_BYTES, SAMPLED_SMALL_BYTES),
+            "a wave after the budget"
+        );
+        assert!(
+            !within_budget(SAMPLED_BYTES + 1, SAMPLED_SMALL_BYTES + 1),
+            "another sheet"
+        );
+        assert!(!within_budget(SAMPLED_BYTES + 1, 2_000_000), "a sheet, not a wave");
+        assert!(within_budget(0, SAMPLED_BYTES * 4), "nothing spent yet");
     }
 
     #[test]

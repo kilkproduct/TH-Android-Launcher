@@ -160,9 +160,10 @@ impl Sht {
             Err(error) => reasons.push(format!("{}: {error}", TableLayout::Packed.name())),
         }
         Err(DataError::corrupt(format!(
-            "SHT: no layout reads this {}-byte table of {count} patterns: {}. First words: {}",
+            "SHT: no layout reads this {}-byte table of {count} patterns: {}. {}. First words: {}",
             bytes.len(),
             reasons.join("; "),
+            shape(bytes, count),
             first_words(bytes),
         )))
     }
@@ -296,6 +297,66 @@ fn parse_packed(bytes: &[u8], count: usize) -> Result<Vec<Vec<ShotRecord>>> {
         return Err(DataError::corrupt("SHT holds no patterns"));
     }
     Ok(patterns)
+}
+
+/// The structural facts a refused table's message carries.
+///
+/// TH20's own `pl00.sht` and `pl01.sht` are 12 bytes plus a whole number of 120-byte
+/// records, and the table at 0x5d4 holds 156 offsets that are in range and increasing
+/// before the last few run off the end. Two layouts are nearly right and neither is, so
+/// the message states the shape rather than leaving the next reader to guess which of the
+/// two the file is: how many records fit, how many of them look like terminators, and how
+/// many of the 0x5d4 offsets land exactly on a 120-byte row boundary.
+fn shape(bytes: &[u8], count: usize) -> String {
+    let after_short = bytes.len().saturating_sub(SHORT_HEADER_LEN);
+    let records = after_short / RECORD_LEN;
+    let slack = after_short % RECORD_LEN;
+    let record = |index: usize| {
+        let at = SHORT_HEADER_LEN + index * RECORD_LEN;
+        &bytes[at..at + RECORD_LEN]
+    };
+    let negative = (0..records).filter(|index| record(*index)[0] & 0x80 != 0).count();
+    let zero = (0..records)
+        .filter(|index| record(*index).iter().all(|byte| *byte == 0))
+        .count();
+    let table_end = HEADER_LEN + count.saturating_mul(4);
+    let offsets: Vec<usize> = (0..count)
+        .filter_map(|index| {
+            let at = HEADER_LEN + index * 4;
+            let value = i32::from_le_bytes([
+                *bytes.get(at)?,
+                *bytes.get(at + 1)?,
+                *bytes.get(at + 2)?,
+                *bytes.get(at + 3)?,
+            ]);
+            (value >= 0).then_some(value as usize)
+        })
+        .collect();
+    let aligned = offsets
+        .iter()
+        .filter(|offset| match offset.checked_sub(table_end) {
+            Some(distance) => distance % RECORD_LEN == 0,
+            None => false,
+        })
+        .count();
+    let edge = |start: usize| -> String {
+        offsets
+            .iter()
+            .skip(start)
+            .take(3)
+            .map(|offset| offset.to_string())
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    format!(
+        "shape: the short header leaves {records} records of {RECORD_LEN} bytes with {slack} \
+         over, \
+         {negative} of them starting with a negative byte and {zero} all zero; of {} offsets \
+         at {HEADER_LEN}, {aligned} land on a row boundary (first {}, last {})",
+        offsets.len(),
+        edge(0),
+        edge(offsets.len().saturating_sub(3)),
+    )
 }
 
 /// The first eight words of a table, for the message a refused file carries.
@@ -517,6 +578,11 @@ mod tests {
         assert!(error.contains("no layout reads"), "{error}");
         assert!(error.contains("First words"), "{error}");
         assert!(error.contains("0x5d4 header"), "each attempt is named: {error}");
+        // The shape travels with the refusal: TH20's two shot tables are nearly the
+        // 0x5d4 layout and nearly the 12-byte one, and the next document has to be able to
+        // say which of the two it is without another guess.
+        assert!(error.contains("records of 120 bytes"), "{error}");
+        assert!(error.contains("land on a row boundary"), "{error}");
     }
 
     #[test]
