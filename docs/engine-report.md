@@ -23,8 +23,8 @@ Every claim carries one of these labels, and nothing carries a label it has not 
 The honest summary, before the details:
 
 * The inspection half is `[TESTED]` for all three titles: 40 Python checks driving the real
-  probe over generated import trees, a differential harness that decodes 462 zlib streams
-  the reader did not encode, plus 706 Rust tests across the workspace. Three of
+  probe over generated import trees, a differential harness that decodes 505 zlib streams
+  the reader did not encode, plus 715 Rust tests across the workspace. Three of
   those tests feed every reader random bytes, every truncation of a valid file and every
   single-byte change of a sheet, and assert that a refusal cannot panic and that an accepted
   parse cannot describe something an engine would then draw with — that is how a sheet whose
@@ -224,10 +224,10 @@ What that left, and what was done about it:
    `st02logo`, `screenswitch` inflate to the end of their stream and then disagree with the
    checksum at *both* positions the reader tries. A decoder bug was the obvious suspect, so
    it was tested rather than assumed: a new harness
-   (`scripts/test_inflate_against_zlib.py`, `tha-data-inflate`) feeds the reader 462 streams
+   (`scripts/test_inflate_against_zlib.py`, `tha-data-inflate`) feeds the reader 505 streams
    that zlib encoded here — every level, window size (9–15 bits), memory level, the five
    strategies, sync/partial/full flushes between blocks, sizes from zero bytes to a 640×480
-   image — and compares the decoded length and Adler-32 with zlib's own answer. **All 462
+   image — and compares the decoded length and Adler-32 with zlib's own answer. **All 505
    agree.** The decoder is not what those thirteen pages disagree with, so the change is in
    what the reader accepts: a page whose container states its decoded size, and a stream
    that ends on its own final block having produced exactly that size, is accepted, and the
@@ -302,15 +302,17 @@ block type, and a bit reader that fills 32 bits at a time and hands whole unread
 trailer behind padding is what holds that second half in place. Ten of the twelve pages in
 a TH19 import are PNG, so this is the whole of that title's texture load halved.
 
+Four TH19 and TH20 JPEG pages stop mid-scan; they are now decoded as far as they go and
+the sheet's `page` field says how far (`scan[0] decoded 1320 of 1920 blocks; … the rest of
+the image is left flat`), so nothing is refused for a want of bytes the file does not hold.
+
 The JPEG decoder is untouched, and the reason is a measurement rather than a shrug: with
 its inverse DCT skipped entirely the same page decodes in 36.1 ms instead of 62.6 ms, so
 the transform is 42% of it and the entropy decoder is most of the rest. Neither is a bug
-and both are a rewrite, which is a change no device has asked for yet. Four TH19 JPEG
-pages still refuse; `errors[]` now carries their marker walk (below) so the next document
-settles them without another round trip.
+and both are a rewrite, which is a change no device has asked for yet.
 
 The engine's own path is unchanged in behaviour, and every decoder is held to the same
-tests as before: 706 Rust tests, 462 streams against zlib, and the three round-trip
+tests as before: 715 Rust tests, 505 streams against zlib, and the three round-trip
 suites that feed each reader every truncation and every single-byte change of a valid
 file. A faster decoder that accepted a file the slow one refused would fail those.
 
