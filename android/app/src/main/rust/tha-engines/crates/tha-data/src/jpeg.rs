@@ -674,15 +674,15 @@ fn extend(value: i32, size: u32) -> i32 {
     }
 }
 
-/// Notes about pages that decoded with part of their image missing.
-///
-/// A page whose scan data stops early still has pixels; the note says where it stopped and
-/// how much is left flat, so the inspection document can report the page as that rather than
-/// as a whole one. Bounded, because a session decodes a handful of pages and a note is only
-/// interesting until it has been read.
-///
-/// Per thread, because who decoded a page and who is writing a document about it are the same
-/// thread, and two threads' pages must not end up in one another's documents.
+// Notes about pages that decoded with part of their image missing.
+//
+// A page whose scan data stops early still has pixels; the note says where it stopped and how
+// much is left flat, so the inspection document can report the page as that rather than as a
+// whole one. Bounded, because a session decodes a handful of pages and a note is only
+// interesting until it has been read.
+//
+// Per thread, because who decoded a page and who is writing a document about it are the same
+// thread, and two threads' pages must not end up in one another's documents.
 thread_local! {
     static PARTIAL_NOTES: std::cell::RefCell<Vec<String>> = std::cell::RefCell::new(Vec::new());
 }
