@@ -680,29 +680,32 @@ fn extend(value: i32, size: u32) -> i32 {
 /// how much is left flat, so the inspection document can report the page as that rather than
 /// as a whole one. Bounded, because a session decodes a handful of pages and a note is only
 /// interesting until it has been read.
-static PARTIAL_NOTES: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+///
+/// Per thread, because who decoded a page and who is writing a document about it are the same
+/// thread, and two threads' pages must not end up in one another's documents.
+thread_local! {
+    static PARTIAL_NOTES: std::cell::RefCell<Vec<String>> = std::cell::RefCell::new(Vec::new());
+}
 const PARTIAL_NOTES_KEPT: usize = 64;
 
 /// Record what a page did not hold.
 fn record_partial(notes: Vec<String>) {
-    if let Ok(mut stored) = PARTIAL_NOTES.lock() {
+    PARTIAL_NOTES.with(|stored| {
+        let mut stored = stored.borrow_mut();
         for note in notes {
             if stored.len() < PARTIAL_NOTES_KEPT {
                 stored.push(note);
             }
         }
-    }
+    });
 }
 
-/// Take the notes recorded since the last call.
+/// Take the notes recorded on this thread since the last call.
 ///
 /// An inspection collects them per entry, so the sheet that holds a page with a short scan is
 /// named in the document beside it.
 pub fn take_partial_notes() -> Vec<String> {
-    PARTIAL_NOTES
-        .lock()
-        .map(|mut stored| std::mem::take(&mut *stored))
-        .unwrap_or_default()
+    PARTIAL_NOTES.with(|stored| std::mem::take(&mut *stored.borrow_mut()))
 }
 
 /// Decodes a JPEG stream into RGBA8 pixels.
@@ -1134,7 +1137,10 @@ pub fn describe(data: &[u8]) -> String {
             break;
         };
         let body = position + 2;
-        if (0xC0..=0xC1).contains(&marker) || (0xC5..=0xC7).contains(&marker) {
+        // Every SOF marker names its coding: SOF0 baseline, SOF1 extended sequential, SOF2
+        // progressive, SOF9 arithmetic. The three that are not frame headers inside that
+        // range are DHT (C4), JPG (C8) and DAC (CC).
+        if (0xC0..=0xCF).contains(&marker) && !matches!(marker, 0xC4 | 0xC8 | 0xCC) {
             // precision, height, width, components, then each component's sampling byte.
             let header = data.get(body..body + 6);
             if let Some(header) = header {
