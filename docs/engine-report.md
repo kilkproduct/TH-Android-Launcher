@@ -24,7 +24,7 @@ The honest summary, before the details:
 
 * The inspection half is `[TESTED]` for all three titles: 40 Python checks driving the real
   probe over generated import trees, a differential harness that decodes 505 zlib streams
-  the reader did not encode, plus 715 Rust tests across the workspace. Three of
+  the reader did not encode, plus 716 Rust tests across the workspace. Three of
   those tests feed every reader random bytes, every truncation of a valid file and every
   single-byte change of a sheet, and assert that a refusal cannot panic and that an accepted
   parse cannot describe something an engine would then draw with — that is how a sheet whose
@@ -360,7 +360,7 @@ the transform is 42% of it and the entropy decoder is most of the rest. Neither 
 and both are a rewrite, which is a change no device has asked for yet.
 
 The engine's own path is unchanged in behaviour, and every decoder is held to the same
-tests as before: 715 Rust tests, 505 streams against zlib, and the three round-trip
+tests as before: 716 Rust tests, 505 streams against zlib, and the three round-trip
 suites that feed each reader every truncation and every single-byte change of a valid
 file. A faster decoder that accepted a file the slow one refused would fail those.
 
