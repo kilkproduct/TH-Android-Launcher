@@ -55,10 +55,22 @@ impl ArtPage {
     }
 }
 
+/// How much decoded RGBA one import may keep, across every page.
+///
+/// TH19's archive carries 125 animation files and TH20's 74, and a page is a full-size
+/// RGBA sheet — `pl00.anm` in TH20 is a 1.8 MB entry that decodes to whole screens. Loading
+/// every one of them eagerly is hundreds of megabytes on a device that has already given
+/// the game its heap, which is a launch that dies in the art loader rather than a launch
+/// that draws the player from the file. The budget bounds what is *kept*: pages decode in
+/// archive order, and the ones that do not fit are counted and said out loud.
+pub const ART_BYTE_BUDGET: usize = 96 << 20;
+
 /// Every animation entry the title's archive provides.
 #[derive(Debug)]
 pub struct ImportedArt {
     pages: Vec<ArtPage>,
+    /// Pages that were decoded but left out to stay inside [`ART_BYTE_BUDGET`].
+    skipped: usize,
     /// Entries that were found but could not be decoded.
     failed: usize,
     /// The first refusal, in the reader's own words.
@@ -76,6 +88,16 @@ impl ImportedArt {
     /// `Ok(None)` when the game archive is not there: art is loaded after the data gate, so
     /// this is a "nothing to load" answer, not an error.
     pub fn open(game: Game, directory: &Path) -> tha_data::Result<Option<Self>> {
+        Self::open_with_budget(game, directory, ART_BYTE_BUDGET)
+    }
+
+    /// As [`ImportedArt::open`], with an explicit page budget — for the tests, and for a
+    /// host that knows how much memory this launch can afford.
+    pub fn open_with_budget(
+        game: Game,
+        directory: &Path,
+        budget: usize,
+    ) -> tha_data::Result<Option<Self>> {
         let path = directory.join(game.archive_name());
         if !path.is_file() {
             return Ok(None);
@@ -88,9 +110,18 @@ impl ImportedArt {
             .map(|entry| entry.name.clone())
             .collect();
         let mut pages = Vec::new();
+        let mut kept_bytes = 0usize;
+        let mut skipped = 0;
         let mut failed = 0;
         let mut first_failure: Option<String> = None;
         for name in names {
+            if kept_bytes >= budget {
+                // The budget is spent. Reading the rest would decode pages only to throw
+                // them away, and a title with 125 animation files pays that at every
+                // launch, so they are counted without being read.
+                skipped += 1;
+                continue;
+            }
             let Some(entry) = archive.entry(&name) else {
                 continue;
             };
@@ -110,18 +141,35 @@ impl ImportedArt {
                     continue;
                 }
             };
-            pages.extend(parsed.entries.into_iter().map(|entry| ArtPage {
-                name: name.clone(),
-                sheet: entry.texture.map(|image| SpriteSheet {
-                    width: image.width,
-                    height: image.height,
-                    rgba: image.rgba,
-                }),
-                sprites: entry.sprites,
-            }));
+            for entry in parsed.entries {
+                let sheet = match entry.texture {
+                    Some(image) if kept_bytes + image.rgba.len() > budget => {
+                        // Decoded, but keeping it would spend memory this launch does not
+                        // have. Counted, so the log says the archive held more than was
+                        // drawn instead of implying the pages were not there.
+                        skipped += 1;
+                        continue;
+                    }
+                    Some(image) => {
+                        kept_bytes += image.rgba.len();
+                        Some(SpriteSheet {
+                            width: image.width,
+                            height: image.height,
+                            rgba: image.rgba,
+                        })
+                    }
+                    None => None,
+                };
+                pages.push(ArtPage {
+                    name: name.clone(),
+                    sheet,
+                    sprites: entry.sprites,
+                });
+            }
         }
         Ok(Some(ImportedArt {
             pages,
+            skipped,
             failed,
             first_failure,
         }))
@@ -135,6 +183,11 @@ impl ImportedArt {
     /// How many entries were found but could not be decoded.
     pub fn failed(&self) -> usize {
         self.failed
+    }
+
+    /// How many pages decoded but were left out to stay inside the byte budget.
+    pub fn skipped(&self) -> usize {
+        self.skipped
     }
 
     /// The first refusal, in the reader's words: the name, then what was wrong with it.
@@ -154,6 +207,7 @@ impl ImportedArt {
     pub fn from_pages(pages: Vec<ArtPage>) -> ImportedArt {
         ImportedArt {
             pages,
+            skipped: 0,
             failed: 0,
             first_failure: None,
         }
@@ -167,12 +221,31 @@ impl ImportedArt {
     /// player's. A miss is answered honestly with `None`, and the caller draws its own
     /// shapes instead.
     pub fn page_matching(&self, needle: &str) -> Option<usize> {
-        let needle = needle.to_ascii_lowercase();
-        self.pages.iter().position(|page| {
-            page.sheet.is_some()
-                && !page.sprites.is_empty()
-                && page.name.to_ascii_lowercase().contains(&needle)
+        self.page_matching_any(&[needle])
+    }
+
+    /// The first page matching any of `needles`, trying them in the order given.
+    ///
+    /// The titles do not name their pages after the character. TH19 and TH20 call Reimu's
+    /// page `pl00.anm` and Marisa's `pl01.anm` — the archive listing says so, entry by
+    /// entry — so a search for "reimu" found nothing, and the engine drew its own marker
+    /// over a page it had already decoded without complaint. A caller now passes the
+    /// archive's own stems first and the character's name second, and the log records which
+    /// entry answered so the next report can check the choice.
+    pub fn page_matching_any(&self, needles: &[&str]) -> Option<usize> {
+        needles.iter().find_map(|needle| {
+            let needle = needle.to_ascii_lowercase();
+            self.pages.iter().position(|page| {
+                page.sheet.is_some()
+                    && !page.sprites.is_empty()
+                    && page.name.to_ascii_lowercase().contains(&needle)
+            })
         })
+    }
+
+    /// The archive entry name behind a page index, for the log.
+    pub fn page_name(&self, page: usize) -> Option<&str> {
+        self.pages.get(page).map(|page| page.name.as_str())
     }
 
     /// The first sprite in a page that is roughly the size of a character, or `None`.
@@ -214,10 +287,14 @@ impl ImportedArt {
     /// A one-line summary for the engine log.
     pub fn describe(&self) -> String {
         format!(
-            "{} animation page(s), {} sprite(s), {} with a texture{}",
+            "{} animation page(s), {} sprite(s), {} with a texture{}{}",
             self.pages.len(),
             self.sprites(),
             self.textures(),
+            match self.skipped {
+                0 => String::new(),
+                count => format!(", {count} page(s) left out to stay inside the art budget"),
+            },
             match (self.failed, self.first_failure()) {
                 (0, _) => String::new(),
                 (count, Some(reason)) => format!(", {count} entry/entries refused ({reason})"),
@@ -331,6 +408,41 @@ mod tests {
         assert_eq!(page, 1);
         assert_eq!(art.character_sprite(page), Some(0));
         assert_eq!(art.page_matching("marisa"), None, "a miss is a miss");
+    }
+
+    #[test]
+    fn a_page_is_found_by_the_stem_the_title_actually_uses() {
+        let art = ImportedArt::from_pages(vec![
+            page_named("effect.anm", 2, 1, vec![sprite_rect(0.0, 0.0, 32.0, 32.0)]),
+            page_named("pl01.anm", 8, 8, vec![sprite_rect(0.0, 0.0, 32.0, 48.0)]),
+        ]);
+        assert_eq!(art.page_matching_any(&["pl01", "marisa"]), Some(1));
+        assert_eq!(art.page_name(1), Some("pl01.anm"));
+        assert_eq!(
+            art.page_matching_any(&["pl00"]),
+            None,
+            "another character's page is not borrowed"
+        );
+        assert_eq!(art.page_matching_any(&[]), None, "no stems, no page");
+    }
+
+    #[test]
+    fn the_art_budget_bounds_what_a_launch_keeps() {
+        // 125 animation entries is TH19's real count, and the pages behind them are not
+        // small. What the budget must guarantee is that the loader stops keeping pages
+        // instead of the process being killed for holding them.
+        let directory = scratch("budget");
+        let page: Vec<u8> = vec![0, 255, 0, 255];
+        let entry = anm_entry(true, (1, 1, 1, page), &[(0, 0.0, 0.0, 1.0, 1.0)], 1);
+        let archive = fixtures_archive::th19(&[("first.anm", &entry), ("second.anm", &entry)]);
+        std::fs::write(directory.join("th19.dat"), archive).unwrap();
+        let art = ImportedArt::open_with_budget(Game::Th19, &directory, 4)
+            .unwrap()
+            .unwrap();
+        assert_eq!(art.pages().len(), 1, "the first page fits the budget");
+        assert_eq!(art.skipped(), 1, "the second is counted, not silently dropped");
+        assert!(art.describe().contains("budget"), "{}", art.describe());
+        let _ = std::fs::remove_dir_all(directory);
     }
 
     #[test]

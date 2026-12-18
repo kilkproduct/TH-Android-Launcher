@@ -29,10 +29,17 @@ use crate::ui;
 use crate::world::{Run, RunEnd, RunInput, Sound};
 
 /// The name a character's animation resources carry, for picking their page.
-fn character_stem(character: Character) -> &'static str {
+/// The archive stems a character's page is named with, most specific first.
+///
+/// TH20 does not name its animation pages after the character: the archive listing calls
+/// Reimu's page `pl00.anm` and Marisa's `pl01.anm`. A search for "marisa" therefore matched
+/// nothing and the engine drew its own marker over a page it had decoded successfully —
+/// which is why the log said "no animation page named after Marisa" beside "74 entries".
+/// The character's own name stays in the list for an archive that does use it.
+fn character_stems(character: Character) -> &'static [&'static str] {
     match character {
-        Character::Reimu => "reimu",
-        Character::Marisa => "marisa",
+        Character::Reimu => &["pl00", "reimu"],
+        Character::Marisa => &["pl01", "marisa"],
     }
 }
 
@@ -256,10 +263,11 @@ impl Engine {
         let Some(art) = self.art.as_ref() else {
             return;
         };
-        let Some(page) = art.page_matching(character_stem(character)) else {
+        let Some(page) = art.page_matching_any(character_stems(character)) else {
             engine_log!(
-                "tha20: no animation page named after {}; drawing the engine's marker",
-                character.label()
+                "tha20: no page named {} or {} in the archive; drawing the engine's marker",
+                character_stems(character).first().copied().unwrap_or("-"),
+                character.label(),
             );
             return;
         };
@@ -267,10 +275,11 @@ impl Engine {
             return;
         };
         engine_log!(
-            "tha20: {} drawn from sprite {} of page {}",
+            "tha20: {} drawn from sprite {} of page {} ({})",
             character.label(),
             sprite,
-            page
+            page,
+            art.page_name(page).unwrap_or("?"),
         );
         self.player_sprite = Some((page, sprite));
     }

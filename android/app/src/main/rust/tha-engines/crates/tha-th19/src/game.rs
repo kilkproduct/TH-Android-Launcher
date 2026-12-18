@@ -970,6 +970,22 @@ fn difficulty_index(difficulty: Difficulty) -> i32 {
     }
 }
 
+/// The archive stems a character's page is named with.
+///
+/// TH19 does not name its animation pages after the character: the archive listing — which
+/// the inspection document prints entry by entry — calls Reimu's page `pl00.anm` and
+/// Marisa's `pl01.anm`, with `pl00b`/`pl01b` beside them. Searching the character's own name
+/// found nothing, so the engine drew its markers over pages it had already decoded. Only
+/// the two stems that listing confirms are used here: a character whose page this engine
+/// cannot name is drawn as a marker rather than given another character's face.
+fn archive_stems(key: &str) -> &'static [&'static str] {
+    match key {
+        "reimu" => &["pl00", "pl00b"],
+        "marisa" => &["pl01", "pl01b"],
+        _ => &[],
+    }
+}
+
 impl Engine {
     /// Hands the engine the player's own sprites, decoded from the archive.
     pub fn use_imported_art(&mut self, art: tha_platform::art::ImportedArt) {
@@ -977,10 +993,37 @@ impl Engine {
         // Resolve every character's page once: the roster is fixed, so this is a one-off
         // scan rather than a per-frame search.
         self.player_sprites = ROSTER.map(|character| {
-            let page = art.page_matching(character.profile().key)?;
+            let page = art.page_matching_any(archive_stems(character.profile().key))?;
             let sprite = art.character_sprite(page)?;
             Some((page, sprite))
         });
+        // Which characters the archive could name, in one line: a player drawn from a page
+        // is visible, a character silently left on the engine's shapes is not.
+        let named: Vec<String> = ROSTER
+            .iter()
+            .filter_map(|character| {
+                let (page, sprite) = self.player_sprites[character.index()]?;
+                Some(format!(
+                    "{} page {} sprite {} ({})",
+                    character.profile().key,
+                    page,
+                    sprite,
+                    art.page_name(page).unwrap_or("?")
+                ))
+            })
+            .collect();
+        let unnamed = ROSTER.len() - named.len();
+        let listed = if named.is_empty() { String::from("none") } else { named.join(", ") };
+        engine_log!(
+            "tha19: {} of {} character(s) drawn from the archive: {}{}",
+            named.len(),
+            ROSTER.len(),
+            listed,
+            match unnamed {
+                0 => String::new(),
+                count => format!("; {count} with no page this engine can name, drawn as markers"),
+            },
+        );
         self.art = Some(art);
     }
 
