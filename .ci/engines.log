@@ -1,31 +1,329 @@
    Compiling tha-data v1.0.0 (/home/runner/work/TH-Android-Launcher/TH-Android-Launcher/android/app/src/main/rust/tha-engines/crates/tha-data)
    Compiling tha-core v1.0.0 (/home/runner/work/TH-Android-Launcher/TH-Android-Launcher/android/app/src/main/rust/tha-engines/crates/tha-core)
-warning: unused doc comment
-   --> crates/tha-data/src/jpeg.rs:677:1
-    |
-677 | / /// Notes about pages that decoded with part of their image missing.
-678 | | ///
-679 | | /// A page whose scan data stops early still has pixels; the note says where it stopped and
-680 | | /// how much is left flat, so the inspection document can report the page as that rather than
-...   |
-684 | | /// Per thread, because who decoded a page and who is writing a document about it are the same
-685 | | /// thread, and two threads' pages must not end up in one another's documents.
-    | |_-----------------------------------------------------------------------------^
-    |   |
-    |   rustdoc does not generate documentation for macro invocations
-    |
-    = help: to document an item produced by a macro, the macro must produce the documentation as part of its expansion
-    = note: `#[warn(unused_doc_comments)]` (part of `#[warn(unused)]`) on by default
+   Compiling tha-platform v1.0.0 (/home/runner/work/TH-Android-Launcher/TH-Android-Launcher/android/app/src/main/rust/tha-engines/crates/tha-platform)
+   Compiling tha-th075 v1.0.0 (/home/runner/work/TH-Android-Launcher/TH-Android-Launcher/android/app/src/main/rust/tha-engines/crates/tha-th075)
+   Compiling tha-th19 v1.0.0 (/home/runner/work/TH-Android-Launcher/TH-Android-Launcher/android/app/src/main/rust/tha-engines/crates/tha-th19)
+   Compiling tha-th20 v1.0.0 (/home/runner/work/TH-Android-Launcher/TH-Android-Launcher/android/app/src/main/rust/tha-engines/crates/tha-th20)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 9.67s
+     Running unittests src/lib.rs (target/debug/deps/tha_core-49968140c8ceff82)
 
-error[E0308]: mismatched types
-   --> crates/tha-data/src/inflate.rs:163:68
-    |
-163 |                 DataError::Truncated(what) => DataError::Truncated(format!("{what}{second}")),
-    |                                                                    ^^^^^^^^^^^^^^^^^^^^^^^^^ expected `&str`, found `String`
+running 109 tests
+test audio::tests::a_voice_produces_audible_samples_and_then_stops ... ok
+test audio::tests::imported_music_mixes_under_sound_effects ... ok
+test audio::tests::imported_music_stops_when_the_source_runs_out ... ok
+test audio::tests::imported_music_plays_the_samples_it_is_given ... ok
+test audio::tests::imported_music_resamples_a_slower_source ... ok
+test audio::tests::master_volume_zero_silences_everything ... ok
+test audio::tests::midi_note_frequencies_are_right ... ok
+test audio::tests::music_volume_scales_imported_music ... ok
+test audio::tests::mixer_output_is_not_clipped_to_a_flat_line ... ok
+test audio::tests::pan_puts_energy_in_the_expected_channel ... ok
+test audio::tests::render_silence_matches_the_requested_frame_count ... ok
+test audio::tests::scales_are_ordered_and_start_at_zero ... ok
+test audio::tests::stop_music_silences_an_imported_track ... ok
+test audio::tests::voice_count_is_capped ... ok
+test audio::tests::sequencer_repeats_the_same_pattern_for_the_same_seed ... ok
+test audio::tests::zero_volume_and_zero_duration_are_ignored ... ok
+test canvas::tests::a_sprite_is_drawn_from_its_sheet_at_its_own_size ... ok
+test canvas::tests::a_sprite_scales_up_and_down_by_whole_pixels ... ok
+test canvas::tests::alpha_multiplies_the_sheets_own_alpha_and_a_negative_scale_flips ... ok
+test audio::tests::silence_renders_zeroes_of_the_right_length ... ok
+test canvas::tests::bars_clamp_their_fill ... ok
+test canvas::tests::dim_darkens_everything ... ok
+test canvas::tests::drawing_outside_the_canvas_is_clipped ... ok
+test canvas::tests::fade_and_shade_preserve_alpha_or_channels ... ok
+test canvas::tests::gradient_interpolates_between_colours ... ok
+test canvas::tests::half_transparent_white_brightens_black ... ok
+test canvas::tests::lerp_color_moves_monotonically ... ok
+test canvas::tests::line_covers_both_endpoints ... ok
+test canvas::tests::pixel_round_trips_channel_order ... ok
+test canvas::tests::resize_reallocates_and_clears ... ok
+test canvas::tests::stroke_circle_has_a_hole ... ok
+test canvas::tests::text_centred_is_symmetric ... ok
+test canvas::tests::text_draws_ink_and_advances ... ok
+test canvas::tests::transparent_pixels_leave_the_canvas_alone ... ok
+test canvas::tests::triangle_fills_its_interior ... ok
+test canvas::tests::zero_size_rectangles_do_nothing ... ok
+test config::tests::booleans_accept_common_spellings ... ok
+test config::tests::clamping_records_a_warning ... ok
+test config::tests::loads_comments_and_pairs ... ok
+test config::tests::malformed_lines_warn_but_do_not_fail ... ok
+test canvas::tests::circle_is_round_and_centred ... ok
+test canvas::tests::a_sprite_outside_the_canvas_is_clipped_rather_than_panicking ... ok
+test config::tests::missing_file_is_empty_config ... ok
+test config::tests::typed_getters_fall_back_and_warn ... ok
+test error::tests::headlines_name_the_path ... ok
+test error::tests::io_errors_convert_without_losing_detail ... ok
+test font::tests::letters_have_ink_and_space_has_none ... ok
+test font::tests::table_covers_printable_ascii ... ok
+test audio::tests::music_starts_and_can_be_stopped ... ok
+test font::tests::unknown_characters_render_as_question_mark ... ok
+test font::tests::width_matches_columns_plus_gaps ... ok
+test game::tests::missing_data_directory_is_reported ... ok
+test game::tests::paths_follow_launcher_convention ... ok
+test input::input_set_tests::analog_axis_reaches_each_player ... ok
+test input::input_set_tests::duplicate_codes_are_collapsed ... ok
+test input::input_set_tests::player_index_selects_the_right_state ... ok
+test input::input_set_tests::raw_codes_resolve_per_player ... ok
+test game::tests::error_file_is_bounded_and_readable ... ok
+test input::tests::a_zero_deadzone_does_not_fabricate_directions ... ok
+test input::tests::axis_folds_into_directions_past_deadzone ... ok
+test input::tests::back_direction_depends_on_facing ... ok
+test input::tests::crouching_digits ... ok
+test input::tests::fighting_default_binds_z_to_weak_attack ... ok
+test input::tests::keymap_config_is_absent_before_it_is_written ... ok
+test input::tests::keymap_round_trips_through_config ... ok
+test input::tests::menu_repeat_waits_then_scrolls ... ok
+test input::tests::movement_vector_uses_analog_when_deflected ... ok
+test input::tests::numpad_digits_match_notation ... ok
+test input::tests::numpad_vectors_point_the_right_way ... ok
+test input::tests::pressed_edges_only_fire_once ... ok
+test input::tests::release_all_clears_state ... ok
+test input::tests::shooter_default_binds_shift_to_focus ... ok
+test log_file::tests::macros_format_arguments ... ok
+test log_file::tests::tail_is_none_when_there_is_nothing_to_read ... ok
+test log_file::tests::tail_returns_the_end_of_the_log ... ok
+test math::tests::angle_delta_wraps ... ok
+test log_file::tests::writes_to_configured_file ... ok
+test math::tests::circle_rect_contact_at_corner ... ok
+test math::tests::clamped_length_limits_magnitude ... ok
+test math::tests::mirrored_rect_flips_around_pivot ... ok
+test math::tests::rect_intersection_is_strict_about_edges ... ok
+test math::tests::vec_length_and_normalise ... ok
+test math::tests::zero_vector_normalises_to_zero ... ok
+test rng::tests::chance_extremes ... ok
+test rng::tests::different_seeds_diverge ... ok
+test rng::tests::floats_stay_in_range ... ok
+test rng::tests::restore_zero_state_falls_back ... ok
+test rng::tests::same_seed_same_sequence ... ok
+test rng::tests::integer_range_is_inclusive ... ok
+test rng::tests::zero_seed_does_not_produce_zero_state ... ok
+test save::tests::checksum_changes_with_content ... ok
+test save::tests::corrupt_file_is_quarantined ... ok
+test save::tests::missing_file_reads_as_none ... ok
+test save::tests::oversized_length_prefix_is_rejected ... ok
+test save::tests::reader_returns_none_instead_of_panicking ... ok
+test save::tests::rejects_checksum_mismatch ... ok
+test save::tests::rejects_foreign_magic ... ok
+test save::tests::rejects_future_version ... ok
+test save::tests::rejects_short_header ... ok
+test save::tests::rejects_truncated_payload ... ok
+test save::tests::round_trip_blob ... ok
+test save::tests::writer_reader_round_trip ... ok
+test time::tests::idle_clock_reports_no_ticks ... ok
+test time::tests::ms_to_ticks_rounds_up ... ok
+test time::tests::reset_discards_backlog ... ok
+test time::tests::step_seconds_is_one_sixtieth ... ok
+test time::tests::clock_issues_ticks_after_waiting ... ok
+test config::tests::save_leaves_no_temporary_file ... ok
+test config::tests::round_trips_through_disk ... ok
 
-For more information about this error, try `rustc --explain E0308`.
-warning: `tha-data` (lib) generated 1 warning
-error: could not compile `tha-data` (lib) due to 1 previous error; 1 warning emitted
-warning: build failed, waiting for other jobs to finish...
-warning: `tha-data` (lib test) generated 1 warning (1 duplicate)
-error: could not compile `tha-data` (lib test) due to 1 previous error; 1 warning emitted
+test result: ok. 109 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.24s
+
+     Running unittests src/lib.rs (target/debug/deps/tha_data-015ccd45d38cfc94)
+
+running 186 tests
+test anm::tests::a_bgra_page_is_decoded_and_lines_up_with_the_sprite_table ... ok
+test anm::tests::a_page_that_is_not_thtx_and_a_format_nobody_guesses_are_both_refused_by_name ... ok
+test anm::tests::a_page_that_says_jpeg_without_being_one_names_the_page ... ok
+test anm::tests::a_png_page_is_decoded_by_the_png_reader ... ok
+test anm::tests::a_script_without_an_end_marker_says_so_instead_of_looking_complete ... ok
+test anm::tests::a_sheet_no_layout_reads_carries_the_words_that_decided_it ... ok
+test anm::tests::a_page_whose_declared_size_is_short_is_read_to_the_end_of_the_entry ... ok
+test anm::tests::a_sprite_rectangle_that_is_not_finite_is_refused ... ok
+test anm::tests::a_shift_jis_entry_name_is_kept_rather_than_refused ... ok
+test anm::tests::a_stored_pixel_page_that_is_short_is_still_refused ... ok
+test anm::tests::a_sheet_whose_sprites_are_forty_four_bytes_apart_is_reported_as_th19 ... ok
+test anm::tests::a_truncated_file_is_refused_with_the_part_that_is_missing ... ok
+test anm::tests::a_version_this_build_does_not_read_is_named_rather_than_guessed_at ... ok
+test anm::tests::an_argb4444_page_is_expanded_to_eight_bit_channels ... ok
+test anm::tests::a_page_stored_as_jpeg_is_decoded_as_one ... ok
+test anm::tests::an_entry_chain_is_followed_to_its_end ... ok
+test anm::tests::an_implausible_table_size_is_refused_rather_than_allocated ... ok
+test anm::tests::an_entry_chain_that_points_back_at_itself_is_refused_instead_of_looping ... ok
+test anm::tests::an_rgb565_page_is_expanded_to_eight_bit_channels ... ok
+test anm::tests::instructions_keep_their_time_opcode_mask_and_arguments ... ok
+test anm::tests::sprites_are_found_through_their_offsets_not_by_walking_a_table ... ok
+test anm::tests::the_entry_name_reaches_every_script ... ok
+test anm::tests::the_header_a_real_th20_sheet_carries_parses_as_it_reads ... ok
+test anm::tests::wide_sprites_are_told_apart_by_their_spacing ... ok
+test archive::tests::a_tha1_archive_is_recognised_after_its_header_is_unlocked ... ok
+test archive::tests::a_file_that_is_neither_is_refused_without_guessing ... ok
+test archive::tests::a_v75_archive_is_recognised_by_its_entry_table ... ok
+test archive::tests::names_are_compared_without_separator_or_case_differences ... ok
+test archive::th075::tests::an_offset_past_the_end_of_the_file_is_refused ... ok
+test archive::th075::tests::an_empty_archive_is_refused ... ok
+test archive::th075::tests::names_are_normalised_to_forward_slashes ... ok
+test archive::th075::tests::the_table_is_obfuscated_in_the_file ... ok
+test archive::th95::tests::a_table_larger_than_the_file_is_refused ... ok
+test archive::th95::tests::a_name_field_is_padded_to_a_multiple_of_four ... ok
+test archive::th95::tests::an_unlocked_header_that_does_not_say_tha1_is_refused ... ok
+test archive::th95::tests::entries_carry_their_offsets_and_sizes ... ok
+test archive::th95::tests::the_table_lives_at_the_end_of_the_file ... ok
+test bgm::tests::a_fmt_that_is_not_a_whole_number_of_records_is_refused ... ok
+test archive::tests::a_tha1_archive_without_a_game_in_its_name_is_refused ... ok
+test bgm::tests::a_mono_track_is_duplicated_to_both_channels ... ok
+test bgm::tests::a_shift_jis_track_name_still_parses ... ok
+test bgm::tests::a_prefixed_index_whose_fields_moved_is_read_by_searching_for_them ... ok
+test bgm::tests::a_prefix_over_records_that_are_not_a_table_is_still_refused ... ok
+test bgm::tests::a_th19_index_whose_table_starts_after_a_prefix_is_read ... ok
+test bgm::tests::a_track_that_runs_past_the_end_of_the_dat_is_refused ... ok
+test bgm::tests::the_index_reports_offsets_loops_and_formats ... ok
+test bgm::tests::loading_a_track_by_a_name_the_import_does_not_have_is_an_error ... ok
+test bgm::tests::playback_plays_the_intro_once_then_loops_forever ... ok
+test crypt::tests::crypt75_round_trips_and_matches_a_hand_computed_sequence ... ok
+test crypt::tests::a_buffer_shorter_than_a_quarter_block_is_left_alone ... ok
+test bgm::tests::an_index_that_no_layout_reads_says_what_the_first_record_holds ... ok
+test crypt::tests::entry_parameters_are_chosen_by_the_name_sum ... ok
+test crypt::tests::the_transform_matches_an_independent_implementation ... ok
+test crypt::tests::the_two_directions_are_not_the_same_function ... ok
+test crypt::tests::encrypt_then_decrypt_round_trips_for_every_table_entry ... ok
+test hostile::tests::every_single_byte_change_is_survived ... ok
+test inflate::tests::a_bad_zlib_header_is_caught_before_decoding ... ok
+test inflate::tests::a_checksum_that_matches_neither_position_is_reported ... ok
+test inflate::tests::a_checksum_that_matches_the_first_bytes_keeps_them_and_says_the_rest_is_extra ... ok
+test inflate::tests::a_corrupted_checksum_is_caught ... ok
+test inflate::tests::a_stream_that_ends_early_is_reported_not_padded ... ok
+test inflate::tests::a_stream_two_readers_agree_on_is_drawn_at_the_size_its_header_states ... ok
+test inflate::tests::a_stream_whose_size_matches_is_accepted_and_the_mismatch_is_counted ... FAILED
+test inflate::tests::a_trailer_that_is_followed_by_padding_is_found ... ok
+test inflate::tests::a_whole_stream_is_answered_by_the_first_decoder_alone ... ok
+test inflate::tests::adler32_matches_the_reference_value_for_a_known_vector ... ok
+test inflate::tests::the_mixed_stream_decodes_to_the_bytes_it_was_built_from ... ok
+test inflate::tests::zlib_streams_from_an_encoder_this_code_did_not_write_decode_exactly ... ok
+test inflate_reference::tests::a_damaged_stream_is_refused_rather_than_decoded_into_something_plausible ... ok
+test inflate_reference::tests::every_stream_decodes_to_the_length_and_checksum_zlib_states ... ok
+test inflate_reference::tests::the_two_decoders_agree_on_every_stream_the_crate_holds ... ok
+test inspection::tests::a_corrupted_archive_is_an_error_inside_a_document_that_still_parses ... ok
+test inspection::tests::a_decoded_entry_is_counted_as_decoded ... ok
+test inspection::tests::a_document_says_what_the_run_cost_and_what_is_left_to_read ... ok
+test inspection::tests::a_missing_import_is_reported_as_unusable_not_as_an_empty_success ... ok
+test inspection::tests::a_page_behind_a_wall_of_sheets_is_still_opened ... ok
+test inspection::tests::a_page_that_will_not_decode_carries_its_own_marker_walk ... ok
+test inspection::tests::a_sheet_says_what_happened_to_its_page ... ok
+test inspection::tests::a_sheet_with_the_th13_layout_is_reported_as_parsed ... ok
+test inspection::tests::a_small_entry_is_still_opened_after_the_byte_budget_is_spent ... ok
+test inspection::tests::a_th19_shot_table_is_unsupported_rather_than_unopened ... ok
+test inspection::tests::a_tight_budget_truncates_instead_of_growing ... ok
+test inspection::tests::an_entry_over_the_per_entry_ceiling_is_not_opened ... ok
+test inspection::tests::an_impossible_budget_is_an_error_not_an_oversized_file ... ok
+test inspection::tests::an_inspection_launch_with_the_switch_off_writes_nothing_at_all ... ok
+test inspection::tests::each_title_gets_its_own_blueprint_and_its_own_crate ... ok
+test inspection::tests::nothing_of_the_imports_payload_reaches_the_document ... ok
+test inspection::tests::one_inspection_launch_leaves_both_documents ... ok
+test inspection::tests::the_document_names_the_title_it_was_asked_about ... ok
+test inspection::tests::the_document_says_how_much_of_the_import_it_read ... ok
+test inspection::tests::the_engine_writes_the_document_only_with_developer_mode_on ... ok
+test inspection::tests::the_gate_refuses_a_request_without_developer_mode ... ok
+test inspection::tests::the_sample_opens_one_of_each_kind_before_spending_its_budget_on_sheets ... ok
+test inspection::tests::the_th20_document_carries_the_shot_table_and_th19_does_not ... ok
+test jpeg::tests::a_missing_restart_marker_is_refused ... ok
+test jpeg::tests::a_page_bigger_than_the_decoder_accepts_is_refused_before_it_allocates ... ok
+test jpeg::tests::a_page_cut_short_anywhere_is_refused_without_panicking ... ok
+test jpeg::tests::a_page_that_will_not_decode_can_be_described ... ok
+test jpeg::tests::a_page_with_no_components_is_refused ... ok
+test jpeg::tests::a_page_with_twelve_bit_samples_is_refused_by_name ... ok
+test jpeg::tests::a_progressive_page_is_refused_by_name ... ok
+test jpeg::tests::a_scan_that_stops_halfway_decodes_the_half_it_holds_and_says_so ... ok
+test jpeg::tests::a_sheet_with_restart_markers_decodes_block_by_block ... ok
+test jpeg::tests::a_stream_with_restarts_says_so_in_its_summary ... ok
+test jpeg::tests::a_whole_page_leaves_no_partial_note_behind ... ok
+test jpeg::tests::bytes_that_are_not_a_jpeg_are_refused ... ok
+test jpeg::tests::every_fixture_decodes_to_what_imagemagick_decoded ... ok
+test jpeg::tests::the_fixtures_cover_the_shapes_the_reader_has_to_handle ... ok
+test lzss::tests::a_back_reference_copies_from_the_dictionary ... ok
+test lzss::tests::a_final_match_may_end_past_the_declared_length ... ok
+test lzss::tests::a_truncated_stream_is_not_padded_out ... ok
+test lzss::tests::a_zero_offset_terminates_early_and_is_reported ... ok
+test lzss::tests::literals_decode_to_themselves ... ok
+test lzss::tests::the_dictionary_wraps_at_eight_kibibytes ... ok
+test manifest::tests::a_container_from_another_game_is_refused_by_name ... ok
+test manifest::tests::a_missing_import_is_reported_as_instructions_not_as_a_crash ... ok
+test manifest::tests::a_th075_directory_reads_its_own_container_and_wav_music ... ok
+test manifest::tests::an_empty_archive_still_blocks_play ... ok
+test manifest::tests::an_empty_required_file_is_reported_as_unusable ... ok
+test manifest::tests::an_imported_th19_directory_lists_its_archive_and_music ... ok
+test manifest::tests::an_index_inside_the_archive_makes_the_import_complete ... ok
+test manifest::tests::files_are_found_regardless_of_the_case_the_import_landed_with ... ok
+test manifest::tests::music_alone_does_not_stop_a_title_from_being_playable ... ok
+test manifest::tests::scanning_a_root_with_no_game_directories_says_so ... ok
+test names::tests::a_full_field_without_a_nul_still_names_something ... ok
+test names::tests::a_shift_jis_name_is_kept_as_its_bytes ... ok
+test names::tests::an_empty_or_control_laden_field_is_not_a_name ... ok
+test names::tests::ascii_text_is_returned_as_itself ... ok
+test png::tests::a_file_that_is_not_a_png_is_refused ... ok
+test png::tests::a_page_that_will_not_decode_says_what_it_is ... ok
+test png::tests::a_palette_index_past_the_table_is_an_error ... ok
+test png::tests::a_palette_png_uses_plte_and_trns ... ok
+test png::tests::a_sixteen_bit_rgba_png_keeps_the_high_bytes ... ok
+test png::tests::a_truncated_page_says_where_the_walk_stopped_and_how_much_was_missing ... ok
+test png::tests::an_interlaced_png_is_reported_rather_than_drawn_wrong ... ok
+test png::tests::an_rgba_png_decodes_to_its_pixels ... ok
+test png::tests::every_row_filter_is_undone ... ok
+test png::tests::something_that_is_not_a_png_says_so_in_five_words ... ok
+test png::tests::the_paeth_filter_does_not_overflow_when_its_estimate_goes_negative ... ok
+test report::tests::a_failed_import_still_yields_an_exportable_report ... ok
+test report::tests::a_malformed_archive_is_reported_as_failed_not_parsed ... ok
+test report::tests::a_missing_import_is_a_failed_validation_with_the_file_named ... ok
+test report::tests::a_scan_of_the_wrong_directory_is_visible_in_the_report ... ok
+test report::tests::an_archive_without_its_music_is_playable_but_not_complete ... ok
+test report::tests::an_impossible_budget_is_refused_rather_than_exceeded ... ok
+test report::tests::developer_mode_off_is_refused_at_the_request ... ok
+test report::tests::long_logs_keep_their_tail_and_say_how_much_was_dropped ... ok
+test report::tests::no_absolute_path_appears_in_the_document ... ok
+test report::tests::no_report_is_written_while_developer_mode_is_off ... ok
+test report::tests::oversized_import_truncates_instead_of_growing ... ok
+test report::tests::quotes_and_control_characters_are_escaped ... ok
+test report::tests::the_budget_never_exceeds_two_mebibytes_even_when_asked ... ok
+test report::tests::the_document_is_versioned_and_says_what_it_verified ... ok
+test report::tests::the_gate_reads_the_launchers_variable ... ok
+test report::tests::the_launcher_variables_fill_the_environment_and_nothing_is_guessed ... ok
+test report::tests::the_report_names_the_directory_it_read ... ok
+test report::tests::timestamps_are_iso_8601_utc ... ok
+test sht::tests::a_negative_offset_row_is_a_pattern_with_no_shots ... ok
+test sht::tests::a_pattern_is_read_with_its_records_in_order ... ok
+test sht::tests::a_pattern_that_never_terminates_is_refused ... ok
+test sht::tests::a_table_no_layout_reads_says_what_it_holds ... ok
+test sht::tests::a_table_that_is_twelve_bytes_and_an_offset_table_is_read_too ... ok
+test sht::tests::a_truncated_header_offset_table_or_record_is_refused ... ok
+test sht::tests::firing_periods_and_phases_select_the_right_frames ... ok
+test sht::tests::the_shape_a_th20_table_has_is_read_as_packed_rows ... ok
+test soundtrack::tests::a_mono_th075_track_is_widened_to_stereo ... ok
+test soundtrack::tests::a_th075_archive_whose_first_wav_is_broken_is_reported_with_its_name ... ok
+test soundtrack::tests::a_th075_track_is_read_from_the_wav_archive_and_loops_on_its_smpl_range ... ok
+test soundtrack::tests::a_th075_track_without_a_loop_ends_instead_of_repeating ... ok
+test soundtrack::tests::a_track_can_be_opened_by_the_name_in_the_games_files ... ok
+test soundtrack::tests::an_index_inside_the_archive_opens_the_music_too ... ok
+test soundtrack::tests::music_that_was_not_imported_is_not_an_error ... ok
+test soundtrack::tests::th19_music_is_read_from_thbgm_and_thbgm_fmt ... ok
+test soundtrack::tests::the_description_names_the_track_and_its_loop ... ok
+test tests::errors_read_as_instructions_to_the_player ... ok
+test tests::integer_helpers_are_little_endian ... ok
+test tests::read_at_refuses_to_read_past_the_end ... ok
+test wav::tests::a_non_pcm_wav_is_reported_rather_than_played_as_noise ... ok
+test wav::tests::a_stereo_wav_round_trips_its_samples ... ok
+test wav::tests::a_wav_without_a_smpl_chunk_reports_no_loop ... ok
+test wav::tests::an_eight_bit_wav_is_centred_on_zero ... ok
+test wav::tests::an_odd_sized_chunk_is_word_aligned ... ok
+test wav::tests::the_smpl_chunk_supplies_the_loop_points ... ok
+test hostile::tests::random_bytes_are_refused_without_panicking ... ok
+test hostile::tests::a_valid_file_cut_short_anywhere_is_refused_without_panicking ... ok
+test hostile::tests::every_single_byte_change_of_a_jpeg_page_is_survived ... ok
+
+failures:
+
+---- inflate::tests::a_stream_whose_size_matches_is_accepted_and_the_mismatch_is_counted stdout ----
+
+thread 'inflate::tests::a_stream_whose_size_matches_is_accepted_and_the_mismatch_is_counted' (4463) panicked at crates/tha-data/src/inflate.rs:922:9:
+assertion `left == right` failed
+  left: 0
+ right: 1
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    inflate::tests::a_stream_whose_size_matches_is_accepted_and_the_mismatch_is_counted
+
+test result: FAILED. 185 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.32s
+
+error: test failed, to rerun pass `-p tha-data --lib`
