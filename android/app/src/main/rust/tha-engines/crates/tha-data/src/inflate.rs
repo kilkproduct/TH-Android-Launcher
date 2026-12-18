@@ -38,6 +38,18 @@ pub fn tolerated_trailer_mismatches() -> usize {
     TOLERATED_TRAILER_MISMATCHES.load(Ordering::Relaxed)
 }
 
+/// How many streams the fast decoder got wrong and the second decoder recovered.
+///
+/// A count that is not zero is a bug report about this algorithm rather than about a file:
+/// the second decoder is only asked when this one's bytes disagree with the checksum the
+/// encoder wrote, and it is only believed when its own bytes agree with it.
+static REFERENCE_DECODED: AtomicUsize = AtomicUsize::new(0);
+
+/// How many streams the second decoder recovered, reset to zero.
+pub fn take_reference_decoded() -> usize {
+    REFERENCE_DECODED.swap(0, Ordering::Relaxed)
+}
+
 /// The count from [`tolerated_trailer_mismatches`], reset to zero.
 ///
 /// An inspection calls this once per archive, so the number it reports belongs to the
@@ -119,12 +131,45 @@ pub fn zlib_decompress_sized(input: &[u8], expected_size: Option<usize>) -> Resu
     if tail_expected == actual {
         return Ok(output);
     }
+    // Neither position matches the bytes this decoder produced. A second decoder, which
+    // shares no code with this one, is asked the same question. Its answer is believed only
+    // when *it* reproduces the checksum the encoder wrote: a decode that matches the trailer
+    // is the encoder's own measure of the stream, whatever this one got wrong.
+    //
+    // Thirteen sheets on a device (2026-12-18) produced the wrong checksum here with a length
+    // a few bytes or a few hundred bytes away from what their PNG headers state — in both
+    // directions, which a checksum disagreement alone cannot explain.
+    let reference = crate::inflate_reference::inflate(&input[2..]);
+    if let Ok((bytes, used)) = &reference {
+        let checksum = adler32(bytes);
+        let after = 2 + used;
+        let body_matches = trailer_at(input, after) == Some(checksum);
+        let tail_matches = trail_tail_matches(input, checksum);
+        if body_matches || tail_matches {
+            REFERENCE_DECODED.fetch_add(1, Ordering::Relaxed);
+            return Ok(bytes.clone());
+        }
+    }
     // The size check: the stream ended on its final block, and the container states how
     // many bytes it should have produced.
     if expected_size == Some(output.len()) {
         TOLERATED_TRAILER_MISMATCHES.fetch_add(1, Ordering::Relaxed);
         return Ok(output);
     }
+    if let Ok((bytes, _)) = &reference {
+        if expected_size == Some(bytes.len()) {
+            TOLERATED_TRAILER_MISMATCHES.fetch_add(1, Ordering::Relaxed);
+            return Ok(bytes.clone());
+        }
+    }
+    let second = match &reference {
+        Ok((bytes, _)) => format!(
+            ", and a second decoder reads {} bytes with Adler-32 {:08x}",
+            bytes.len(),
+            adler32(bytes)
+        ),
+        Err(error) => format!(", and a second decoder refuses it: {error}"),
+    };
     let sizes = match expected_size {
         Some(expected) => format!(
             ", the data is {} bytes and the container says {expected}",
@@ -141,12 +186,12 @@ pub fn zlib_decompress_sized(input: &[u8], expected_size: Option<usize>) -> Resu
         ]);
         format!(
             "zlib checksum mismatch: the stream says {expected:08x} at offset {after_body}, \
-             the data is {actual:08x}{sizes}"
+             the data is {actual:08x}{sizes}{second}"
         )
     } else {
         format!(
             "zlib checksum mismatch: the stream says {tail_expected:08x} at offset {tail}, \
-             the data is {actual:08x}{sizes}"
+             the data is {actual:08x}{sizes}{second}"
         )
     };
     Err(DataError::corrupt(message))
@@ -190,6 +235,22 @@ pub fn inflate_from(input: &[u8]) -> Result<(Vec<u8>, usize)> {
         }
     }
     Ok((output, reader.consumed()))
+}
+
+/// The Adler-32 four bytes at `offset` claim, when they are there.
+fn trailer_at(input: &[u8], offset: usize) -> Option<u32> {
+    let bytes = input.get(offset..offset.checked_add(4)?)?;
+    Some(u32::from_be_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
+}
+
+/// Whether the last four bytes of the slice are `checksum`: where the trailer sits when the
+/// page carries padding inside the length its header declares.
+fn trail_tail_matches(input: &[u8], checksum: u32) -> bool {
+    input
+        .len()
+        .checked_sub(4)
+        .and_then(|tail| trailer_at(input, tail))
+        == Some(checksum)
 }
 
 /// Adler-32, as the zlib trailer requires.
@@ -714,6 +775,20 @@ mod tests {
             zlib_decompress(&corrupted),
             Err(DataError::Corrupt(message)) if message.contains("checksum mismatch")
         ));
+    }
+
+    #[test]
+    fn a_whole_stream_is_answered_by_the_first_decoder_alone() {
+        // The second decoder is a safety net, not a second opinion on every page: a stream
+        // whose trailer matches must not send the reader down that path at all.
+        take_reference_decoded();
+        let decoded = zlib_decompress(&[
+            0x78, 0x9c, 0xcb, 0x48, 0xcd, 0xc9, 0xc9, 0x57, 0xc8, 0x40, 0x27, 0x01, 0x68, 0x03,
+            0x08, 0xb1,
+        ])
+        .expect("the stream is whole");
+        assert_eq!(decoded, b"hello hello hello hello");
+        assert_eq!(take_reference_decoded(), 0);
     }
 
     #[test]

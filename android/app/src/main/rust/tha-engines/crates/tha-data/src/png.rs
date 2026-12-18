@@ -38,6 +38,133 @@ pub(crate) fn is_png(bytes: &[u8]) -> bool {
     bytes.len() >= SIGNATURE.len() && bytes[..SIGNATURE.len()] == SIGNATURE
 }
 
+/// The name of a colour type, as PNG spells it.
+fn colour_name(colour_type: u8) -> &'static str {
+    match colour_type {
+        0 => "grey",
+        2 => "RGB",
+        3 => "palette",
+        4 => "grey+alpha",
+        6 => "RGBA",
+        _ => "unknown colour type",
+    }
+}
+
+/// A chunk's type as text, with anything unprintable replaced.
+fn chunk_name(kind: &[u8]) -> String {
+    kind.iter()
+        .map(|byte| {
+            if byte.is_ascii_graphic() {
+                char::from(*byte)
+            } else {
+                '?'
+            }
+        })
+        .collect()
+}
+
+/// A one-line description of a PNG's structure, for a page that will not decode.
+///
+/// The counterpart of [`crate::jpeg::describe`], and it exists for the same reason: a report
+/// that says "the checksum disagrees" leaves the reader to ask what the file is, while a
+/// report that says what the header declares and where the chunk walk stopped answers it.
+/// `st03enm.anm` on a device (2026-12-18) failed with the bare words "invalid Huffman code",
+/// which says nothing about whether the page is 1 MB of filtered rows or 300 bytes of
+/// something else entirely.
+///
+/// Nothing is decoded here and no pixels are copied: the walk reads chunk headers, the
+/// `IHDR` fields, and how many `IDAT` chunks there are and how many bytes they total.
+pub fn describe(bytes: &[u8]) -> String {
+    if !is_png(bytes) {
+        return "not a PNG stream".to_string();
+    }
+    let mut header = "no IHDR".to_string();
+    let mut idat_chunks = 0u32;
+    let mut idat_bytes: u64 = 0;
+    let mut extra: Vec<String> = Vec::new();
+    let mut cursor: u64 = 8;
+    let mut walked = 0u32;
+    let mut stop: Option<String> = None;
+    let mut saw_end = false;
+    while cursor + 8 <= bytes.len() as u64 {
+        let Ok(length) = be_u32(bytes, cursor) else {
+            stop = Some(format!("stops at chunk {walked} (offset {cursor}): no length"));
+            break;
+        };
+        let length = u64::from(length);
+        let Ok(kind) = read_at(bytes, cursor + 4, 4, "PNG chunk type") else {
+            stop = Some(format!("stops at chunk {walked} (offset {cursor}): no type"));
+            break;
+        };
+        let kind = kind.to_vec();
+        let body = cursor + 8;
+        let end = match body.checked_add(length).and_then(|end| end.checked_add(4)) {
+            Some(end) => end,
+            None => {
+                stop = Some(format!(
+                    "stops at chunk {walked} (offset {cursor}): {} declares a length that cannot be added",
+                    chunk_name(&kind)
+                ));
+                break;
+            }
+        };
+        if end > bytes.len() as u64 {
+            let available = bytes.len().saturating_sub(body as usize);
+            stop = Some(format!(
+                "stops at chunk {walked} (offset {cursor}): {} declares {length} bytes and {available} are left",
+                chunk_name(&kind)
+            ));
+            break;
+        }
+        walked += 1;
+        match kind.as_slice() {
+            b"IHDR" if length == 13 => {
+                let data = &bytes[body as usize..(body + 13) as usize];
+                let width = u32::from_be_bytes([data[0], data[1], data[2], data[3]]);
+                let height = u32::from_be_bytes([data[4], data[5], data[6], data[7]]);
+                let bit_depth = data[8];
+                let colour_type = data[9];
+                header = format!(
+                    "IHDR {width}x{height} {bit_depth}-bit {} (colour type {colour_type}), {}",
+                    colour_name(colour_type),
+                    if data[12] == 0 {
+                        "no interlace".to_string()
+                    } else {
+                        format!("interlaced ({}), which this reader refuses", data[12])
+                    }
+                );
+            }
+            b"IHDR" => header = format!("IHDR of {length} bytes"),
+            b"IDAT" => {
+                idat_chunks += 1;
+                idat_bytes += length;
+            }
+            b"IEND" => {
+                saw_end = true;
+                break;
+            }
+            _ => extra.push(format!("{}({length})", chunk_name(&kind))),
+        }
+        cursor = end;
+    }
+    let idat = if idat_chunks == 0 {
+        "no IDAT".to_string()
+    } else {
+        format!("IDAT {idat_chunks} chunk(s), {idat_bytes} bytes")
+    };
+    let extras = if extra.is_empty() {
+        String::new()
+    } else {
+        format!("; also {}", extra.join(", "))
+    };
+    let ending = match stop {
+        Some(words) => format!("; {words}"),
+        None if saw_end => format!("; then IEND at {cursor}"),
+        None => format!("; the walk ends at offset {cursor} with no IEND"),
+    };
+    format!("{header}; {idat}{extras}{ending}")
+}
+
 /// A decoded image: RGBA8, top row first, no padding between rows.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Image {
@@ -374,6 +501,33 @@ fn unfilter(filter: u8, previous: &[u8], current: &mut [u8], filter_bytes: usize
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+
+    #[test]
+    fn a_page_that_will_not_decode_says_what_it_is() {
+        // The same rule as the JPEG pages: a refusal carries the file's own structure, so
+        // the reader of a document does not have to ask what the page was.
+        let png: &[u8] = include_bytes!("../tests/data/jpeg/flat-16x16-444.png");
+        let described = describe(png);
+        assert!(described.contains("IHDR 16x16 8-bit RGBA"), "{described}");
+        assert!(described.contains("no interlace"), "{described}");
+        assert!(described.contains("IDAT 1 chunk(s)"), "{described}");
+        assert!(described.contains("then IEND"), "{described}");
+    }
+
+    #[test]
+    fn a_truncated_page_says_where_the_walk_stopped_and_how_much_was_missing() {
+        let png: &[u8] = include_bytes!("../tests/data/jpeg/flat-16x16-444.png");
+        let described = describe(&png[..png.len() / 2]);
+        assert!(described.contains("stops at chunk"), "{described}");
+        assert!(described.contains("are left"), "{described}");
+        assert!(!described.contains("then IEND"), "{described}");
+    }
+
+    #[test]
+    fn something_that_is_not_a_png_says_so_in_five_words() {
+        assert_eq!(describe(b"GIF89a not a png at all"), "not a PNG stream");
+        assert_eq!(describe(b""), "not a PNG stream");
+    }
 
     /// A zlib stream using stored (uncompressed) DEFLATE blocks, so the fixtures do not
     /// depend on this crate's Huffman code — a bug shared by an encoder and a decoder

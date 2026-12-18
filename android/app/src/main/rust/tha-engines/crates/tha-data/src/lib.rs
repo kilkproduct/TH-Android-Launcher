@@ -51,6 +51,7 @@ pub mod archive;
 pub mod bgm;
 pub mod crypt;
 pub mod inflate;
+mod inflate_reference;
 pub mod inspection;
 pub mod jpeg;
 pub mod lzss;

@@ -468,6 +468,13 @@ struct Spend {
     entries_total: usize,
     bytes_read: u64,
     bytes_total: u64,
+    /// Bytes in entries this build has no reader for at all: `.ecl`, `.msg`, `.dat`.
+    ///
+    /// They belong in the total, but not in any projection of what reading the rest would
+    /// cost: TH07.5's import is 750 MB of those, and reporting that a full read would take
+    /// fifteen more seconds when nothing here could read a byte of it was arithmetic that
+    /// described the wrong thing.
+    bytes_without_a_reader: u64,
     /// The sampler's own words for why it stopped, or that it did not.
     reason: &'static str,
 }
@@ -824,6 +831,14 @@ fn has_reader(game: Game, extension: &str) -> bool {
 }
 
 /// The format an entry's bytes are, as far as its name and this crate's parsers say.
+/// The extension an entry's name carries, lowercased, or the empty string.
+fn extension_of(name: &str) -> String {
+    name.to_ascii_lowercase()
+        .rsplit_once('.')
+        .map(|(_, extension)| extension.to_string())
+        .unwrap_or_default()
+}
+
 /// The name the cost report files an entry under: what kind of reader it went through.
 fn kind_of(name: &str) -> &'static str {
     let lower = name.to_ascii_lowercase();
@@ -1081,10 +1096,31 @@ impl Facts {
                             ),
                         });
                     }
+                    let without_a_reader: u64 = facts_archive
+                        .entries
+                        .iter()
+                        .filter(|entry| !has_reader(facts.game, &extension_of(&entry.name)))
+                        .map(|entry| entry.size)
+                        .sum();
+                    let recovered = crate::inflate::take_reference_decoded();
+                    if recovered > 0 {
+                        facts.warnings.push(Doc {
+                            code: "zlib-reference-decoded",
+                            source: name.to_string(),
+                            message: format!(
+                                "{recovered} page(s) were decoded by the second DEFLATE reader: \
+                                 the first one's bytes did not match the checksum the encoder \
+                                 wrote and the second one's did, so those pages are verified by \
+                                 their trailer — and the disagreement is a defect in the first \
+                                 decoder that this document is the first evidence of"
+                            ),
+                        });
+                    }
                     facts.spends.push(Spend {
                         archive: name.to_string(),
                         entries_opened: facts_archive.read_ok + facts_archive.read_failed,
                         entries_total: facts_archive.entries_total,
+                        bytes_without_a_reader: without_a_reader,
                         bytes_read: sampled_bytes.min(facts_archive.total_size),
                         bytes_total: facts_archive.total_size,
                         reason: if limited {
@@ -1936,9 +1972,14 @@ fn render_cost(out: &mut String, facts: &Facts) {
         report::field_num(out, 4, "bytes_read", spend.bytes_read, true);
         report::field_num(out, 4, "bytes_total", spend.bytes_total, true);
         report::field_str(out, 4, "reason", spend.reason, true);
-        // The projection: the same rate this run achieved, applied to what it did not read.
-        // It is an estimate and it says so; what it is not is a number nobody can check.
-        let left = spend.bytes_total.saturating_sub(spend.bytes_read);
+        report::field_num(out, 4, "bytes_without_a_reader", spend.bytes_without_a_reader, true);
+        // The projection: the same rate this run achieved, applied to what it did not read
+        // and could read. Bytes in entries no reader exists for are left out of it, because
+        // no amount of time would read them.
+        let left = spend
+            .bytes_total
+            .saturating_sub(spend.bytes_read)
+            .saturating_sub(spend.bytes_without_a_reader);
         let extra = if spend.bytes_read == 0 {
             0
         } else {
@@ -1957,8 +1998,9 @@ fn render_cost(out: &mut String, facts: &Facts) {
         2,
         "note",
         "measured on the device that wrote this document, not estimated, except \
-         projected_extra_ms, which applies this run's rate to the bytes it did not read; \
-         the phases are sorted by cost so the first line is where the time goes",
+         projected_extra_ms, which applies this run's rate to the bytes it did not read and \
+         could read: bytes_without_a_reader is the part no reader here could open at any \
+         speed; the phases are sorted by cost so the first line is where the time goes",
         false,
     );
     out.push_str("  },\n");

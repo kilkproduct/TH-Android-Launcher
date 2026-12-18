@@ -484,40 +484,45 @@ fn read_texture_page(bytes: &[u8], offset: usize, entry_format: u32) -> Result<I
     Err(error)
 }
 
+/// Give a refused page its own structure: which page it is, what went wrong, and the walk of
+/// the stream itself.
+///
+/// "The scan ran into a marker" without the marker walk is a question; with it, it is an
+/// answer. Every page this reader refuses goes through here, whichever decoder refused it.
+fn page_failure(page: &str, walked: &str, error: DataError) -> DataError {
+    match error {
+        DataError::Unsupported(what) => {
+            DataError::Unsupported(format!("ANM: {page} is {what}; the stream is {walked}"))
+        }
+        DataError::Corrupt(what) => DataError::corrupt(format!(
+            "ANM: {page} does not decode: {what}; the stream is {walked}"
+        )),
+        // A page that ends early is a truncation of the page, and `Truncated`'s message is
+        // built from a fixed description, so this states it as the page's own fault.
+        DataError::Truncated(what) => DataError::corrupt(format!(
+            "ANM: {page} ends early, in {what}; the stream is {walked}"
+        )),
+        other => other,
+    }
+}
+
 /// Decodes a THTX payload: PNG when it says so, raw pixels otherwise.
 fn decode_page(payload: &[u8], width: u32, height: u32, format: u32, entry_format: u32) -> Result<Image> {
+    // Name the page in every error: a sheet can hold more than one, and "a page failed" does
+    // not say which 1280x960 of them it was.
+    let page = format!("the {width}x{height} page ({} bytes)", payload.len());
     if png::is_png(payload) {
-        return png::decode(payload);
+        // A PNG that will not decode carries its own chunk walk, for the same reason a JPEG
+        // does: the alternative is a report that says "invalid Huffman code" about a megabyte
+        // of stream nobody can see.
+        return png::decode(payload).map_err(|error| page_failure(&page, &png::describe(payload), error));
     }
     // TH19 and TH20 can store the page as a JPEG stream instead — `anm_header11_t` has a
     // `jpeg_quality` byte from TH19 on, and `thanm.c` prints it without decoding. A device
     // inspection of a TH19 import found thirty-three such pages, every one of them a
     // baseline stream, so they are decoded rather than reported.
     if jpeg::is_jpeg(payload) {
-        // Name the page in every error: a sheet can hold more than one, and "a JPEG page
-        // failed" does not say which 1280x960 of them it was.
-        let page = format!("the {width}x{height} page ({} bytes)", payload.len());
-        return jpeg::decode(payload).map_err(|error| {
-            // A page that will not decode carries its own marker walk: frame header,
-            // restart interval, and every scan with the restarts inside it. "The scan ran
-            // into a marker" without that is a question; with it, it is an answer.
-            let walked = jpeg::describe(payload);
-            match error {
-                DataError::Unsupported(what) => {
-                    DataError::Unsupported(format!("ANM: {page} is {what}; the stream is {walked}"))
-                }
-                DataError::Corrupt(what) => {
-                    DataError::corrupt(format!("ANM: {page} does not decode: {what}; the stream is {walked}"))
-                }
-                // A page that ends early is a truncation of the page, and `Truncated`'s
-                // message is built from a fixed description, so this states it as the
-                // page's own fault.
-                DataError::Truncated(what) => DataError::corrupt(format!(
-                    "ANM: {page} ends early, in {what}; the stream is {walked}"
-                )),
-                other => other,
-            }
-        });
+        return jpeg::decode(payload).map_err(|error| page_failure(&page, &jpeg::describe(payload), error));
     }
     // thtk checks `w * h * bpp <= size` only before TH19; a payload smaller than its own
     // declared pixels is corrupt rather than a compressed form we could mistake for raw.
