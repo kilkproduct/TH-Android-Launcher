@@ -49,6 +49,7 @@ pub mod fixtures;
 mod hostile;
 pub mod archive;
 pub mod bgm;
+pub mod census;
 pub mod crypt;
 pub mod inflate;
 mod inflate_reference;
