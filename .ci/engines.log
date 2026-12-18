@@ -2,40 +2,40 @@
    Compiling tha-core v1.0.0 (/home/runner/work/TH-Android-Launcher/TH-Android-Launcher/android/app/src/main/rust/tha-engines/crates/tha-core)
    Compiling tha-platform v1.0.0 (/home/runner/work/TH-Android-Launcher/TH-Android-Launcher/android/app/src/main/rust/tha-engines/crates/tha-platform)
    Compiling tha-th075 v1.0.0 (/home/runner/work/TH-Android-Launcher/TH-Android-Launcher/android/app/src/main/rust/tha-engines/crates/tha-th075)
-   Compiling tha-th19 v1.0.0 (/home/runner/work/TH-Android-Launcher/TH-Android-Launcher/android/app/src/main/rust/tha-engines/crates/tha-th19)
    Compiling tha-th20 v1.0.0 (/home/runner/work/TH-Android-Launcher/TH-Android-Launcher/android/app/src/main/rust/tha-engines/crates/tha-th20)
-    Finished `test` profile [unoptimized + debuginfo] target(s) in 9.67s
+   Compiling tha-th19 v1.0.0 (/home/runner/work/TH-Android-Launcher/TH-Android-Launcher/android/app/src/main/rust/tha-engines/crates/tha-th19)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 7.00s
      Running unittests src/lib.rs (target/debug/deps/tha_core-49968140c8ceff82)
 
 running 109 tests
-test audio::tests::a_voice_produces_audible_samples_and_then_stops ... ok
 test audio::tests::imported_music_mixes_under_sound_effects ... ok
-test audio::tests::imported_music_stops_when_the_source_runs_out ... ok
+test audio::tests::a_voice_produces_audible_samples_and_then_stops ... ok
 test audio::tests::imported_music_plays_the_samples_it_is_given ... ok
 test audio::tests::imported_music_resamples_a_slower_source ... ok
-test audio::tests::master_volume_zero_silences_everything ... ok
+test audio::tests::imported_music_stops_when_the_source_runs_out ... ok
 test audio::tests::midi_note_frequencies_are_right ... ok
+test audio::tests::master_volume_zero_silences_everything ... ok
 test audio::tests::music_volume_scales_imported_music ... ok
 test audio::tests::mixer_output_is_not_clipped_to_a_flat_line ... ok
-test audio::tests::pan_puts_energy_in_the_expected_channel ... ok
 test audio::tests::render_silence_matches_the_requested_frame_count ... ok
 test audio::tests::scales_are_ordered_and_start_at_zero ... ok
+test audio::tests::sequencer_repeats_the_same_pattern_for_the_same_seed ... ok
+test audio::tests::silence_renders_zeroes_of_the_right_length ... ok
 test audio::tests::stop_music_silences_an_imported_track ... ok
 test audio::tests::voice_count_is_capped ... ok
-test audio::tests::sequencer_repeats_the_same_pattern_for_the_same_seed ... ok
 test audio::tests::zero_volume_and_zero_duration_are_ignored ... ok
 test canvas::tests::a_sprite_is_drawn_from_its_sheet_at_its_own_size ... ok
+test canvas::tests::a_sprite_outside_the_canvas_is_clipped_rather_than_panicking ... ok
 test canvas::tests::a_sprite_scales_up_and_down_by_whole_pixels ... ok
 test canvas::tests::alpha_multiplies_the_sheets_own_alpha_and_a_negative_scale_flips ... ok
-test audio::tests::silence_renders_zeroes_of_the_right_length ... ok
 test canvas::tests::bars_clamp_their_fill ... ok
 test canvas::tests::dim_darkens_everything ... ok
+test canvas::tests::circle_is_round_and_centred ... ok
 test canvas::tests::drawing_outside_the_canvas_is_clipped ... ok
 test canvas::tests::fade_and_shade_preserve_alpha_or_channels ... ok
 test canvas::tests::gradient_interpolates_between_colours ... ok
 test canvas::tests::half_transparent_white_brightens_black ... ok
 test canvas::tests::lerp_color_moves_monotonically ... ok
-test canvas::tests::line_covers_both_endpoints ... ok
 test canvas::tests::pixel_round_trips_channel_order ... ok
 test canvas::tests::resize_reallocates_and_clears ... ok
 test canvas::tests::stroke_circle_has_a_hole ... ok
@@ -45,35 +45,35 @@ test canvas::tests::transparent_pixels_leave_the_canvas_alone ... ok
 test canvas::tests::triangle_fills_its_interior ... ok
 test canvas::tests::zero_size_rectangles_do_nothing ... ok
 test config::tests::booleans_accept_common_spellings ... ok
+test audio::tests::pan_puts_energy_in_the_expected_channel ... ok
 test config::tests::clamping_records_a_warning ... ok
 test config::tests::loads_comments_and_pairs ... ok
 test config::tests::malformed_lines_warn_but_do_not_fail ... ok
-test canvas::tests::circle_is_round_and_centred ... ok
-test canvas::tests::a_sprite_outside_the_canvas_is_clipped_rather_than_panicking ... ok
 test config::tests::missing_file_is_empty_config ... ok
+test canvas::tests::line_covers_both_endpoints ... ok
 test config::tests::typed_getters_fall_back_and_warn ... ok
 test error::tests::headlines_name_the_path ... ok
 test error::tests::io_errors_convert_without_losing_detail ... ok
 test font::tests::letters_have_ink_and_space_has_none ... ok
 test font::tests::table_covers_printable_ascii ... ok
-test audio::tests::music_starts_and_can_be_stopped ... ok
 test font::tests::unknown_characters_render_as_question_mark ... ok
 test font::tests::width_matches_columns_plus_gaps ... ok
+test game::tests::error_file_is_bounded_and_readable ... ok
 test game::tests::missing_data_directory_is_reported ... ok
 test game::tests::paths_follow_launcher_convention ... ok
 test input::input_set_tests::analog_axis_reaches_each_player ... ok
 test input::input_set_tests::duplicate_codes_are_collapsed ... ok
 test input::input_set_tests::player_index_selects_the_right_state ... ok
 test input::input_set_tests::raw_codes_resolve_per_player ... ok
-test game::tests::error_file_is_bounded_and_readable ... ok
 test input::tests::a_zero_deadzone_does_not_fabricate_directions ... ok
 test input::tests::axis_folds_into_directions_past_deadzone ... ok
 test input::tests::back_direction_depends_on_facing ... ok
 test input::tests::crouching_digits ... ok
+test audio::tests::music_starts_and_can_be_stopped ... ok
 test input::tests::fighting_default_binds_z_to_weak_attack ... ok
 test input::tests::keymap_config_is_absent_before_it_is_written ... ok
-test input::tests::keymap_round_trips_through_config ... ok
 test input::tests::menu_repeat_waits_then_scrolls ... ok
+test input::tests::keymap_round_trips_through_config ... ok
 test input::tests::movement_vector_uses_analog_when_deflected ... ok
 test input::tests::numpad_digits_match_notation ... ok
 test input::tests::numpad_vectors_point_the_right_way ... ok
@@ -94,14 +94,14 @@ test math::tests::zero_vector_normalises_to_zero ... ok
 test rng::tests::chance_extremes ... ok
 test rng::tests::different_seeds_diverge ... ok
 test rng::tests::floats_stay_in_range ... ok
-test rng::tests::restore_zero_state_falls_back ... ok
-test rng::tests::same_seed_same_sequence ... ok
 test rng::tests::integer_range_is_inclusive ... ok
+test rng::tests::restore_zero_state_falls_back ... ok
 test rng::tests::zero_seed_does_not_produce_zero_state ... ok
+test rng::tests::same_seed_same_sequence ... ok
 test save::tests::checksum_changes_with_content ... ok
-test save::tests::corrupt_file_is_quarantined ... ok
 test save::tests::missing_file_reads_as_none ... ok
 test save::tests::oversized_length_prefix_is_rejected ... ok
+test save::tests::corrupt_file_is_quarantined ... ok
 test save::tests::reader_returns_none_instead_of_panicking ... ok
 test save::tests::rejects_checksum_mismatch ... ok
 test save::tests::rejects_foreign_magic ... ok
@@ -118,7 +118,7 @@ test time::tests::clock_issues_ticks_after_waiting ... ok
 test config::tests::save_leaves_no_temporary_file ... ok
 test config::tests::round_trips_through_disk ... ok
 
-test result: ok. 109 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.24s
+test result: ok. 109 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
 
      Running unittests src/lib.rs (target/debug/deps/tha_data-015ccd45d38cfc94)
 
@@ -126,57 +126,57 @@ running 186 tests
 test anm::tests::a_bgra_page_is_decoded_and_lines_up_with_the_sprite_table ... ok
 test anm::tests::a_page_that_is_not_thtx_and_a_format_nobody_guesses_are_both_refused_by_name ... ok
 test anm::tests::a_page_that_says_jpeg_without_being_one_names_the_page ... ok
+test anm::tests::a_page_stored_as_jpeg_is_decoded_as_one ... ok
+test anm::tests::a_sheet_no_layout_reads_carries_the_words_that_decided_it ... ok
 test anm::tests::a_png_page_is_decoded_by_the_png_reader ... ok
 test anm::tests::a_script_without_an_end_marker_says_so_instead_of_looking_complete ... ok
-test anm::tests::a_sheet_no_layout_reads_carries_the_words_that_decided_it ... ok
-test anm::tests::a_page_whose_declared_size_is_short_is_read_to_the_end_of_the_entry ... ok
-test anm::tests::a_sprite_rectangle_that_is_not_finite_is_refused ... ok
-test anm::tests::a_shift_jis_entry_name_is_kept_rather_than_refused ... ok
-test anm::tests::a_stored_pixel_page_that_is_short_is_still_refused ... ok
 test anm::tests::a_sheet_whose_sprites_are_forty_four_bytes_apart_is_reported_as_th19 ... ok
-test anm::tests::a_truncated_file_is_refused_with_the_part_that_is_missing ... ok
+test anm::tests::a_stored_pixel_page_that_is_short_is_still_refused ... ok
+test anm::tests::a_shift_jis_entry_name_is_kept_rather_than_refused ... ok
+test anm::tests::a_sprite_rectangle_that_is_not_finite_is_refused ... ok
+test anm::tests::a_page_whose_declared_size_is_short_is_read_to_the_end_of_the_entry ... ok
 test anm::tests::a_version_this_build_does_not_read_is_named_rather_than_guessed_at ... ok
-test anm::tests::an_argb4444_page_is_expanded_to_eight_bit_channels ... ok
-test anm::tests::a_page_stored_as_jpeg_is_decoded_as_one ... ok
+test anm::tests::a_truncated_file_is_refused_with_the_part_that_is_missing ... ok
 test anm::tests::an_entry_chain_is_followed_to_its_end ... ok
-test anm::tests::an_implausible_table_size_is_refused_rather_than_allocated ... ok
+test anm::tests::an_argb4444_page_is_expanded_to_eight_bit_channels ... ok
 test anm::tests::an_entry_chain_that_points_back_at_itself_is_refused_instead_of_looping ... ok
-test anm::tests::an_rgb565_page_is_expanded_to_eight_bit_channels ... ok
 test anm::tests::instructions_keep_their_time_opcode_mask_and_arguments ... ok
+test anm::tests::an_implausible_table_size_is_refused_rather_than_allocated ... ok
 test anm::tests::sprites_are_found_through_their_offsets_not_by_walking_a_table ... ok
+test anm::tests::an_rgb565_page_is_expanded_to_eight_bit_channels ... ok
 test anm::tests::the_entry_name_reaches_every_script ... ok
+test archive::tests::a_file_that_is_neither_is_refused_without_guessing ... ok
 test anm::tests::the_header_a_real_th20_sheet_carries_parses_as_it_reads ... ok
 test anm::tests::wide_sprites_are_told_apart_by_their_spacing ... ok
 test archive::tests::a_tha1_archive_is_recognised_after_its_header_is_unlocked ... ok
-test archive::tests::a_file_that_is_neither_is_refused_without_guessing ... ok
-test archive::tests::a_v75_archive_is_recognised_by_its_entry_table ... ok
 test archive::tests::names_are_compared_without_separator_or_case_differences ... ok
-test archive::th075::tests::an_offset_past_the_end_of_the_file_is_refused ... ok
+test archive::tests::a_tha1_archive_without_a_game_in_its_name_is_refused ... ok
 test archive::th075::tests::an_empty_archive_is_refused ... ok
+test archive::tests::a_v75_archive_is_recognised_by_its_entry_table ... ok
+test archive::th075::tests::an_offset_past_the_end_of_the_file_is_refused ... ok
 test archive::th075::tests::names_are_normalised_to_forward_slashes ... ok
 test archive::th075::tests::the_table_is_obfuscated_in_the_file ... ok
-test archive::th95::tests::a_table_larger_than_the_file_is_refused ... ok
 test archive::th95::tests::a_name_field_is_padded_to_a_multiple_of_four ... ok
 test archive::th95::tests::an_unlocked_header_that_does_not_say_tha1_is_refused ... ok
 test archive::th95::tests::entries_carry_their_offsets_and_sizes ... ok
+test archive::th95::tests::a_table_larger_than_the_file_is_refused ... ok
 test archive::th95::tests::the_table_lives_at_the_end_of_the_file ... ok
-test bgm::tests::a_fmt_that_is_not_a_whole_number_of_records_is_refused ... ok
-test archive::tests::a_tha1_archive_without_a_game_in_its_name_is_refused ... ok
 test bgm::tests::a_mono_track_is_duplicated_to_both_channels ... ok
-test bgm::tests::a_shift_jis_track_name_still_parses ... ok
-test bgm::tests::a_prefixed_index_whose_fields_moved_is_read_by_searching_for_them ... ok
 test bgm::tests::a_prefix_over_records_that_are_not_a_table_is_still_refused ... ok
+test bgm::tests::a_fmt_that_is_not_a_whole_number_of_records_is_refused ... ok
+test bgm::tests::a_prefixed_index_whose_fields_moved_is_read_by_searching_for_them ... ok
+test bgm::tests::a_shift_jis_track_name_still_parses ... ok
 test bgm::tests::a_th19_index_whose_table_starts_after_a_prefix_is_read ... ok
 test bgm::tests::a_track_that_runs_past_the_end_of_the_dat_is_refused ... ok
+test bgm::tests::playback_plays_the_intro_once_then_loops_forever ... ok
 test bgm::tests::the_index_reports_offsets_loops_and_formats ... ok
 test bgm::tests::loading_a_track_by_a_name_the_import_does_not_have_is_an_error ... ok
-test bgm::tests::playback_plays_the_intro_once_then_loops_forever ... ok
-test crypt::tests::crypt75_round_trips_and_matches_a_hand_computed_sequence ... ok
-test crypt::tests::a_buffer_shorter_than_a_quarter_block_is_left_alone ... ok
 test bgm::tests::an_index_that_no_layout_reads_says_what_the_first_record_holds ... ok
+test crypt::tests::crypt75_round_trips_and_matches_a_hand_computed_sequence ... ok
 test crypt::tests::entry_parameters_are_chosen_by_the_name_sum ... ok
 test crypt::tests::the_transform_matches_an_independent_implementation ... ok
 test crypt::tests::the_two_directions_are_not_the_same_function ... ok
+test crypt::tests::a_buffer_shorter_than_a_quarter_block_is_left_alone ... ok
 test crypt::tests::encrypt_then_decrypt_round_trips_for_every_table_entry ... ok
 test hostile::tests::every_single_byte_change_is_survived ... ok
 test inflate::tests::a_bad_zlib_header_is_caught_before_decoding ... ok
@@ -185,7 +185,7 @@ test inflate::tests::a_checksum_that_matches_the_first_bytes_keeps_them_and_says
 test inflate::tests::a_corrupted_checksum_is_caught ... ok
 test inflate::tests::a_stream_that_ends_early_is_reported_not_padded ... ok
 test inflate::tests::a_stream_two_readers_agree_on_is_drawn_at_the_size_its_header_states ... ok
-test inflate::tests::a_stream_whose_size_matches_is_accepted_and_the_mismatch_is_counted ... FAILED
+test inflate::tests::a_stream_whose_size_matches_is_accepted_and_the_mismatch_is_counted ... ok
 test inflate::tests::a_trailer_that_is_followed_by_padding_is_found ... ok
 test inflate::tests::a_whole_stream_is_answered_by_the_first_decoder_alone ... ok
 test inflate::tests::adler32_matches_the_reference_value_for_a_known_vector ... ok
@@ -310,20 +310,506 @@ test hostile::tests::random_bytes_are_refused_without_panicking ... ok
 test hostile::tests::a_valid_file_cut_short_anywhere_is_refused_without_panicking ... ok
 test hostile::tests::every_single_byte_change_of_a_jpeg_page_is_survived ... ok
 
-failures:
+test result: ok. 186 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.28s
 
----- inflate::tests::a_stream_whose_size_matches_is_accepted_and_the_mismatch_is_counted stdout ----
+     Running unittests src/bin/inflate_check.rs (target/debug/deps/tha_data_inflate-1f5122f95fdbe7bf)
 
-thread 'inflate::tests::a_stream_whose_size_matches_is_accepted_and_the_mismatch_is_counted' (4463) panicked at crates/tha-data/src/inflate.rs:922:9:
-assertion `left == right` failed
-  left: 0
- right: 1
-note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+running 0 tests
 
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
-failures:
-    inflate::tests::a_stream_whose_size_matches_is_accepted_and_the_mismatch_is_counted
+     Running unittests src/bin/probe.rs (target/debug/deps/tha_data_probe-ae726c49eb11ebb6)
 
-test result: FAILED. 185 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.32s
+running 0 tests
 
-error: test failed, to rerun pass `-p tha-data --lib`
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/deps/tha_platform-9c47b34c57d18521)
+
+running 17 tests
+test art::tests::a_page_without_a_texture_is_not_offered ... ok
+test art::tests::an_archive_with_no_anm_entries_loads_nothing_and_says_so ... ok
+test art::tests::an_entry_that_cannot_be_read_says_which_one_and_why ... ok
+test art::tests::an_entry_that_does_not_decode_is_counted_and_the_rest_still_load ... ok
+test host::tests::audio_target_is_two_ticks_of_pcm ... ok
+test art::tests::a_missing_archive_reports_none_instead_of_failing ... ok
+test art::tests::the_players_page_is_found_by_name_and_a_character_sprite_picked ... ok
+test host::tests::axis_normalisation_zeroes_small_drift_and_clamps ... ok
+test music::tests::music_that_was_not_imported_reports_none_instead_of_failing ... ok
+test art::tests::the_players_own_sprites_are_loaded_and_drawn ... ok
+test music::tests::restarting_after_the_file_was_removed_fails_without_panicking ... ok
+test sdl::tests::audio_spec_layout_matches_sdl_header ... ok
+test sdl::tests::event_type_reads_the_first_four_bytes ... ok
+test music::tests::a_soundtrack_plays_the_players_own_samples ... ok
+test sdl::tests::pixel_format_constant_matches_the_header ... ok
+test sdl::tests::window_title_is_sanitised ... ok
+test sdl::tests::scancodes_match_the_sdl_header ... ok
+
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/deps/tha075-43b6aa53fea40e5e)
+
+running 107 tests
+test ai::tests::intents_map_to_moves_for_the_debug_overlay ... ok
+test ai::tests::a_distant_cpu_walks_towards_the_player ... ok
+test ai::tests::a_drained_cpu_does_not_attack ... ok
+test ai::tests::a_threatened_cpu_holds_back ... ok
+test ai::tests::the_cpu_script_produces_a_real_dash_double_tap ... ok
+test ai::tests::the_cpu_can_declare_and_use_a_spell ... ok
+test ai::tests::the_cpu_script_produces_a_real_double_tap ... ok
+test android::tests::a_bare_absolute_path_is_the_root ... ok
+test android::tests::a_null_argv_yields_no_arguments ... ok
+test android::tests::a_seed_parses_and_garbage_is_ignored ... ok
+test android::tests::the_default_root_is_the_package_files_directory ... ok
+test android::tests::garbage_arguments_do_not_panic ... ok
+test android::tests::root_can_be_given_either_way ... ok
+test android::tests::the_import_root_is_where_the_launcher_imports ... ok
+test android::tests::the_inspection_flag_is_read_and_is_only_a_flag ... ok
+test android::tests::the_program_name_is_not_a_path ... ok
+test characters::tests::each_character_has_three_distinct_specials_and_two_spells ... ok
+test characters::tests::motion_sequences_match_numpad_notation ... ok
+test characters::tests::movement_stats_are_playable ... ok
+test characters::tests::remilia_has_the_most_air_dashes_and_suika_the_longest_dash ... ok
+test characters::tests::roster_wraps_instead_of_panicking ... ok
+test characters::tests::strength_scales_damage_upwards ... ok
+test characters::tests::every_roster_entry_has_a_profile_in_order ... ok
+test characters::tests::names_are_short_enough_for_the_hud ... ok
+test combat::tests::a_second_declaration_is_refused_in_the_same_round ... ok
+test combat::tests::clean_hits_hurt_more_than_blocked_ones ... ok
+test combat::tests::a_knockout_costs_a_bar_and_ends_the_round ... ok
+test combat::tests::a_timeout_gives_the_round_to_the_healthier_fighter ... ok
+test combat::tests::camera_stays_inside_the_stage ... ok
+test combat::tests::fighters_start_full_and_facing_each_other ... ok
+test combat::tests::dash_keeps_its_momentum_for_its_frames ... ok
+test combat::tests::dashing_grazes_projectiles ... ok
+test combat::tests::difficulty_scales_the_cpu_and_its_patience ... ok
+test combat::tests::hitting_a_fighter_turns_its_projectiles_into_items ... ok
+test combat::tests::items_are_collected_and_restore_spirit ... ok
+test combat::tests::intro_hands_control_over ... ok
+test combat::tests::losing_both_bars_costs_a_life ... ok
+test combat::tests::hitstun_ends_and_the_fighter_recovers ... ok
+test combat::tests::rounds_reset_health_positions_and_the_timer ... ok
+test combat::tests::melee_hitbox_mirrors_with_facing ... ok
+test combat::tests::sign_power_caps_and_declaration_heals_red_health ... ok
+test combat::tests::projectiles_travel_and_can_connect ... ok
+test combat::tests::spirit_can_be_drained_and_locks_until_full ... ok
+test combat::tests::spirit_refills_after_a_pause ... ok
+test combat::tests::the_match_ends_when_lives_run_out ... ok
+test command::tests::a_stale_motion_does_not_fire ... ok
+test command::tests::extra_directions_between_the_required_ones_are_tolerated ... ok
+test combat::tests::wrong_guard_burns_a_lot_of_spirit ... ok
+test command::tests::dragon_punch_is_recognised_and_not_confused_with_quarter_circle ... ok
+test command::tests::history_is_bounded ... ok
+test command::tests::neutral_frames_do_not_break_a_motion ... ok
+test command::tests::half_circle_needs_all_five_directions ... ok
+test command::tests::holding_a_direction_is_not_a_double_tap ... ok
+test command::tests::special_input_needs_a_button ... ok
+test command::tests::quarter_circle_forward_is_recognised ... ok
+test game::tests::a_finished_match_opens_the_result_screen ... ok
+test game::tests::arcade_mode_leads_to_character_stage_and_fight ... ok
+test game::tests::cleaning_an_arcade_run_advances_the_ladder ... ok
+test combat::tests::walking_moves_and_clamps_at_the_stage_edge ... ok
+test game::tests::losing_does_not_advance_the_ladder ... ok
+test command::tests::special_input_reports_strength_by_button_priority ... ok
+test command::tests::tapping_twice_is_a_double_tap ... ok
+test game::tests::pause_freezes_and_resumes_the_fight ... ok
+test game::tests::pausing_silences_audio_and_resuming_keeps_running_silently_without_a_soundtrack ... ok
+test game::tests::the_audio_mixer_is_reachable_through_the_game_trait ... ok
+test game::tests::the_cpu_opponent_is_created_only_in_arcade ... ok
+test game::tests::the_engine_starts_on_the_title_screen ... ok
+test game::tests::the_last_ladder_opponent_clears_the_run ... ok
+test game::tests::the_move_list_can_be_browsed_for_the_whole_roster ... ok
+test game::tests::options_change_difficulty_and_persist_the_choice ... ok
+test game::tests::title_confirm_opens_mode_select ... ok
+test game::tests::versus_asks_both_players_to_pick ... ok
+test game::tests::training_mode_is_endless ... ok
+test hud::tests::a_damaged_health_bar_shows_a_red_section ... ok
+test hud::tests::a_declared_spell_gets_a_banner ... ok
+test hud::tests::a_fighter_with_one_life_left_still_draws_life_pips ... ok
+test hud::tests::debug_and_hitbox_overlays_are_optional ... ok
+test hud::tests::combo_counters_only_show_from_two_hits ... ok
+test game::tests::every_screen_draws_a_frame ... ok
+test hud::tests::the_timer_counts_down_from_the_battle ... ok
+test lifecycle::tests::a_runtime_that_never_started_can_still_be_stopped ... ok
+test lifecycle::tests::a_second_start_is_refused_while_one_is_live ... ok
+test lifecycle::tests::pause_freezes_frames_and_resume_continues_them ... ok
+test lifecycle::tests::pause_is_not_exit_and_releases_nothing ... ok
+test lifecycle::tests::repeated_launches_do_not_accumulate_anything ... ok
+test lifecycle::tests::stop_releases_once_and_refuses_further_frames ... ok
+test lifecycle::tests::this_crate_serves_exactly_one_title ... ok
+test moves::tests::active_window_is_inside_the_move ... ok
+test moves::tests::cancel_windows_admit_the_listed_followups ... ok
+test moves::tests::every_character_has_the_documented_normal_list ... ok
+test moves::tests::fast_characters_start_attacks_sooner ... ok
+test moves::tests::frame_data_is_sane_for_every_move ... ok
+test moves::tests::guard_crush_empties_spirit_and_is_position_specific ... ok
+test moves::tests::move_labels_are_unique_enough_for_the_move_list ... ok
+test moves::tests::move_list_has_no_duplicates ... ok
+test moves::tests::projectile_moves_declare_a_projectile_spec ... ok
+test moves::tests::specs_of_special_moves_follow_the_profile ... ok
+test moves::tests::spell_moves_are_invulnerable_and_cost_spirit ... ok
+test moves::tests::unavailable_variants_return_none ... ok
+test game::tests::the_fight_screen_and_its_pause_overlay_draw ... ok
+test hud::tests::the_hud_draws_over_a_clear_canvas ... ok
+test render::tests::every_stage_paints_a_different_sky ... ok
+test render::tests::banners_cover_every_phase ... ok
+test render::tests::a_frame_draws_without_panicking_or_leaving_the_canvas_blank ... ok
+test render::tests::the_floor_is_drawn_below_the_fighters ... ok
+test hud::tests::the_pause_menu_highlights_one_entry ... ok
+test render::tests::hitboxes_only_show_while_a_move_is_active ... ok
+
+test result: ok. 107 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running tests/rules.rs (target/debug/deps/rules-a5e8b9eb6601ea34)
+
+running 4 tests
+test the_same_seed_and_inputs_produce_the_same_fight ... ok
+test the_hud_and_field_draw_every_sixty_frames_of_a_fight ... ok
+test a_fight_runs_for_thousands_of_frames_without_breaking_an_invariant ... ok
+test a_versus_fight_takes_input_from_both_players ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.15s
+
+     Running unittests src/lib.rs (target/debug/deps/tha19-a79c4671c63fe97a)
+
+running 159 tests
+test ai::tests::a_harder_opponent_reacts_earlier_and_further ... ok
+test ai::tests::difficulty_labels_and_indices_wrap ... ok
+test ai::tests::the_opponent_charges_when_it_can_pay_for_the_attack ... ok
+test ai::tests::the_opponent_holds_fire_when_the_field_is_empty ... ok
+test ai::tests::the_opponent_fires_when_there_is_something_to_shoot ... ok
+test ai::tests::the_opponent_keeps_its_gauge_when_alone ... ok
+test ai::tests::the_opponent_lines_up_with_its_target ... ok
+test ai::tests::the_opponent_never_walks_into_the_wall ... ok
+test ai::tests::the_opponent_moves_away_from_a_bullet_about_to_hit_it ... ok
+test ai::tests::the_opponent_scopes_when_a_bullet_comes_close ... ok
+test ai::tests::the_opponent_spends_gauge_on_spirits_when_the_field_is_busy ... ok
+test ai::tests::the_same_lane_gives_the_same_input ... ok
+test android::tests::a_bare_absolute_path_is_the_root ... ok
+test android::tests::a_null_argv_yields_no_arguments ... ok
+test android::tests::a_seed_parses_and_garbage_is_ignored ... ok
+test android::tests::garbage_arguments_do_not_panic ... ok
+test android::tests::network_arguments_are_parsed_and_bounded ... ok
+test android::tests::root_can_be_given_either_way ... ok
+test android::tests::the_default_root_is_the_package_files_directory ... ok
+test android::tests::the_import_root_is_where_the_launcher_imports ... ok
+test android::tests::the_inspection_flag_is_read_and_is_only_a_flag ... ok
+test android::tests::the_program_name_is_not_a_path ... ok
+test characters::tests::cards_only_boost_what_they_claim ... ok
+test characters::tests::every_character_has_two_cards ... ok
+test characters::tests::keys_round_trip_and_are_unique ... ok
+test characters::tests::profiles_are_ordered_by_roster_index ... ok
+test characters::tests::shot_levels_grow ... ok
+test characters::tests::the_roster_has_nineteen_distinct_characters ... ok
+test characters::tests::the_three_spirit_types_differ ... ok
+test ai::tests::the_opponent_survives_a_played_out_lane ... ok
+test game::tests::a_lesson_in_training_rules_is_configurable ... ok
+test game::tests::a_lobby_without_an_address_explains_itself ... ok
+test game::tests::a_lobby_can_be_left_with_cancel ... ok
+test game::tests::a_cleared_story_run_is_a_victory ... ok
+test game::tests::a_lost_player_is_a_defeat ... ok
+test game::tests::an_engine_without_paths_writes_nothing ... ok
+test game::tests::an_incoming_volley_really_reaches_the_other_lane ... ok
+test game::tests::every_mode_has_a_label_and_a_description ... ok
+test game::tests::a_versus_match_has_two_lanes_and_sends_attacks_between_them ... ok
+test game::tests::lane_inputs_round_trip_through_the_network_mask ... ok
+test game::tests::every_sound_can_be_played ... ok
+test game::tests::cancel_walks_back_up_the_menus_without_starting_a_match ... ok
+test game::tests::routing_carries_every_attack_kind_across ... ok
+test game::tests::pausing_when_the_app_goes_to_the_background ... ok
+test game::tests::the_card_index_of_a_character_is_the_one_picked ... ok
+test game::tests::the_engine_starts_on_the_title_screen ... ok
+test game::tests::the_character_grid_moves_and_stops_at_the_edges ... ok
+test game::tests::settings_survive_a_shutdown_and_reload ... ok
+test game::tests::the_menu_walks_from_title_to_a_story_match ... ok
+test game::tests::the_network_match_waits_for_a_peer_lane ... ok
+test game::tests::the_result_screen_returns_to_the_title ... ok
+test game::tests::training_never_lets_the_player_lose ... ok
+test hud::tests::a_full_gauge_reports_four_full_segments ... ok
+test hud::tests::a_new_run_shows_one_segment_and_locks_the_rest ... ok
+test hud::tests::a_partial_gauge_fills_the_last_segment_proportionally ... ok
+test hud::tests::an_empty_gauge_draws_nothing_filled ... ok
+test hud::tests::every_card_has_a_readable_label_and_description ... ok
+test game::tests::the_renderer_copies_its_buffer_into_the_host_canvas ... ok
+test game::tests::without_imported_music_the_engine_runs_silently_instead_of_inventing_a_theme ... ok
+test hud::tests::the_frame_counter_advances ... ok
+test hud::tests::the_lane_hud_draws_below_and_above_the_field ... ok
+test lifecycle::tests::a_runtime_that_never_started_can_still_be_stopped ... ok
+test lifecycle::tests::a_second_start_is_refused_while_one_is_live ... ok
+test lifecycle::tests::pause_freezes_frames_and_resume_continues_them ... ok
+test lifecycle::tests::pause_is_not_exit_and_releases_nothing ... ok
+test lifecycle::tests::repeated_launches_do_not_accumulate_anything ... ok
+test lifecycle::tests::stop_releases_once_and_refuses_further_frames ... ok
+test lifecycle::tests::this_crate_serves_exactly_one_title ... ok
+test net::tests::a_checksum_mismatch_stops_the_match ... ok
+test net::tests::a_corrupted_byte_is_rejected ... ok
+test net::tests::a_different_protocol_version_is_refused_by_name ... ok
+test net::tests::a_disconnect_asks_for_a_resync_and_can_continue ... ok
+test net::tests::a_dropped_link_reconnects_and_continues ... ok
+test net::tests::a_flood_of_garbage_is_bounded_and_safe ... ok
+test hud::tests::every_menu_widget_draws ... ok
+test net::tests::a_handshake_gives_both_sides_a_seed_and_a_running_state ... ok
+test hud::tests::the_character_grid_shows_every_character_without_overflow ... ok
+test net::tests::a_long_gap_restarts_the_match_from_the_same_seed ... ok
+test net::tests::a_long_stall_turns_into_a_reconnect ... ok
+test net::tests::a_missing_input_stalls_instead_of_guessing ... ok
+test net::tests::a_tcp_connect_to_a_dead_port_fails_instead_of_hanging ... ok
+test net::tests::a_full_match_runs_in_lockstep ... ok
+test net::tests::a_truncated_frame_is_rejected ... ok
+test net::tests::a_wrong_protocol_hello_closes_the_session ... ok
+test net::tests::an_impossible_length_is_rejected ... ok
+test net::tests::closing_sends_a_bye ... ok
+test net::tests::errors_describe_themselves_for_the_player ... ok
+test net::tests::every_message_round_trips ... ok
+test net::tests::matching_checksums_keep_the_match_alive ... ok
+test net::tests::memory_links_deliver_and_can_be_dropped ... ok
+test net::tests::role_and_state_are_readable ... ok
+test net::tests::the_decoder_resynchronises_after_noise ... ok
+test net::tests::the_decoder_waits_for_the_rest_of_a_frame ... ok
+test net::tests::two_frames_in_one_packet_both_arrive ... ok
+test net::tests::an_old_resync_restarts_the_match_instead ... ok
+test render::tests::a_fitted_view_is_centred_and_keeps_the_aspect ... ok
+test render::tests::a_tiny_container_still_produces_a_usable_view ... ok
+test render::tests::a_view_maps_the_lane_onto_the_canvas ... ok
+test render::tests::a_boss_and_its_banner_draw ... ok
+test render::tests::drawing_a_lane_changes_the_canvas ... ok
+test render::tests::drawing_at_a_tiny_scale_stays_in_bounds ... ok
+test render::tests::a_wild_spirit_and_a_tamed_one_are_drawn_differently ... ok
+test render::tests::each_spirit_type_draws ... ok
+test render::tests::every_bullet_kind_draws_without_panicking ... ok
+test render::tests::the_aura_shows_on_the_field_while_it_is_open ... ok
+test routes::tests::a_route_has_four_distinct_opponents ... ok
+test routes::tests::nobody_fights_themselves ... ok
+test routes::tests::the_last_phase_is_the_boss ... ok
+test routes::tests::the_route_is_the_same_every_time ... ok
+test taming::tests::a_glancing_hit_of_nothing_does_not_tame ... ok
+test taming::tests::a_lost_spirit_lowers_the_owned_count_but_not_the_level ... ok
+test taming::tests::a_phase_change_keeps_the_level_and_clears_the_spirits ... ok
+test taming::tests::a_spirit_crossing_the_field_leaves_it ... ok
+test taming::tests::a_spirit_takes_the_players_shots_until_it_submits ... ok
+test taming::tests::damage_grows_with_the_level ... ok
+test taming::tests::losing_more_than_was_owned_is_not_negative ... ok
+test taming::tests::the_level_rises_every_two_spirits ... ok
+test taming::tests::the_level_stops_at_the_maximum ... ok
+test world::tests::a_bullet_caught_by_the_aura_crawls ... ok
+test world::tests::a_caught_bullet_lets_out_one_spirit_power_item ... ok
+test world::tests::a_frame_costs_what_it_costs ... ignored, profiling harness, run with --release --ignored --nocapture
+test world::tests::a_new_lane_is_ready_to_play ... ok
+test world::tests::a_phase_four_release_sends_a_boss_that_arrives_as_one ... ok
+test world::tests::a_phase_three_release_is_sent_and_hardens_with_each_use ... ok
+test world::tests::a_phase_two_release_spends_a_segment_and_clears_bullets_at_point_blank ... ok
+test world::tests::a_sent_bullet_hurts_and_costs_gauge ... ok
+test world::tests::a_spirit_cannot_be_summoned_without_gauge ... ok
+test world::tests::a_spirit_strike_spends_the_whole_gauge_and_lasts_as_long_as_it_was_worth ... ok
+test world::tests::a_tamed_spirit_hits_harder_than_a_summoned_one ... ok
+test world::tests::an_incoming_attack_arrives_after_its_delay ... ok
+test world::tests::an_owned_spirit_leaving_the_field_lowers_the_owned_count ... ok
+test world::tests::chains_multiply_score_and_reset_after_the_window ... ok
+test world::tests::charge_levels_follow_the_thresholds ... ok
+test render::tests::the_players_own_sprite_is_drawn_in_the_lane_when_the_archive_had_one ... ok
+test world::tests::grazing_fills_the_gauge_and_scores ... ok
+test world::tests::killing_the_final_boss_clears_the_run ... ok
+test world::tests::kills_advance_the_phase_and_the_last_phase_is_a_boss ... ok
+test world::tests::holding_the_charge_builds_a_level_and_releasing_sends_high_ones ... ok
+test world::tests::losing_all_lives_ends_the_run ... ok
+test world::tests::low_charge_stays_local ... ok
+test world::tests::shooting_a_spirit_tames_it_and_it_joins_the_fight ... ok
+test world::tests::shooting_spawns_bullets_and_costs_nothing ... ok
+test world::tests::spirit_kills_spawn_an_ex_attack ... ok
+test world::tests::spirits_cost_a_gauge_segment_and_shoot ... ok
+test world::tests::taming_two_spirits_raises_the_level_and_the_field_flashes ... ok
+test world::tests::the_aura_is_as_wide_as_the_spirit_that_makes_it ... ok
+test world::tests::the_aura_quells_a_wild_spirit_and_doubles_what_hurts_it ... ok
+test world::tests::the_boss_is_the_last_name_on_the_route_in_their_own_colour ... ok
+test world::tests::the_charge_stops_at_what_the_gauge_can_pay_for ... ok
+test world::tests::the_checksum_tracks_the_simulation ... ok
+test world::tests::the_gauge_ceiling_starts_at_one_segment_and_grows_with_spirit_power_items ... ok
+test world::tests::the_lane_knows_who_each_phase_is_against ... ok
+test world::tests::the_contract_card_weakens_sent_attacks ... ok
+test world::tests::the_shot_comes_back_after_the_charge_is_released ... ok
+test world::tests::the_player_cannot_leave_the_field ... ok
+test world::tests::wild_spirits_wander_onto_the_field ... ok
+test world::tests::two_lanes_with_the_same_seed_stay_identical ... ok
+test net::tests::a_tcp_link_carries_frames_between_two_loopback_sockets ... ok
+test game::tests::a_story_match_runs_and_draws ... ok
+
+test result: ok. 158 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.20s
+
+     Running unittests src/lib.rs (target/debug/deps/tha20-9602472a9d15ec6e)
+
+running 136 tests
+test android::tests::a_bare_absolute_path_is_the_root ... ok
+test android::tests::a_seed_parses_and_garbage_is_ignored ... ok
+test android::tests::a_null_argv_yields_no_arguments ... ok
+test android::tests::garbage_arguments_do_not_panic ... ok
+test android::tests::root_can_be_given_either_way ... ok
+test android::tests::the_import_root_is_where_the_launcher_imports ... ok
+test android::tests::the_inspection_flag_is_read_and_is_only_a_flag ... ok
+test android::tests::the_program_name_is_not_a_path ... ok
+test android::tests::the_default_root_is_the_package_files_directory ... ok
+test bombs::tests::marisa_beam_damages_three_rings_every_third_frame ... ok
+test bombs::tests::a_bomb_needs_stock_nothing_active_and_something_to_bomb ... ok
+test bombs::tests::a_launched_orb_homes_on_the_nearest_enemy_and_damages_every_third_frame ... ok
+test bombs::tests::marisa_beam_steers_ends_at_300_and_keeps_her_invulnerable ... ok
+test bombs::tests::reimu_orbs_orbit_then_launch_one_by_one ... ok
+test game::tests::a_background_switch_pauses_a_run ... ok
+test game::tests::a_lost_run_shows_the_result_and_returns_to_the_title ... ok
+test bombs::tests::orbs_outside_the_field_retire_with_their_cancel ... ok
+test game::tests::every_sound_can_be_played ... ok
+test game::tests::pausing_freezes_the_run_and_resumes ... ok
+test game::tests::the_best_score_is_kept_and_beaten ... ok
+test game::tests::the_character_chosen_reaches_the_run_and_its_bomb ... ok
+test game::tests::the_character_menu_does_not_wrap_past_the_roster ... ok
+test game::tests::the_engine_starts_on_the_title_with_six_stages ... ok
+test game::tests::the_menu_walks_from_the_title_into_a_run ... ok
+test game::tests::the_mode_cycle_takes_effect_during_a_run ... ok
+test game::tests::the_shot_mode_menu_moves_and_wraps_nowhere ... ok
+test game::tests::the_stone_picker_never_duplicates_a_stone ... ok
+test game::tests::settings_round_trip_through_the_config_file ... ok
+test game::tests::without_imported_music_the_engine_runs_silently_instead_of_inventing_a_theme ... ok
+test hud::tests::a_run_that_has_stepped_draws_its_panel ... ok
+test hud::tests::the_panel_draws_for_a_fresh_run ... ok
+test hud::tests::the_panel_shows_the_bombs_and_fragments ... ok
+test hud::tests::the_stone_menu_never_offers_the_same_stone_twice ... ok
+test lifecycle::tests::a_runtime_that_never_started_can_still_be_stopped ... ok
+test lifecycle::tests::a_second_start_is_refused_while_one_is_live ... ok
+test lifecycle::tests::pause_freezes_frames_and_resume_continues_them ... ok
+test lifecycle::tests::pause_is_not_exit_and_releases_nothing ... ok
+test lifecycle::tests::repeated_launches_do_not_accumulate_anything ... ok
+test lifecycle::tests::stop_releases_once_and_refuses_further_frames ... ok
+test lifecycle::tests::this_crate_serves_exactly_one_title ... ok
+test progress::tests::collecting_items_reports_what_the_run_should_sound ... ok
+test progress::tests::fragments_are_dropped_once_the_stock_is_full ... ok
+test progress::tests::life_fragments_extend_a_life_and_are_counted_as_extensions ... ok
+test progress::tests::spending_a_bomb_needs_one_and_losing_the_last_life_ends_the_run ... ok
+test progress::tests::the_caps_apply_to_lives_granted_by_stones_too ... ok
+test progress::tests::three_bomb_fragments_make_a_bomb_and_reset_the_count ... ok
+test render::tests::a_boss_draws_with_its_bar_and_pips ... ok
+test render::tests::a_tiny_canvas_still_renders ... ok
+test render::tests::drawing_a_run_changes_the_canvas ... ok
+test render::tests::every_shot_mode_draws_its_satellites ... ok
+test game::tests::every_screen_renders ... ok
+test render::tests::homing_and_plain_shots_both_draw ... ok
+test render::tests::the_standard_layout_leaves_room_for_the_panel ... ok
+test shot::tests::a_player_number_that_no_character_holds_is_not_taken ... ok
+test shot::tests::a_single_table_is_taken_even_without_a_name_match ... ok
+test shot::tests::loading_from_a_directory_without_an_archive_is_none ... ok
+test shot::tests::no_table_at_all_is_not_an_error ... ok
+test shot::tests::th20s_own_player_tables_are_picked_by_their_number ... ok
+test shot::tests::the_characters_name_picks_its_table ... ok
+test shot::tests::the_evidence_says_how_the_table_was_chosen ... ok
+test shot::tests::the_match_ignores_the_case_of_the_entry_name ... ok
+test shot::tests::two_unrelated_tables_are_ambiguous ... ok
+test stage::tests::a_full_bar_is_the_first_card_and_the_last_health_is_the_last ... ok
+test stage::tests::every_stage_starts_its_boss_after_its_waves ... ok
+test stage::tests::every_stage_suggests_a_mode ... ok
+test stage::tests::every_wave_is_well_formed ... ok
+test stage::tests::stages_get_harder_as_they_go_on ... ok
+test stage::tests::the_big_final_boss_has_the_most_patterns ... ok
+test stage::tests::the_spell_bands_add_up_to_the_boss_health ... ok
+test stage::tests::there_are_six_stages_numbered_in_order ... ok
+test stage::tests::wave_builders_keep_their_values_sane ... ok
+test stones::tests::a_kit_adds_up_the_stones_and_the_mode ... ok
+test stones::tests::a_kit_cannot_carry_the_same_stone_in_both_slots ... ok
+test stones::tests::a_kit_never_produces_a_zero_damage_or_endless_rate ... ok
+test stones::tests::concentration_is_slower_and_stronger_than_main ... ok
+test stones::tests::cycling_through_the_modes_comes_back_to_the_start ... ok
+test stones::tests::diffusion_spreads_wider_than_the_others ... ok
+test stones::tests::each_stone_does_what_it_says ... ok
+test stones::tests::support_mode_brings_satellites_and_the_others_do_not ... ok
+test stones::tests::the_default_kit_is_the_balanced_one ... ok
+test stones::tests::the_four_modes_are_all_different ... ok
+test stones::tests::there_are_eight_stones_with_unique_names_and_colours ... ok
+test weapons::tests::every_other_stone_is_active_when_shooting ... ok
+test weapons::tests::flag_boost_has_a_script_variant_only_for_reimu ... ok
+test weapons::tests::focus_boost_needs_focus_and_fire ... ok
+test weapons::tests::orbit_needs_the_absence_of_focus ... ok
+test weapons::tests::the_roster_matches_the_games_factory_order ... ok
+test weapons::tests::weapon_indices_are_character_times_nine ... ok
+test world::tests::a_bomb_breaks_the_card_it_was_dropped_on ... ok
+test world::tests::a_bomb_needs_an_enemy_and_spends_exactly_one_stock ... ok
+test world::tests::a_boss_carries_its_stage_health_bar ... ok
+test world::tests::a_boss_starts_its_first_spell_card ... ok
+test world::tests::a_collected_bomb_fragment_counts_towards_the_next_bomb ... ok
+test world::tests::a_different_seed_changes_the_item_drift_and_spawn_positions ... ok
+test world::tests::a_frame_costs_what_it_costs ... ignored, profiling harness, run with --release --ignored --nocapture
+test world::tests::a_laser_row_is_counted_not_faked_as_a_bullet ... ok
+test hud::tests::every_menu_draws ... ok
+test render::tests::the_players_own_sprite_is_drawn_when_the_archive_had_one ... ok
+test world::tests::a_paused_run_stops_stepping ... ok
+test world::tests::a_point_item_scores_and_a_fragment_does_not ... ok
+test world::tests::a_shot_table_decides_when_the_shots_fire ... ok
+test world::tests::a_zero_period_row_fires_every_frame ... ok
+test world::tests::an_empty_table_leaves_the_built_in_cadence_alone ... ok
+test world::tests::bullets_hurt_the_player_and_cost_a_life ... ok
+test world::tests::clearing_the_last_stage_clears_the_run ... ok
+test world::tests::death_breaks_the_card_too ... ok
+test world::tests::diffusion_fires_more_bullets_than_concentration ... ok
+test world::tests::a_new_run_starts_at_stage_one_with_three_lives ... ok
+test world::tests::enemies_shoot_hostile_bullets ... ok
+test world::tests::focusing_slows_the_player_down ... ok
+test world::tests::focusing_uses_the_second_pattern_when_the_table_has_one ... ok
+test world::tests::grazing_counts_and_scores ... ok
+test world::tests::focusing_without_a_second_pattern_keeps_the_first ... ok
+test world::tests::killing_the_boss_advances_the_stage ... ok
+test world::tests::killing_the_boss_captures_its_last_card ... ok
+test world::tests::leaving_a_band_starts_the_next_card_and_clears_the_field ... ok
+test world::tests::one_live_shot_per_group ... ok
+test world::tests::running_out_of_lives_ends_the_run ... ok
+test world::tests::shooting_puts_player_bullets_on_the_field ... ok
+test world::tests::support_mode_adds_satellite_shots ... ok
+test world::tests::the_focus_stone_only_pays_while_focusing ... ok
+test world::tests::the_mode_can_be_switched_mid_run ... ok
+test world::tests::the_orbit_stone_adds_shots_only_when_unfocused ... ok
+test world::tests::the_player_cannot_leave_the_field ... ok
+test world::tests::the_orb_bomb_keeps_the_player_invulnerable_and_then_ends ... ok
+test world::tests::the_run_reports_its_stones ... ok
+test world::tests::the_shield_stone_clears_bullets_while_shooting ... ok
+test world::tests::the_shield_stone_does_nothing_without_shooting ... ok
+test world::tests::the_run_is_deterministic_for_a_seed ... ok
+test world::tests::the_shield_stone_grants_an_extra_life ... ok
+test world::tests::the_table_uses_the_pattern_asked_for ... ok
+test world::tests::three_bomb_fragments_become_a_bomb ... ok
+test world::tests::waves_arrive_on_their_scheduled_frames ... ok
+test world::tests::the_yellow_stone_makes_bigger_shots ... ok
+test world::tests::a_long_run_keeps_its_buffers_bounded ... ok
+test game::tests::a_run_can_be_played_for_a_thousand_frames_without_panicking ... ok
+
+test result: ok. 135 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 1.04s
+
+   Doc-tests tha_core
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests tha_data
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests tha_platform
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests tha075
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests tha19
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests tha20
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
