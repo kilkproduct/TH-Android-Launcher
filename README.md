@@ -81,7 +81,7 @@ Instead of requiring a separate application for every game, TH Android Launcher 
 
 **Download the latest release**
 1. Visit the [Github Releases](https://github.com/kilkproduct/th-android-launcher/releases/latest) page.
-2. Download one of the three APKs based on your CPU Architecture. If you do not know your CPU Architecture, download the Universal APK.
+2. Download one of the three APKs based on your CPU Architecture: `THAL.ARM64-v8a.apk` for most modern devices, `THAL.ARMv7.apk` for older 32-bit devices, or `THAL.Universal.apk` if you do not know your CPU Architecture.
 3. Install the APK from your downloads.
 4. Open the application and import your game files.
 
