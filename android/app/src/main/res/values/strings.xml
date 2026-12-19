@@ -50,7 +50,9 @@
     <string name="settings_control_method_section">Control method</string>
     <string name="settings_control_analog">Analog stick</string>
     <string name="settings_control_arrows">Arrow keys</string>
+    <string name="settings_control_dpad">D-pad</string>
     <string name="settings_arrows_on">Arrow keys on</string>
+    <string name="settings_dpad_on">D-pad on</string>
     <string name="settings_arrows_auto">Auto</string>
     <string name="settings_arrows_left">Left</string>
     <string name="settings_arrows_right">Right</string>
@@ -87,7 +89,7 @@
 
     <!-- Settings screen: explanatory text and the arrow pad. -->
     <string name="settings_drag_help">Drag anywhere outside the buttons to steer in 360 degrees. In pause menus and high-score or replay name-entry screens, swipe up, down, left, or right to navigate.</string>
-    <string name="settings_control_method_detail">Analog stick: drag anywhere to steer in 360 degrees. Arrow keys: four direction buttons for forward, left, right and backward.</string>
+    <string name="settings_control_method_detail">Analog stick: drag anywhere to steer in 360 degrees. Arrow keys: four direction buttons for forward, left, right and backward. D-pad: one pad your thumb stays on, reporting eight directions.</string>
     <string name="settings_touch_options_detail">Bigger buttons are easier to hit. A smaller dead zone makes the stick react to smaller movements. These apply the next time a game starts.</string>
     <string name="settings_storage_note">Imported game files, saves, replays, and settings stay inside private app storage. No copyrighted Touhou game files are bundled with this launcher.</string>
     <string name="settings_data_folder_note">Open a folder on this device to export save files and replays, or import translation and mod data files into your games.</string>
@@ -96,6 +98,8 @@
     <string name="settings_custom_layout_note">Your own layout is in use: %1$s. Open Edit layout to move, resize or hide a button.</string>
     <string name="settings_arrows_auto_detail">Auto: the arrow keys take the side the buttons are not on -- currently the %1$s, with the buttons on the %2$s. Pin a side to give the arrows to the other thumb.</string>
     <string name="settings_arrows_pinned_detail">The arrow keys stay on the %1$s, whichever hand the buttons are set for. Auto puts them back on the side the buttons are not on.</string>
+    <string name="settings_dpad_auto_detail">Auto: the d-pad takes the side the buttons are not on -- currently the %1$s, with the buttons on the %2$s. Pin a side to give the pad to the other thumb.</string>
+    <string name="settings_dpad_pinned_detail">The d-pad stays on the %1$s, whichever hand the buttons are set for. Auto puts it back on the side the buttons are not on.</string>
     <string name="settings_side_left">left</string>
     <string name="settings_side_right">right</string>
     <string name="settings_edit_layout_changed">Edit layout (%1$d changed)</string>

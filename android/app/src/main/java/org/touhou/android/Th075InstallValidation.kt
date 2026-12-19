@@ -40,8 +40,10 @@ internal object Th075InstallValidation {
  * Storage path conventions and error handoff for Touhou 07.5 (`:th075`).
  */
 internal object Th075LaunchConfig {
-    const val DATA_RELATIVE_DIR = "games/th075"
-    const val SAVE_RELATIVE_DIR = "saves/th075"
+    /** Storage slug - the directory import and launch use, never the title. */
+    const val SLUG = "th075"
+    const val DATA_RELATIVE_DIR = "games/$SLUG"
+    const val SAVE_RELATIVE_DIR = "saves/$SLUG"
     const val LAST_ERROR_FILE = "last_error.txt"
 
     fun consumeLastError(saveDir: File): String? {

@@ -248,11 +248,13 @@ Java_org_touhou_android_Th20GameActivity_nativeSetTouchVector(JNIEnv*, jclass, j
     g_stick_y.store(y, std::memory_order_relaxed);
 }
 
-// Issue #23: GPU-aware render density for Mali GPUs.
-// Performance=2x, Balanced=1x, Power Saver=1x.
+// Issue #23: GPU-aware render density for Mali GPUs. The launcher only asks
+// for 2x on an explicit Performance choice (Th20GameActivity gates on the
+// gpu_mode pref being present); default installs stay at 1x.
 JNIEXPORT void JNICALL
 Java_org_touhou_android_Th20GameActivity_nativeSetRenderDensity(JNIEnv*, jclass, jint density_value) {
     density = std::max(1, std::min(2, static_cast<int>(density_value)));
+    TH20_LOGI("render density -> %d (requested %d)", density, static_cast<int>(density_value));
 }
 
 int SDL_main(int argc, char* argv[]) {
@@ -271,7 +273,7 @@ int SDL_main(int argc, char* argv[]) {
         paths().save = g_save_dir;
     }
     make_directory(paths().save);
-    TH20_LOGI("Starting TH20 (data=%s, save=%s)", paths().data.c_str(), paths().save.c_str());
+    TH20_LOGI("Starting TH20 (data=%s, save=%s, density=%d)", paths().data.c_str(), paths().save.c_str(), density);
 
     if (!exists(paths().data + "/th20.dat")) {
         write_last_error("TH20 could not start", "Missing th20.dat in " + paths().data);

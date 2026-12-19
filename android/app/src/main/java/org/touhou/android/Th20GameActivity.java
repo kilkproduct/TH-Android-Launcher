@@ -6,6 +6,7 @@ import android.media.AudioFocusRequest;
 import android.media.AudioManager;
 import android.os.Build;
 import android.os.Bundle;
+import android.util.Log;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
@@ -20,6 +21,7 @@ import org.libsdl.app.sdl2.SDLActivity;
  * Isolated SDL2 host Activity for Touhou 20: Fossilized Wonders (`:th20`).
  */
 public final class Th20GameActivity extends SDLActivity {
+    private static final String TAG = "Th20GameActivity";
     private Th20TouchBoard touchBoard;
     private AudioManager audioManager;
     private AudioFocusRequest audioFocusRequest;
@@ -31,7 +33,8 @@ public final class Th20GameActivity extends SDLActivity {
                                 || focusChange == AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK;
                 try {
                     nativeSetAudioFocus(focused);
-                } catch (UnsatisfiedLinkError ignored) {
+                } catch (UnsatisfiedLinkError e) {
+                    Log.e(TAG, "nativeSetAudioFocus failed", e);
                 }
             };
 
@@ -49,7 +52,9 @@ public final class Th20GameActivity extends SDLActivity {
     static void setNativeRenderDensity(int density) {
         try {
             nativeSetRenderDensity(density);
-        } catch (UnsatisfiedLinkError ignored) {}
+        } catch (UnsatisfiedLinkError e) {
+            Log.e(TAG, "nativeSetRenderDensity failed", e);
+        }
     }
 
     @Override
@@ -78,12 +83,19 @@ public final class Th20GameActivity extends SDLActivity {
             System.loadLibrary("SDL2");
             System.loadLibrary("th20");
             nativeSetPaths(dataDir.getAbsolutePath(), saveDir.getAbsolutePath());
-            // Issue #23: Apply render density from GPU mode for Mali compatibility.
-            // Performance=2x, Balanced/Power Saver=1x.
-            int density = (gpuMode() == 0) ? 2 : 1;
-            setNativeRenderDensity(density);
-        } catch (UnsatisfiedLinkError ignored) {
+        } catch (UnsatisfiedLinkError e) {
+            Log.e(TAG, "Failed to load TH20 native libraries", e);
         }
+        // Issue #23: default installs must render at 1x - Mali-G615 stuttered
+        // at 2x, which starved the game-thread audio pump. 2x is opt-in: only
+        // an explicit Performance choice (gpu_mode pref present) applies it.
+        android.content.SharedPreferences prefs =
+                getSharedPreferences(TouchPreferences.FILE, android.content.Context.MODE_PRIVATE);
+        boolean explicitPerformance =
+                prefs.contains(TouchPreferences.GPU_MODE) && gpuMode() == 0;
+        int density = explicitPerformance ? 2 : 1;
+        Log.i(TAG, "render density=" + density + " (explicitPerformance=" + explicitPerformance + ")");
+        setNativeRenderDensity(density);
 
         super.onCreate(state);
         setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
@@ -200,7 +212,8 @@ public final class Th20GameActivity extends SDLActivity {
         }
         try {
             nativeSetAudioFocus(result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED);
-        } catch (UnsatisfiedLinkError ignored) {
+        } catch (UnsatisfiedLinkError e) {
+            Log.e(TAG, "nativeSetAudioFocus failed", e);
         }
     }
 
@@ -215,7 +228,8 @@ public final class Th20GameActivity extends SDLActivity {
         }
         try {
             nativeSetAudioFocus(false);
-        } catch (UnsatisfiedLinkError ignored) {
+        } catch (UnsatisfiedLinkError e) {
+            Log.e(TAG, "nativeSetAudioFocus failed", e);
         }
     }
 

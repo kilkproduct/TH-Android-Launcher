@@ -831,12 +831,22 @@ class MainActivity : ComponentActivity() {
      * because everything it reads is one-shot: the crash note is deleted as it is
      * read, and the log is written by an engine that is no longer running.
      */
-    private fun publishLaunchReport(title: String, reason: String, crashNote: String?, extraLog: File? = null) {
+    private fun publishLaunchReport(
+        title: String,
+        reason: String,
+        crashNote: String?,
+        extraLog: File? = null,
+        slug: String? = null,
+    ) {
         // Captured here: the worker may run after the activity is gone, and reading
         // these from it then would be reaching into a dead instance.
+        // The storage slug is not the title: TH07.5 imports into games/th075,
+        // while title.lowercase() would say games/th07.5 and miss both the real
+        // directory and the engine log beside it (Issue #22).
         val storage = filesDir
-        val saveRoot = File(storage, "saves/${title.lowercase()}")
-        val dataRoot = File(storage, "games/${title.lowercase()}")
+        val dirSlug = slug ?: title.lowercase()
+        val saveRoot = File(storage, "saves/$dirSlug")
+        val dataRoot = File(storage, "games/$dirSlug")
         val version = appVersion()
         val platform = platformSummary()
         worker.submit {
@@ -962,7 +972,8 @@ class MainActivity : ComponentActivity() {
         val title = intent?.getStringExtra(EXTRA_LAUNCH_FAILURE_TITLE) ?: return
         val reason = intent.getStringExtra(EXTRA_LAUNCH_FAILURE_REASON).orEmpty().trim()
         val log = intent.getStringExtra(EXTRA_LAUNCH_FAILURE_LOG)
-        publishLaunchReport(title = title, reason = reason, crashNote = null, extraLog = log?.let { File(it) })
+        val slug = intent.getStringExtra(EXTRA_LAUNCH_FAILURE_SLUG)
+        publishLaunchReport(title = title, reason = reason, crashNote = null, extraLog = log?.let { File(it) }, slug = slug)
         // Consume it, so a rotation does not replay a failure that is over.
         intent.removeExtra(EXTRA_LAUNCH_FAILURE_TITLE)
     }
@@ -1367,7 +1378,8 @@ class MainActivity : ComponentActivity() {
                 publishLaunchReport(
                     title = "TH07.5",
                     reason = validation.reason,
-                    crashNote = null
+                    crashNote = null,
+                    slug = Th075LaunchConfig.SLUG
                 )
                 return
             }
@@ -1888,6 +1900,7 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_LAUNCH_FAILURE_TITLE = "launch_failure_title"
         const val EXTRA_LAUNCH_FAILURE_REASON = "launch_failure_reason"
         const val EXTRA_LAUNCH_FAILURE_LOG = "launch_failure_log"
+        const val EXTRA_LAUNCH_FAILURE_SLUG = "launch_failure_slug"
 
         private const val STARTER_ANNOUNCEMENT = ""
 

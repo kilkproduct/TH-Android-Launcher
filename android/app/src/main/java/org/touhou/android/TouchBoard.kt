@@ -723,7 +723,11 @@ internal object TouchBoard {
         arrowPad: Handedness? = null,
         layout: TouchLayout = TouchLayout.DEFAULT,
     ): Boolean {
+        // Neither keyed scheme steers: the arrow keys press their own buttons and the
+        // d-pad reports eight directions as keys, so an analog vector on top would
+        // move the player twice.
         if (controlMethod == CONTROL_METHOD_ARROW_KEYS) return false
+        if (controlMethod == CONTROL_METHOD_DPAD) return false
         if (alreadySteering) return true
         if (buttonAt(x, y, width, height, handedness, controlMethod, includeAutoShoot, buttonScale, arrowPad, layout) != null) {
             return false

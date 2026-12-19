@@ -2,7 +2,7 @@ package org.touhou.android
 
 /**
  * JNI surface of the TH07.5 engine (libth075.so, built from the pinned
- * Goan114/th075 engine for Android with SDL2 + OpenGL ES 3).
+ * saekaze/th075-switch port for Android with SDL2 + OpenGL ES 3).
  *
  * Functions live in libth075.so (built by th075_engine.cmake) and in the SDL2
  * glue it links against. Both libraries are loaded here:
