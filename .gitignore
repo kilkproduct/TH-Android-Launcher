@@ -12,6 +12,7 @@ local.properties
 *.class
 /native-build/
 /build/
+/build-host/
 
 # IDE and local test scratch
 .idea/
@@ -25,6 +26,7 @@ __pycache__/
 
 # Pinned sparse checkouts of upstream engines (fetched by scripts/fetch-eagler-upstream.sh).
 android/app/src/main/cpp/eagler-upstream/
+android/app/src/main/cpp/th075-upstream/
 android/app/src/main/cpp/th15-upstream/
 android/app/src/main/cpp/th17-upstream/
 android/app/src/main/cpp/th20-upstream/

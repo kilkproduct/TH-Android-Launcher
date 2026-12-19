@@ -85,7 +85,9 @@ jobs:
             scripts/test_publish_release.py \
             scripts/test_build_update_manifest.py \
             scripts/test_update_download_stats.py \
-            scripts/test_ci_build_version.py
+            scripts/test_ci_build_version.py \
+            scripts/test_jni_native_contracts.py \
+            scripts/test_th075_engine_contract.py
 
       - name: Kotlin static precheck
         run: python3 scripts/kotlin_compilation_check.py
@@ -153,7 +155,9 @@ jobs:
             scripts/test_build_update_manifest.py \
             scripts/test_settings_plumbing.py \
             scripts/test_report_gradle_failure.py \
-            scripts/test_kotlin_java_constructors.py
+            scripts/test_kotlin_java_constructors.py \
+            scripts/test_jni_native_contracts.py \
+            scripts/test_th075_engine_contract.py
 
       # ── 1. Cache pinned submodule trees and their gitdirs ────────────────
       # The cache has to follow the pinned *commits*. They live in the tree's
@@ -244,6 +248,7 @@ jobs:
             android/app/src/main/cpp/th15-upstream
             android/app/src/main/cpp/th17-upstream
             android/app/src/main/cpp/th20-upstream
+            android/app/src/main/cpp/th075-upstream
           key: eagler-${{ runner.os }}-${{ hashFiles('scripts/fetch-eagler-upstream.sh') }}
 
       - name: Fetch TH13-TH20 upstream sources

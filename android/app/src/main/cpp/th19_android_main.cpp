@@ -12,6 +12,8 @@
 #include <ctime>
 #include <string>
 
+#include "th19_render_config.hpp"
+
 #define TH19_LOG_TAG "TH19Android"
 #define TH19_LOGI(...) __android_log_print(ANDROID_LOG_INFO, TH19_LOG_TAG, __VA_ARGS__)
 #define TH19_LOGE(...) __android_log_print(ANDROID_LOG_ERROR, TH19_LOG_TAG, __VA_ARGS__)
@@ -127,6 +129,19 @@ Java_org_touhou_android_Th19GameActivity_nativeSetAudioFocus(JNIEnv*, jclass, jb
 JNIEXPORT void JNICALL
 Java_org_touhou_android_Th19GameActivity_nativeSetTouchVector(JNIEnv*, jclass, jfloat x, jfloat y) {
     th19_android_set_stick(x, y);
+}
+
+// Issue #17/#18: GPU / power mode -> render-resolution preset, published to
+// the staged engine through TH19_RENDER_W/H (th19_render_config.hpp). Runs
+// from Th19GameActivity.onCreate before SDL_main, so GraphicsDevice::
+// initialize() reads the final values.
+JNIEXPORT void JNICALL
+Java_org_touhou_android_Th19GameActivity_nativeSetGpuMode(JNIEnv*, jclass, jint mode) {
+    int width = 1280, height = 960;
+    th19_render::preset_for_mode(static_cast<int>(mode), width, height);
+    setenv("TH19_RENDER_W", std::to_string(width).c_str(), 1);
+    setenv("TH19_RENDER_H", std::to_string(height).c_str(), 1);
+    TH19_LOGI("GPU mode %d -> render resolution %dx%d", static_cast<int>(mode), width, height);
 }
 
 JNIEXPORT jboolean JNICALL

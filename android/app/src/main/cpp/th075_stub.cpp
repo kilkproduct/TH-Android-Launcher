@@ -4,8 +4,9 @@
  * Exports JNI_OnLoad and the JNI entry points that Th075Native.kt declares,
  * so the library loads and links. All gameplay functions are no-ops that
  * report "no data available" — TH07.5 becomes playable only when
- * Goan114/th075 is fetched into th075-upstream/ and th075_engine.cmake
- * builds the real engine.
+ * saekaze/th075-switch is fetched into th075-upstream/ (see
+ * scripts/fetch-eagler-upstream.sh) and th075_engine.cmake builds the
+ * real engine.
  *
  * MIT License (same as th075_android_main.cpp).
  */

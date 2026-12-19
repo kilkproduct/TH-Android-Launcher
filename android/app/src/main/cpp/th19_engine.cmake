@@ -167,7 +167,7 @@ th19_patch_replace(TH19_RENDERER_CPP
 
 th19_patch_replace(TH19_RENDERER_CPP
 [=[bool Renderer::commit(){if(!pending)return false;auto s=resolve(owner,pending);auto& g=surface(pending);pending=0;bind_framebuffer(GL_READ_FRAMEBUFFER,g.framebuffer);bind_framebuffer(GL_DRAW_FRAMEBUFFER,0);glDisable(GL_SCISSOR_TEST);glBlitFramebuffer(0,0,s.width,s.height,0,windowH,windowW,0,GL_COLOR_BUFFER_BIT,GL_NEAREST);SDL_GL_SwapWindow(window);stats.presentations++;return true;}]=]
-[=[bool Renderer::commit(){if(!pending)return false;auto s=resolve(owner,pending);auto& g=surface(pending);pending=0;int dw=windowW,dh=windowH;if(window)SDL_GetWindowSizeInPixels(window,&dw,&dh);if(dw<=0)dw=windowW;if(dh<=0)dh=windowH;int dstW=dw,dstH=(int)((long long)dw*s.height/s.width);if(dstH>dh){dstH=dh;dstW=(int)((long long)dh*s.width/s.height);}int ox=(dw-dstW)/2,oy=(dh-dstH)/2;bind_framebuffer(GL_DRAW_FRAMEBUFFER,0);glDisable(GL_SCISSOR_TEST);glViewport(0,0,dw,dh);glClearColor(0.f,0.f,0.f,1.f);glClear(GL_COLOR_BUFFER_BIT);bind_framebuffer(GL_READ_FRAMEBUFFER,g.framebuffer);glBlitFramebuffer(0,0,s.width,s.height,ox,oy+dstH,ox+dstW,oy,GL_COLOR_BUFFER_BIT,GL_LINEAR);SDL_GL_SwapWindow(window);stats.presentations++;return true;}]=]
+[=[bool Renderer::commit(){if(!pending)return false;auto s=resolve(owner,pending);auto& g=surface(pending);pending=0;int dw=windowW,dh=windowH;if(window)SDL_GetWindowSizeInPixels(window,&dw,&dh);if(dw<=0)dw=windowW;if(dh<=0)dh=windowH;int dstW=dw,dstH=(int)((long long)dw*s.height/s.width);if(dstH>dh){dstH=dh;dstW=(int)((long long)dh*s.width/s.height);}int ox=(dw-dstW)/2,oy=(dh-dstH)/2;bind_framebuffer(GL_DRAW_FRAMEBUFFER,0);glDisable(GL_SCISSOR_TEST);glColorMask(true,true,true,true);drawState.pipeline.colorMask=15;glClearColor(0.f,0.f,0.f,1.f);glClear(GL_COLOR_BUFFER_BIT);bind_framebuffer(GL_READ_FRAMEBUFFER,g.framebuffer);glBlitFramebuffer(0,0,s.width,s.height,ox,oy+dstH,ox+dstW,oy,GL_COLOR_BUFFER_BIT,GL_LINEAR);SDL_GL_SwapWindow(window);stats.presentations++;return true;}]=]
     "Renderer.cpp aspect-preserving fullscreen EGL commit"
 )
 
@@ -544,10 +544,63 @@ void th19_android_set_audio_suspended(int suspended) {
     "Application.cpp end wasm probe guard 2 and Android hooks"
 )
 
+th19_patch_replace(TH19_APP_CPP
+    "#include \"GraphicsDevice.hpp\""
+    "#include \"GraphicsDevice.hpp\"\n#include \"th19_render_config.hpp\""
+    "Application.cpp render-config include"
+)
+th19_patch_replace(TH19_APP_CPP
+    "        std::vector<u8> pixels(1280*960*4);\n        g_title_wave_capture=gfx.create_raw(1280,960,pixels.data());"
+    "        int capW = 1280, capH = 960; th19_render::dims(capW, capH);\n        std::vector<u8> pixels(capW * capH * 4);\n        g_title_wave_capture = gfx.create_raw(capW, capH, pixels.data());"
+    "Application.cpp title-wave capture render size"
+)
+th19_patch_replace(TH19_APP_CPP
+    "        if(!g_world_capture.handle){std::vector<u8> pixels(1280*960*4);g_world_capture=gfx.create_raw(1280,960,pixels.data());}"
+    "        if(!g_world_capture.handle){int capW = 1280, capH = 960; th19_render::dims(capW, capH); std::vector<u8> pixels(capW * capH * 4); g_world_capture = gfx.create_raw(capW, capH, pixels.data());}"
+    "Application.cpp world-capture render size"
+)
+
 file(WRITE "${TH19_STAGE_SDL_DIR}/Application.cpp" "${TH19_APP_CPP}")
 
 # ---------------------------------------------------------------------------
-# 3. Build `libth19.so`
+# 3. Stage `web/cpp/sdl/GraphicsDevice.cpp` (Issue #18): the SCREEN/DEPTH
+#    framebuffer, the game's design-space viewport, and capture_screen() all
+#    follow the render size published by th19_android_main.cpp through
+#    TH19_RENDER_W / TH19_RENDER_H (see th19_render_config.hpp).
+# ---------------------------------------------------------------------------
+file(COPY "${TH19_UPSTREAM_DIR}/web/cpp/sdl/GraphicsDevice.cpp" DESTINATION "${TH19_STAGE_SDL_DIR}")
+file(READ "${TH19_STAGE_SDL_DIR}/GraphicsDevice.cpp" TH19_GD_CPP)
+
+th19_patch_replace(TH19_GD_CPP
+    "#include \"GraphicsDevice.hpp\""
+    "#include \"GraphicsDevice.hpp\"\n#include \"th19_render_config.hpp\""
+    "GraphicsDevice.cpp render-config include"
+)
+th19_patch_replace(TH19_GD_CPP
+    "constexpr u32 SCREEN = 1, DEPTH = 2;"
+    "constexpr u32 SCREEN = 1, DEPTH = 2;\n// Issue #18: render-size snapshot, set once in initialize() from the\n// GPU-mode preset (TH19_RENDER_W/H) so viewport and capture agree.\nint g_render_w = 1280, g_render_h = 960;"
+    "GraphicsDevice.cpp render-size statics"
+)
+th19_patch_replace(TH19_GD_CPP
+    "bool GraphicsDevice::initialize() {\n    for (u32 id : {SCREEN, DEPTH}) {\n        auto& t = impl_->textures[id];\n        t.width = 1280; t.height = 960;\n        if (id == SCREEN) t.pixels.resize(1280 * 960 * 4);\n    }"
+    "bool GraphicsDevice::initialize() {\n    th19_render::dims(g_render_w, g_render_h);\n    for (u32 id : {SCREEN, DEPTH}) {\n        auto& t = impl_->textures[id];\n        t.width = u32(g_render_w); t.height = u32(g_render_h);\n        if (id == SCREEN) t.pixels.resize(g_render_w * g_render_h * 4);\n    }"
+    "GraphicsDevice.cpp initialize render size"
+)
+th19_patch_replace(TH19_GD_CPP
+    "void GraphicsDevice::viewport(const Viewport& v) {\n    backend.viewport({ v.x, v.y, v.width, v.height, v.near_depth, v.far_depth });\n}"
+    "void GraphicsDevice::viewport(const Viewport& v) {\n    // Issue #18: the game issues its viewport in 1280x960 design coordinates;\n    // scale it to the actual render size so NDC maps onto the whole framebuffer.\n    const float sx = float(g_render_w) / 1280.0f, sy = float(g_render_h) / 960.0f;\n    backend.viewport({ u32(v.x * sx + 0.5f), u32(v.y * sy + 0.5f),\n                       u32(v.width * sx + 0.5f), u32(v.height * sy + 0.5f),\n                       v.near_depth, v.far_depth });\n}"
+    "GraphicsDevice.cpp viewport scaling"
+)
+th19_patch_replace(TH19_GD_CPP
+    "    const i32 rect[]{0,0,1280,960}, point[]{0,0};"
+    "    const i32 rect[]{0,0,g_render_w,g_render_h}, point[]{0,0};"
+    "GraphicsDevice.cpp capture rect"
+)
+
+file(WRITE "${TH19_STAGE_SDL_DIR}/GraphicsDevice.cpp" "${TH19_GD_CPP}")
+
+# ---------------------------------------------------------------------------
+# 4. Build `libth19.so`
 # ---------------------------------------------------------------------------
 file(GLOB TH19_GAME_SOURCES CONFIGURE_DEPENDS
     "${TH19_UPSTREAM_DIR}/web/cpp/game/*.cpp"
@@ -557,7 +610,7 @@ add_library(th19 SHARED
     "${CMAKE_CURRENT_SOURCE_DIR}/th19_android_main.cpp"
     "${TH19_STAGE_PORTABLE_DIR}/Renderer.cpp"
     "${TH19_STAGE_SDL_DIR}/Application.cpp"
-    "${TH19_UPSTREAM_DIR}/web/cpp/sdl/GraphicsDevice.cpp"
+    "${TH19_STAGE_SDL_DIR}/GraphicsDevice.cpp"
     ${TH19_GAME_SOURCES}
 )
 
@@ -566,6 +619,7 @@ target_compile_features(th19 PRIVATE cxx_std_17)
 target_include_directories(th19 PRIVATE
     "${TH19_STAGE_INCLUDE_DIR}"
     "${TH19_COMMON_INCLUDE_DIR}"
+    "${CMAKE_CURRENT_SOURCE_DIR}"
     "${TH19_UPSTREAM_DIR}/portable/sdl"
     "${TH19_UPSTREAM_DIR}/portable/input"
     "${TH19_UPSTREAM_DIR}/web/cpp/sdl"

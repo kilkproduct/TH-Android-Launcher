@@ -1752,6 +1752,7 @@ private fun SettingsScreen(
                         ControlsDiagram(
                             leftHanded = leftHanded,
                             arrowKeys = touchControlMethod == TouchPreferences.CONTROL_METHOD_ARROW_KEYS,
+                            dpad = touchControlMethod == TouchPreferences.CONTROL_METHOD_DPAD,
                             // The same rule the board uses: no explicit side means the side the
                             // buttons are not on, so the sketch and the board cannot disagree.
                             arrowPadLeft = (arrowPadSide ?: if (leftHanded) {
@@ -1804,22 +1805,29 @@ private fun SettingsScreen(
             SettingsSection(title = stringResource(R.string.settings_control_method_section)) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                        // weight(1f) on each cell: left to their own content the two
+                        // weight(1f) on each cell: left to their own content the
                         // cells were sized by their labels, so "Arrow keys" and
                         // "Analog stick" came out different widths in one control.
                         SegmentedButton(
                             selected = touchControlMethod == TouchPreferences.CONTROL_METHOD_REGULAR,
                             onClick = { onTouchControlMethodChanged(TouchPreferences.CONTROL_METHOD_REGULAR) },
-                            shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+                            shape = SegmentedButtonDefaults.itemShape(index = 0, count = 3),
                             modifier = Modifier.weight(1f),
                             label = { Text(stringResource(R.string.settings_control_analog), maxLines = 1) },
                         )
                         SegmentedButton(
                             selected = touchControlMethod == TouchPreferences.CONTROL_METHOD_ARROW_KEYS,
                             onClick = { onTouchControlMethodChanged(TouchPreferences.CONTROL_METHOD_ARROW_KEYS) },
-                            shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+                            shape = SegmentedButtonDefaults.itemShape(index = 1, count = 3),
                             modifier = Modifier.weight(1f),
                             label = { Text(stringResource(R.string.settings_control_arrows), maxLines = 1) },
+                        )
+                        SegmentedButton(
+                            selected = touchControlMethod == TouchPreferences.CONTROL_METHOD_DPAD,
+                            onClick = { onTouchControlMethodChanged(TouchPreferences.CONTROL_METHOD_DPAD) },
+                            shape = SegmentedButtonDefaults.itemShape(index = 2, count = 3),
+                            modifier = Modifier.weight(1f),
+                            label = { Text(stringResource(R.string.settings_control_dpad), maxLines = 1) },
                         )
                     }
                     Text(
@@ -1827,13 +1835,21 @@ private fun SettingsScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    if (touchControlMethod == TouchPreferences.CONTROL_METHOD_ARROW_KEYS) {
+                    if (touchControlMethod == TouchPreferences.CONTROL_METHOD_ARROW_KEYS ||
+                        touchControlMethod == TouchPreferences.CONTROL_METHOD_DPAD
+                    ) {
                         // The pad has a side of its own: one thumb moves, the other
                         // shoots, and which is which is the player's call. Only shown
-                        // for the scheme that draws it, so the setting cannot look
-                        // broken on a board where there are no arrow keys.
+                        // for the schemes that draw it, so the setting cannot look
+                        // broken on a board with no pad on screen.
                         Text(
-                            text = stringResource(R.string.settings_arrows_on),
+                            text = stringResource(
+                                if (touchControlMethod == TouchPreferences.CONTROL_METHOD_DPAD) {
+                                    R.string.settings_dpad_on
+                                } else {
+                                    R.string.settings_arrows_on
+                                },
+                            ),
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.onSurface,
                         )
@@ -1866,7 +1882,11 @@ private fun SettingsScreen(
                         Text(
                             text = if (arrowPadSide == null) {
                                 stringResource(
-                                    R.string.settings_arrows_auto_detail,
+                                    if (touchControlMethod == TouchPreferences.CONTROL_METHOD_DPAD) {
+                                        R.string.settings_dpad_auto_detail
+                                    } else {
+                                        R.string.settings_arrows_auto_detail
+                                    },
                                     stringResource(
                                         if (leftHanded) R.string.settings_side_right else R.string.settings_side_left,
                                     ),
@@ -1876,7 +1896,11 @@ private fun SettingsScreen(
                                 )
                             } else {
                                 stringResource(
-                                    R.string.settings_arrows_pinned_detail,
+                                    if (touchControlMethod == TouchPreferences.CONTROL_METHOD_DPAD) {
+                                        R.string.settings_dpad_pinned_detail
+                                    } else {
+                                        R.string.settings_arrows_pinned_detail
+                                    },
                                     stringResource(
                                         if (arrowPadSide == TouchBoard.Handedness.LEFT) {
                                             R.string.settings_side_left
@@ -2712,11 +2736,15 @@ private fun SettingsSection(
 private fun ControlsDiagram(
     leftHanded: Boolean,
     arrowKeys: Boolean = false,
+    dpad: Boolean = false,
     arrowPadLeft: Boolean = !leftHanded,
 ) {
     val palette = LocalTouhouPalette.current
-    val padAboveButtons = arrowKeys && arrowPadLeft == leftHanded
-    val padBesidePlayfield = arrowKeys && !padAboveButtons
+    // Both keyed schemes draw a movement pad in the arrow pad's corner, so the
+    // sketch lays them out the same way and only the art differs.
+    val showsPad = arrowKeys || dpad
+    val padAboveButtons = showsPad && arrowPadLeft == leftHanded
+    val padBesidePlayfield = showsPad && !padAboveButtons
     Surface(
         shape = RoundedCornerShape(14.dp),
         color = palette.cardElevated,
@@ -2725,7 +2753,7 @@ private fun ControlsDiagram(
             .fillMaxWidth()
             .height(if (padAboveButtons) 150.dp else 104.dp)
             .semantics {
-                contentDescription = diagramDescription(leftHanded, arrowKeys, arrowPadLeft)
+                contentDescription = diagramDescription(leftHanded, arrowKeys, dpad, arrowPadLeft)
             },
     ) {
         Row(
@@ -2736,37 +2764,71 @@ private fun ControlsDiagram(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (leftHanded) {
-                ButtonsColumn(leftHanded = true, padAbove = padAboveButtons)
-                PlayfieldPreview(modifier = Modifier.weight(1f), arrowKeys = arrowKeys)
-                if (padBesidePlayfield) ArrowPadPreview()
+                ButtonsColumn(leftHanded = true, padAbove = padAboveButtons, dpad = dpad)
+                PlayfieldPreview(modifier = Modifier.weight(1f), arrowKeys = arrowKeys, dpad = dpad)
+                if (padBesidePlayfield) MovementPadPreview(dpad = dpad)
             } else {
-                if (padBesidePlayfield) ArrowPadPreview()
-                PlayfieldPreview(modifier = Modifier.weight(1f), arrowKeys = arrowKeys)
-                ButtonsColumn(leftHanded = false, padAbove = padAboveButtons)
+                if (padBesidePlayfield) MovementPadPreview(dpad = dpad)
+                PlayfieldPreview(modifier = Modifier.weight(1f), arrowKeys = arrowKeys, dpad = dpad)
+                ButtonsColumn(leftHanded = false, padAbove = padAboveButtons, dpad = dpad)
             }
         }
     }
 }
 
 /** What the sketch says to a screen reader, in the same terms as the settings. */
-private fun diagramDescription(leftHanded: Boolean, arrowKeys: Boolean, arrowPadLeft: Boolean): String {
+private fun diagramDescription(
+    leftHanded: Boolean,
+    arrowKeys: Boolean,
+    dpad: Boolean,
+    arrowPadLeft: Boolean,
+): String {
     val buttons = if (leftHanded) "left" else "right"
-    if (!arrowKeys) {
+    if (!arrowKeys && !dpad) {
         return "Action buttons on the $buttons side, movement zone across the rest of the screen"
     }
     val pad = if (arrowPadLeft) "left" else "right"
     val where = if (arrowPadLeft == leftHanded) "above the buttons" else "on the opposite side"
-    return "Arrow keys on the $pad, $where. Action buttons on the $buttons side"
+    val scheme = if (dpad) "D-pad" else "Arrow keys"
+    return "$scheme on the $pad, $where. Action buttons on the $buttons side"
 }
 
 @Composable
-private fun ButtonsColumn(leftHanded: Boolean, padAbove: Boolean) {
+private fun ButtonsColumn(leftHanded: Boolean, padAbove: Boolean, dpad: Boolean = false) {
     Column(
         verticalArrangement = Arrangement.spacedBy(6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        if (padAbove) ArrowPadPreview()
+        if (padAbove) MovementPadPreview(dpad = dpad)
         ButtonClusterPreview(leftHanded = leftHanded)
+    }
+}
+
+/** The movement pad the sketch draws: the four-arrow plus, or the integrated d-pad. */
+@Composable
+private fun MovementPadPreview(dpad: Boolean) {
+    if (dpad) DpadPreview() else ArrowPadPreview()
+}
+
+/** The integrated d-pad: one square the thumb stays on, with its knob at rest. */
+@Composable
+private fun DpadPreview() {
+    val palette = LocalTouhouPalette.current
+    Box(
+        modifier = Modifier
+            .size(54.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f))
+            .border(1.dp, palette.hairline, RoundedCornerShape(12.dp)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(20.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f))
+                .border(1.dp, palette.hairline, CircleShape),
+        )
     }
 }
 
@@ -2807,7 +2869,11 @@ private fun MiniArrowDot(label: String) {
 }
 
 @Composable
-private fun PlayfieldPreview(modifier: Modifier = Modifier, arrowKeys: Boolean = false) {
+private fun PlayfieldPreview(
+    modifier: Modifier = Modifier,
+    arrowKeys: Boolean = false,
+    dpad: Boolean = false,
+) {
     val palette = LocalTouhouPalette.current
     Box(
         modifier = modifier
@@ -2818,9 +2884,14 @@ private fun PlayfieldPreview(modifier: Modifier = Modifier, arrowKeys: Boolean =
         contentAlignment = Alignment.Center,
     ) {
         Text(
-            // Both schemes steer by touch; only one of them has a stick, and saying
-            // "drag to steer" over an arrow-key board was a promise the board did not keep.
-            text = if (arrowKeys) "4:3 Game · Arrow keys" else "4:3 Game · Drag to steer",
+            // All three schemes steer by touch; only one of them has a stick, and
+            // saying "drag to steer" over a keyed board was a promise the board
+            // did not keep.
+            text = when {
+                dpad -> "4:3 Game · D-pad"
+                arrowKeys -> "4:3 Game · Arrow keys"
+                else -> "4:3 Game · Drag to steer"
+            },
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,

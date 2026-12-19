@@ -4,6 +4,8 @@
 #   - saekaze/th15-switch (CC0-1.0 / MIT): TH15
 #   - saekaze/th17-switch (CC0-1.0 / MIT): TH17 (+ patched ports/th17 upstream)
 #   - saekaze/th20-switch (CC0-1.0 / MIT): TH20 (+ upstream sources when requested)
+#   - saekaze/th075-switch (CC0-1.0): TH07.5 (Issue #22 - the engine the
+#     launcher finally bundles for the native TH07.5 port)
 #
 # Uses shallow/sparse checkouts pinned to exact commit SHAs so CI and local
 # builds are reproducible and never pull web launcher assets or game data.
@@ -24,6 +26,9 @@ TH17_URL="https://github.com/saekaze/th17-switch.git"
 
 PINNED_TH20_SHA="6b4c9f545a890215e931d5cf750df80952be5c5c"
 TH20_URL="https://github.com/saekaze/th20-switch.git"
+
+PINNED_TH075_SHA="73741ed0ef13c5fb52af8ada1fb0b7295c52233a"
+TH075_URL="https://github.com/saekaze/th075-switch.git"
 
 SPARSE_PATHS=(
   'common/include/**'
@@ -120,6 +125,8 @@ verify_pin "${CPP_DIR}/th17-upstream/upstream" "61b48d3882fab77fe660871da0d1d8ff
 
 # Fetch TH20 (saekaze/th20-switch + pinned upstream sources) and generate
 # wasm2c C files whenever `wasm2c` + `clang-18` are installed (e.g. Ubuntu 24.04 CI).
+fetch_repo "th075-upstream" "${TH075_URL}" "${PINNED_TH075_SHA}" "src/main.cpp"
+
 fetch_repo "th20-upstream" "${TH20_URL}" "${PINNED_TH20_SHA}" "scripts/fetch_upstream.sh"
 if [[ ! -f "${CPP_DIR}/th20-upstream/third_party/libdeflate/libdeflate.h" ]]; then
   bash "${CPP_DIR}/th20-upstream/scripts/fetch_upstream.sh"

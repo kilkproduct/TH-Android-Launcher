@@ -233,6 +233,16 @@ target_compile_features(th06_android_viewport_test PRIVATE cxx_std_17)
 target_compile_options(th06_android_viewport_test PRIVATE -Wall -Wextra -Werror -Wconversion -Wsign-conversion -UNDEBUG)
 add_test(NAME th06_android_viewport COMMAND th06_android_viewport_test)
 
+# Issue #18: the GPU-mode -> render-resolution preset and the
+# TH19_RENDER_W/H environment contract the staged TH19 GraphicsDevice reads.
+# Header-only, no SDL/GL/Android.
+add_executable(th19_render_config_test
+    ../android/app/src/main/cpp/th19_render_config_test.cpp)
+target_include_directories(th19_render_config_test PRIVATE ../android/app/src/main/cpp)
+target_compile_features(th19_render_config_test PRIVATE cxx_std_17)
+target_compile_options(th19_render_config_test PRIVATE -Wall -Wextra -Werror -Wconversion -Wsign-conversion -UNDEBUG)
+add_test(NAME th19_render_config COMMAND th19_render_config_test)
+
 # Clean-room Touhou 18 native engine tests (assets, THA1/thbgm.fmt/ANM/THTX, 60 Hz sim).
 add_executable(th18_engine_test
     ../android/app/src/main/cpp/tha1_archive.cpp
