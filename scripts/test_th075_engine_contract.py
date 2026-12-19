@@ -49,6 +49,100 @@ LAUNCH_CONFIG = JAVA / "Th075InstallValidation.kt"
 CREDITS = JAVA / "CreditsCatalog.kt"
 
 
+# --- A small CMake argument tokenizer -------------------------------------
+# Enough of cmake-language to prove a *_patch_replace call still says what it
+# looks like it says: quoted arguments with \\ \" \n \t escapes, bracket
+# arguments [[...]] / [=[...]=] taken literally, unquoted tokens, and
+# parentheses that only count outside quotes and brackets. The bug this
+# guards (Issue #22 CI follow-up): a double backslash before a quote ends
+# the quoted argument early and shifts VAR/MATCH/REPLACEMENT/LABEL, so the
+# "anchor" cmake searches for is not the string the file appears to contain.
+
+_BRACKET_OPEN = re.compile(r"\[(=*)\[")
+
+
+def _cmake_call_body(text: str, pos: int) -> tuple:
+    """Text between the '(' before *pos* and its matching ')', plus the end."""
+    depth = 1
+    i = pos
+    n = len(text)
+    while i < n:
+        c = text[i]
+        if c == '"':
+            i += 1
+            while i < n:
+                if text[i] == "\\":
+                    i += 2
+                    continue
+                if text[i] == '"':
+                    i += 1
+                    break
+                i += 1
+            continue
+        m = _BRACKET_OPEN.match(text, i)
+        if m:
+            close = "]" + m.group(1) + "]"
+            i = text.index(close, i) + len(close)
+            continue
+        if c == "(":
+            depth += 1
+        elif c == ")":
+            depth -= 1
+            if depth == 0:
+                return text[pos:i], i + 1
+        i += 1
+    raise ValueError("unterminated cmake call")
+
+
+def _cmake_split_args(body: str) -> list:
+    """Split a call body into its cmake arguments, honouring escapes."""
+    args = []
+    i = 0
+    n = len(body)
+    while i < n:
+        c = body[i]
+        if c.isspace():
+            i += 1
+            continue
+        if c == '"':
+            i += 1
+            out = []
+            closed = False
+            while i < n:
+                if body[i] == "\\" and i + 1 < n:
+                    nxt = body[i + 1]
+                    out.append(
+                        {"n": "\n", "t": "\t", "\\": "\\", '"': '"'}.get(
+                            nxt, "\\" + nxt
+                        )
+                    )
+                    i += 2
+                elif body[i] == '"':
+                    i += 1
+                    closed = True
+                    break
+                else:
+                    out.append(body[i])
+                    i += 1
+            if not closed:
+                raise ValueError("unterminated quoted argument")
+            args.append("".join(out))
+            continue
+        m = _BRACKET_OPEN.match(body, i)
+        if m:
+            close = "]" + m.group(1) + "]"
+            j = body.index(close, i)
+            args.append(body[i + len(m.group(0)):j])
+            i = j + len(close)
+            continue
+        j = i
+        while j < n and not body[j].isspace():
+            j += 1
+        args.append(body[i:j])
+        i = j
+    return args
+
+
 class Th075FetchPipelineTest(unittest.TestCase):
     """The engine has to actually arrive, pinned, on every CI machine."""
 
@@ -111,6 +205,61 @@ class Th075CMakeContractTest(unittest.TestCase):
         self.assertIn('TH075_SAVE_DIR', text)
         # ...and the renderer's window must go fullscreen on Android.
         self.assertIn("#if defined(__SWITCH__) || defined(__ANDROID__)", text)
+
+    def test_every_patch_call_parses_to_exactly_four_arguments(self):
+        # A backslash ladder in a quoted anchor silently shifts
+        # th075_patch_replace's arguments: CI's Android configure died with
+        # "patch anchor not found (#include \\)" because MATCH/LABEL were not
+        # what the file looked like they said. Whatever argument form a call
+        # uses (bracket [[...]] or quoted), it must still tokenize to
+        # VAR MATCH REPLACEMENT LABEL -- this is the check that would have
+        # caught that failure in the 7-second verify job instead of the
+        # 4-minute release build.
+        for name in ("th075_engine.cmake", "th19_engine.cmake", "th20_engine.cmake"):
+            path = CPP / name
+            text = path.read_text()
+            for m in re.finditer(r"th\d+_patch_replace\(", text):
+                line = text.count("\n", 0, m.start()) + 1
+                body, _ = _cmake_call_body(text, m.end())
+                args = _cmake_split_args(body)
+                with self.subTest(engine=name, line=line):
+                    self.assertEqual(
+                        len(args), 4,
+                        f"{name}:{line} must pass exactly VAR MATCH REPLACEMENT "
+                        f"LABEL; got {len(args)} arguments -- an argument "
+                        f"shifted by escaping means the anchor is not the "
+                        f"string the file appears to contain",
+                    )
+                    var, match, replacement, label = args
+                    self.assertRegex(var, r"^TH[A-Z0-9_]+$")
+                    self.assertTrue(match.strip(), "empty anchor matches everything")
+                    self.assertNotEqual(
+                        match, replacement,
+                        f"{name}:{line} replacement equals the anchor",
+                    )
+                    self.assertNotIn(
+                        "\\", label,
+                        f"{name}:{line} label contains a backslash: the "
+                        f"quoted arguments did not parse as written",
+                    )
+                    self.assertNotIn('"', label)
+
+    def test_th075_patch_anchors_are_bracket_arguments(self):
+        # The literal form: [[...]] needs no escaping at all, so a quote or
+        # newline in the C++ cannot shift the call's arguments. All four
+        # TH07.5 anchors are written this way and must stay that way.
+        text = CMAKE.read_text()
+        calls = re.findall(r"th075_patch_replace\(.*?\n    \)", text, re.S)
+        self.assertEqual(len(calls), 4, "the four Android patches")
+        for call in calls:
+            args = _cmake_split_args(call[len("th075_patch_replace("):-1])
+            self.assertEqual(len(args), 4)
+            self.assertTrue(args[1].startswith("#") or args[1].startswith(" "),
+                            f"anchor should be bracketed literal text, got {args[1]!r}")
+        # and the ladder this replaced is gone for good
+        self.assertNotIn('\\\\\\"', text.replace("[=[", "").replace("]]", ""),
+                         "a double backslash before a quote is the ladder "
+                         "that broke the CI configure")
 
     def test_links_the_shared_sdl_and_freetype_targets(self):
         text = CMAKE.read_text()

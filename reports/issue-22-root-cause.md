@@ -70,10 +70,22 @@ absent, test-asserted).
 
 ## Tests
 
-- `scripts/test_th075_engine_contract.py` — 21 tests: symbol parity, slug
+- `scripts/test_th075_engine_contract.py` — 23 tests: symbol parity, slug
   mechanics (comment-stripped counts, no other `File(storage, ...)` builders),
   density path (`contains(GPU_MODE)` → `gpuMode()` → engine init), vendoring
-  gate, workflow cache registration, credits, header/licence anchors.
+  gate, workflow cache registration, credits, header/licence anchors, and
+  patch-call argument parsing.
+- **CI follow-up (run #75):** the first release build died at
+  `th075_engine.cmake:62` with `patch anchor not found (#include \\)` — the
+  anchors were quoted strings whose backslash ladder (`\\"`, `\\n`) ended
+  the cmake argument early and shifted VAR/MATCH/REPLACEMENT/LABEL, so the
+  anchor cmake searched for was not the string the file appeared to
+  contain. All four anchors are now CMake **bracket arguments**
+  (`[[...]]` — literal text, no escaping). Verified by executing the
+  extracted patch regions of th075, th19 and th20 against the real vendored
+  trees with host cmake: every anchor matched and every replacement
+  applied. The contract test's tokenizer proves each of the 61 patch calls
+  across the three engine cmakes still parses to exactly four arguments.
 - Registered in **both** `android-release.yml` unittest lists (11 and 9
   files; `multi-abi.yml` runs no tests).
 - Host checks: shim + sample TUs compile with real headers (GLES type stub

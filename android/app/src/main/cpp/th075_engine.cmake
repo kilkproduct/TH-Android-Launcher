@@ -70,20 +70,35 @@ if(TH075_UPSTREAM_AVAILABLE)
     # only knew argv[1] and "." on non-Switch builds, so seed its candidates
     # from the environment and keep saves (and the engine log) in the save
     # root the launcher handed us.
+    # Anchors are CMake bracket arguments ([[...]]): the text is taken
+    # literally, so a quote or newline in the C++ needs no backslash ladder
+    # that can silently shift the function's arguments (the quoted form did
+    # exactly that, and CI's configure died on "anchor not found"). Every
+    # anchor must exist verbatim in the vendored sources -- scripts/
+    # test_th075_engine_contract.py checks them against th075-upstream.
     file(READ "${TH075_STAGE_DIR}/src/Platform.cpp" TH075_PLATFORM_CPP)
     th075_patch_replace(TH075_PLATFORM_CPP
-        "#include \\"Platform.hpp\\""
-        "#include \\"Platform.hpp\\"\\n#include <cstdlib>"
+        [[#include "Platform.hpp"]]
+        [[#include "Platform.hpp"
+#include <cstdlib>]]
         "Platform.cpp getenv include"
     )
     th075_patch_replace(TH075_PLATFORM_CPP
-        "#else\\n    if(argc>1&&argv[1])candidates.push_back(argv[1]);\\n    candidates.push_back(\\".\\");\\n#endif"
-        "#else\\n    if(const char* data_env=std::getenv(\\"TH075_DATA_DIR\\"))candidates.push_back(data_env);\\n    if(argc>1&&argv[1])candidates.push_back(argv[1]);\\n    candidates.push_back(\\".\\");\\n#endif"
+        [[#else
+    if(argc>1&&argv[1])candidates.push_back(argv[1]);
+    candidates.push_back(".");
+#endif]]
+        [[#else
+    if(const char* data_env=std::getenv("TH075_DATA_DIR"))candidates.push_back(data_env);
+    if(argc>1&&argv[1])candidates.push_back(argv[1]);
+    candidates.push_back(".");
+#endif]]
         "Platform.cpp Android data-dir candidates"
     )
     th075_patch_replace(TH075_PLATFORM_CPP
-        "    if(!exists(paths().data+\\"/th075.dat\\")&&!candidates.empty())paths().data=paths().save=candidates.front();"
-        "    if(!exists(paths().data+\\"/th075.dat\\")&&!candidates.empty())paths().data=paths().save=candidates.front();\\n    if(const char* save_env=std::getenv(\\"TH075_SAVE_DIR\\"))paths().save=save_env;"
+        [[    if(!exists(paths().data+"/th075.dat")&&!candidates.empty())paths().data=paths().save=candidates.front();]]
+        [[    if(!exists(paths().data+"/th075.dat")&&!candidates.empty())paths().data=paths().save=candidates.front();
+    if(const char* save_env=std::getenv("TH075_SAVE_DIR"))paths().save=save_env;]]
         "Platform.cpp Android save-dir override"
     )
     file(WRITE "${TH075_STAGE_DIR}/src/Platform.cpp" "${TH075_PLATFORM_CPP}")
@@ -94,8 +109,10 @@ if(TH075_UPSTREAM_AVAILABLE)
     # SdlImports patch), or the game opens windowed inside the activity.
     file(READ "${TH075_STAGE_DIR}/portable/sdl/Renderer.cpp" TH075_RENDERER_CPP)
     th075_patch_replace(TH075_RENDERER_CPP
-        "#ifdef __SWITCH__\\n window=SDL_CreateWindow(title?title:\\"Touhou\\",SDL_WINDOWPOS_UNDEFINED,SDL_WINDOWPOS_UNDEFINED,1280,720,SDL_WINDOW_OPENGL|SDL_WINDOW_FULLSCREEN);"
-        "#if defined(__SWITCH__) || defined(__ANDROID__)\\n window=SDL_CreateWindow(title?title:\\"Touhou\\",SDL_WINDOWPOS_UNDEFINED,SDL_WINDOWPOS_UNDEFINED,1280,720,SDL_WINDOW_OPENGL|SDL_WINDOW_FULLSCREEN);"
+        [[#ifdef __SWITCH__
+ window=SDL_CreateWindow(title?title:"Touhou",SDL_WINDOWPOS_UNDEFINED,SDL_WINDOWPOS_UNDEFINED,1280,720,SDL_WINDOW_OPENGL|SDL_WINDOW_FULLSCREEN);]]
+        [[#if defined(__SWITCH__) || defined(__ANDROID__)
+ window=SDL_CreateWindow(title?title:"Touhou",SDL_WINDOWPOS_UNDEFINED,SDL_WINDOWPOS_UNDEFINED,1280,720,SDL_WINDOW_OPENGL|SDL_WINDOW_FULLSCREEN);]]
         "Renderer.cpp Android fullscreen window"
     )
     file(WRITE "${TH075_STAGE_DIR}/portable/sdl/Renderer.cpp" "${TH075_RENDERER_CPP}")
