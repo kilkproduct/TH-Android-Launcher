@@ -253,10 +253,13 @@ jobs:
             android/app/src/main/cpp/th075-upstream
             android/app/src/main/cpp/th095-upstream
             android/app/src/main/cpp/th08-upstream
-          key: eagler-${{ runner.os }}-${{ hashFiles('scripts/fetch-eagler-upstream.sh') }}
+          key: eagler-v2-${{ runner.os }}-${{ hashFiles('scripts/fetch-eagler-upstream.sh') }}
 
       - name: Fetch TH13-TH20 upstream sources
-        if: steps.cache-eagler.outputs.cache-hit != 'true'
+        # Always run: on a pinned tree the script is a fast no-op, and on a
+        # partially-restored cache entry (tar restore failures are only a
+        # warning) it re-fetches instead of letting a truncated source reach
+        # the compiler.
         run: |
           REQUIRE_TH20_WASM=1 bash scripts/fetch-eagler-upstream.sh
 
@@ -282,6 +285,14 @@ jobs:
           test "$(git -C "$th11" rev-parse HEAD)" = 085668b174145a96849532f87dc3b6d0f2eb4acf
           th12=android/app/src/main/cpp/th12-upstream
           test "$(git -C "$th12" rev-parse HEAD)" = c13dd01b66f561485b171219031f57148766d7c0
+          th095=android/app/src/main/cpp/th095-upstream
+          test "$(git -C "$th095" rev-parse HEAD)" = 0dac44c22294bc30015d9f330937afe1d2d9806b
+          th075=android/app/src/main/cpp/th075-upstream
+          test "$(git -C "$th075" rev-parse HEAD)" = 73741ed0ef13c5fb52af8ada1fb0b7295c52233a
+          th08cpp=android/app/src/main/cpp/th08-upstream
+          test "$(git -C "$th08cpp" rev-parse HEAD)" = 55e4aad7cb7d5707f40df86df97530ab5b3830a0
+          eagler=android/app/src/main/cpp/eagler-upstream
+          test "$(git -C "$eagler" rev-parse HEAD)" = 5f6f3381d3a003490c80ef0d7e0f62db8d57cc7a
 
       # ── 5. Java toolchain ──
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
