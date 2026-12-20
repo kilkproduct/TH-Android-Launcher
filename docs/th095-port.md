@@ -116,31 +116,39 @@ screen — no new settings rows.
 
 Done:
 
-- **Host staging + dual compile sweeps:** the real `th095_engine.cmake`
+- **Host staging + compile sweeps:** the real `th095_engine.cmake`
   configures through a host harness; all **97 staged translation units** were
-  syntax-compiled twice:
-  - **clang (the NDK's compiler family), exact target flags** (`-std=c++98
-    -fms-extensions -D__ANDROID__`, no `-fpermissive`, the target's
-    force-includes): **97/97 pass**. This sweep is what caught the two CI
-    run #81 breakers before the next dispatch: `GL_DEPTH_COMPONENT24`
-    (ES3-only, not in the NDK's `GLES2/gl2.h`) replaced by
-    `GL_DEPTH_COMPONENT16`, and `Global.hpp`'s `malloc`/`free` with no
-    `<stdlib.h>` (libstdc++ hides it, the NDK's libc++ does not — 19 TUs).
-  - **GCC 12 in the target dialect: 96/97** — the single failure is
-    `Controller.cpp`'s `__if_exists`/`__assume`, which GCC does not implement
-    and upstream's own build compiles with clang `-fms-extensions` (the NDK
-    lane; the clang sweep confirms it passes there).
-- **Contract tests:** `scripts/test_th095_engine_contract.py` — 52 checks over
+  syntax-compiled under the target's exact flags (`-std=c++98 -fms-extensions
+  -D__ANDROID__`, no `-fpermissive`, the target's force-includes) in four
+  variants — **97/97 pass** in every clang variant:
+  - clang (the NDK's compiler family) at `-O0` and at CI's `-O2 -g`,
+  - clang for **aarch64** (the failing ABI in CI),
+  - clang against **real `jni.h`/`android/log.h`** headers (not stubs).
+    This matrix is what caught the two CI run #81 breakers: the ES3-only
+    `GL_DEPTH_COMPONENT24` (replaced by `GL_DEPTH_COMPONENT16`) and
+    `Global.hpp`'s `malloc`/`free` with no `<stdlib.h>` (libstdc++ hides
+    it, the NDK's libc++ does not — 19 TUs).
+  - **GCC 12: 96/97** — the single failure is `Controller.cpp`'s
+    `__if_exists`/`__assume`, which GCC does not implement; upstream's own
+    build compiles it with clang `-fms-extensions` (the NDK lane), where
+    the clang sweep confirms it passes.
+  - A green sweep is a triage aid, **not** an Android compile — CI remains
+    the compile truth. How to rebuild the sweeps after a sandbox reset, and
+    the full CI failure history, are documented in
+    [docs/th095-ci-triage.md](th095-ci-triage.md).
+- **Contract tests:** `scripts/test_th095_engine_contract.py` — 54 checks over
   pins, patch anchors, GLES invariants, JNI wiring, launch slug, validation,
   input semantics, licensing and the no-game-data rule (in both CI unittest
   lists).
-- **Full CI Python list:** 182/182 across the 12 listed files.
+- **Full CI Python list:** 185/185 across the 12 listed files.
 - **Kotlin static precheck:** 0 real issues.
 
 Not verified yet — do not read the support table as "playable":
 
 - **No Android compile has run in this workspace** (no local NDK/gradle);
-  the first truth for both ABIs is the CI Android build.
+  the first truth for both ABIs is the CI Android build. As of this writing
+  the CI release job has not yet gone green for TH09.5 — triage state and the
+  debug workflow live in [docs/th095-ci-triage.md](th095-ci-triage.md).
 - **No gameplay verification.** Nothing here claims the game runs on a
   device: rendering, timing, audio and the camera loop need a real launch
   with real game data before the support row can move off ❌.
