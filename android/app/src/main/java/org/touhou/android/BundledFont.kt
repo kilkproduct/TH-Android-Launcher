@@ -98,6 +98,7 @@ internal object BundledFont {
             "th075" to TH07_NAME,
             "th08" to TH08_NAME,
             "th09" to TH09_NAME,
+            "th095" to TH09_NAME,
             "th10" to TH10_NAME,
             "th11" to TH11_NAME,
             "th12" to TH12_NAME,

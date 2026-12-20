@@ -53,6 +53,18 @@ internal object CreditsCatalog {
             url = "https://github.com/kauri-off/th08-rs",
         ),
         CreditEntry(
+            title = "TH09.5: N0zoM1z0/th095",
+            detail = "Exact source reconstruction of Shoot the Bullet with an SDL2 / OpenGL ES Android port",
+            license = "MIT",
+            url = "https://github.com/N0zoM1z0/th095",
+        ),
+        CreditEntry(
+            title = "TH09.5 backend: N0zoM1z0/th08",
+            detail = "Legacy-OpenGL / SDL2 d3d8 compatibility layer used by the TH09.5 engine",
+            license = "MIT",
+            url = "https://github.com/N0zoM1z0/th08",
+        ),
+        CreditEntry(
             title = "TH09: Ritosa2333/th09",
             detail = "Portable C++17 / SDL3 engine (@SteinsGateON, KSS codec reference)",
             license = "MIT",

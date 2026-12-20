@@ -107,6 +107,8 @@ jobs:
             android/app/src/main/cpp/th17-upstream
             android/app/src/main/cpp/th20-upstream
             android/app/src/main/cpp/th075-upstream
+            android/app/src/main/cpp/th095-upstream
+            android/app/src/main/cpp/th08-upstream
           key: eagler-${{ runner.os }}-${{ hashFiles('scripts/fetch-eagler-upstream.sh') }}
 
       - name: Fetch TH13-TH20 upstream sources

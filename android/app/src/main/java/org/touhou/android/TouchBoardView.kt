@@ -38,6 +38,10 @@ internal abstract class TouchBoardView(
     controlMethod: String = TouchBoard.CONTROL_METHOD_REGULAR,
     // Which side the arrow-key pad sits on; null = the side opposite the buttons.
     arrowPadSide: TouchBoard.Handedness? = null,
+    // Per-title wording for a control: the same button reads "Shoot" in a danmaku
+    // game and "Photo" in Shoot the Bullet. The identity default keeps every
+    // existing board drawing exactly what it drew before.
+    private val labelFor: (String) -> String = { it },
 ) : View(context) {
 
     /** Cached opacity-adjusted paints, recreated only when [buttonOpacity] changes. */
@@ -361,7 +365,7 @@ internal abstract class TouchBoardView(
                 val baseSize = (radius * 0.55f).coerceIn(14f, 44f)
                 label.textSize = baseSize
                 val maxTextWidth = radius * 1.65f
-                val measured = label.measureText(control.label)
+                val measured = label.measureText(labelFor(control.label))
                 textSize = if (measured > maxTextWidth && measured > 0f) {
                     (baseSize * (maxTextWidth / measured)).coerceAtLeast(10f)
                 } else {
@@ -498,7 +502,7 @@ internal abstract class TouchBoardView(
                 canvas.drawRoundRect(roundRect, item.corner, item.corner, fillOpaque)
                 canvas.drawRoundRect(roundRect, item.corner, item.corner, strokeOpaque)
                 labelOpaque.textSize = item.textSize
-                canvas.drawText(control.label, item.cx, item.cy + item.baselineOffset, labelOpaque)
+                canvas.drawText(labelFor(control.label), item.cx, item.cy + item.baselineOffset, labelOpaque)
                 continue
             }
             val paint = when {
@@ -517,7 +521,7 @@ internal abstract class TouchBoardView(
             canvas.drawRoundRect(roundRect, corner, corner, paint)
             canvas.drawRoundRect(roundRect, corner, corner, strokeOpaque)
             labelOpaque.textSize = item.textSize
-            canvas.drawText(control.label, item.cx, item.cy + item.baselineOffset, labelOpaque)
+            canvas.drawText(labelFor(control.label), item.cx, item.cy + item.baselineOffset, labelOpaque)
         }
 
         // The integrated d-pad: one square where the arrows would be, with a knob that

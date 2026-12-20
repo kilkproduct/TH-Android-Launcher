@@ -1,0 +1,570 @@
+# Native Android build of Touhou 09.5: St. Border of the Stars -> libth095.so
+#
+# Vendors N0zoM1z0/th095 (MIT, pinned 0dac44c22294bc30015d9f330937afe1d2d9806b)
+# - the reconstruction of Japanese TH095 v1.02a whose Linux i386 preview
+# compiles the game sources against a pinned N0zoM1z0/th08 compatibility
+# backend (MIT, pinned 55e4aad7cb7d5707f40df86df97530ab5b3830a0 - the same
+# commit platform/linux-i386/README.md exports as the TH08_BACKEND archive).
+# Both trees are fetched, pinned and gitignored by
+# scripts/fetch-eagler-upstream.sh into th095-upstream/ and th08-upstream/.
+#
+# The launcher's th095_android_main.cpp (SDL_main, JNI, storage, input
+# injection) is MIT. Users must import their own game data (th095.dat and
+# thbgm.dat via the launcher's folder picker); the APK ships no Touhou
+# copyrighted assets.
+#
+# Android deltas from the upstream Linux preview, all applied to the staged
+# copy under ${CMAKE_CURRENT_BINARY_DIR}/th095_patched so the fetched trees
+# stay byte-identical to upstream (licenses and notices untouched):
+#   1. d3d8_compat.cpp is replaced by th095-port/d3d8_compat_gles.cpp - a
+#      hand-ported OpenGL ES 2 renderer with the same CPU-side transform,
+#      texture-combine (REPLACE/MODULATE + TFACTOR), alpha-test and fog
+#      semantics as the legacy-OpenGL original (SDL on Android only offers
+#      an ES context; glBegin/glEnd/glTexEnv/glPushAttrib do not exist there).
+#      It also carries TH095's d3d8.patch backbuffer lock/readback rules.
+#   2. Layout oracles (typedef char X[(...) ? 1 : -1]) are OR-ed with
+#      TH095_LAYOUT_RELAXED (th095_android_port.hpp, force-included first):
+#      they encode VC7.1 i386 offsets and cannot hold on arm64/armv7.
+#   3. Float3::FromAngleMagnitude's x87 FSINCOS gets the same
+#      _MSC_VER/_M_IX86 guard + portable C fallback upstream uses for its
+#      other three ANM sin/cos sites (upstream docs/ROADMAP.md requires
+#      non-x86 lanes to use independently tested replacements).
+#   4. ECL/.sht pointer rebasing stops truncating to u32 (file offsets stay
+#      u32; absolute addresses are formed as uintptr_t at the use sites) -
+#      the "64-bit boundary" work upstream's roadmap leaves to port lanes.
+#   5. fontconfig and execinfo are Android-guarded (neither exists in the
+#      NDK); TH08_FONT points GDI text at the launcher-installed
+#      msgothic.ttc, and the crash reporter keeps its signal line without
+#      backtrace frames.
+#   6. paths.cpp resolves Z:\ module paths to TH095_DATA_DIR (the imported
+#      game directory) instead of /proc/self/exe.
+#
+# Isolated into its own Android process (`:th095`) via `Th095GameActivity`
+# using the shared SDL2 / SDL2_image / SDL2_ttf / FreeType targets that
+# th06_engine.cmake defines.
+
+set(TH095_UPSTREAM_DIR "${CMAKE_CURRENT_SOURCE_DIR}/th095-upstream")
+set(TH08_UPSTREAM_DIR "${CMAKE_CURRENT_SOURCE_DIR}/th08-upstream")
+
+set(TH095_UPSTREAM_AVAILABLE FALSE)
+if(EXISTS "${TH095_UPSTREAM_DIR}/src/Main.cpp"
+   AND EXISTS "${TH08_UPSTREAM_DIR}/src/modern/linux/d3d8_compat.cpp")
+    set(TH095_UPSTREAM_AVAILABLE TRUE)
+else()
+    message(WARNING
+        "TH09.5 upstream sources missing at ${TH095_UPSTREAM_DIR} (or the "
+        "TH08 backend at ${TH08_UPSTREAM_DIR}). Building a stub libth095.so "
+        "(TH09.5 will report no engine until scripts/fetch-eagler-upstream.sh "
+        "runs).")
+endif()
+
+if(NOT TARGET SDL2::SDL2)
+    message(FATAL_ERROR "SDL2::SDL2 target must be defined before including th095_engine.cmake")
+endif()
+if(NOT TARGET SDL2_image::SDL2_image)
+    message(FATAL_ERROR "SDL2_image::SDL2_image target must be defined before including th095_engine.cmake")
+endif()
+if(NOT TARGET SDL2_ttf::SDL2_ttf)
+    message(FATAL_ERROR "SDL2_ttf::SDL2_ttf target must be defined before including th095_engine.cmake")
+endif()
+
+if(TH095_UPSTREAM_AVAILABLE)
+    # Stage the upstream trees out of tree so Android-specific patches can be
+    # applied without modifying the fetched copies (preserves upstream
+    # licenses/notices intact). Same staging contract as th075_engine.cmake.
+    set(TH095_STAGE_DIR "${CMAKE_CURRENT_BINARY_DIR}/th095_patched")
+    file(REMOVE_RECURSE "${TH095_STAGE_DIR}")
+    file(MAKE_DIRECTORY "${TH095_STAGE_DIR}")
+
+    file(COPY "${TH095_UPSTREAM_DIR}/src/" DESTINATION "${TH095_STAGE_DIR}/src")
+    file(COPY "${TH095_UPSTREAM_DIR}/platform/linux-i386/" DESTINATION "${TH095_STAGE_DIR}/platform")
+    file(COPY "${TH08_UPSTREAM_DIR}/src/modern/linux/" DESTINATION "${TH095_STAGE_DIR}/backend")
+    file(COPY "${TH08_UPSTREAM_DIR}/LICENSE" DESTINATION "${TH095_STAGE_DIR}/backend/LICENSE")
+    # Upstream's ELF32 entry (main -> WinMain) is replaced by
+    # th095_android_main.cpp (SDL_main -> WinMain); leaving entry.cpp in
+    # would define a second, unused main alongside SDL's entry.
+    file(REMOVE "${TH095_STAGE_DIR}/platform/entry.cpp")
+
+    file(COPY "${CMAKE_CURRENT_SOURCE_DIR}/th095_android_main.cpp" DESTINATION "${TH095_STAGE_DIR}/android")
+    # file(COPY) cannot rename: drop the backend's legacy-OpenGL d3d8 and put
+    # the GLES2 port in its place (same include name the backend expects).
+    file(REMOVE "${TH095_STAGE_DIR}/backend/d3d8_compat.cpp")
+    configure_file("${CMAKE_CURRENT_SOURCE_DIR}/th095-port/d3d8_compat_gles.cpp"
+                   "${TH095_STAGE_DIR}/backend/d3d8_compat.cpp" COPYONLY)
+
+    # The TH08 backend files ship CRLF; normalize the staged copies that are
+    # patched below so anchors match verbatim.
+    set(_TH095_CRLF_FILES
+        "${TH095_STAGE_DIR}/backend/linux_compat.cpp"
+        "${TH095_STAGE_DIR}/backend/linux_runtime.cpp"
+        "${TH095_STAGE_DIR}/backend/include/windows.h")
+    foreach(_f IN LISTS _TH095_CRLF_FILES)
+        file(READ "${_f}" _text)
+        string(REPLACE "\r\n" "\n" _text "${_text}")
+        file(WRITE "${_f}" "${_text}")
+    endforeach()
+
+    function(th095_patch_replace VAR MATCH REPLACEMENT LABEL)
+        set(_before "${${VAR}}")
+        string(REPLACE "${MATCH}" "${REPLACEMENT}" _after "${_before}")
+        if(_after STREQUAL _before)
+            message(FATAL_ERROR "th095_engine.cmake: patch anchor not found (${LABEL})")
+        endif()
+        set(${VAR} "${_after}" PARENT_SCOPE)
+    endfunction()
+
+    # --- Patch: C_ASSERT layout oracles (backend windows.h) -----------------
+    # Single macro behind every C_ASSERT in the backend and the game; on
+    # non-i386 targets the asserted VC7.1 sizes cannot hold (8-byte pointers).
+    file(READ "${TH095_STAGE_DIR}/backend/include/windows.h" _text)
+    th095_patch_replace(_text
+        "#define C_ASSERT(e) typedef char __C_ASSERT__[(e) ? 1 : -1]"
+        [[#if defined(__ANDROID__) || !defined(__i386__)
+#define C_ASSERT(e) typedef char __C_ASSERT__[1]
+#else
+#define C_ASSERT(e) typedef char __C_ASSERT__[(e) ? 1 : -1]
+#endif]]
+        "windows.h C_ASSERT"
+    )
+    file(WRITE "${TH095_STAGE_DIR}/backend/include/windows.h" "${_text}")
+
+    # --- Patch: fontconfig is not in the Android NDK ------------------------
+    # ResolveJapaneseFont keeps its TH08_FONT override first (th095_android_main
+    # points it at the launcher-installed msgothic.ttc); without fontconfig it
+    # returns NULL and CreateFontA falls back to an empty GdiFont.
+    file(READ "${TH095_STAGE_DIR}/backend/linux_compat.cpp" _text)
+    th095_patch_replace(_text
+        [[#include <fontconfig/fontconfig.h>]]
+        [[#if !defined(__ANDROID__)
+#include <fontconfig/fontconfig.h>
+#endif]]
+        "linux_compat.cpp fontconfig include"
+    )
+    th095_patch_replace(_text
+        [[    if (!FcInit()) return NULL;
+    FcPattern *pattern = FcPatternCreate();
+    if (pattern == NULL) return NULL;
+    FcPatternAddString(pattern, FC_FAMILY, reinterpret_cast<const FcChar8 *>("VL Gothic"));
+    FcPatternAddString(pattern, FC_LANG, reinterpret_cast<const FcChar8 *>("ja"));
+    FcPatternAddInteger(pattern, FC_SPACING, FC_MONO);
+    FcConfigSubstitute(NULL, pattern, FcMatchPattern);
+    FcDefaultSubstitute(pattern);
+    FcResult result = FcResultNoMatch;
+    FcPattern *match = FcFontMatch(NULL, pattern, &result);
+    FcPatternDestroy(pattern);
+    if (match == NULL) return NULL;
+    FcChar8 *file = NULL;
+    if (FcPatternGetString(match, FC_FILE, 0, &file) == FcResultMatch && file != NULL)
+        path = reinterpret_cast<const char *>(file);
+    FcPatternDestroy(match);
+    return path.empty() ? NULL : path.c_str();]]
+        [[#if defined(__ANDROID__)
+    return NULL;
+#else
+    if (!FcInit()) return NULL;
+    FcPattern *pattern = FcPatternCreate();
+    if (pattern == NULL) return NULL;
+    FcPatternAddString(pattern, FC_FAMILY, reinterpret_cast<const FcChar8 *>("VL Gothic"));
+    FcPatternAddString(pattern, FC_LANG, reinterpret_cast<const FcChar8 *>("ja"));
+    FcPatternAddInteger(pattern, FC_SPACING, FC_MONO);
+    FcConfigSubstitute(NULL, pattern, FcMatchPattern);
+    FcDefaultSubstitute(pattern);
+    FcResult result = FcResultNoMatch;
+    FcPattern *match = FcFontMatch(NULL, pattern, &result);
+    FcPatternDestroy(pattern);
+    if (match == NULL) return NULL;
+    FcChar8 *file = NULL;
+    if (FcPatternGetString(match, FC_FILE, 0, &file) == FcResultMatch && file != NULL)
+        path = reinterpret_cast<const char *>(file);
+    FcPatternDestroy(match);
+    return path.empty() ? NULL : path.c_str();
+#endif]]
+        "linux_compat.cpp fontconfig body"
+    )
+    file(WRITE "${TH095_STAGE_DIR}/backend/linux_compat.cpp" "${_text}")
+
+    # --- Patch: expose the audio device for lifecycle pause/resume -----------
+    # th095_android_main.cpp pauses this device when the activity loses
+    # foreground; SDL2 keeps its own background handling, so the two paths
+    # only ever agree on the paused state.
+    file(READ "${TH095_STAGE_DIR}/backend/linux_compat.cpp" _text)
+    th095_patch_replace(_text
+        [[void ShutdownAudio()
+{
+    if (g_audioDevice == 0) return;
+    SDL_CloseAudioDevice(g_audioDevice); g_audioDevice = 0;
+}]]
+        [[void ShutdownAudio()
+{
+    if (g_audioDevice == 0) return;
+    SDL_CloseAudioDevice(g_audioDevice); g_audioDevice = 0;
+}
+
+// Android lifecycle hook (th095_android_main.cpp): SDL device id of the
+// backend's audio output, 0 while audio is not open.
+extern "C" Uint32 th095_android_audio_device(void) { return g_audioDevice; }]]
+        "linux_compat.cpp audio device accessor"
+    )
+    file(WRITE "${TH095_STAGE_DIR}/backend/linux_compat.cpp" "${_text}")
+
+    # --- Patch: no execinfo.h/backtrace in the NDK --------------------------
+    # The crash file keeps its signal line; only the frame dump is skipped.
+    file(READ "${TH095_STAGE_DIR}/backend/linux_runtime.cpp" _text)
+    th095_patch_replace(_text
+        [[#include <execinfo.h>]]
+        [[#if !defined(__ANDROID__)
+#include <execinfo.h>
+#endif]]
+        "linux_runtime.cpp execinfo include"
+    )
+    th095_patch_replace(_text
+        [[        void *frames[64];
+        int frameCount = backtrace(frames, sizeof(frames) / sizeof(frames[0]));
+        backtrace_symbols_fd(frames, frameCount, file);
+        fsync(file);
+        close(file);]]
+        [[#if !defined(__ANDROID__)
+        void *frames[64];
+        int frameCount = backtrace(frames, sizeof(frames) / sizeof(frames[0]));
+        backtrace_symbols_fd(frames, frameCount, file);
+#endif
+        fsync(file);
+        close(file);]]
+        "linux_runtime.cpp backtrace block"
+    )
+    file(WRITE "${TH095_STAGE_DIR}/backend/linux_runtime.cpp" "${_text}")
+
+    # --- Patch: Z:\ module paths resolve to the imported game directory ------
+    # /proc/self/exe is the app binary on Android, not the game data. The
+    # CPbgFile consumer takes the directory of whatever this returns, so a
+    # synthetic trailing component keeps <dataDir>/ as the resolved root.
+    file(READ "${TH095_STAGE_DIR}/platform/paths.cpp" _text)
+    th095_patch_replace(_text
+        [[#include <limits.h>]]
+        [[#include <limits.h>
+#include <stdlib.h>
+#include <string.h>]]
+        "paths.cpp getenv include"
+    )
+    th095_patch_replace(_text
+        [[    char native[PATH_MAX];
+    DWORD count = __real_GetModuleFileNameA(module, native, sizeof(native));]]
+        [[    char native[PATH_MAX];
+    DWORD count = 0;
+    const char *dataDir = getenv("TH095_DATA_DIR");
+    if (dataDir != NULL && dataDir[0] != '\0')
+    {
+        // Android: the imported game directory stands in for the module path.
+        snprintf(native, sizeof(native), "%s/module", dataDir);
+        count = static_cast<DWORD>(strlen(native));
+    }
+    else
+    {
+        count = __real_GetModuleFileNameA(module, native, sizeof(native));
+    }]]
+        "paths.cpp data-dir module path"
+    )
+    file(WRITE "${TH095_STAGE_DIR}/platform/paths.cpp" "${_text}")
+    # snprintf needs stdio.h in paths.cpp.
+    file(READ "${TH095_STAGE_DIR}/platform/paths.cpp" _text)
+    th095_patch_replace(_text
+        [[#include <stdlib.h>
+#include <string.h>]]
+        [[#include <stdlib.h>
+#include <string.h>
+#include <stdio.h>]]
+        "paths.cpp stdio include"
+    )
+    file(WRITE "${TH095_STAGE_DIR}/platform/paths.cpp" "${_text}")
+
+    # --- Patch: x87 FSINCOS -> portable C (Android / non-x86) ---------------
+    # Upstream guards its other three ANM sin/cos sites with
+    # _MSC_VER && _M_IX86 and keeps a C fallback; FromAngleMagnitude has no
+    # guard because the i386 lane compiles it with MASM asm blocks. Same
+    # semantics as the guarded sites: x = cos(angle)*magnitude,
+    # y = sin(angle)*magnitude (the x87 sequence stores cosine first).
+    file(READ "${TH095_STAGE_DIR}/src/AnmManager.cpp" _text)
+    th095_patch_replace(_text
+        [[// This pinned x86 reconstruction deliberately uses the target's single x87
+// FSINCOS sequence.  Equivalent C/C++ calls make VC7.1 emit separate CRT
+// sin/cos paths and change both intermediate precision and instruction order.
+// We therefore accepted inline x87 only for this bounded math primitive; it is
+// not a portability implementation and must remain covered by its exact unit.
+void Float3::FromAngleMagnitude(f32 angle, f32 magnitude)
+{
+    __asm
+    {
+        mov eax, this
+        fld angle
+        fsincos
+        fmul [magnitude]
+        fstp [eax]
+        fmul [magnitude]
+        fstp [eax + 4]
+    }
+}]]
+        [[// This pinned x86 reconstruction deliberately uses the target's single x87
+// FSINCOS sequence.  Equivalent C/C++ calls make VC7.1 emit separate CRT
+// sin/cos paths and change both intermediate precision and instruction order.
+// We therefore accepted inline x87 only for this bounded math primitive; it is
+// not a portability implementation and must remain covered by its exact unit.
+// Android port: non-x86 builds take the independently tested C fallback,
+// matching the guard upstream uses at its other three ANM sin/cos sites
+// (docs/ROADMAP.md requires x87 sequences to stay in the i386 lane only).
+void Float3::FromAngleMagnitude(f32 angle, f32 magnitude)
+{
+#if defined(_MSC_VER) && defined(_M_IX86)
+    __asm
+    {
+        mov eax, this
+        fld angle
+        fsincos
+        fmul [magnitude]
+        fstp [eax]
+        fmul [magnitude]
+        fstp [eax + 4]
+    }
+#else
+    this->x = magnitude * static_cast<f32>(cos(angle));
+    this->y = magnitude * static_cast<f32>(sin(angle));
+#endif
+}]]
+        "AnmManager.cpp FromAngleMagnitude"
+    )
+    file(WRITE "${TH095_STAGE_DIR}/src/AnmManager.cpp" "${_text}")
+
+    # AnmManager.cpp includes no math.h, and the C fallback above needs
+    # cos()/sin() from it.
+    file(READ "${TH095_STAGE_DIR}/src/AnmManager.cpp" _text)
+    th095_patch_replace(_text
+        [[#include "AnmManager.hpp"
+#include "AnmWireFormat.hpp"
+#include "diffbuild.hpp"]]
+        [[#include <math.h>
+#include "AnmManager.hpp"
+#include "AnmWireFormat.hpp"
+#include "diffbuild.hpp"]]
+        "AnmManager.cpp math.h include"
+    )
+    file(WRITE "${TH095_STAGE_DIR}/src/AnmManager.cpp" "${_text}")
+
+    # --- Patch: ECL location rebasing without u32 pointer truncation ---------
+    # File offsets stay u32 in the image; absolute addresses are formed as
+    # uintptr_t where they are consumed (64-bit boundary, upstream ROADMAP).
+    file(READ "${TH095_STAGE_DIR}/src/EnemyManagerUpdate.cpp" _text)
+    th095_patch_replace(_text
+        [[    for (index = 0; index < this->eclFile->timelineCount; ++index)
+    {
+        this->eclFile->timelineLocations[index] +=
+            reinterpret_cast<u32>(this->eclFile);
+    }
+
+    this->loadedSubroutineLocations = this->eclFile->subroutineLocations;
+    for (index = 0; index < this->eclFile->subroutineCount; ++index)
+    {
+        this->loadedSubroutineLocations[index] +=
+            reinterpret_cast<u32>(this->eclFile);
+    }
+    return ZUN_SUCCESS;]]
+        [[    // Android/64-bit port: keep timelineLocations as file-relative
+    // offsets; GetLoadedTimeline adds the image base at the use site.
+    this->loadedSubroutineLocations = reinterpret_cast<uintptr_t *>(
+        malloc(sizeof(uintptr_t) * (this->eclFile->subroutineCount > 0
+                                        ? this->eclFile->subroutineCount
+                                        : 1)));
+    if (this->loadedSubroutineLocations == NULL) return ZUN_ERROR;
+    for (index = 0; index < this->eclFile->subroutineCount; ++index)
+    {
+        this->loadedSubroutineLocations[index] =
+            reinterpret_cast<uintptr_t>(this->eclFile) +
+            this->eclFile->subroutineLocations[index];
+    }
+    return ZUN_SUCCESS;]]
+        "EnemyManagerUpdate.cpp ECL rebase"
+    )
+    th095_patch_replace(_text
+        [[static __forceinline const PhotoEnemyTimelineInstruction *GetLoadedTimeline(
+    const PhotoEclFile *file, i32 index)
+{
+    return reinterpret_cast<const PhotoEnemyTimelineInstruction *>(
+        file->timelineLocations[index]);
+}]]
+        [[static __forceinline const PhotoEnemyTimelineInstruction *GetLoadedTimeline(
+    const PhotoEclFile *file, i32 index)
+{
+    // File-relative offset + image base (no u32 pointer truncation).
+    return reinterpret_cast<const PhotoEnemyTimelineInstruction *>(
+        reinterpret_cast<uintptr_t>(file) + file->timelineLocations[index]);
+}]]
+        "EnemyManagerUpdate.cpp GetLoadedTimeline"
+    )
+    file(WRITE "${TH095_STAGE_DIR}/src/EnemyManagerUpdate.cpp" "${_text}")
+
+    # --- Patch: .sht descriptor rebasing without u32 pointer truncation ------
+    file(READ "${TH095_STAGE_DIR}/src/PhotoGame.cpp" _text)
+    th095_patch_replace(_text
+        [[        this->shotFile->shotPowerLevels[locals.powerLevelIndex].descriptorLocation +=
+            reinterpret_cast<u32>(this->shotFile);
+        locals.descriptorCursor = reinterpret_cast<const u8 *>(
+            this->shotFile->shotPowerLevels[locals.powerLevelIndex].descriptorLocation);]]
+        [[        // File-relative offset; the image base is added at the use site.
+        locals.descriptorCursor = reinterpret_cast<const u8 *>(
+            reinterpret_cast<uintptr_t>(this->shotFile) +
+            this->shotFile->shotPowerLevels[locals.powerLevelIndex].descriptorLocation);]]
+        "PhotoGame.cpp sht descriptor rebase"
+    )
+    file(WRITE "${TH095_STAGE_DIR}/src/PhotoGame.cpp" "${_text}")
+
+    # --- Patch: owned pointer-width subroutine table -------------------------
+    # loadedSubroutineLocations now owns a uintptr_t array (filled in Load);
+    # free it with the image. The layout oracles in this header are relaxed
+    # by the oracle rewrite below.
+    file(READ "${TH095_STAGE_DIR}/src/PhotoEnemyEclManager.hpp" _text)
+    th095_patch_replace(_text
+        [[    u32 *loadedSubroutineLocations;         // +0x004, borrows rebased words in eclFile]]
+        [[    uintptr_t *loadedSubroutineLocations;   // owned table of image base + file offset]]
+        "PhotoEnemyEclManager.hpp member type"
+    )
+    th095_patch_replace(_text
+        [[        if (this->eclFile != NULL)
+        {
+            PhotoEclFile *eclFile = this->eclFile;
+            free(eclFile);
+        }]]
+        [[        if (this->loadedSubroutineLocations != NULL)
+        {
+            free(this->loadedSubroutineLocations);
+            this->loadedSubroutineLocations = NULL;
+        }
+        if (this->eclFile != NULL)
+        {
+            PhotoEclFile *eclFile = this->eclFile;
+            free(eclFile);
+        }]]
+        "PhotoEnemyEclManager.hpp dtor free"
+    )
+    th095_patch_replace(_text
+        [[#include <stdlib.h>
+#include <string.h>]]
+        [[#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>]]
+        "PhotoEnemyEclManager.hpp stdint"
+    )
+    file(WRITE "${TH095_STAGE_DIR}/src/PhotoEnemyEclManager.hpp" "${_text}")
+
+    # --- Rewrite: layout oracles tolerate non-i386 ABIs ---------------------
+    # Every `typedef char X[(COND) ? 1 : -1]` layout oracle gains
+    # `|| TH095_LAYOUT_RELAXED` (defined by th095_android_port.hpp, which is
+    # force-included first). On the exact i386 lane the macro is 0 and
+    # upstream enforcement is unchanged.
+    file(GLOB_RECURSE _TH095_ORACLE_FILES
+        "${TH095_STAGE_DIR}/src/*.hpp" "${TH095_STAGE_DIR}/src/*.cpp")
+    foreach(_f IN LISTS _TH095_ORACLE_FILES)
+        file(READ "${_f}" _text)
+        # Regex, not string(REPLACE): the oracle expression is sometimes
+        # written across lines ("? 1\n        : -1];"), and those sites must
+        # relax too or their array size stays -1 once pointers are 8 bytes.
+        # The replacement keeps the proven single-line shape
+        # "cond ? 1 : (-1 || MACRO ? 1 : -1)" which parses as 1 when the
+        # macro is on and -1 only when it is off.
+        string(REGEX REPLACE "\\? 1[ \t\r\n]*:[ \t\r\n]*-1\\];"
+            "? 1 : -1 || TH095_LAYOUT_RELAXED ? 1 : -1];" _after "${_text}")
+        if(NOT _after STREQUAL _text)
+            file(WRITE "${_f}" "${_after}")
+        endif()
+    endforeach()
+
+    # --- Sources -------------------------------------------------------------
+    # The upstream build-whole.py plan is exactly every .cpp under src/.
+    file(GLOB_RECURSE TH095_GAME_SOURCES CONFIGURE_DEPENDS "${TH095_STAGE_DIR}/src/*.cpp")
+
+    add_library(th095 SHARED
+        "${TH095_STAGE_DIR}/android/th095_android_main.cpp"
+        ${TH095_GAME_SOURCES}
+        "${TH095_STAGE_DIR}/backend/d3d8_compat.cpp"
+        "${TH095_STAGE_DIR}/backend/d3dx8_compat.cpp"
+        "${TH095_STAGE_DIR}/backend/linux_compat.cpp"
+        "${TH095_STAGE_DIR}/backend/linux_runtime.cpp"
+        "${TH095_STAGE_DIR}/platform/runtime.cpp"
+        "${TH095_STAGE_DIR}/platform/wait.cpp"
+        "${TH095_STAGE_DIR}/platform/upload.cpp"
+        "${TH095_STAGE_DIR}/platform/paths.cpp"
+    )
+
+    target_include_directories(th095 PRIVATE
+        # linux_runtime.cpp includes "modern/windows_runtime.hpp" from the
+        # pinned TH08 backend tree.
+        "${CMAKE_CURRENT_SOURCE_DIR}/th08-upstream/src"
+        "${TH095_STAGE_DIR}"
+        "${TH095_STAGE_DIR}/src"
+        "${TH095_STAGE_DIR}/backend"
+        "${TH095_STAGE_DIR}/backend/include"
+        "${TH095_STAGE_DIR}/platform"
+        "${CMAKE_CURRENT_SOURCE_DIR}"
+    )
+
+    # C++98, matching scripts/build-native-i386.sh (game TUs) and the
+    # backend's g++ -std=c++98 lane. The property overrides the directory's
+    # CMAKE_CXX_STANDARD 17. th095_android_port.hpp goes first so
+    # TH095_LAYOUT_RELAXED exists before any staged header.
+    set_target_properties(th095 PROPERTIES
+        CXX_STANDARD 98
+        CXX_STANDARD_REQUIRED YES
+        CXX_EXTENSIONS NO)
+    target_compile_definitions(th095 PRIVATE
+        TH08_MODERN_LINUX=1
+        _FILE_OFFSET_BITS=64
+        _TIME_BITS=64
+    )
+    target_compile_options(th095 PRIVATE
+        -O0
+        # Controller.cpp uses MSVC __if_exists/__assume; upstream's game lane
+        # compiles with -fms-extensions (build-native-i386.sh) and the NDK
+        # clang accepts the same flag. The MASM asm-blocks flag stays dropped.
+        -fms-extensions
+        -fno-strict-aliasing
+        -Wno-write-strings
+        -Wno-unknown-pragmas
+        -Wno-unused-parameter
+        -Wno-unused-variable
+        -Wno-sign-compare
+        -Wno-return-type
+        "-D__forceinline=inline __attribute__((always_inline))"
+        -include
+        "${CMAKE_CURRENT_SOURCE_DIR}/th095_android_port.hpp"
+        -include
+        "${TH095_STAGE_DIR}/backend/linux_compat.hpp"
+        -include
+        "${TH095_STAGE_DIR}/platform/th095-apis.hpp"
+    )
+
+    target_link_libraries(th095 PRIVATE
+        SDL2::SDL2
+        SDL2_image::SDL2_image
+        SDL2_ttf::SDL2_ttf
+        GLESv2
+        EGL
+        android
+        log
+        m
+        dl
+    )
+
+    # Same path translation the ELF32 preview links in
+    # scripts/build-native-i386.sh.
+    target_link_options(th095 PRIVATE
+        -Wl,--wrap=GetModuleFileNameA
+        -Wl,--wrap=CreateFileA
+        -Wl,--wrap=WaitForSingleObject
+        -Wl,-z,max-page-size=16384
+    )
+else()
+    # Stub libth095.so: exports JNI_OnLoad so the library can be loaded, but
+    # TH09.5 gameplay is unavailable until the upstream sources are fetched.
+    add_library(th095 SHARED "${CMAKE_CURRENT_SOURCE_DIR}/th095_stub.cpp")
+    target_compile_features(th095 PRIVATE cxx_std_17)
+    target_compile_definitions(th095 PRIVATE __ANDROID__=1 TH095_ANDROID=1)
+    target_link_libraries(th095 PRIVATE log)
+    target_link_options(th095 PRIVATE -Wl,-z,max-page-size=16384)
+endif()

@@ -6,6 +6,8 @@
 #   - saekaze/th20-switch (CC0-1.0 / MIT): TH20 (+ upstream sources when requested)
 #   - saekaze/th075-switch (CC0-1.0): TH07.5 (Issue #22 - the engine the
 #     launcher finally bundles for the native TH07.5 port)
+#   - N0zoM1z0/th095 (MIT): TH09.5 game reconstruction + its pinned
+#     N0zoM1z0/th08 (MIT) compatibility backend export (SDL2/D3D8-over-GL)
 #
 # Uses shallow/sparse checkouts pinned to exact commit SHAs so CI and local
 # builds are reproducible and never pull web launcher assets or game data.
@@ -29,6 +31,14 @@ TH20_URL="https://github.com/saekaze/th20-switch.git"
 
 PINNED_TH075_SHA="73741ed0ef13c5fb52af8ada1fb0b7295c52233a"
 TH075_URL="https://github.com/saekaze/th075-switch.git"
+
+# TH09.5 (St. Border of the Stars): reconstruction sources plus the pinned
+# TH08 compatibility backend the Linux preview builds against (the backend
+# export documented in platform/linux-i386/README.md pins the same commit).
+PINNED_TH095_SHA="0dac44c22294bc30015d9f330937afe1d2d9806b"
+TH095_URL="https://github.com/N0zoM1z0/th095.git"
+PINNED_TH08_SHA="55e4aad7cb7d5707f40df86df97530ab5b3830a0"
+TH08_URL="https://github.com/N0zoM1z0/th08.git"
 
 SPARSE_PATHS=(
   'common/include/**'
@@ -112,6 +122,38 @@ verify_pin() {
   fi
 }
 
+# Sparse variant of fetch_repo for repositories whose full trees carry test
+# fixtures and assets the native build never reads. Only the listed paths are
+# checked out, still pinned to an exact commit SHA.
+fetch_sparse_repo() {
+  local name="$1" url="$2" sha="$3" sentinel="$4"
+  shift 4
+  local dest="${CPP_DIR}/${name}"
+  if [[ -d "${dest}/.git" ]]; then
+    local cur
+    cur="$(git -C "${dest}" rev-parse HEAD 2>/dev/null || true)"
+    if [[ "${cur}" == "${sha}" ]] && [[ -f "${dest}/${sentinel}" ]]; then
+      echo "${name} already pinned at ${sha}"
+      return 0
+    fi
+  fi
+  rm -rf "${dest}"
+  mkdir -p "${dest}"
+  git -C "${dest}" init -q
+  git -C "${dest}" remote add origin "${url}"
+  git -C "${dest}" config core.sparseCheckout true
+  git -C "${dest}" sparse-checkout set --no-cone "$@"
+  git -C "${dest}" fetch --depth 1 origin "${sha}"
+  git -C "${dest}" checkout -q FETCH_HEAD
+  local actual
+  actual="$(git -C "${dest}" rev-parse HEAD)"
+  if [[ "${actual}" != "${sha}" ]]; then
+    echo "ERROR: ${name} SHA mismatch: got ${actual}, expected ${sha}" >&2
+    exit 1
+  fi
+  echo "Fetched ${name} cleanly at ${actual}"
+}
+
 fetch_eagler
 fetch_repo "th15-upstream" "${TH15_URL}" "${PINNED_TH15_SHA}" "src/Application.cpp"
 fetch_repo "th17-upstream" "${TH17_URL}" "${PINNED_TH17_SHA}" "scripts/fetch_upstream.sh"
@@ -146,3 +188,13 @@ if [[ ! -f "${CPP_DIR}/th20-upstream/generated/th20.h" ]]; then
     echo "Skipping TH20 wasm2c generation (clang-18/wasm2c not installed on host)"
   fi
 fi
+
+# TH09.5: game reconstruction sources + platform layer, and the pinned TH08
+# compatibility backend subset it compiles against (never the backend's test
+# fixtures or game data - both repositories ship no Touhou assets).
+fetch_sparse_repo "th095-upstream" "${TH095_URL}" "${PINNED_TH095_SHA}" \
+  "src/Main.cpp" \
+  '/src/' '/platform/' '/LICENSE' '/README.md'
+fetch_sparse_repo "th08-upstream" "${TH08_URL}" "${PINNED_TH08_SHA}" \
+  "src/modern/linux/d3d8_compat.cpp" \
+  '/src/modern/' '/LICENSE'

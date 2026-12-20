@@ -28,6 +28,14 @@ internal class GameRegistry(context: Context) {
             val files = File(root, gameId).listFiles()?.filter { it.isFile && it.length() > 0L }.orEmpty()
             files.any { it.name.endsWith(".dat", ignoreCase = true) }
         }
+        "th095" -> {
+            // th095.dat and thbgm.dat together decide installation: the engine
+            // opens both by name and refuses to start without either (upstream
+            // README, "Game files").
+            val files = File(root, gameId).listFiles()?.filter { it.isFile && it.length() > 0L }.orEmpty()
+            val names = files.map { it.name.lowercase() }
+            "th095.dat" in names && "thbgm.dat" in names
+        }
         "th08" -> {
             // th08.dat (PBGZ) or th08.pak (T8PK) decides whether TH08 is installed.
             // Music (thbgm.dat / thbgm.pak) and custom fonts are optional.

@@ -86,6 +86,7 @@ internal object FolderImport {
             "th06" -> th06Plan(names)
             "th07" -> th07Plan(names)
             "th075" -> th075Plan(names)
+            "th095" -> th095Plan(names)
             else -> return Result.Rejection("$gameId is not an importable title.")
         }
         if (base !is Result.Ready) return base
@@ -247,4 +248,33 @@ internal object FolderImport {
         val plans = archives.map { Plan("game", it, it) }
         return Result.Ready(plans)
     }
+
+    /**
+     * TH09.5 takes its two engine archives by exact name, plus the config, score
+     * and replay files when the folder has them.
+     *
+     * The upstream engine is explicit that it needs `th095.dat` and `thbgm.dat`
+     * and opens both by name, so a folder without either is refused here with the
+     * names in the message rather than after a failed launch.
+     */
+    private fun th095Plan(names: List<String>): Result {
+        val byLowerName = names.associateBy { it.lowercase() }
+        val missing = TH095_REQUIRED.filter { !byLowerName.containsKey(it) }
+        if (missing.isNotEmpty()) {
+            return Result.Rejection(
+                "This folder is missing ${missing.joinToString(" and ")}. Pick the folder " +
+                    "that contains your TH09.5 game files: the engine needs both archives."
+            )
+        }
+        val plans = (TH095_REQUIRED + TH095_OPTIONAL)
+            .filter { byLowerName.containsKey(it) }
+            .map { key -> val name = byLowerName.getValue(key); Plan("game", name, name) }
+        return Result.Ready(plans)
+    }
+
+    /** The archives the engine opens by name; neither is optional. */
+    private val TH095_REQUIRED = listOf("th095.dat", "thbgm.dat")
+
+    /** Config, score and replay-adjacent files copied when present. */
+    private val TH095_OPTIONAL = listOf("th095.cfg", "scoreth095.dat")
 }
