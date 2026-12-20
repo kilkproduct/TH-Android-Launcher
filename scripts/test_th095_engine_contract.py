@@ -104,7 +104,16 @@ class FetchPipelineTest(unittest.TestCase):
         self.assertIn("android/app/src/main/cpp/th08-upstream/", text)
 
     def test_upstream_license_is_mit(self) -> None:
-        license_text = read(CPP / "th095-upstream" / "LICENSE")
+        # th095-upstream/ is gitignored and fetched by a later CI step, so the
+        # verify job's checkout does not have it (same constraint the TH07.5
+        # contract works under). When the tree is present the real LICENSE is
+        # read; when it is not, the tracked notice file — a copy of this text —
+        # is what CatalogAndLicenseTest asserts unconditionally.
+        tree_license = CPP / "th095-upstream" / "LICENSE"
+        if not tree_license.is_file():
+            self.skipTest("th095-upstream not fetched in this job; the tracked "
+                          "notice file is asserted in CatalogAndLicenseTest")
+        license_text = read(tree_license)
         self.assertIn("MIT License", license_text)
         self.assertIn("Copyright (c) 2026 N0zoM1z0", license_text)
 
@@ -264,11 +273,18 @@ class JniWiringTest(unittest.TestCase):
         # The stub is the no-engine build: it must answer false, not crash.
         self.assertRegex(self.stub, r"engineBundled\(JNIEnv \*, jobject\)\s*\{\s*return JNI_FALSE;")
 
-    def test_winmain_matches_upstream_signature(self) -> None:
-        upstream = read(CPP / "th095-upstream" / "src" / "Main.cpp")
-        pattern = r"int WINAPI WinMain\(HINSTANCE \w+, HINSTANCE \w+, LPTSTR \w+, int \w+\)"
-        self.assertRegex(upstream, pattern)
-        self.assertRegex(self.engine, pattern)
+    WINMAIN_PATTERN = r"int WINAPI WinMain\(HINSTANCE \w+, HINSTANCE \w+, LPTSTR \w+, int \w+\)"
+
+    def test_android_main_winmain_signature(self) -> None:
+        # Tracked file: always asserted. The engine TU must agree, which the
+        # next test checks against the fetched upstream tree.
+        self.assertRegex(self.engine, self.WINMAIN_PATTERN)
+
+    def test_upstream_winmain_signature(self) -> None:
+        upstream = CPP / "th095-upstream" / "src" / "Main.cpp"
+        if not upstream.is_file():
+            self.skipTest("th095-upstream not fetched in this job")
+        self.assertRegex(read(upstream), self.WINMAIN_PATTERN)
 
     def test_sdl_main_preflights_required_files(self) -> None:
         for name in ("th095.dat", "thbgm.dat"):
@@ -328,8 +344,13 @@ class InputContractTest(unittest.TestCase):
     """Touch controls reach the buttons the photography game reads."""
 
     def test_backend_maps_dik_z_to_photo(self) -> None:
-        controller = read(CPP / "th095-upstream" / "src" / "Controller.cpp")
-        self.assertIn("KEYBOARD_KEY_PRESSED(TH_BUTTON_PHOTO, DIK_Z)", controller)
+        # Input semantics live in the pinned upstream tree, which the verify
+        # job does not fetch; asserted whenever it is present (locally, and in
+        # any job that runs the fetch first).
+        controller = CPP / "th095-upstream" / "src" / "Controller.cpp"
+        if not controller.is_file():
+            self.skipTest("th095-upstream not fetched in this job")
+        self.assertIn("KEYBOARD_KEY_PRESSED(TH_BUTTON_PHOTO, DIK_Z)", read(controller))
 
     def test_touch_board_sends_sdl_keys(self) -> None:
         text = read(TOUCH_BOARD)
