@@ -39,7 +39,9 @@
     <string name="settings_control_method_section">操作方式</string>
     <string name="settings_control_analog">類比搖桿</string>
     <string name="settings_control_arrows">方向鍵</string>
+    <string name="settings_control_dpad">D-pad</string>
     <string name="settings_arrows_on">方向鍵已開啟</string>
+    <string name="settings_dpad_on">D-pad on</string>
     <string name="settings_arrows_auto">自動</string>
     <string name="settings_arrows_left">左</string>
     <string name="settings_arrows_right">右</string>
@@ -82,6 +84,8 @@
     <string name="settings_developer_unlocked">已解鎖開發人員模式。再按一次版本文字可關閉，按儲存庫連結可開啟 GitHub。</string>
     <string name="settings_custom_layout_note">正在使用你自己的配置：%1$s。開啟「編輯配置」可移動、縮放或隱藏按鍵。</string>
     <string name="settings_arrows_auto_detail">自動：方向鍵會在按鍵的另一側 -- 目前是%1$s，按鍵在%2$s。固定一側可把方向鍵交給另一隻拇指。</string>
+    <string name="settings_dpad_auto_detail">Auto: the d-pad takes the side the buttons are not on -- currently the %1$s, with the buttons on the %2$s. Pin a side to give the pad to the other thumb.</string>
+    <string name="settings_dpad_pinned_detail">The d-pad stays on the %1$s, whichever hand the buttons are set for. Auto puts it back on the side the buttons are not on.</string>
     <string name="settings_arrows_pinned_detail">無論按鍵設在哪一手，方向鍵都固定在%1$s。自動會把它們放回按鍵的另一側。</string>
     <string name="settings_side_left">左</string>
     <string name="settings_side_right">右</string>

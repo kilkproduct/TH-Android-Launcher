@@ -39,7 +39,9 @@
     <string name="settings_control_method_section">Sposób sterowania</string>
     <string name="settings_control_analog">Drążek analogowy</string>
     <string name="settings_control_arrows">Klawisze kierunkowe</string>
+    <string name="settings_control_dpad">D-pad</string>
     <string name="settings_arrows_on">Klawisze kierunkowe włączone</string>
+    <string name="settings_dpad_on">D-pad on</string>
     <string name="settings_arrows_auto">Auto</string>
     <string name="settings_arrows_left">Lewo</string>
     <string name="settings_arrows_right">Prawo</string>
@@ -82,6 +84,8 @@
     <string name="settings_developer_unlocked">Tryb programisty odblokowany. Dotknij ponownie tekstu wersji, aby zamknąć, lub linku repozytorium, aby otworzyć GitHub.</string>
     <string name="settings_custom_layout_note">Używany jest Twój układ: %1$s. Otwórz Edytuj układ, aby przesunąć, zmienić rozmiar lub ukryć przycisk.</string>
     <string name="settings_arrows_auto_detail">Auto: klawisze kierunkowe zajmują stronę bez przycisków -- teraz %1$s, przyciski %2$s. Przypnij stronę, aby oddać klawisze drugiemu kciukowi.</string>
+    <string name="settings_dpad_auto_detail">Auto: the d-pad takes the side the buttons are not on -- currently the %1$s, with the buttons on the %2$s. Pin a side to give the pad to the other thumb.</string>
+    <string name="settings_dpad_pinned_detail">The d-pad stays on the %1$s, whichever hand the buttons are set for. Auto puts it back on the side the buttons are not on.</string>
     <string name="settings_arrows_pinned_detail">Klawisze kierunkowe zostają %1$s, niezależnie od strony przycisków. Auto przywraca je na stronę bez przycisków.</string>
     <string name="settings_side_left">lewo</string>
     <string name="settings_side_right">prawo</string>

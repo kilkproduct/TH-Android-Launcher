@@ -39,7 +39,9 @@
     <string name="settings_control_method_section">Kontrol yöntemi</string>
     <string name="settings_control_analog">Analog çubuk</string>
     <string name="settings_control_arrows">Yön tuşları</string>
+    <string name="settings_control_dpad">D-pad</string>
     <string name="settings_arrows_on">Yön tuşları açık</string>
+    <string name="settings_dpad_on">D-pad on</string>
     <string name="settings_arrows_auto">Otomatik</string>
     <string name="settings_arrows_left">Sol</string>
     <string name="settings_arrows_right">Sağ</string>
@@ -82,6 +84,8 @@
     <string name="settings_developer_unlocked">Geliştirici modu açıldı. Kapatmak için sürüm metnine yeniden dokunun, GitHub açmak için depo bağlantısına dokunun.</string>
     <string name="settings_custom_layout_note">Kendi yerleşiminiz kullanılıyor: %1$s. Bir düğmeyi taşımak, boyutlandırmak veya gizlemek için Yerleşimi düzenle’yi açın.</string>
     <string name="settings_arrows_auto_detail">Otomatik: yön tuşları düğmelerin olmadığı tarafta -- şu an %1$s, düğmeler %2$s. Tuşları diğer başparmağa vermek için bir tarafı sabitleyin.</string>
+    <string name="settings_dpad_auto_detail">Auto: the d-pad takes the side the buttons are not on -- currently the %1$s, with the buttons on the %2$s. Pin a side to give the pad to the other thumb.</string>
+    <string name="settings_dpad_pinned_detail">The d-pad stays on the %1$s, whichever hand the buttons are set for. Auto puts it back on the side the buttons are not on.</string>
     <string name="settings_arrows_pinned_detail">Yön tuşları, düğmeler hangi ele ayarlı olursa olsun %1$s kalır. Otomatik onları düğmelerin olmadığı tarafa döndürür.</string>
     <string name="settings_side_left">sol</string>
     <string name="settings_side_right">sağ</string>

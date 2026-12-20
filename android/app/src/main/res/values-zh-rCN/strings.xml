@@ -44,7 +44,9 @@
     <string name="settings_control_method_section">操作方式</string>
     <string name="settings_control_analog">摇杆</string>
     <string name="settings_control_arrows">方向键</string>
+    <string name="settings_control_dpad">D-pad</string>
     <string name="settings_arrows_on">方向键位置</string>
+    <string name="settings_dpad_on">D-pad on</string>
     <string name="settings_arrows_auto">自动</string>
     <string name="settings_arrows_left">左</string>
     <string name="settings_arrows_right">右</string>
@@ -89,6 +91,8 @@
     <string name="settings_developer_unlocked">已启用开发者模式。再次点击版本文字可关闭，点击仓库链接可打开 GitHub。</string>
     <string name="settings_custom_layout_note">正在使用自定义布局：%1$s。打开“编辑布局”可以移动、缩放或隐藏按键。</string>
     <string name="settings_arrows_auto_detail">自动：方向键位于按键的另一侧——目前方向键在%1$s，按键在%2$s。固定一侧可以把方向键交给另一只拇指。</string>
+    <string name="settings_dpad_auto_detail">Auto: the d-pad takes the side the buttons are not on -- currently the %1$s, with the buttons on the %2$s. Pin a side to give the pad to the other thumb.</string>
+    <string name="settings_dpad_pinned_detail">The d-pad stays on the %1$s, whichever hand the buttons are set for. Auto puts it back on the side the buttons are not on.</string>
     <string name="settings_arrows_pinned_detail">方向键固定在%1$s，不随按键的手侧改变。选择自动会把它放回按键的另一侧。</string>
     <string name="settings_side_left">左侧</string>
     <string name="settings_side_right">右侧</string>

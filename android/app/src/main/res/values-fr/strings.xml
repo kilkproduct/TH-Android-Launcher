@@ -39,7 +39,9 @@
     <string name="settings_control_method_section">Méthode de contrôle</string>
     <string name="settings_control_analog">Stick analogique</string>
     <string name="settings_control_arrows">Flèches directionnelles</string>
+    <string name="settings_control_dpad">D-pad</string>
     <string name="settings_arrows_on">Flèches directionnelles activées</string>
+    <string name="settings_dpad_on">D-pad on</string>
     <string name="settings_arrows_auto">Auto</string>
     <string name="settings_arrows_left">Gauche</string>
     <string name="settings_arrows_right">Droite</string>
@@ -82,6 +84,8 @@
     <string name="settings_developer_unlocked">Mode développeur déverrouillé. Touchez à nouveau le texte de version pour le fermer, ou le lien du dépôt pour ouvrir GitHub.</string>
     <string name="settings_custom_layout_note">Votre propre disposition est utilisée : %1$s. Ouvrez Modifier la disposition pour déplacer, redimensionner ou masquer un bouton.</string>
     <string name="settings_arrows_auto_detail">Auto : les flèches prennent le côté où ne sont pas les boutons -- actuellement la %1$s, avec les boutons à %2$s. Fixez un côté pour donner les flèches à l’autre pouce.</string>
+    <string name="settings_dpad_auto_detail">Auto: the d-pad takes the side the buttons are not on -- currently the %1$s, with the buttons on the %2$s. Pin a side to give the pad to the other thumb.</string>
+    <string name="settings_dpad_pinned_detail">The d-pad stays on the %1$s, whichever hand the buttons are set for. Auto puts it back on the side the buttons are not on.</string>
     <string name="settings_arrows_pinned_detail">Les flèches restent à %1$s, quel que soit le côté des boutons. Auto les remet du côté où ne sont pas les boutons.</string>
     <string name="settings_side_left">gauche</string>
     <string name="settings_side_right">droite</string>

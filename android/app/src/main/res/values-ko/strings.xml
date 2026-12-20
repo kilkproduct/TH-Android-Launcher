@@ -39,7 +39,9 @@
     <string name="settings_control_method_section">조작 방식</string>
     <string name="settings_control_analog">아날로그 스틱</string>
     <string name="settings_control_arrows">방향키</string>
+    <string name="settings_control_dpad">D-pad</string>
     <string name="settings_arrows_on">방향키 켜짐</string>
+    <string name="settings_dpad_on">D-pad on</string>
     <string name="settings_arrows_auto">자동</string>
     <string name="settings_arrows_left">왼쪽</string>
     <string name="settings_arrows_right">오른쪽</string>
@@ -82,6 +84,8 @@
     <string name="settings_developer_unlocked">개발자 모드가 열렸습니다. 버전 텍스트를 다시 누르면 닫히고, 저장소 링크를 누르면 GitHub가 열립니다.</string>
     <string name="settings_custom_layout_note">직접 만든 배치를 사용 중입니다: %1$s. 배치 편집에서 버튼을 옮기거나 크기를 바꾸거나 숨길 수 있습니다.</string>
     <string name="settings_arrows_auto_detail">자동: 방향키는 버튼이 없는 쪽으로 갑니다 -- 지금은 %1$s이고 버튼은 %2$s입니다. 한쪽을 고정하면 반대쪽 엄지로 방향키를 씁니다.</string>
+    <string name="settings_dpad_auto_detail">Auto: the d-pad takes the side the buttons are not on -- currently the %1$s, with the buttons on the %2$s. Pin a side to give the pad to the other thumb.</string>
+    <string name="settings_dpad_pinned_detail">The d-pad stays on the %1$s, whichever hand the buttons are set for. Auto puts it back on the side the buttons are not on.</string>
     <string name="settings_arrows_pinned_detail">방향키는 버튼 설정과 관계없이 %1$s에 있습니다. 자동은 버튼이 없는 쪽으로 되돌립니다.</string>
     <string name="settings_side_left">왼쪽</string>
     <string name="settings_side_right">오른쪽</string>

@@ -39,7 +39,9 @@
     <string name="settings_control_method_section">Способ управления</string>
     <string name="settings_control_analog">Аналоговый стик</string>
     <string name="settings_control_arrows">Кнопки-стрелки</string>
+    <string name="settings_control_dpad">D-pad</string>
     <string name="settings_arrows_on">Стрелки включены</string>
+    <string name="settings_dpad_on">D-pad on</string>
     <string name="settings_arrows_auto">Авто</string>
     <string name="settings_arrows_left">Слева</string>
     <string name="settings_arrows_right">Справа</string>
@@ -82,6 +84,8 @@
     <string name="settings_developer_unlocked">Режим разработчика разблокирован. Коснитесь текста версии ещё раз, чтобы закрыть, или ссылки на репозиторий, чтобы открыть GitHub.</string>
     <string name="settings_custom_layout_note">Используется ваша раскладка: %1$s. Откройте «Изменить раскладку», чтобы переместить, изменить размер или скрыть кнопку.</string>
     <string name="settings_arrows_auto_detail">Авто: стрелки занимают сторону, где нет кнопок — сейчас %1$s, кнопки %2$s. Закрепите сторону, чтобы отдать стрелки другому пальцу.</string>
+    <string name="settings_dpad_auto_detail">Auto: the d-pad takes the side the buttons are not on -- currently the %1$s, with the buttons on the %2$s. Pin a side to give the pad to the other thumb.</string>
+    <string name="settings_dpad_pinned_detail">The d-pad stays on the %1$s, whichever hand the buttons are set for. Auto puts it back on the side the buttons are not on.</string>
     <string name="settings_arrows_pinned_detail">Стрелки остаются %1$s независимо от того, под какую руку настроены кнопки. Авто возвращает их на сторону, где кнопок нет.</string>
     <string name="settings_side_left">слева</string>
     <string name="settings_side_right">справа</string>

@@ -39,7 +39,9 @@
     <string name="settings_control_method_section">Steuerungsart</string>
     <string name="settings_control_analog">Analogstick</string>
     <string name="settings_control_arrows">Richtungstasten</string>
+    <string name="settings_control_dpad">D-pad</string>
     <string name="settings_arrows_on">Richtungstasten aktiv</string>
+    <string name="settings_dpad_on">D-pad on</string>
     <string name="settings_arrows_auto">Auto</string>
     <string name="settings_arrows_left">Links</string>
     <string name="settings_arrows_right">Rechts</string>
@@ -82,6 +84,8 @@
     <string name="settings_developer_unlocked">Entwicklermodus freigeschaltet. Tippe erneut auf den Versionstext, um ihn zu schließen, oder auf den Repository-Link, um GitHub zu öffnen.</string>
     <string name="settings_custom_layout_note">Dein eigenes Layout ist aktiv: %1$s. Öffne Layout bearbeiten, um eine Taste zu verschieben, zu skalieren oder auszublenden.</string>
     <string name="settings_arrows_auto_detail">Auto: die Richtungstasten nehmen die Seite, auf der die Tasten nicht sind -- derzeit %1$s, mit den Tasten %2$s. Fixiere eine Seite, um die Pfeile dem anderen Daumen zu geben.</string>
+    <string name="settings_dpad_auto_detail">Auto: the d-pad takes the side the buttons are not on -- currently the %1$s, with the buttons on the %2$s. Pin a side to give the pad to the other thumb.</string>
+    <string name="settings_dpad_pinned_detail">The d-pad stays on the %1$s, whichever hand the buttons are set for. Auto puts it back on the side the buttons are not on.</string>
     <string name="settings_arrows_pinned_detail">Die Richtungstasten bleiben %1$s, egal für welche Hand die Tasten eingestellt sind. Auto legt sie zurück auf die Seite, auf der die Tasten nicht sind.</string>
     <string name="settings_side_left">links</string>
     <string name="settings_side_right">rechts</string>
