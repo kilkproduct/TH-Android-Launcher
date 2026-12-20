@@ -1432,4 +1432,49 @@ class TouchBoardTest {
         assertEquals(listOf(TouchBoard.control("SHOOT")), shootHits)
     }
 
+    @Test
+    fun `the d-pad scheme never steers the analog stick`() {
+        // The pad reports eight directions as DPAD keys; an analog vector on top of
+        // that would move the player twice, so a touch in open space must not claim
+        // the stick under the d-pad scheme.
+        val w = 2400f
+        val h = 1080f
+        val openX = w / 2f
+        val openY = h / 2f
+        assertTrue(
+            "sanity: the regular scheme steers in open space",
+            TouchBoard.steersAt(
+                openX, openY, w, h, TouchBoard.Handedness.LEFT, emptySet(),
+                controlMethod = TouchBoard.CONTROL_METHOD_REGULAR,
+            ),
+        )
+        assertFalse(
+            "the d-pad scheme must not",
+            TouchBoard.steersAt(
+                openX, openY, w, h, TouchBoard.Handedness.LEFT, emptySet(),
+                controlMethod = TouchBoard.CONTROL_METHOD_DPAD,
+            ),
+        )
+
+        val presses = TouchBoard.Presses()
+        val hits = presses.move(
+            1, openX, openY, w, h, TouchBoard.Handedness.LEFT,
+            controlMethod = TouchBoard.CONTROL_METHOD_DPAD,
+        )
+        assertTrue(hits.isEmpty())
+        assertNull(presses.steering())
+    }
+
+    @Test
+    fun `the d-pad scheme draws the buttons but not the four arrow keys`() {
+        // The pad occupies the arrows' corner; drawn together they would stack on
+        // the same square of screen.
+        val dpad = TouchBoard.activeControls(controlMethod = TouchBoard.CONTROL_METHOD_DPAD)
+        val regular = TouchBoard.activeControls(controlMethod = TouchBoard.CONTROL_METHOD_REGULAR)
+        val arrows = TouchBoard.activeControls(controlMethod = TouchBoard.CONTROL_METHOD_ARROW_KEYS)
+        assertEquals(regular.map { it.name }.toSet(), dpad.map { it.name }.toSet())
+        assertTrue("the d-pad hides the arrow keys", dpad.none { it.name.startsWith("DPAD_") })
+        assertTrue("the arrow scheme shows them", arrows.any { it.name.startsWith("DPAD_") })
+    }
+
 }

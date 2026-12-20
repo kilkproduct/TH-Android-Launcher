@@ -44,7 +44,9 @@
     <string name="settings_control_method_section">操作方法</string>
     <string name="settings_control_analog">アナログスティック</string>
     <string name="settings_control_arrows">方向キー</string>
+    <string name="settings_control_dpad">D-pad</string>
     <string name="settings_arrows_on">方向キーの位置</string>
+    <string name="settings_dpad_on">D-pad on</string>
     <string name="settings_arrows_auto">自動</string>
     <string name="settings_arrows_left">左</string>
     <string name="settings_arrows_right">右</string>
@@ -89,6 +91,8 @@
     <string name="settings_developer_unlocked">開発者モードを有効にしました。もう一度バージョン表示をタップすると閉じ、リポジトリのリンクをタップすると GitHub が開きます。</string>
     <string name="settings_custom_layout_note">独自のレイアウトを使用中です: %1$s。レイアウトを編集すると、ボタンの移動・サイズ変更・非表示ができます。</string>
     <string name="settings_arrows_auto_detail">自動: 方向キーはボタンのない側に来ます -- 現在は%1$sで、ボタンは%2$sにあります。左右を指定すると、もう一方の指に方向キーを割り当てられます。</string>
+    <string name="settings_dpad_auto_detail">Auto: the d-pad takes the side the buttons are not on -- currently the %1$s, with the buttons on the %2$s. Pin a side to give the pad to the other thumb.</string>
+    <string name="settings_dpad_pinned_detail">The d-pad stays on the %1$s, whichever hand the buttons are set for. Auto puts it back on the side the buttons are not on.</string>
     <string name="settings_arrows_pinned_detail">方向キーは%1$sに固定されます。ボタンをどちらの手に設定しても変わりません。自動に戻すと、ボタンのない側に戻ります。</string>
     <string name="settings_side_left">左</string>
     <string name="settings_side_right">右</string>

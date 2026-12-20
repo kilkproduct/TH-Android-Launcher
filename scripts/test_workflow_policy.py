@@ -19,9 +19,9 @@ ROOT = Path(__file__).resolve().parent.parent
 WORKFLOWS = ROOT / ".github" / "workflows"
 
 RELEASE = WORKFLOWS / "android-release.yml"
+DEBUG = WORKFLOWS / "debug-native-build.yml"
 
 STATS = WORKFLOWS / "update-download-stats.yml"
-MULTI_ABI = WORKFLOWS / "multi-abi.yml"
 
 # A full commit SHA, which is what an immutable action pin looks like.
 PINNED = re.compile(r"uses:\s*[\w.-]+/[\w.-]+@([0-9a-f]{40})\b")
@@ -140,27 +140,6 @@ class SubmoduleCacheTest(unittest.TestCase):
         self.assertIn(".git/modules", step)
 
 
-class MultiAbiSubmoduleCacheTest(unittest.TestCase):
-    """multi-abi caches the same trees, so it needs the same two rules."""
-
-    def setUp(self) -> None:
-        self.body = text(MULTI_ABI)
-        start = self.body.index("- name: Cache pinned submodule trees")
-        self.step = self.body[start:self.body.index("      - name:", start)]
-
-    def test_caches_the_submodule_roots_and_their_gitdirs(self) -> None:
-        self.assertIn("android/app/src/main/cpp\n", self.step)
-        self.assertIn("android/app/src/main/rust\n", self.step)
-        self.assertIn(".git/modules", self.step)
-
-    def test_key_is_derived_from_the_pinned_gitlinks(self) -> None:
-        self.assertIn("git ls-tree -r HEAD", self.body)
-        self.assertIn("steps.submodule-pins.outputs.key", self.step)
-
-    def test_no_partial_restore_of_submodule_trees(self) -> None:
-        self.assertEqual(self.step.count("restore-keys"), 0)
-
-
 class ReleaseNotesTest(unittest.TestCase):
     """One step owns `release-notes.md`.
 
@@ -215,7 +194,10 @@ class GradleFailureReportingTest(unittest.TestCase):
     `scripts/test_report_gradle_failure.py`, and one call per step.
     """
 
-    GRADLE_STEPS = (RELEASE, MULTI_ABI)
+    # The debug workflow runs Gradle too, but deliberately not through the
+    # reporter: its whole job is to keep the raw log and re-emit ninja's
+    # diagnostics as annotations, which the shared reporter cannot do.
+    GRADLE_STEPS = (RELEASE,)
 
     def test_every_gradle_step_uses_the_shared_reporter(self) -> None:
         for path in self.GRADLE_STEPS:
@@ -255,18 +237,28 @@ class GradleFailureReportingTest(unittest.TestCase):
 
     def test_the_reporter_is_executed_as_a_trap_or_after_a_failure(self) -> None:
         # A trap is what makes an early failure (configuration, before any task)
-        # reported at all; multi-abi calls it explicitly in its `if !` branch.
+        # reported at all; the release workflow's three APK build steps each
+        # install one.
         release = text(RELEASE)
         self.assertEqual(3, release.count("trap 'report_gradle_failure"))
-        self.assertIn("report_gradle_failure \"ARMv7 Gradle build\"", text(MULTI_ABI))
 
 
 class TriggerTest(unittest.TestCase):
-    def test_multi_abi_is_manual_only(self) -> None:
-        body = text(MULTI_ABI)
+    def test_retired_workflows_stay_gone(self) -> None:
+        """multi-abi duplicated the release build; the submodule cache check
+        existed only while the cache key was reworked. Both are retired: the
+        release workflow owns verification and every APK variant."""
+        for name in ("multi-abi.yml", "submodule-cache-check.yml"):
+            self.assertFalse(
+                (WORKFLOWS / name).exists(),
+                f"{name} is retired; android-release.yml is the only build path",
+            )
+
+    def test_debug_triage_is_manual_only(self) -> None:
+        body = text(DEBUG)
         self.assertIn("workflow_dispatch:", body)
         self.assertNotIn("push:", body,
-                         "the spot-check workflow must not run on every push")
+                         "the triage workflow must only run on demand")
 
     def test_the_release_dry_run_is_the_verified_installable_build(self) -> None:
         """The release workflow is the only path that builds APKs now.

@@ -39,7 +39,9 @@
     <string name="settings_control_method_section">Metodo di controllo</string>
     <string name="settings_control_analog">Levetta analogica</string>
     <string name="settings_control_arrows">Frecce direzionali</string>
+    <string name="settings_control_dpad">D-pad</string>
     <string name="settings_arrows_on">Frecce direzionali attive</string>
+    <string name="settings_dpad_on">D-pad on</string>
     <string name="settings_arrows_auto">Auto</string>
     <string name="settings_arrows_left">Sinistra</string>
     <string name="settings_arrows_right">Destra</string>
@@ -82,6 +84,8 @@
     <string name="settings_developer_unlocked">Modalità sviluppatore sbloccata. Tocca di nuovo il testo della versione per chiuderla, o il link del repository per aprire GitHub.</string>
     <string name="settings_custom_layout_note">È in uso la tua disposizione: %1$s. Apri Modifica disposizione per spostare, ridimensionare o nascondere un tasto.</string>
     <string name="settings_arrows_auto_detail">Auto: le frecce prendono il lato dove non sono i tasti -- ora la %1$s, con i tasti a %2$s. Fissa un lato per dare le frecce all’altro pollice.</string>
+    <string name="settings_dpad_auto_detail">Auto: the d-pad takes the side the buttons are not on -- currently the %1$s, with the buttons on the %2$s. Pin a side to give the pad to the other thumb.</string>
+    <string name="settings_dpad_pinned_detail">The d-pad stays on the %1$s, whichever hand the buttons are set for. Auto puts it back on the side the buttons are not on.</string>
     <string name="settings_arrows_pinned_detail">Le frecce restano a %1$s, qualunque sia il lato dei tasti. Auto le riporta dal lato dove non sono i tasti.</string>
     <string name="settings_side_left">sinistra</string>
     <string name="settings_side_right">destra</string>

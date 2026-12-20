@@ -39,7 +39,9 @@
     <string name="settings_control_method_section">Método de controle</string>
     <string name="settings_control_analog">Analógico</string>
     <string name="settings_control_arrows">Setas direcionais</string>
+    <string name="settings_control_dpad">D-pad</string>
     <string name="settings_arrows_on">Setas direcionais ativadas</string>
+    <string name="settings_dpad_on">D-pad on</string>
     <string name="settings_arrows_auto">Auto</string>
     <string name="settings_arrows_left">Esquerda</string>
     <string name="settings_arrows_right">Direita</string>
@@ -82,6 +84,8 @@
     <string name="settings_developer_unlocked">Modo desenvolvedor desbloqueado. Toque no texto da versão de novo para dispensar, ou no link do repositório para abrir o GitHub.</string>
     <string name="settings_custom_layout_note">Seu próprio layout está em uso: %1$s. Abra Editar layout para mover, redimensionar ou ocultar um botão.</string>
     <string name="settings_arrows_auto_detail">Auto: as setas ficam do lado em que os botões não estão -- agora a %1$s, com os botões à %2$s. Fixe um lado para dar as setas ao outro polegar.</string>
+    <string name="settings_dpad_auto_detail">Auto: the d-pad takes the side the buttons are not on -- currently the %1$s, with the buttons on the %2$s. Pin a side to give the pad to the other thumb.</string>
+    <string name="settings_dpad_pinned_detail">The d-pad stays on the %1$s, whichever hand the buttons are set for. Auto puts it back on the side the buttons are not on.</string>
     <string name="settings_arrows_pinned_detail">As setas ficam à %1$s, qualquer que seja o lado dos botões. Auto as devolve ao lado em que os botões não estão.</string>
     <string name="settings_side_left">esquerda</string>
     <string name="settings_side_right">direita</string>

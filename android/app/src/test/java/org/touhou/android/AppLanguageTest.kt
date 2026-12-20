@@ -34,7 +34,9 @@ class AppLanguageTest {
         assertEquals("en", AppLanguage.normalize(null))
         assertEquals("en", AppLanguage.normalize(""))
         assertEquals("en", AppLanguage.normalize("   "))
-        assertEquals("en", AppLanguage.normalize("it"))
+        // "hi" was listed in locales_config.xml without ever joining the picker:
+        // a stored value the build does not ship is English.
+        assertEquals("en", AppLanguage.normalize("hi"))
         assertEquals("en", AppLanguage.normalize("xx-YY"))
         // A shipped language is returned as it is spelled in the option list, so a
         // stored "JA" still selects Japanese.

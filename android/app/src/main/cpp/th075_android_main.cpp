@@ -1,11 +1,12 @@
 /*
  * th075_android_main.cpp — Android host for Touhou 07.5 (Immaterial and Missing Power)
  *
- * Drives the Goan114/th075 engine on Android with SDL2 + OpenGL ES 3.
+ * Drives the vendored saekaze/th075-switch engine on Android with
+ * SDL2 + OpenGL ES 3.
  *
- * Upstream engine: Goan114/th075 (https://github.com/Goan114/th075) — zlib/libpng license.
- * Switch port reference: saekaze/th075-switch (https://github.com/saekaze/th075-switch) — zlib/libpng license.
- * This Android host: MIT License.
+ * Upstream engine: saekaze/th075-switch (https://github.com/saekaze/th075-switch)
+ * — CC0-1.0, with game logic descending from Goan114/th075 (now 404).
+ * This Android host and th075_engine_shim.cpp: MIT License.
  *
  * Users must import their own TH07.5 game data via the launcher's folder picker;
  * the APK ships no Touhou copyrighted assets.
@@ -20,6 +21,7 @@
 #include <android/log.h>
 #include <jni.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <cstdint>
@@ -45,9 +47,11 @@ static const char* kLogTag = "TH075Android";
 // void  th075_engine_touch_event(int phase, int finger, float x, float y);
 // const char* th075_engine_last_error();    // last file that failed to open, or ""
 // const char* th075_engine_fatal_message(); // engine's own fatal message, or ""
+// bool        th075_engine_is_in_pause_menu();
 //
-// If the upstream engine uses different names, add wrapper shims in
-// th075_engine.cmake's patch step or here.
+// Implemented by th075_engine_shim.cpp on top of the vendored
+// saekaze/th075-switch Application (the role upstream's src/main.cpp plays
+// on desktop and Switch).
 extern "C" int     th075_engine_init(int argc, char** argv, int render_density);
 extern "C" void    th075_engine_shutdown();
 extern "C" bool    th075_engine_step();
@@ -56,6 +60,7 @@ extern "C" void    th075_engine_set_touch(float stick_x, float stick_y);
 extern "C" void    th075_engine_touch_event(int phase, int finger, float x, float y);
 extern "C" const char* th075_engine_last_error();
 extern "C" const char* th075_engine_fatal_message();
+extern "C" bool    th075_engine_is_in_pause_menu();
 
 // ---------------------------------------------------------------------------
 // JNI-injected configuration, set by Th075Native / Th075GameActivity.
@@ -89,7 +94,9 @@ double g_frame_previous_ms = 0.0;
 bool   g_frame_pacing_initialized = false;
 
 inline double now_ms() {
-    return static_cast<double>(SDL_GetTicksNS()) / 1000000.0;
+    // SDL2 (this engine links SDL2::SDL2): SDL_GetTicks64 already returns
+    // milliseconds - the SDL3 ns-returning SDL_GetTicksNS does not exist here.
+    return static_cast<double>(SDL_GetTicks64());
 }
 
 void frame_pace() {
@@ -110,12 +117,14 @@ void frame_pace() {
 }
 
 // GPU mode -> render density. Power Saver / Balanced = 1x; Performance = 2x.
+// Unknown modes stay at 1x: an unrecognized value must never silently pick
+// the expensive path on a Mali device (Issue #23's failure class).
 int render_density_for_gpu_mode(int mode) {
     switch (mode) {
-        case 0: return 2;   // performance
+        case 0: return 2;   // performance (explicit choice only)
         case 1: return 1;   // balanced
         case 2: return 1;   // power saver
-        default: return 2;
+        default: return 1;
     }
 }
 
@@ -164,7 +173,7 @@ Java_org_touhou_android_Th075Native_setGpuMode(JNIEnv*, jclass, jint mode) {
 
 extern "C" JNIEXPORT jboolean JNICALL
 Java_org_touhou_android_Th075Native_isInPauseMenu(JNIEnv*, jclass) {
-    return JNI_FALSE;
+    return th075_engine_is_in_pause_menu() ? JNI_TRUE : JNI_FALSE;
 }
 
 // This file is only compiled when th075-upstream is present, so its presence is
@@ -192,17 +201,21 @@ Java_org_touhou_android_Th075Native_endSession(JNIEnv*, jclass) {
 // entry point. It applies GPU-mode render density, then runs the engine's own
 // main loop with debt-based 60 Hz frame pacing.
 extern "C" int SDL_main(int argc, char* argv[]) {
-    // Apply GPU-mode render density hint before the engine creates its window.
+    (void)argc;
+    (void)argv;
+    // GPU-mode render density: 2 only for an explicit Performance choice
+    // (Th075GameActivity gates on the gpu_mode pref being present - Issue #23
+    // class: default installs stay at 1x on Mali).
     const int render_density = render_density_for_gpu_mode(
         g_gpu_mode.load(std::memory_order_relaxed));
-    char density_env[8];
-    std::snprintf(density_env, sizeof(density_env), "%d", render_density);
-    setenv("TH075_RENDER_DENSITY", density_env, 1);
 
     LOGI("TH07.5 Android SDL_main starting (GPU mode=%d, render density=%d)",
          g_gpu_mode.load(std::memory_order_relaxed), render_density);
 
-    // Initialize SDL with video + audio + game controller (joystick).
+    // SDL video/audio subsystems are opened by the engine itself (Renderer::
+    // initialize and AudioDevice::initialize), exactly as upstream's main()
+    // relies on; SDL_Init here only guarantees the event/keyboard state the
+    // input sampler reads.
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMECONTROLLER) != 0) {
         LOGE("SDL_Init failed: %s", SDL_GetError());
         std::strncpy(g_last_fatal, "SDL_Init failed", sizeof(g_last_fatal) - 1);
@@ -210,45 +223,11 @@ extern "C" int SDL_main(int argc, char* argv[]) {
         return 1;
     }
 
-    // Request an OpenGL ES 3 context on Android.
-    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
-    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
-    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
-    SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
-    SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
-
-    // Fullscreen landscape window; Android SurfaceView owns the size.
-    SDL_Window* window = SDL_CreateWindow(
-        "Touhou 07.5 - Immaterial and Missing Power",
-        SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED,
-        1280, 720,
-        SDL_WINDOW_OPENGL | SDL_WINDOW_FULLSCREEN | SDL_WINDOW_RESIZABLE);
-    if (!window) {
-        LOGE("SDL_CreateWindow failed: %s", SDL_GetError());
-        std::strncpy(g_last_fatal, "SDL_CreateWindow failed", sizeof(g_last_fatal) - 1);
-        g_last_fatal[sizeof(g_last_fatal) - 1] = '\0';
-        SDL_Quit();
-        return 1;
-    }
-    SDL_SetWindowFullscreen(window, SDL_TRUE);
-    SDL_ShowWindow(window);
-
-    SDL_GLContext gl_context = SDL_GL_CreateContext(window);
-    if (!gl_context) {
-        LOGE("SDL_GL_CreateContext failed: %s", SDL_GetError());
-        std::strncpy(g_last_fatal, "SDL_GL_CreateContext failed", sizeof(g_last_fatal) - 1);
-        g_last_fatal[sizeof(g_last_fatal) - 1] = '\0';
-        SDL_DestroyWindow(window);
-        SDL_Quit();
-        return 1;
-    }
-    SDL_GL_MakeCurrent(window, gl_context);
-
-    // Build argv for the engine.
-    char* argv_local[4] = {
+    // argv[1] seeds locate_data with the imported data root; the save root
+    // travels as TH075_SAVE_DIR (both published by setStoragePaths).
+    char* argv_local[3] = {
         const_cast<char*>("th075"),
-        const_cast<char*>("--android"),
-        nullptr,
+        g_data_dir[0] ? g_data_dir : const_cast<char*>("."),
         nullptr,
     };
     int argc_local = 2;
@@ -260,8 +239,6 @@ extern "C" int SDL_main(int argc, char* argv[]) {
                      sizeof(g_last_error) - 1);
         g_last_error[sizeof(g_last_error) - 1] = '\0';
         LOGE("th075_engine_init failed: %s", g_last_error);
-        SDL_GL_DeleteContext(gl_context);
-        SDL_DestroyWindow(window);
         SDL_Quit();
         return 1;
     }
@@ -275,12 +252,14 @@ extern "C" int SDL_main(int argc, char* argv[]) {
                 case SDL_QUIT:
                     running = false;
                     break;
-                case SDL_EVENT_WILL_ENTER_BACKGROUND:
-                case SDL_EVENT_DID_ENTER_BACKGROUND:
+                // SDL2 lifecycle event names (SDL3 would call these
+                // SDL_EVENT_WILL_ENTER_BACKGROUND and friends).
+                case SDL_APP_WILLENTERBACKGROUND:
+                case SDL_APP_DIDENTERBACKGROUND:
                     g_backgrounded.store(true, std::memory_order_relaxed);
                     break;
-                case SDL_EVENT_WILL_ENTER_FOREGROUND:
-                case SDL_EVENT_DID_ENTER_FOREGROUND:
+                case SDL_APP_WILLENTERFOREGROUND:
+                case SDL_APP_DIDENTERFOREGROUND:
                     g_backgrounded.store(false, std::memory_order_relaxed);
                     break;
                 default:
@@ -319,13 +298,19 @@ extern "C" int SDL_main(int argc, char* argv[]) {
 
         // One engine step (input + logic + render).
         if (!th075_engine_step()) {
+            // Distinguish a clean title-menu Exit from a failure: the report
+            // path reads g_last_error in onDestroy.
+            const char* err = th075_engine_last_error();
+            if (err && err[0]) {
+                std::strncpy(g_last_error, err, sizeof(g_last_error) - 1);
+                g_last_error[sizeof(g_last_error) - 1] = '\0';
+                LOGE("th075_engine_step failed: %s", g_last_error);
+            }
             running = false;
         }
     }
 
     th075_engine_shutdown();
-    SDL_GL_DeleteContext(gl_context);
-    SDL_DestroyWindow(window);
     SDL_Quit();
     LOGI("TH07.5 Android SDL_main stopped");
     return 0;

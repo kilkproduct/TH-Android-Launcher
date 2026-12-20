@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "status_note": "The Android app targets arm64-v8a and integrates the Kotlin/Compose launcher plus 15 native engines covering TH06 through TH20 (TH06-TH17, TH19, TH20 from pinned upstream repositories; TH18 clean-room C++17/SDL3/GLES3 in-tree). Original game data is user-imported only.",
+  "status_note": "The Android app targets arm64-v8a and integrates the Kotlin/Compose launcher plus 16 native engines covering TH06 through TH20 and TH09.5 (TH06-TH17, TH19, TH20, TH09.5 from pinned upstream repositories; TH18 clean-room C++17/SDL3/GLES3 in-tree). Original game data is user-imported only.",
   "application": {
     "name": "TH Android Launcher",
     "repository": "https://github.com/kilkproduct/TH-Android-Launcher",
@@ -11,7 +11,7 @@
   "native": {
     "language": "C++17 / C++20 / C / Rust",
     "license": "mixed upstream licenses compatible with GPL-3.0 (see dependencies below)",
-    "scope": "PBG3, PBG4, PBGZ, T8PK, THA1, and ZWAV archive validators plus 15 native arm64-v8a gameplay engines (TH06-TH20) with isolated :thXX processes and private-storage Android adapters."
+    "scope": "PBG3, PBG4, PBGZ, T8PK, THA1, and ZWAV archive validators plus 16 native arm64-v8a / armeabi-v7a gameplay engines (TH06-TH20 and TH09.5) with isolated :thXX processes and private-storage Android adapters."
   },
   "dependencies": [
     {
@@ -174,6 +174,13 @@
       "version": "e1d44cf4a7eb13eecfacfed5120f112b058d8e7c",
       "license": "MIT",
       "status": "Pinned TH09 native C++17 engine submodule (android/app/src/main/cpp/th09-upstream); built as libth09.so for arm64-v8a"
+    },
+    {
+      "name": "N0zoM1z0/th095 & N0zoM1z0/th08 (TH09.5 engine)",
+      "repository": "https://github.com/N0zoM1z0/th095",
+      "version": "0dac44c22294bc30015d9f330937afe1d2d9806b (th095), 55e4aad7cb7d5707f40df86df97530ab5b3830a0 (th08)",
+      "license": "MIT",
+      "status": "Pinned TH09.5 (Shoot the Bullet) reconstruction sources fetched by scripts/fetch-eagler-upstream.sh into android/app/src/main/cpp/th095-upstream and th08-upstream; staged and patched by th095_engine.cmake, built as libth095.so for arm64-v8a and armeabi-v7a"
     },
     {
       "name": "saekaze/th10-switch & Ritosa2333/th10 (with Berkeley SoftFloat 3e)",

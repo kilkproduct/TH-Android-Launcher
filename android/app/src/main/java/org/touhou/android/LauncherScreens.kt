@@ -194,6 +194,7 @@ internal object LauncherUiLogic {
         "th075" -> "TH07.5 game files"
         "th08" -> "TH08 game files"
         "th09" -> "TH09 game files"
+        "th095" -> "TH09.5 game files (v1.02a)"
         "th10" -> "TH10 game files"
         "th11" -> "TH11 game files"
         "th12" -> "TH12 game files (v1.00b)"
@@ -210,7 +211,7 @@ internal object LauncherUiLogic {
 
     /** Optional files automatically picked up from the chosen game files folder. */
     fun optionalFilesSummary(gameId: String): String = when (gameId) {
-        "th06", "th07", "th075", "th08", "th09", "th10", "th11", "th12", "th13", "th14", "th15", "th16", "th17", "th18", "th19", "th20" ->
+        "th06", "th07", "th075", "th08", "th09", "th095", "th10", "th11", "th12", "th13", "th14", "th15", "th16", "th17", "th18", "th19", "th20" ->
             "Background music, custom Japanese fonts, and existing saves are imported automatically when present."
         else -> "Background music, fonts, and saves are imported automatically when present."
     }
@@ -254,6 +255,7 @@ internal fun TouhouApp(
     th075Installed: Boolean,
     th08Installed: Boolean,
     th09Installed: Boolean,
+    th095Installed: Boolean = false,
     th10Installed: Boolean,
     th11Installed: Boolean,
     th12Installed: Boolean,
@@ -270,6 +272,7 @@ internal fun TouhouApp(
     th075FontInstalled: Boolean,
     th08FontInstalled: Boolean,
     th09FontInstalled: Boolean,
+    th095FontInstalled: Boolean = false,
     th10FontInstalled: Boolean,
     th11FontInstalled: Boolean,
     th12FontInstalled: Boolean,
@@ -286,6 +289,7 @@ internal fun TouhouApp(
     th075Patched: Boolean,
     th08Patched: Boolean,
     th09Patched: Boolean,
+    th095Patched: Boolean = false,
     th10Patched: Boolean,
     th11Patched: Boolean,
     th12Patched: Boolean,
@@ -386,7 +390,7 @@ internal fun TouhouApp(
 
     val titles = TitleCatalog.all
     val installedMap = remember(
-        th06Installed, th07Installed, th075Installed, th08Installed, th09Installed, th10Installed, th11Installed, th12Installed, th13Installed, th14Installed, th15Installed, th16Installed, th17Installed, th18Installed, th19Installed, th20Installed,
+        th06Installed, th07Installed, th075Installed, th08Installed, th09Installed, th095Installed, th10Installed, th11Installed, th12Installed, th13Installed, th14Installed, th15Installed, th16Installed, th17Installed, th18Installed, th19Installed, th20Installed,
     ) {
         mapOf(
             "th06" to th06Installed,
@@ -394,6 +398,7 @@ internal fun TouhouApp(
             "th075" to th075Installed,
             "th08" to th08Installed,
             "th09" to th09Installed,
+            "th095" to th095Installed,
             "th10" to th10Installed,
             "th11" to th11Installed,
             "th12" to th12Installed,
@@ -409,7 +414,7 @@ internal fun TouhouApp(
     }
     val fontMap = remember(
         th06FontInstalled, th07FontInstalled, th075FontInstalled, th08FontInstalled,
-        th09FontInstalled, th10FontInstalled, th11FontInstalled, th12FontInstalled, th13FontInstalled, th14FontInstalled, th15FontInstalled, th16FontInstalled, th17FontInstalled, th18FontInstalled, th19FontInstalled, th20FontInstalled,
+        th09FontInstalled, th095FontInstalled, th10FontInstalled, th11FontInstalled, th12FontInstalled, th13FontInstalled, th14FontInstalled, th15FontInstalled, th16FontInstalled, th17FontInstalled, th18FontInstalled, th19FontInstalled, th20FontInstalled,
     ) {
         mapOf(
             "th06" to th06FontInstalled,
@@ -417,6 +422,7 @@ internal fun TouhouApp(
             "th075" to th075FontInstalled,
             "th08" to th08FontInstalled,
             "th09" to th09FontInstalled,
+            "th095" to th095FontInstalled,
             "th10" to th10FontInstalled,
             "th11" to th11FontInstalled,
             "th12" to th12FontInstalled,
@@ -431,7 +437,7 @@ internal fun TouhouApp(
         )
     }
     val patchedMap = remember(
-        th06Patched, th07Patched, th075Patched, th08Patched, th09Patched, th10Patched, th11Patched, th12Patched, th13Patched, th14Patched, th15Patched, th16Patched, th17Patched, th18Patched, th19Patched, th20Patched,
+        th06Patched, th07Patched, th075Patched, th08Patched, th09Patched, th095Patched, th10Patched, th11Patched, th12Patched, th13Patched, th14Patched, th15Patched, th16Patched, th17Patched, th18Patched, th19Patched, th20Patched,
     ) {
         mapOf(
             "th06" to th06Patched,
@@ -439,6 +445,7 @@ internal fun TouhouApp(
             "th075" to th075Patched,
             "th08" to th08Patched,
             "th09" to th09Patched,
+            "th095" to th095Patched,
             "th10" to th10Patched,
             "th11" to th11Patched,
             "th12" to th12Patched,
@@ -1752,6 +1759,7 @@ private fun SettingsScreen(
                         ControlsDiagram(
                             leftHanded = leftHanded,
                             arrowKeys = touchControlMethod == TouchPreferences.CONTROL_METHOD_ARROW_KEYS,
+                            dpad = touchControlMethod == TouchPreferences.CONTROL_METHOD_DPAD,
                             // The same rule the board uses: no explicit side means the side the
                             // buttons are not on, so the sketch and the board cannot disagree.
                             arrowPadLeft = (arrowPadSide ?: if (leftHanded) {
@@ -1804,22 +1812,29 @@ private fun SettingsScreen(
             SettingsSection(title = stringResource(R.string.settings_control_method_section)) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                        // weight(1f) on each cell: left to their own content the two
+                        // weight(1f) on each cell: left to their own content the
                         // cells were sized by their labels, so "Arrow keys" and
                         // "Analog stick" came out different widths in one control.
                         SegmentedButton(
                             selected = touchControlMethod == TouchPreferences.CONTROL_METHOD_REGULAR,
                             onClick = { onTouchControlMethodChanged(TouchPreferences.CONTROL_METHOD_REGULAR) },
-                            shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+                            shape = SegmentedButtonDefaults.itemShape(index = 0, count = 3),
                             modifier = Modifier.weight(1f),
                             label = { Text(stringResource(R.string.settings_control_analog), maxLines = 1) },
                         )
                         SegmentedButton(
                             selected = touchControlMethod == TouchPreferences.CONTROL_METHOD_ARROW_KEYS,
                             onClick = { onTouchControlMethodChanged(TouchPreferences.CONTROL_METHOD_ARROW_KEYS) },
-                            shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+                            shape = SegmentedButtonDefaults.itemShape(index = 1, count = 3),
                             modifier = Modifier.weight(1f),
                             label = { Text(stringResource(R.string.settings_control_arrows), maxLines = 1) },
+                        )
+                        SegmentedButton(
+                            selected = touchControlMethod == TouchPreferences.CONTROL_METHOD_DPAD,
+                            onClick = { onTouchControlMethodChanged(TouchPreferences.CONTROL_METHOD_DPAD) },
+                            shape = SegmentedButtonDefaults.itemShape(index = 2, count = 3),
+                            modifier = Modifier.weight(1f),
+                            label = { Text(stringResource(R.string.settings_control_dpad), maxLines = 1) },
                         )
                     }
                     Text(
@@ -1827,13 +1842,21 @@ private fun SettingsScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    if (touchControlMethod == TouchPreferences.CONTROL_METHOD_ARROW_KEYS) {
+                    if (touchControlMethod == TouchPreferences.CONTROL_METHOD_ARROW_KEYS ||
+                        touchControlMethod == TouchPreferences.CONTROL_METHOD_DPAD
+                    ) {
                         // The pad has a side of its own: one thumb moves, the other
                         // shoots, and which is which is the player's call. Only shown
-                        // for the scheme that draws it, so the setting cannot look
-                        // broken on a board where there are no arrow keys.
+                        // for the schemes that draw it, so the setting cannot look
+                        // broken on a board with no pad on screen.
                         Text(
-                            text = stringResource(R.string.settings_arrows_on),
+                            text = stringResource(
+                                if (touchControlMethod == TouchPreferences.CONTROL_METHOD_DPAD) {
+                                    R.string.settings_dpad_on
+                                } else {
+                                    R.string.settings_arrows_on
+                                },
+                            ),
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.onSurface,
                         )
@@ -1866,7 +1889,11 @@ private fun SettingsScreen(
                         Text(
                             text = if (arrowPadSide == null) {
                                 stringResource(
-                                    R.string.settings_arrows_auto_detail,
+                                    if (touchControlMethod == TouchPreferences.CONTROL_METHOD_DPAD) {
+                                        R.string.settings_dpad_auto_detail
+                                    } else {
+                                        R.string.settings_arrows_auto_detail
+                                    },
                                     stringResource(
                                         if (leftHanded) R.string.settings_side_right else R.string.settings_side_left,
                                     ),
@@ -1876,7 +1903,11 @@ private fun SettingsScreen(
                                 )
                             } else {
                                 stringResource(
-                                    R.string.settings_arrows_pinned_detail,
+                                    if (touchControlMethod == TouchPreferences.CONTROL_METHOD_DPAD) {
+                                        R.string.settings_dpad_pinned_detail
+                                    } else {
+                                        R.string.settings_arrows_pinned_detail
+                                    },
                                     stringResource(
                                         if (arrowPadSide == TouchBoard.Handedness.LEFT) {
                                             R.string.settings_side_left
@@ -2712,11 +2743,15 @@ private fun SettingsSection(
 private fun ControlsDiagram(
     leftHanded: Boolean,
     arrowKeys: Boolean = false,
+    dpad: Boolean = false,
     arrowPadLeft: Boolean = !leftHanded,
 ) {
     val palette = LocalTouhouPalette.current
-    val padAboveButtons = arrowKeys && arrowPadLeft == leftHanded
-    val padBesidePlayfield = arrowKeys && !padAboveButtons
+    // Both keyed schemes draw a movement pad in the arrow pad's corner, so the
+    // sketch lays them out the same way and only the art differs.
+    val showsPad = arrowKeys || dpad
+    val padAboveButtons = showsPad && arrowPadLeft == leftHanded
+    val padBesidePlayfield = showsPad && !padAboveButtons
     Surface(
         shape = RoundedCornerShape(14.dp),
         color = palette.cardElevated,
@@ -2725,7 +2760,7 @@ private fun ControlsDiagram(
             .fillMaxWidth()
             .height(if (padAboveButtons) 150.dp else 104.dp)
             .semantics {
-                contentDescription = diagramDescription(leftHanded, arrowKeys, arrowPadLeft)
+                contentDescription = diagramDescription(leftHanded, arrowKeys, dpad, arrowPadLeft)
             },
     ) {
         Row(
@@ -2736,37 +2771,71 @@ private fun ControlsDiagram(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (leftHanded) {
-                ButtonsColumn(leftHanded = true, padAbove = padAboveButtons)
-                PlayfieldPreview(modifier = Modifier.weight(1f), arrowKeys = arrowKeys)
-                if (padBesidePlayfield) ArrowPadPreview()
+                ButtonsColumn(leftHanded = true, padAbove = padAboveButtons, dpad = dpad)
+                PlayfieldPreview(modifier = Modifier.weight(1f), arrowKeys = arrowKeys, dpad = dpad)
+                if (padBesidePlayfield) MovementPadPreview(dpad = dpad)
             } else {
-                if (padBesidePlayfield) ArrowPadPreview()
-                PlayfieldPreview(modifier = Modifier.weight(1f), arrowKeys = arrowKeys)
-                ButtonsColumn(leftHanded = false, padAbove = padAboveButtons)
+                if (padBesidePlayfield) MovementPadPreview(dpad = dpad)
+                PlayfieldPreview(modifier = Modifier.weight(1f), arrowKeys = arrowKeys, dpad = dpad)
+                ButtonsColumn(leftHanded = false, padAbove = padAboveButtons, dpad = dpad)
             }
         }
     }
 }
 
 /** What the sketch says to a screen reader, in the same terms as the settings. */
-private fun diagramDescription(leftHanded: Boolean, arrowKeys: Boolean, arrowPadLeft: Boolean): String {
+private fun diagramDescription(
+    leftHanded: Boolean,
+    arrowKeys: Boolean,
+    dpad: Boolean,
+    arrowPadLeft: Boolean,
+): String {
     val buttons = if (leftHanded) "left" else "right"
-    if (!arrowKeys) {
+    if (!arrowKeys && !dpad) {
         return "Action buttons on the $buttons side, movement zone across the rest of the screen"
     }
     val pad = if (arrowPadLeft) "left" else "right"
     val where = if (arrowPadLeft == leftHanded) "above the buttons" else "on the opposite side"
-    return "Arrow keys on the $pad, $where. Action buttons on the $buttons side"
+    val scheme = if (dpad) "D-pad" else "Arrow keys"
+    return "$scheme on the $pad, $where. Action buttons on the $buttons side"
 }
 
 @Composable
-private fun ButtonsColumn(leftHanded: Boolean, padAbove: Boolean) {
+private fun ButtonsColumn(leftHanded: Boolean, padAbove: Boolean, dpad: Boolean = false) {
     Column(
         verticalArrangement = Arrangement.spacedBy(6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        if (padAbove) ArrowPadPreview()
+        if (padAbove) MovementPadPreview(dpad = dpad)
         ButtonClusterPreview(leftHanded = leftHanded)
+    }
+}
+
+/** The movement pad the sketch draws: the four-arrow plus, or the integrated d-pad. */
+@Composable
+private fun MovementPadPreview(dpad: Boolean) {
+    if (dpad) DpadPreview() else ArrowPadPreview()
+}
+
+/** The integrated d-pad: one square the thumb stays on, with its knob at rest. */
+@Composable
+private fun DpadPreview() {
+    val palette = LocalTouhouPalette.current
+    Box(
+        modifier = Modifier
+            .size(54.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f))
+            .border(1.dp, palette.hairline, RoundedCornerShape(12.dp)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(20.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f))
+                .border(1.dp, palette.hairline, CircleShape),
+        )
     }
 }
 
@@ -2807,7 +2876,11 @@ private fun MiniArrowDot(label: String) {
 }
 
 @Composable
-private fun PlayfieldPreview(modifier: Modifier = Modifier, arrowKeys: Boolean = false) {
+private fun PlayfieldPreview(
+    modifier: Modifier = Modifier,
+    arrowKeys: Boolean = false,
+    dpad: Boolean = false,
+) {
     val palette = LocalTouhouPalette.current
     Box(
         modifier = modifier
@@ -2818,9 +2891,14 @@ private fun PlayfieldPreview(modifier: Modifier = Modifier, arrowKeys: Boolean =
         contentAlignment = Alignment.Center,
     ) {
         Text(
-            // Both schemes steer by touch; only one of them has a stick, and saying
-            // "drag to steer" over an arrow-key board was a promise the board did not keep.
-            text = if (arrowKeys) "4:3 Game · Arrow keys" else "4:3 Game · Drag to steer",
+            // All three schemes steer by touch; only one of them has a stick, and
+            // saying "drag to steer" over a keyed board was a promise the board
+            // did not keep.
+            text = when {
+                dpad -> "4:3 Game · D-pad"
+                arrowKeys -> "4:3 Game · Arrow keys"
+                else -> "4:3 Game · Drag to steer"
+            },
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,

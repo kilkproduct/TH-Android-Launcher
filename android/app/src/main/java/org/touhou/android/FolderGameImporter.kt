@@ -69,7 +69,7 @@ internal class FolderGameImporter(private val resolver: ContentResolver) {
                 gameId == "th12" || gameId == "th13" || gameId == "th14" ||
                 gameId == "th15" || gameId == "th16" || gameId == "th17" ||
                 gameId == "th18" || gameId == "th19" || gameId == "th20" ||
-                gameId == "th075"
+                gameId == "th075" || gameId == "th095"
         ) {
             "Unsupported title $gameId"
         }
@@ -695,6 +695,7 @@ internal class FolderGameImporter(private val resolver: ContentResolver) {
                 "th19" -> installed.any { Th19ImportRules.isBgmName(it) }
                 "th20" -> installed.any { Th20ImportRules.isBgmName(it) }
                 "th075" -> installed.any { it.endsWith(".dat", ignoreCase = true) }
+                "th095" -> installed.any { it.equals("thbgm.dat", ignoreCase = true) }
                 else -> false
             },
             missingFont = gameId == "th06" && plan.none { it.role == ImportSteps.STEP_FONT },

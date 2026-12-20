@@ -20,6 +20,7 @@ APK; user-imported game data belongs to Team Shanghai Alice.
 | TH07 | [`some100/th07`](https://github.com/some100/th07) (`reallyportable`) | `7f16bd47c81abb3d10865022dcb722cd3e2cfb08` | CC0-1.0 | `libmain.so` | Submodule `LICENSE`; APK copy `../android/app/src/main/assets/licenses/TH07-CC0-1.0.txt` |
 | TH08 | [`kauri-off/th08-rs`](https://github.com/kauri-off/th08-rs) (`v0.2.1`) | `7eb235211e71de8d48906908195bfd66ca75068d` | GPL-3.0-or-later | `libth08.so` | Submodule `LICENSE` |
 | TH09 | [`Ritosa2333/th09`](https://github.com/Ritosa2333/th09) (`SteinsGateON`) & KSS codec reference | `e1d44cf4a7eb13eecfacfed5120f112b058d8e7c` | MIT | `libth09.so` | `th09-upstream-MIT.txt`, `th08-codec-reference-MIT.txt` |
+| TH09.5 | [`N0zoM1z0/th095`](https://github.com/N0zoM1z0/th095) & [`N0zoM1z0/th08`](https://github.com/N0zoM1z0/th08) (d3d8 compatibility backend) | `0dac44c22294bc30015d9f330937afe1d2d9806b` / `55e4aad7cb7d5707f40df86df97530ab5b3830a0` | MIT | `libth095.so` | `th095-upstream-MIT.txt`, `th08-upstream-MIT.txt` |
 | TH10 | [`saekaze/th10-switch`](https://github.com/saekaze/th10-switch) & [`Ritosa2333/th10`](https://github.com/Ritosa2333/th10) | `a75770404838c71a59c36e1d6d933107f345a72c` (`1.00a-r7`) | CC0-1.0 / MIT | `libth10.so` | `th10-switch-CC0-1.0.txt`, `th10-Ritosa2333-MIT.txt` |
 | TH11 | [`saekaze/th11-switch`](https://github.com/saekaze/th11-switch) & [`Ritosa2333/th11`](https://github.com/Ritosa2333/th11) | `085668b174145a96849532f87dc3b6d0f2eb4acf` | CC0-1.0 / MIT | `libth11.so` | `th11-switch-CC0-1.0.txt`, `th11-Ritosa2333-MIT.txt` |
 | TH12 | [`saekaze/th12-switch`](https://github.com/saekaze/th12-switch) & Tweet-META / Ritosa2333 core | `c13dd01b66f561485b171219031f57148766d7c0` | CC0-1.0 / MIT | `libth12.so` | `th12-switch-CC0-1.0.txt`, `th12-upstream-MIT.txt` |
@@ -63,6 +64,8 @@ and license). SDL2's Java glue is repackaged in the build tree as
 - **Official cover thumbnails** (`drawable-nodpi/th06_poster.webp` …
   `th20_poster.webp`): Touhou Project (TH06–TH20) cover artwork belongs to
   **Team Shanghai Alice (ZUN)**. See [`../TAKEDOWN_REQUESTS.md`](../TAKEDOWN_REQUESTS.md).
+- **TH09.5 tile artwork** (`drawable-nodpi/th095_poster.png`): original
+  artwork produced for this repository; it is not Touhou cover art.
 - `msgothic.ttc` is deliberately **not** bundled; it can only come from a copy
   the player already owns.
 

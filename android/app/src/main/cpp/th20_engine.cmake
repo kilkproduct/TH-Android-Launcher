@@ -191,6 +191,48 @@ th20_patch_replace(TH20_SDL_CPP
     "SdlImports.cpp disable desktop GL 4.5 profiler on Android"
 )
 th20_patch_replace(TH20_SDL_CPP
+    "struct Stream { SDL_AudioDeviceID device = 0; };"
+    "struct Stream { SDL_AudioDeviceID device = 0; bool saw_data = false; unsigned underruns = 0; bool underrun_reported = false; };"
+    "SdlImports.cpp underrun diagnostic state"
+)
+th20_patch_replace(TH20_SDL_CPP
+[=[std::uint32_t w2c_env_SDL_GetAudioStreamQueued(struct w2c_env*, std::uint32_t stream) {
+    auto it = streams.find(stream); return it == streams.end() ? 0 : SDL_GetQueuedAudioSize(it->second.device);
+}]=]
+[=[std::uint32_t w2c_env_SDL_GetAudioStreamQueued(struct w2c_env*, std::uint32_t stream) {
+    auto it = streams.find(stream); if (it == streams.end()) return 0;
+    const std::uint32_t queued = SDL_GetQueuedAudioSize(it->second.device);
+    // Issue #23 diagnostic: once data has flowed, an empty queue means the
+    // game thread went too long without pumping (the audible gap under
+    // investigation) - or the stream simply ended. Log once per stream.
+    if (queued == 0) {
+        if (it->second.saw_data) {
+            ++it->second.underruns;
+            if (!it->second.underrun_reported) {
+                it->second.underrun_reported = true;
+                log("audio: queue empty on stream %u after data began (possible underrun)", stream);
+            }
+        }
+    } else {
+        it->second.saw_data = true;
+    }
+    return queued;
+}]=]
+    "SdlImports.cpp underrun diagnostic"
+)
+th20_patch_replace(TH20_SDL_CPP
+[=[void w2c_env_SDL_DestroyAudioStream(struct w2c_env*, std::uint32_t stream) {
+    auto it = streams.find(stream); if (it == streams.end()) return;
+    SDL_CloseAudioDevice(it->second.device); streams.erase(it);
+}]=]
+[=[void w2c_env_SDL_DestroyAudioStream(struct w2c_env*, std::uint32_t stream) {
+    auto it = streams.find(stream); if (it == streams.end()) return;
+    if (it->second.underruns) log("audio: stream %u saw %u empty-queue poll(s) after data began", stream, it->second.underruns);
+    SDL_CloseAudioDevice(it->second.device); streams.erase(it);
+}]=]
+    "SdlImports.cpp underrun session total"
+)
+th20_patch_replace(TH20_SDL_CPP
     "void push_event(const std::uint8_t (&event)[128])"
     "void set_audio_suspended(bool paused) { for (auto& [id, s] : streams) if (s.device) SDL_PauseAudioDevice(s.device, paused ? 1 : 0); }\nvoid push_event(const std::uint8_t (&event)[128])"
     "SdlImports.cpp audio suspend helper"

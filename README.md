@@ -59,7 +59,7 @@ Instead of requiring a separate application for every game, TH Android Launcher 
 | Touhou 7.5 | ❌ |
 | Touhou 8 | ✅ |
 | Touhou 9 | ✅ |
-| Touhou 9.5 | ❌ |
+| Touhou 9.5 | ❌ * |
 | Touhou 10 | ✅ |
 | Touhou 10.5 | ❌❌ |
 | Touhou 11 | ✅ |
@@ -83,11 +83,15 @@ Instead of requiring a separate application for every game, TH Android Launcher 
 | Touhou 19 | 🚧 |
 | Touhou 20 | 🚧 |
 
+\* TH09.5 (Shoot the Bullet) ships a native SDL2 / OpenGL ES 2 port in this
+build, but it has not yet been verified on a device — see
+[docs/th095-port.md](docs/th095-port.md) for what was tested and what was not.
+
 ## Installation
 
 **Download the latest release**
 1. Visit the [Github Releases](https://github.com/kilkproduct/th-android-launcher/releases/latest) page.
-2. Download one of the three APKs based on your CPU Architecture. If you do not know your CPU Architecture, download the Universal APK.
+2. Download one of the three APKs based on your CPU Architecture: `THAL.ARM64-v8a.apk` for most modern devices, `THAL.ARMv7.apk` for older 32-bit devices, or `THAL.Universal.apk` if you do not know your CPU Architecture.
 3. Install the APK from your downloads.
 4. Open the application and import your game files.
 
@@ -108,6 +112,7 @@ Required files vary slightly by game:
 - **TH07:** `th07.dat` (`thbgm.dat` is optional for music).
 - **TH08:** `th08.dat` or `th08.pak` (`thbgm.dat` or `thbgm.pak` is optional).
 - **TH12:** both `th12.dat` and `th12.exe` (Japanese v1.00b).
+- **TH09.5:** both `th095.dat` and `thbgm.dat` (Japanese Shoot the Bullet v1.02a); `th095.cfg` and `scoreth095.dat` are copied when present. See [docs/th095-port.md](docs/th095-port.md).
 - **TH09, TH10, TH11, TH13–TH20:** the game's main archive (`th09.dat` through `th20.dat`). `thbgm.dat` is optional and streams BGM directly when present.
 
 ## Updating The Application

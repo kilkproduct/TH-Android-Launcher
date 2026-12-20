@@ -39,7 +39,9 @@
     <string name="settings_control_method_section">Cách điều khiển</string>
     <string name="settings_control_analog">Cần analog</string>
     <string name="settings_control_arrows">Phím mũi tên</string>
+    <string name="settings_control_dpad">D-pad</string>
     <string name="settings_arrows_on">Phím mũi tên đang bật</string>
+    <string name="settings_dpad_on">D-pad on</string>
     <string name="settings_arrows_auto">Tự động</string>
     <string name="settings_arrows_left">Trái</string>
     <string name="settings_arrows_right">Phải</string>
@@ -82,6 +84,8 @@
     <string name="settings_developer_unlocked">Đã mở chế độ nhà phát triển. Chạm lại vào chữ phiên bản để tắt, hoặc vào liên kết kho để mở GitHub.</string>
     <string name="settings_custom_layout_note">Đang dùng bố cục của bạn: %1$s. Mở Sửa bố cục để di chuyển, đổi cỡ hoặc ẩn nút.</string>
     <string name="settings_arrows_auto_detail">Tự động: phím mũi tên ở phía không có nút -- hiện là %1$s, nút ở %2$s. Ghim một phía để đưa phím cho ngón cái còn lại.</string>
+    <string name="settings_dpad_auto_detail">Auto: the d-pad takes the side the buttons are not on -- currently the %1$s, with the buttons on the %2$s. Pin a side to give the pad to the other thumb.</string>
+    <string name="settings_dpad_pinned_detail">The d-pad stays on the %1$s, whichever hand the buttons are set for. Auto puts it back on the side the buttons are not on.</string>
     <string name="settings_arrows_pinned_detail">Phím mũi tên luôn ở %1$s, bất kể nút đặt cho tay nào. Tự động đưa chúng về phía không có nút.</string>
     <string name="settings_side_left">trái</string>
     <string name="settings_side_right">phải</string>

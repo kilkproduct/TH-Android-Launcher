@@ -10,8 +10,9 @@ import org.libsdl.app.sdl2.SDLActivity
 /**
  * Launches Touhou 07.5: Immaterial and Missing Power (Issue #22).
  *
- * The engine is the Goan114/th075 C++ port built for Android ARM64-v8a (and
- * armeabi-v7a) with SDL2 + OpenGL ES 3, driven by [th075_android_main.cpp].
+ * The engine is saekaze/th075-switch (CC0-1.0, vendored as th075-upstream/)
+ * built for Android ARM64-v8a with SDL2 + OpenGL ES 3, driven by
+ * [th075_android_main.cpp] and [th075_engine_shim.cpp].
  * The user must import their own TH07.5 game data via the launcher's folder
  * picker; the APK ships no Touhou copyrighted assets.
  *
@@ -112,7 +113,13 @@ class Th075GameActivity : SDLActivity() {
         }
 
         // Issue #17: Apply GPU / power mode before the engine starts.
-        runCatching { Th075Native.setGpuMode(gpuMode()) }
+        // Issue #23: 2x render density only for an explicit Performance choice
+        // (gpu_mode pref present) - the default GPU mode is Performance, so
+        // reading it alone forced 2x on installs that never touched the
+        // setting, the Mali-G615 stutter class Th20GameActivity fixed.
+        val prefs = getSharedPreferences(TouchPreferences.FILE, MODE_PRIVATE)
+        val gpuMode = if (prefs.contains(TouchPreferences.GPU_MODE)) gpuMode() else 1
+        runCatching { Th075Native.setGpuMode(gpuMode) }
 
         runCatching { Th075Native.beginSession() }
         return null
@@ -129,6 +136,7 @@ class Th075GameActivity : SDLActivity() {
                 .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
                 .putExtra(MainActivity.EXTRA_LAUNCH_FAILURE_TITLE, "TH07.5")
                 .putExtra(MainActivity.EXTRA_LAUNCH_FAILURE_REASON, reason)
+                .putExtra(MainActivity.EXTRA_LAUNCH_FAILURE_SLUG, Th075LaunchConfig.SLUG)
         )
         finish()
     }
@@ -167,6 +175,7 @@ class Th075GameActivity : SDLActivity() {
                 .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
                 .putExtra(MainActivity.EXTRA_LAUNCH_FAILURE_TITLE, "TH07.5")
                 .putExtra(MainActivity.EXTRA_LAUNCH_FAILURE_REASON, reason)
+                .putExtra(MainActivity.EXTRA_LAUNCH_FAILURE_SLUG, Th075LaunchConfig.SLUG)
         )
     }
 }
