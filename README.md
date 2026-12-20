@@ -44,10 +44,16 @@ Instead of requiring a separate application for every game, TH Android Launcher 
 
 ✅ = Fully playable
 🚧 = Playable but has issues
-❌ = Unplayable
+❌ = Unplayable but planned to be supported
+❌❌ = Not planned to be supported
 
 | Game | Support |
 | --- | --- |
+| Touhou 1 | ❌ |
+| Touhou 2 | ❌ |
+| Touhou 3 | ❌ |
+| Touhou 4 | ❌ |
+| Touhou 5 | ❌ |
 | Touhou 6 | ✅ |
 | Touhou 7 | ✅ |
 | Touhou 7.5 | ❌ |
@@ -55,25 +61,25 @@ Instead of requiring a separate application for every game, TH Android Launcher 
 | Touhou 9 | ✅ |
 | Touhou 9.5 | ❌ |
 | Touhou 10 | ✅ |
-| Touhou 10.5 | ❌ |
+| Touhou 10.5 | ❌❌ |
 | Touhou 11 | ✅ |
 | Touhou 12 | ✅ |
-| Touhou 12.3 | ❌ |
-| Touhou 12.5 | ❌ |
-| Touhou 12.8 | ❌ |
+| Touhou 12.3 | ❌❌ |
+| Touhou 12.5 | ❌❌ |
+| Touhou 12.8 | ❌❌ |
 | Touhou 13 | ✅ |
-| Touhou 13.5 | ❌ |
+| Touhou 13.5 | ❌❌ |
 | Touhou 14 | ✅ |
-| Touhou 14.3 | ❌ |
-| Touhou 14.5 | ❌ |
+| Touhou 14.3 | ❌❌ |
+| Touhou 14.5 | ❌❌ |
 | Touhou 15 | ✅ |
-| Touhou 15.5 | ❌ |
+| Touhou 15.5 | ❌❌ |
 | Touhou 16 | ✅ |
-| Touhou 16.5 | ❌ |
+| Touhou 16.5 | ❌❌ |
 | Touhou 17 | ✅ |
-| Touhou 17.5 | ❌ |
+| Touhou 17.5 | ❌❌ |
 | Touhou 18 | ✅ |
-| Touhou 18.5 | ❌ |
+| Touhou 18.5 | ❌❌ |
 | Touhou 19 | 🚧 |
 | Touhou 20 | 🚧 |
 
