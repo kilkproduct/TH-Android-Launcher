@@ -958,7 +958,13 @@ class LinuxDevice : public IDirect3DDevice8
 
         g_framebufferApi.genRenderbuffers(1, &renderDepthBuffer);
         g_framebufferApi.bindRenderbuffer(GL_RENDERBUFFER, renderDepthBuffer);
-        g_framebufferApi.renderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, width, height);
+        // The24-bit depth component enum is ES3-only: the ES2 core header
+        // (and the NDK GLES2/gl2.h) does not define it, and ES2 renderbuffer
+        // storage accepts the16-bit depth format universally. This target is
+        // a 2D game whose z values span the full 0..1 range in quads, so16
+        // bits of depth is plenty (CI run #81 failed to compile the ES3
+        // spelling here).
+        g_framebufferApi.renderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT16, width, height);
 
         g_framebufferApi.genFramebuffers(1, &renderFramebuffer);
         g_framebufferApi.bindFramebuffer(GL_FRAMEBUFFER, renderFramebuffer);

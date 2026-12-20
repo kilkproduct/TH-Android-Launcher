@@ -116,13 +116,20 @@ screen — no new settings rows.
 
 Done:
 
-- **Host staging + compile sweep:** the real `th095_engine.cmake` configures
-  through a host harness; all **97 staged translation units** were
-  syntax-compiled with GCC 12 in the target dialect (`-std=c++98
-  -fms-extensions -D__ANDROID__` + the target's force-includes): **96/97 pass**.
-  The single failure is `Controller.cpp`'s `__if_exists`/`__assume`, which GCC
-  does not implement and upstream's own build compiles with clang
-  `-fms-extensions` (the NDK lane).
+- **Host staging + dual compile sweeps:** the real `th095_engine.cmake`
+  configures through a host harness; all **97 staged translation units** were
+  syntax-compiled twice:
+  - **clang (the NDK's compiler family), exact target flags** (`-std=c++98
+    -fms-extensions -D__ANDROID__`, no `-fpermissive`, the target's
+    force-includes): **97/97 pass**. This sweep is what caught the two CI
+    run #81 breakers before the next dispatch: `GL_DEPTH_COMPONENT24`
+    (ES3-only, not in the NDK's `GLES2/gl2.h`) replaced by
+    `GL_DEPTH_COMPONENT16`, and `Global.hpp`'s `malloc`/`free` with no
+    `<stdlib.h>` (libstdc++ hides it, the NDK's libc++ does not — 19 TUs).
+  - **GCC 12 in the target dialect: 96/97** — the single failure is
+    `Controller.cpp`'s `__if_exists`/`__assume`, which GCC does not implement
+    and upstream's own build compiles with clang `-fms-extensions` (the NDK
+    lane; the clang sweep confirms it passes there).
 - **Contract tests:** `scripts/test_th095_engine_contract.py` — 52 checks over
   pins, patch anchors, GLES invariants, JNI wiring, launch slug, validation,
   input semantics, licensing and the no-game-data rule (in both CI unittest

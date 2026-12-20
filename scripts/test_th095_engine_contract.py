@@ -170,7 +170,11 @@ class EngineCMakeTest(unittest.TestCase):
         # The C fallback needs libm's cos/sin; AnmManager.cpp includes no math.h.
         self.assertIn("math.h", self.text)
 
-    def test_audio_device_accessor(self) -> None:
+    def test_global_hpp_gets_stdlib(self) -> None:
+        # Global.hpp calls malloc/free with no include; libstdc++ hides that,
+        # the NDK's libc++ does not (undeclared malloc across 19 TUs).
+        self.assertIn('"Global.hpp stdlib include"', self.text)
+        self.assertIn('#pragma once\\n\\n#include <stdlib.h>', self.text)
         self.assertIn('extern "C" Uint32 th095_android_audio_device(void) { return g_audioDevice; }', self.text)
 
     def test_gles_port_is_staged(self) -> None:
@@ -247,6 +251,9 @@ class GlesPortTest(unittest.TestCase):
         self.assertNotIn("GL_FOG ", self.text)
         # GL_CLAMP survives only as GL_CLAMP_TO_EDGE.
         self.assertIsNone(re.search(r"\bGL_CLAMP\b(?!_TO_EDGE)", self.text))
+        # ES3-only enums do not exist in the NDK's GLES2/gl2.h (CI run #81).
+        self.assertNotIn("GL_DEPTH_COMPONENT24", self.text)
+        self.assertIn("GL_DEPTH_COMPONENT16", self.text)
 
     def test_alpha_test_becomes_shader_discard(self) -> None:
         self.assertIn("discard", self.text)

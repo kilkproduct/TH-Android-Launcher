@@ -207,6 +207,18 @@ extern "C" Uint32 th095_android_audio_device(void) { return g_audioDevice; }]]
     )
     file(WRITE "${TH095_STAGE_DIR}/backend/linux_compat.cpp" "${_text}")
 
+    # --- Patch: Global.hpp calls malloc/free without including stdlib.h ------
+    # libstdc++ pulls it in transitively (so a GCC-only sweep never noticed);
+    # the NDK's libc++ does not, and clang reports "use of undeclared
+    # identifier 'malloc'" in the 19 translation units that include it.
+    file(READ "${TH095_STAGE_DIR}/src/Global.hpp" _text)
+    th095_patch_replace(_text
+        "#pragma once"
+        "#pragma once\n\n#include <stdlib.h>"
+        "Global.hpp stdlib include"
+    )
+    file(WRITE "${TH095_STAGE_DIR}/src/Global.hpp" "${_text}")
+
     # --- Patch: no execinfo.h/backtrace in the NDK --------------------------
     # The crash file keeps its signal line; only the frame dump is skipped.
     file(READ "${TH095_STAGE_DIR}/backend/linux_runtime.cpp" _text)
