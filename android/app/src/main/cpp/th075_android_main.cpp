@@ -94,7 +94,9 @@ double g_frame_previous_ms = 0.0;
 bool   g_frame_pacing_initialized = false;
 
 inline double now_ms() {
-    return static_cast<double>(SDL_GetTicksNS()) / 1000000.0;
+    // SDL2 (this engine links SDL2::SDL2): SDL_GetTicks64 already returns
+    // milliseconds - the SDL3 ns-returning SDL_GetTicksNS does not exist here.
+    return static_cast<double>(SDL_GetTicks64());
 }
 
 void frame_pace() {
@@ -250,12 +252,14 @@ extern "C" int SDL_main(int argc, char* argv[]) {
                 case SDL_QUIT:
                     running = false;
                     break;
-                case SDL_EVENT_WILL_ENTER_BACKGROUND:
-                case SDL_EVENT_DID_ENTER_BACKGROUND:
+                // SDL2 lifecycle event names (SDL3 would call these
+                // SDL_EVENT_WILL_ENTER_BACKGROUND and friends).
+                case SDL_APP_WILLENTERBACKGROUND:
+                case SDL_APP_DIDENTERBACKGROUND:
                     g_backgrounded.store(true, std::memory_order_relaxed);
                     break;
-                case SDL_EVENT_WILL_ENTER_FOREGROUND:
-                case SDL_EVENT_DID_ENTER_FOREGROUND:
+                case SDL_APP_WILLENTERFOREGROUND:
+                case SDL_APP_DIDENTERFOREGROUND:
                     g_backgrounded.store(false, std::memory_order_relaxed);
                     break;
                 default:

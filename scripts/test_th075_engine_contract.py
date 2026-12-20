@@ -400,6 +400,37 @@ class Th075RenderDensityContractTest(unittest.TestCase):
                       text)
 
 
+class Th075Sdl2DialectTest(unittest.TestCase):
+    """th075 links SDL2::SDL2, so its entry point must speak SDL2.
+
+    CI run #77 died in the C++ compile after configure passed: the android
+    main had been written with SDL3 names (SDL_GetTicksNS,
+    SDL_EVENT_WILL_ENTER_BACKGROUND), which SDL2's headers do not define.
+    Th19 is this repo's SDL3 engine and th20 the SDL2 one; TH07.5 follows
+    saekaze's upstream CMakeLists (links SDL2, #include <SDL.h>).
+    """
+
+    def test_android_main_uses_only_sdl2_names(self):
+        text = ANDROID_MAIN.read_text()
+        # Comments may mention the SDL3 spelling when explaining the mapping;
+        # the code must not use it.
+        code = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
+        code = re.sub(r"//[^\n]*", "", code)
+        self.assertNotIn("SDL_GetTicksNS", code,
+                         "SDL_GetTicksNS is SDL3; SDL2 provides SDL_GetTicks64")
+        self.assertNotIn("SDL_EVENT_", code,
+                         "SDL_EVENT_* is SDL3; SDL2 lifecycle events are SDL_APP_*")
+        self.assertIn("SDL_GetTicks64(", code)
+        self.assertIn("SDL_APP_WILLENTERBACKGROUND", code)
+
+    def test_engine_links_the_sdl2_target(self):
+        text = CMAKE.read_text()
+        self.assertIn("SDL2::SDL2", text)
+        self.assertNotIn("SDL3::SDL3", text,
+                         "TH07.5 is an SDL2 port; SDL3 would break the include "
+                         "and event-name contracts above")
+
+
 class Th075CreditsTest(unittest.TestCase):
     def test_credits_name_the_vendored_engine(self):
         text = CREDITS.read_text()

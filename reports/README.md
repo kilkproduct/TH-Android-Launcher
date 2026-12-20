@@ -13,12 +13,12 @@
 
 - Host CTest: **19/19** (`ctest --test-dir build-host`), including the new
   `th19_render_config_test`.
-- Python contract tests (CI-style explicit paths): **129 tests, all
+- Python contract tests (CI-style explicit paths): **131 tests, all
   passing.** The suite initially had one pre-existing baseline failure
   (`test_readme_download_names_match_the_published_assets` — the README
   never named the published APKs); this PR fixes it by naming all three.
   Includes new `scripts/test_jni_native_contracts.py` (17) and
-  `scripts/test_th075_engine_contract.py` (23), both registered in
+  `scripts/test_th075_engine_contract.py` (25), both registered in
   **both** `android-release.yml` unittest lists (11 / 9 files);
   `multi-abi.yml` runs no tests by design.
 - Engine patch anchors: all four TH07.5, ~43 TH19 and 14 TH20
