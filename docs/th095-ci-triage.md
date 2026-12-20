@@ -76,7 +76,9 @@ and paste the lines around `FAILED:`.
 The eagler cache stores `th095-upstream`, `th08-upstream`, `th075-upstream`,
 `eagler-upstream` etc. (`scripts/fetch-eagler-upstream.sh` pins: TH095
 `0dac44c…`, TH08-cpp `55e4aad…`, TH075 `73741ed…`, eagler `5f6f338…`).
-Three holes closed in **both** `android-release.yml` and `multi-abi.yml`:
+Three holes closed in `android-release.yml` (the debug workflow shares the
+same `eagler-v2` key and always-run fetch; the multi-abi workflow and the
+submodule cache check were retired as no longer used):
 
 1. **Key bumped to `eagler-v2-…`** — discards any entry saved by a failed run
    (a `tar exit 2` restore warning means a partial tree, and warnings do not

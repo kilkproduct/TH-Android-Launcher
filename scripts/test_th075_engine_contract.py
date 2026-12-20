@@ -163,7 +163,8 @@ class Th075FetchPipelineTest(unittest.TestCase):
                       "script-owned, never committed")
 
     def test_both_workflows_cache_th075_upstream(self):
-        for name in ("android-release.yml", "multi-abi.yml"):
+        # multi-abi.yml is retired; the debug workflow caches the same paths.
+        for name in ("android-release.yml", "debug-native-build.yml"):
             text = (ROOT / ".github" / "workflows" / name).read_text()
             self.assertIn("android/app/src/main/cpp/th075-upstream", text,
                           f"{name}: without the cache path a cache hit skips "

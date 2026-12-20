@@ -89,8 +89,9 @@ class FetchPipelineTest(unittest.TestCase):
     def test_both_workflows_cache_the_upstreams(self) -> None:
         # A cache hit that skips the fetch must still have the trees: without
         # the cache paths the hit restores nothing and the build would fall
-        # back to the stub (the TH07.5 bug class).
-        for name in ("android-release.yml", "multi-abi.yml"):
+        # back to the stub (the TH07.5 bug class). The multi-abi workflow is
+        # retired; the debug triage workflow caches the same paths.
+        for name in ("android-release.yml", "debug-native-build.yml"):
             text = read(ROOT / ".github" / "workflows" / name)
             for path in ("android/app/src/main/cpp/th095-upstream",
                          "android/app/src/main/cpp/th08-upstream"):
