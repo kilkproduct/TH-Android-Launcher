@@ -9,11 +9,14 @@ repository. Read this before re-diagnosing a red run.
 
 | | |
 | --- | --- |
-| Branch | `arena/3fe41947-th-android-launcher` (PR #55 open, head `2cc95ab`) |
+| Branch | PR #55 **merged** (`45a4c9c`); follow-up work on `arena/23caec99-th-android-launcher` |
 | TH09.5 implementation | `4fd35ba` (engine, launcher wiring, Kotlin, tests, docs) |
 | Contract-skip fix | `cc50f4c` (fetch-aware tests for the gitignored upstream tree) |
 | NDK compile-breaker fixes | `3d73045` (ES3 depth enum, missing `<stdlib.h>`) |
 | CI triage tooling + cache hardening | `2cc95ab` (debug workflow, eagler-v2 key, always-fetch, pin checks) |
+| Docs handoff | `4c7357b` (`docs/th095-ci-triage.md` + verification-status sync) |
+| Workflow retirement | `920a6c6` (multi-abi + submodule-cache-check removed, guarded by tests) |
+| wabt pin (see run history) | `scripts/install-pinned-wabt.sh` — apt wabt drift broke the TH20 wasm assertions |
 | Test totals | contract **54** tests; full CI python list **185/185** (12 files); kotlin precheck 0 real issues |
 | Still unverified | the CI Android build for both ABIs (green = compile truth), any gameplay on a device |
 
@@ -34,6 +37,7 @@ this account; do not retry it, ask the user to dispatch from the Actions tab
 | #80 `50607402840`-era | `4fd35ba` | ✗ | — | — | 3 contract tests read the **gitignored** `th095-upstream/` tree in a job that never fetches → `FileNotFoundError`. Fixed in `cc50f4c`: tree-dependent checks `skipTest` when absent; tracked stand-ins assert unconditionally. |
 | #81 `50660613719` | `cc50f4c` | ✓ (184) | ✓ | ✗ ninja arm64 | Two NDK breakers found by reproducing locally with a clang sweep: (1) `GL_DEPTH_COMPONENT24` is ES3-only, absent from `GLES2/gl2.h` → `GL_DEPTH_COMPONENT16`; (2) `Global.hpp` used `malloc`/`free` with no `<stdlib.h>` — libstdc++ includes it transitively, the NDK's libc++ does not (19 TUs). Fixed in `3d73045`. |
 | #82 `50664614462` | `3d73045` | ✓ (184→185) | ✓ | ✗ ninja arm64 | Same visible symptom (annotation cut at `[42/2386]`), **different suspects**: annotation showed `Failed to restore: "/usr/bin/tar" … exit code 2` on the eagler cache; fetch was skipped on cache hit; `Verify pinned engine SHAs` never checked th095/th075/th08-cpp/eagler pins. Hardened in `2cc95ab` (§4). The actual compiler line for #82 is still unknown — the debug workflow (§3) exists to expose it. |
+| debug #1 `50673075763` | `45a4c9c` (main) | — | — | fetch step ✗ (build never ran) | **wabt drift**: the always-run fetch builds `th20.wasm` and runs the pinned `build_wasm.sh`, which patches wabt's `wasm-rt-impl.c` with exact `count == 1` assertions. Ubuntu's apt `wabt` had moved to 1.0.35+, where `memory->data = calloc(byte_length, 1);` no longer exists → assertion failed. Fixed by `scripts/install-pinned-wabt.sh`: both wasm workflows build wabt from pinned commit `46e5549` (tag 1.0.34, the last version matching the assertions) and no longer apt-install `wabt`. Verified locally: script builds `wasm2c --version` = 1.0.34, and both of `build_wasm.sh`'s python patch blocks pass against the installed files. |
 
 Key fact: GitHub's failure annotation carries only **the first ~4 KB of the
 step output** (Gradle's exception, whose ninja excerpt is itself truncated).
@@ -196,12 +200,11 @@ Purpose: approximate the NDK build without an NDK. All paths below live in
 
 ## 7. Next steps (in order)
 
-1. User dispatches **"Debug native build (compiler-error triage)"** on
-   `arena/3fe41947-th-android-launcher` (or pastes `FAILED:` lines from the
-   release step's raw log).
-2. Read the annotations (§3), fix the real error, add/adjust contract pins,
-   run the local suites (contract 54, CI list 185, kotlin, both sweeps),
-   commit and push.
+1. **Done:** debug run #1 exposed the wabt-drift failure in the fetch step;
+   the pin fix (`scripts/install-pinned-wabt.sh`) is in this branch.
+2. User re-dispatches **"Debug native build (compiler-error triage)"** →
+   fetch step green → the build step now runs for real and its annotations
+   carry any genuine compiler error (fix, pin, re-run as needed).
 3. User re-dispatches the **release** workflow; confirm verify ✓, CTest ✓,
    release ✓ for arm64 (then armv7/universal on a non-dry run).
 4. Only after a green Android build: device gameplay verification with the
