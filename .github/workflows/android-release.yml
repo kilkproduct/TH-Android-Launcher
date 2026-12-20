@@ -420,7 +420,7 @@ jobs:
       - name: Install pinned Android toolchain
         run: sdkmanager 'platform-tools' 'platforms;android-36' 'build-tools;36.0.0' 'cmake;3.22.1' 'ndk;28.2.13676358'
 
-      # ── 11. Build all APK variants (ARM64-v8a, ARMv7, Universal) ──
+      # ── 11. Build APK variants (dry run: ARM64-v8a only; real run: all three) ──
       - name: Run unit tests, lint, and build signed ARM64 APK
         env:
           APP_VERSION_NAME: ${{ steps.version.outputs.version_name }}
@@ -467,6 +467,10 @@ jobs:
           cp "$out_dir/THAL ARM64-v8a.apk" "../dist/$ARM64_ASSET_NAME"
 
       - name: Build signed ARMv7 APK
+        # A dry run publishes nothing, so it builds the ARM64 APK only - the
+        # installable proof above. The 32-bit and universal variants are for
+        # real runs, which are the ones that can ship them.
+        if: ${{ env.DRY_RUN != 'true' }}
         env:
           APP_VERSION_NAME: ${{ steps.version.outputs.version_name }}
           APP_VERSION_CODE: ${{ steps.version.outputs.version_code }}
@@ -498,6 +502,7 @@ jobs:
           cp "$out_dir/THAL ARMv7.apk" "../dist/$ARM7_ASSET_NAME"
 
       - name: Build signed Universal APK (arm64-v8a + armeabi-v7a)
+        if: ${{ env.DRY_RUN != 'true' }}
         env:
           APP_VERSION_NAME: ${{ steps.version.outputs.version_name }}
           APP_VERSION_CODE: ${{ steps.version.outputs.version_code }}
@@ -528,7 +533,7 @@ jobs:
           mkdir -p ../dist
           cp "$out_dir/THAL Universal.apk" "../dist/$UNIVERSAL_ASSET_NAME"
 
-      # ── 12. Verify all three APKs ──
+      # ── 12. Verify the staged APKs (a dry run stages ARM64 only) ──
       # The APK is the only artifact a tester sees, so prove the code is in it: the
       # resource names of the localization layer and the preference key the language
       # picker writes must be inside the file that was just built. A build that quietly
@@ -570,9 +575,10 @@ jobs:
             echo "(versionCode ${{ steps.version.outputs.version_code }}), so they install"
             echo "over the release already on a phone."
             echo
-            echo "Download release-dry-run-apks, unzip it, then install the ARM64 or"
-            echo "Universal APK. Settings shows the commit beside the version, so the"
-            echo "installed app can be matched to the run that produced it."
+            echo "Download release-dry-run-apks, unzip it, then install the ARM64"
+            echo "APK (a dry run builds that variant only). Settings shows the"
+            echo "commit beside the version, so the installed app can be matched"
+            echo "to the run that produced it."
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload the verified APKs (dry run only)
@@ -582,8 +588,6 @@ jobs:
           name: release-dry-run-apks
           path: |
             dist/${{ env.ARM64_ASSET_NAME }}
-            dist/${{ env.ARM7_ASSET_NAME }}
-            dist/${{ env.UNIVERSAL_ASSET_NAME }}
             dist/SHA256SUMS.txt
           if-no-files-found: error
 
@@ -595,17 +599,26 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist
-          for apk in "dist/$ARM64_ASSET_NAME" "dist/$ARM7_ASSET_NAME" "dist/$UNIVERSAL_ASSET_NAME"; do
+          # The staged set follows the build gates above: a dry run has the
+          # ARM64 APK only, a real run must have all three before publishing.
+          if [[ "$DRY_RUN" == "true" ]]; then
+            staged_apks=("dist/$ARM64_ASSET_NAME")
+          else
+            staged_apks=("dist/$ARM64_ASSET_NAME" "dist/$ARM7_ASSET_NAME" "dist/$UNIVERSAL_ASSET_NAME")
+          fi
+          for apk in "${staged_apks[@]}"; do
             test -f "$apk" || { echo "Missing staged APK: $apk" >&2; exit 1; }
           done
           bash scripts/check-apk.sh "dist/$ARM64_ASSET_NAME" arm64-v8a
-          bash scripts/check-apk.sh "dist/$ARM7_ASSET_NAME" armeabi-v7a
-          bash scripts/check-apk.sh "dist/$UNIVERSAL_ASSET_NAME" arm64-v8a,armeabi-v7a
+          if [[ "$DRY_RUN" != "true" ]]; then
+            bash scripts/check-apk.sh "dist/$ARM7_ASSET_NAME" armeabi-v7a
+            bash scripts/check-apk.sh "dist/$UNIVERSAL_ASSET_NAME" arm64-v8a,armeabi-v7a
+          fi
           sdk_root=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}
           test -n "$sdk_root"
           apksigner=$(find "$sdk_root/build-tools" -type f -name apksigner | sort -V | tail -1)
           test -x "$apksigner"
-          for apk in "dist/$ARM64_ASSET_NAME" "dist/$ARM7_ASSET_NAME" "dist/$UNIVERSAL_ASSET_NAME"; do
+          for apk in "${staged_apks[@]}"; do
             cert_info=$("$apksigner" verify --verbose --print-certs "$apk")
             printf '%s\n' "$cert_info"
             "$apksigner" verify "$apk"
@@ -613,7 +626,7 @@ jobs:
             actual_cert=$(printf '%s\n' "$cert_info" | awk '/certificate SHA-256 digest:/ {print $NF; exit}' | tr -d ':' | tr '[:lower:]' '[:upper:]')
             [[ -n "$actual_cert" && "$actual_cert" == "$expected_cert" ]] || { echo "APK signer certificate mismatch for $apk (expected=${expected_cert:-empty}, actual=${actual_cert:-empty})" >&2; exit 1; }
           done
-          (cd dist && sha256sum "$ARM64_ASSET_NAME" "$ARM7_ASSET_NAME" "$UNIVERSAL_ASSET_NAME" > SHA256SUMS.txt)
+          (cd dist && sha256sum "${staged_apks[@]#dist/}" > SHA256SUMS.txt)
 
       # ── 13. Release notes ──
       # One step decides the notes. Two steps used to: one wrote the default
