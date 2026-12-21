@@ -79,7 +79,11 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends \
             clang-18 lld-18 llvm-18 wasi-libc libc++-18-dev-wasm32 \
-            libclang-rt-18-dev-wasm32 wabt ninja-build
+            libclang-rt-18-dev-wasm32 ninja-build
+          # wabt deliberately NOT from apt: Ubuntu's package drifted to
+          # 1.0.35+, whose wasm-rt-impl.c no longer matches the exact-match
+          # assertions in the pinned TH20 build_wasm.sh (CI: debug run #1).
+          bash scripts/install-pinned-wabt.sh
 
       - name: Cache eagler and TH15/TH17/TH20 upstream sources
         id: cache-eagler
@@ -169,6 +173,10 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ env.VERIFIED_KEY_PASSWORD }}
         working-directory: android
         run: |
+          # GitHub's default wrapper runs this script under `bash -e`; the
+          # triage below has to survive Gradle's failure, so -e comes off
+          # here (run #2 died at Gradle's exit and never emitted anything).
+          set +e
           set -uo pipefail
           abi="${{ inputs.abi }}"
           log="/tmp/gradle-native.log"
@@ -183,6 +191,19 @@ jobs:
           if [ "$rc" -eq 0 ]; then
             echo "Native build for ${abi} succeeded."
             exit 0
+          fi
+          # Gradle's ProcessException truncates ninja's output inside its own
+          # message. Re-run ninja directly against the configured .cxx tree:
+          # the build is incremental, so only the failing edges re-run, and
+          # the FAILED: plus compiler lines land in our log untruncated.
+          cxx="$(find app/.cxx/RelWithDebInfo -mindepth 2 -maxdepth 2 \
+            -type d -name "$abi" 2>/dev/null | head -n 1)"
+          if [ -n "$cxx" ]; then
+            echo "::group::ninja re-run for untruncated diagnostics ($cxx)"
+            ninja -C "$cxx" 2>&1 | tee -a "$log" | tail -n 60
+            echo "::endgroup::"
+          else
+            echo "No configured .cxx dir for $abi; skipping ninja re-run"
           fi
           echo "::group::Failure triage"
           # Gradle's exception truncates ninja's output; the raw log does not.
