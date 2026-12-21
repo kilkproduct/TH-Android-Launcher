@@ -2154,9 +2154,9 @@ private fun SettingsScreen(
                             patchableTitles.forEachIndexed { index, title ->
                                 val patched = patchedMap[title.id] == true
                                 val busy = translatingGame == title.id
-                            val availability = TranslationLanguages.availability(
-                                title.id, translationLanguage, discoveredPatches
-                            )
+                                val availability = TranslationLanguages.availability(
+                                    title.id, translationLanguage, discoveredPatches
+                                )
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
