@@ -60,7 +60,6 @@
     <string name="settings_button_size">Button size</string>
     <string name="settings_button_opacity">Button opacity</string>
     <string name="settings_joystick_dead_zone">Joystick dead zone</string>
-    <string name="settings_translation_section">Translation language</string>
     <string name="settings_translation_discovering">Asking Touhou Patch Center which languages exist…</string>
     <string name="settings_translation_refresh">Refresh the list from Touhou Patch Center</string>
     <string name="settings_translation_no_titles">No imported title can take a language patch yet. Import a game first.</string>
@@ -106,4 +105,59 @@
     <string name="settings_install_patch_title">Install %1$s patch</string>
     <string name="settings_translation_none_can_show">No imported title can show %1$s. TH08 only takes the built-in English pack; pick English to include it.</string>
     <string name="settings_developer_unlock_hint">Tap version text %1$d more time(s) to unlock developer mode. Opens %2$s repository on GitHub.</string>
+
+    <!-- Manage sheet (the stage's per-title setup sheet). These were literals in
+         the composable, which is why the sheet stayed English in every language. -->
+    <string name="manage_game_files_title">Game files</string>
+    <string name="manage_game_files_imported">Game files imported into private app storage. </string>
+    <string name="manage_import_to_play">Import the %1$s game files to play. </string>
+    <string name="manage_optional_files">Background music, custom Japanese fonts, and existing saves are imported automatically when present.</string>
+    <string name="manage_optional_files_generic">Background music, fonts, and saves are imported automatically when present.</string>
+    <string name="manage_reimport">Re-import</string>
+    <string name="manage_import_game_files">Import game files</string>
+    <string name="manage_translation_title">Translation languages</string>
+    <string name="manage_translation_detail">Pick a language, then install it for an imported title. Downloads come from Touhou Patch Center.</string>
+    <string name="manage_open_settings">Open settings</string>
+    <string name="manage_touch_title">Touch &amp; gamepad</string>
+    <string name="manage_touch_detail_left">Left-handed on-screen buttons, 360-degree touch steering, and 4-way menu &amp; name-entry swiping.</string>
+    <string name="manage_touch_detail_right">Right-handed on-screen buttons, 360-degree touch steering, and 4-way menu &amp; name-entry swiping.</string>
+    <string name="manage_configure">Configure</string>
+
+    <!-- Settings: Library section heading and per-title status. -->
+    <string name="settings_library_title">Library (%1$d of %2$d ready)</string>
+    <string name="settings_library_patched">Ready · %1$s patch</string>
+
+    <!-- Settings: Developer section. -->
+    <string name="dev_title">Developer</string>
+    <string name="dev_monitor_title">Floating system monitor</string>
+    <string name="dev_monitor_detail">Overlay showing CPU, RAM, GPU, temperature and FPS.</string>
+    <string name="dev_monitor_active_title">System monitor overlay is active.</string>
+    <string name="dev_monitor_active_detail">Grant \'Display over other apps\' permission if prompted. Drag the window to move it, pinch it with two fingers to resize it, and it reopens where you left it.</string>
+
+    <!-- Settings: crash diagnostics, shown only inside Developer mode. -->
+    <string name="diag_title">Crash diagnostics</string>
+    <string name="diag_status_on">Diagnostic collection is on. Incidents are stored only on this device, never uploaded.</string>
+    <string name="diag_status_none">No incidents recorded yet.</string>
+    <string name="diag_export">Export diagnostics (.json)</string>
+    <string name="diag_clear">Clear diagnostic history</string>
+    <string name="diag_cleared">Diagnostic history cleared.</string>
+    <string name="diag_exported">Diagnostics exported.</string>
+    <string name="diag_export_cancelled">Export cancelled. Nothing was written.</string>
+    <string name="diag_no_game">Launcher</string>
+    <string name="diag_line_game_engine">Game %1$s · Engine %2$s</string>
+    <string name="diag_details">Details</string>
+
+    <!-- Settings: Game Languages collapsible entry. The launcher's own language
+         (Settings → Language) and a game's thcrap language are separate systems. -->
+    <string name="settings_game_languages_title">Game Languages</string>
+    <string name="settings_game_languages_summary">Manage translations and language settings</string>
+    <string name="settings_game_languages_detail">Game text is translated separately from the launcher language above. Changing a game language never changes this app\'s language, and changing the app language never changes a game.</string>
+    <string name="settings_translation_downloading">Downloading the %1$s patch…</string>
+    <string name="settings_translation_not_for_game">The %1$s patch does not cover %2$s, so it cannot be installed for it.</string>
+    <string name="settings_translation_no_metadata">Touhou Patch Center did not answer with patch details yet. Showing the languages this build knows; reachability is checked when you install.</string>
+    <string name="diag_field_exception">Exception</string>
+    <string name="diag_field_stage">Launch stage</string>
+    <string name="diag_field_operation">Last operation</string>
+    <string name="diag_field_signal">Native signal</string>
+    <string name="diag_field_confidence">Confidence</string>
 </resources>

@@ -54,7 +54,6 @@
     <string name="settings_button_size">按键大小</string>
     <string name="settings_button_opacity">按键不透明度</string>
     <string name="settings_joystick_dead_zone">摇杆死区</string>
-    <string name="settings_translation_section">翻译语言</string>
     <string name="settings_translation_discovering">正在向 Touhou Patch Center 查询可用的语言…</string>
     <string name="settings_translation_refresh">从 Touhou Patch Center 刷新列表</string>
     <string name="settings_translation_no_titles">还没有可应用语言补丁的作品，请先导入游戏。</string>
@@ -100,4 +99,49 @@
     <string name="settings_install_patch_title">安装 %1$s 补丁</string>
     <string name="settings_translation_none_can_show">没有可显示 %1$s 的已导入作品。TH08 仅支持内置英文包，请选择英语以包含它。</string>
     <string name="settings_developer_unlock_hint">再点击版本文字 %1$d 次即可启用开发者模式。点击会在 GitHub 打开 %2$s 仓库。</string>
+
+    <!-- Manage sheet, Developer section, diagnostics, Game Languages: added with the diagnostics release. -->
+    <string name="manage_game_files_title">游戏文件</string>
+    <string name="manage_game_files_imported">游戏文件已导入应用私有存储。 </string>
+    <string name="manage_import_to_play">导入 %1$s 的游戏文件即可游玩。 </string>
+    <string name="manage_optional_files">背景音乐、自定义日语字体和现有存档如存在将自动导入。</string>
+    <string name="manage_optional_files_generic">背景音乐、字体和存档如存在将自动导入。</string>
+    <string name="manage_reimport">重新导入</string>
+    <string name="manage_import_game_files">导入游戏文件</string>
+    <string name="manage_translation_title">翻译语言</string>
+    <string name="manage_translation_detail">选择一种语言，然后为已导入的游戏安装。下载来自 Touhou Patch Center。</string>
+    <string name="manage_open_settings">打开设置</string>
+    <string name="manage_touch_title">触摸与手柄</string>
+    <string name="manage_touch_detail_left">左手屏幕按钮、360 度触摸转向，以及菜单和姓名输入中的四向滑动。</string>
+    <string name="manage_touch_detail_right">右手屏幕按钮、360 度触摸转向，以及菜单和姓名输入中的四向滑动。</string>
+    <string name="manage_configure">配置</string>
+    <string name="settings_library_title">游戏库（%2$d 个中已就绪 %1$d 个）</string>
+    <string name="settings_library_patched">就绪 · %1$s 补丁</string>
+    <string name="dev_title">开发者</string>
+    <string name="dev_monitor_title">悬浮系统监视器</string>
+    <string name="dev_monitor_detail">显示 CPU、RAM、GPU、温度和 FPS 的浮层。</string>
+    <string name="dev_monitor_active_title">系统监视器浮层已启用。</string>
+    <string name="dev_monitor_active_detail">如有提示，请授予“在其他应用上显示”权限。拖动窗口移动，双指捏合调整大小，它会在你上次留下的位置重新打开。</string>
+    <string name="diag_title">崩溃诊断</string>
+    <string name="diag_status_on">诊断收集已开启。事件仅保存在本设备上，绝不上传。</string>
+    <string name="diag_status_none">尚未记录事件。</string>
+    <string name="diag_export">导出诊断 (.json)</string>
+    <string name="diag_clear">清除诊断历史</string>
+    <string name="diag_cleared">诊断历史已清除。</string>
+    <string name="diag_exported">诊断已导出。</string>
+    <string name="diag_export_cancelled">导出已取消。未写入任何内容。</string>
+    <string name="diag_no_game">启动器</string>
+    <string name="diag_line_game_engine">游戏 %1$s · 引擎 %2$s</string>
+    <string name="diag_details">详情</string>
+    <string name="settings_game_languages_title">游戏语言</string>
+    <string name="settings_game_languages_summary">管理翻译与语言设置</string>
+    <string name="settings_game_languages_detail">游戏文本与上方的启动器语言分开翻译。更改游戏语言永远不会更改应用语言，更改应用语言也永远不会更改游戏。</string>
+    <string name="settings_translation_downloading">正在下载 %1$s 补丁…</string>
+    <string name="settings_translation_not_for_game">%1$s 补丁不涵盖 %2$s，因此无法为其安装。</string>
+    <string name="settings_translation_no_metadata">Touhou Patch Center 尚未返回补丁详情。显示此版本已知的语言；安装时会检查可用性。</string>
+    <string name="diag_field_exception">异常</string>
+    <string name="diag_field_stage">启动阶段</string>
+    <string name="diag_field_operation">上一个操作</string>
+    <string name="diag_field_signal">原生信号</string>
+    <string name="diag_field_confidence">置信度</string>
 </resources>

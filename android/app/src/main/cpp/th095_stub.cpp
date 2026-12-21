@@ -22,3 +22,23 @@ extern "C" jboolean Java_org_touhou_android_Th095Native_engineBundled(JNIEnv *, 
 {
     return JNI_FALSE;
 }
+
+// Remaining Th095Native surface: no-ops returning empty text. prepare()
+// stops at engineBundled() == false before any of these run, but an
+// activity restart must never meet an UnsatisfiedLinkError either.
+extern "C" void Java_org_touhou_android_Th095Native_setStoragePaths(JNIEnv *, jobject, jstring) {}
+extern "C" void Java_org_touhou_android_Th095Native_beginSession(JNIEnv *, jobject) {}
+extern "C" void Java_org_touhou_android_Th095Native_endSession(JNIEnv *, jobject) {}
+extern "C" jstring Java_org_touhou_android_Th095Native_lastLaunchFailure(JNIEnv *env, jobject)
+{
+    return env->NewStringUTF("");
+}
+extern "C" jstring Java_org_touhou_android_Th095Native_lastFatalMessage(JNIEnv *env, jobject)
+{
+    return env->NewStringUTF("");
+}
+extern "C" jstring Java_org_touhou_android_Th095Native_lastLaunchStage(JNIEnv *env, jobject)
+{
+    return env->NewStringUTF("");
+}
+extern "C" void Java_org_touhou_android_Th095Native_setAudioSuspended(JNIEnv *, jobject, jboolean) {}

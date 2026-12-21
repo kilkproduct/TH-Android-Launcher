@@ -49,7 +49,6 @@
     <string name="settings_button_size">Размер кнопок</string>
     <string name="settings_button_opacity">Прозрачность кнопок</string>
     <string name="settings_joystick_dead_zone">Мёртвая зона стика</string>
-    <string name="settings_translation_section">Язык перевода</string>
     <string name="settings_translation_discovering">Запрашиваю у Touhou Patch Center список языков…</string>
     <string name="settings_translation_refresh">Обновить список из Touhou Patch Center</string>
     <string name="settings_translation_no_titles">Пока ни одна импортированная игра не может принять языковой патч. Сначала импортируйте игру.</string>
@@ -93,4 +92,49 @@
     <string name="settings_install_patch_title">Установить патч %1$s</string>
     <string name="settings_translation_none_can_show">Ни одна импортированная игра не может показать %1$s. TH08 принимает только встроенный английский пакет; выберите «Английский», чтобы включить его.</string>
     <string name="settings_developer_unlock_hint">Коснитесь текста версии ещё %1$d раз(а), чтобы разблокировать режим разработчика. Откроет репозиторий %2$s на GitHub.</string>
+
+    <!-- Manage sheet, Developer section, diagnostics, Game Languages: added with the diagnostics release. -->
+    <string name="manage_game_files_title">Файлы игры</string>
+    <string name="manage_game_files_imported">Файлы игры импортированы в приватное хранилище приложения. </string>
+    <string name="manage_import_to_play">Импортируйте файлы игры %1$s, чтобы играть. </string>
+    <string name="manage_optional_files">Фоновая музыка, пользовательские японские шрифты и существующие сохранения импортируются автоматически при наличии.</string>
+    <string name="manage_optional_files_generic">Фоновая музыка, шрифты и сохранения импортируются автоматически при наличии.</string>
+    <string name="manage_reimport">Повторить импорт</string>
+    <string name="manage_import_game_files">Импорт файлов игры</string>
+    <string name="manage_translation_title">Языки перевода</string>
+    <string name="manage_translation_detail">Выберите язык и установите его для импортированной игры. Загрузки берутся из Touhou Patch Center.</string>
+    <string name="manage_open_settings">Открыть настройки</string>
+    <string name="manage_touch_title">Сенсор и геймпад</string>
+    <string name="manage_touch_detail_left">Экранные кнопки для левшей, сенсорное руление на 360 градусов и свайпы в 4 направлениях в меню и при вводе имени.</string>
+    <string name="manage_touch_detail_right">Экранные кнопки для правшей, сенсорное руление на 360 градусов и свайпы в 4 направлениях в меню и при вводе имени.</string>
+    <string name="manage_configure">Настроить</string>
+    <string name="settings_library_title">Библиотека (%1$d из %2$d готовы)</string>
+    <string name="settings_library_patched">Готово · патч %1$s</string>
+    <string name="dev_title">Разработчик</string>
+    <string name="dev_monitor_title">Плавающий монитор системы</string>
+    <string name="dev_monitor_detail">Оверлей с CPU, RAM, GPU, температурой и FPS.</string>
+    <string name="dev_monitor_active_title">Оверлей монитора системы активен.</string>
+    <string name="dev_monitor_active_detail">При запросе разрешите \'Отображать поверх других приложений\'. Перетаскивайте окно для перемещения, щипком двумя пальцами меняйте размер — оно откроется там, где вы его оставили.</string>
+    <string name="diag_title">Диагностика сбоев</string>
+    <string name="diag_status_on">Сбор диагностики включён. Инциденты хранятся только на этом устройстве и никогда не отправляются.</string>
+    <string name="diag_status_none">Инцидентов пока не записано.</string>
+    <string name="diag_export">Экспорт диагностики (.json)</string>
+    <string name="diag_clear">Очистить историю диагностики</string>
+    <string name="diag_cleared">История диагностики очищена.</string>
+    <string name="diag_exported">Диагностика экспортирована.</string>
+    <string name="diag_export_cancelled">Экспорт отменён. Ничего не записано.</string>
+    <string name="diag_no_game">Launcher</string>
+    <string name="diag_line_game_engine">Игра %1$s · Движок %2$s</string>
+    <string name="diag_details">Подробности</string>
+    <string name="settings_game_languages_title">Языки игр</string>
+    <string name="settings_game_languages_summary">Управление переводами и настройками языка</string>
+    <string name="settings_game_languages_detail">Текст игры переводится отдельно от языка лаунчера выше. Смена языка игры никогда не меняет язык приложения, а смена языка приложения никогда не меняет игру.</string>
+    <string name="settings_translation_downloading">Загрузка патча %1$s…</string>
+    <string name="settings_translation_not_for_game">Патч %1$s не поддерживает %2$s, поэтому его нельзя установить для неё.</string>
+    <string name="settings_translation_no_metadata">Touhou Patch Center ещё не ответил деталями патча. Показаны языки, известные этой сборке; доступность проверяется при установке.</string>
+    <string name="diag_field_exception">Исключение</string>
+    <string name="diag_field_stage">Этап запуска</string>
+    <string name="diag_field_operation">Последняя операция</string>
+    <string name="diag_field_signal">Нативный сигнал</string>
+    <string name="diag_field_confidence">Уверенность</string>
 </resources>

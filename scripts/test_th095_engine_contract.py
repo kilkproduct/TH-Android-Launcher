@@ -377,6 +377,25 @@ class JniWiringTest(unittest.TestCase):
         self.assertIn("TH08_FONT", self.engine)
         self.assertIn("chdir", self.engine)
 
+    def test_activity_installs_the_font_before_the_engine_starts(self) -> None:
+        # Regression guard (launch-crash investigation): every other title's
+        # activity installs its font in onCreate; TH09.5's did not, so the
+        # backend found no TH08_FONT target and drew no text. The activity
+        # must install into games/th095 before SDL starts the engine.
+        activity = read(ACTIVITY)
+        self.assertIn('FontStore.installInto("th095"', activity)
+        self.assertIn("BundledFont.TH095_NAME", activity)
+
+    def test_native_crash_reporter_is_armed(self) -> None:
+        # The staged backend's signal handler writes modern-crash.txt, but
+        # nothing called InstallCrashReporter in the Android build, so a
+        # fatal signal in the engine left no trace. SDL_main must arm it,
+        # and the launch stage must be readable from Kotlin for diagnostics.
+        self.assertIn("InstallCrashReporter", self.engine)
+        self.assertIn("lastLaunchStage", self.engine)
+        self.assertIn("lastLaunchStage", read(ACTIVITY))
+        self.assertIn("lastLaunchStage", read(CPP / "th095_stub.cpp"))
+
     def test_audio_suspend_is_wired(self) -> None:
         self.assertIn("th095_android_audio_device", self.engine)
         self.assertIn("setAudioSuspended", read(ACTIVITY))
@@ -506,7 +525,7 @@ class CatalogAndLicenseTest(unittest.TestCase):
 
     def test_bundled_font_map_covers_th095(self) -> None:
         text = read(JAVA / "BundledFont.kt")
-        self.assertIn('"th095" to TH09_NAME', text)
+        self.assertIn('"th095" to TH095_NAME', text)
 
 
 class NoGameDataTest(unittest.TestCase):

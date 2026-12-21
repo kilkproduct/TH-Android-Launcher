@@ -49,7 +49,6 @@
     <string name="settings_button_size">Taille des boutons</string>
     <string name="settings_button_opacity">Opacité des boutons</string>
     <string name="settings_joystick_dead_zone">Zone morte du stick</string>
-    <string name="settings_translation_section">Langue de traduction</string>
     <string name="settings_translation_discovering">Demande à Touhou Patch Center quelles langues existent…</string>
     <string name="settings_translation_refresh">Rafraîchir la liste depuis Touhou Patch Center</string>
     <string name="settings_translation_no_titles">Aucun titre importé ne peut encore recevoir de patch de langue. Importez d\'abord un jeu.</string>
@@ -93,4 +92,49 @@
     <string name="settings_install_patch_title">Installer le patch %1$s</string>
     <string name="settings_translation_none_can_show">Aucun titre importé ne peut afficher %1$s. TH08 n\'accepte que le paquet anglais intégré ; choisissez Anglais pour l\'inclure.</string>
     <string name="settings_developer_unlock_hint">Touchez le texte de version encore %1$d fois pour déverrouiller le mode développeur. Ouvre le dépôt %2$s sur GitHub.</string>
+
+    <!-- Manage sheet, Developer section, diagnostics, Game Languages: added with the diagnostics release. -->
+    <string name="manage_game_files_title">Fichiers de jeu</string>
+    <string name="manage_game_files_imported">Fichiers de jeu importés dans le stockage privé de l\'application. </string>
+    <string name="manage_import_to_play">Importez les fichiers de jeu de %1$s pour jouer. </string>
+    <string name="manage_optional_files">La musique de fond, les polices japonaises personnalisées et les sauvegardes existantes sont importés automatiquement s\'ils sont présents.</string>
+    <string name="manage_optional_files_generic">La musique de fond, les polices et les sauvegardes sont importés automatiquement s\'ils sont présents.</string>
+    <string name="manage_reimport">Réimporter</string>
+    <string name="manage_import_game_files">Importer les fichiers de jeu</string>
+    <string name="manage_translation_title">Langues de traduction</string>
+    <string name="manage_translation_detail">Choisissez une langue, puis installez-la pour un titre importé. Les téléchargements proviennent de Touhou Patch Center.</string>
+    <string name="manage_open_settings">Ouvrir les réglages</string>
+    <string name="manage_touch_title">Tactile et manette</string>
+    <string name="manage_touch_detail_left">Boutons à l\'écran pour gaucher, direction tactile à 360 degrés et balayages en 4 directions dans les menus et la saisie de noms.</string>
+    <string name="manage_touch_detail_right">Boutons à l\'écran pour droitier, direction tactile à 360 degrés et balayages en 4 directions dans les menus et la saisie de noms.</string>
+    <string name="manage_configure">Configurer</string>
+    <string name="settings_library_title">Bibliothèque (%1$d sur %2$d prêts)</string>
+    <string name="settings_library_patched">Prêt · patch %1$s</string>
+    <string name="dev_title">Développeur</string>
+    <string name="dev_monitor_title">Moniteur système flottant</string>
+    <string name="dev_monitor_detail">Superposition affichant CPU, RAM, GPU, température et FPS.</string>
+    <string name="dev_monitor_active_title">La superposition du moniteur système est active.</string>
+    <string name="dev_monitor_active_detail">Accordez l\'autorisation \'Afficher par-dessus les autres applications\' si demandé. Glissez la fenêtre pour la déplacer, pincez avec deux doigts pour la redimensionner, elle se rouvrira à sa dernière place.</string>
+    <string name="diag_title">Diagnostic des plantages</string>
+    <string name="diag_status_on">La collecte de diagnostics est activée. Les incidents sont stockés uniquement sur cet appareil, jamais téléversés.</string>
+    <string name="diag_status_none">Aucun incident enregistré pour le moment.</string>
+    <string name="diag_export">Exporter les diagnostics (.json)</string>
+    <string name="diag_clear">Effacer l\'historique de diagnostic</string>
+    <string name="diag_cleared">Historique de diagnostic effacé.</string>
+    <string name="diag_exported">Diagnostics exportés.</string>
+    <string name="diag_export_cancelled">Export annulé. Rien n\'a été écrit.</string>
+    <string name="diag_no_game">Launcher</string>
+    <string name="diag_line_game_engine">Jeu %1$s · Moteur %2$s</string>
+    <string name="diag_details">Détails</string>
+    <string name="settings_game_languages_title">Langues du jeu</string>
+    <string name="settings_game_languages_summary">Gérer les traductions et les réglages de langue</string>
+    <string name="settings_game_languages_detail">Le texte du jeu est traduit séparément de la langue du lanceur ci-dessus. Changer la langue d\'un jeu ne change jamais la langue de l\'application, et changer la langue de l\'application ne change jamais un jeu.</string>
+    <string name="settings_translation_downloading">Téléchargement du patch %1$s…</string>
+    <string name="settings_translation_not_for_game">Le patch %1$s ne couvre pas %2$s et ne peut donc pas y être installé.</string>
+    <string name="settings_translation_no_metadata">Touhou Patch Center n\'a pas encore répondu avec les détails du patch. Affichage des langues connues par cette version ; la disponibilité est vérifiée à l\'installation.</string>
+    <string name="diag_field_exception">Exception</string>
+    <string name="diag_field_stage">Étape de lancement</string>
+    <string name="diag_field_operation">Dernière opération</string>
+    <string name="diag_field_signal">Signal natif</string>
+    <string name="diag_field_confidence">Confiance</string>
 </resources>

@@ -52,6 +52,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var saveImportPicker: ActivityResultLauncher<Array<String>>
     // Developer mode overlay permission
     private lateinit var overlayPermissionLauncher: ActivityResultLauncher<Intent>
+    private lateinit var diagnosticsExportPicker: ActivityResultLauncher<String>
     private var updateCoordinator: AppUpdateCoordinator? = null
     private var updateState by mutableStateOf<UpdateUiState>(UpdateUiState.Idle)
     private var pendingInstallApkPath: String? = null
@@ -63,6 +64,7 @@ class MainActivity : ComponentActivity() {
     private var developerMode by mutableStateOf(false)
     private var developerTapCount by mutableStateOf(0)
     private var developerMonitorShown by mutableStateOf(false)
+    private var diagnosticIncidents by mutableStateOf<List<DiagnosticIncident>>(emptyList())
 
     /** Whether the app-level font is in place; the first-launch screen depends on it. */
     private var appFontInstalled by mutableStateOf(false)
@@ -142,6 +144,8 @@ class MainActivity : ComponentActivity() {
     private var translatingGame by mutableStateOf<String?>(null)
     /** Languages discovered on the thcrap server. Empty until discovery runs. */
     private var availableLanguages by mutableStateOf<List<String>>(emptyList())
+    /** Full patch manifests from discovery, keyed by patch id (e.g. lang_es -> its games/dependencies). */
+    private var discoveredPatches by mutableStateOf<Map<String, ThcrapPatch>>(emptyMap())
     /** True while the language list is being discovered from the server. */
     private var isTranslationDiscoveryInProgress by mutableStateOf(false)
     /** True while a translation download is showing progress in the UI. */
@@ -296,6 +300,16 @@ class MainActivity : ComponentActivity() {
         saveImportPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             if (uri != null) restoreSaveArchive(uri)
         }
+        // Diagnostics export (Developer Mode only): the Storage Access Framework
+        // create-document picker writes the JSON report where the user chooses,
+        // with no storage permission involved.
+        diagnosticsExportPicker = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+            if (uri != null) {
+                writeDiagnosticsExport(uri)
+            } else {
+                announcement = getString(R.string.diag_export_cancelled)
+            }
+        }
         // Issue #19: data folder picker lets the player export saves/replays and
         // import translation/mod data files into their games.
         dataFolderPicker = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
@@ -331,6 +345,12 @@ class MainActivity : ComponentActivity() {
         dataFolderUri = preferences.getString("data_folder_uri", null)
         bundledFontAvailable = BundledFont.isAvailable(assets)
         developerMode = TouchPreferences.isDeveloperMode(preferences)
+        if (developerMode) {
+            // Collection starts only on the explicit unlock: with developer mode
+            // off this never runs and the store is never created.
+            CrashDiagnostics.install(this)
+            refreshDiagnosticIncidents()
+        }
         developerTapCount = TouchPreferences.developerTapCount(preferences)
         developerMonitorShown = TouchPreferences.developerMonitorShown(preferences)
         // A monitor left switched on comes back with the launcher. Without overlay
@@ -492,6 +512,7 @@ class MainActivity : ComponentActivity() {
                         preferences.edit().putString(TouchPreferences.TRANSLATION_LANGUAGE, lang).apply()
                     },
                     availableLanguages = availableLanguages,
+                    discoveredPatches = discoveredPatches,
                     isTranslationDiscoveryInProgress = isTranslationDiscoveryInProgress,
                     onDiscoverLanguages = ::discoverTranslationLanguages,
                     isTranslating = isTranslating,
@@ -561,6 +582,15 @@ class MainActivity : ComponentActivity() {
                     onVersionTap = ::handleVersionTap,
                     onToggleDeveloperMonitor = {
                         if (developerMonitorShown) stopSystemMonitor() else startSystemMonitor()
+                    },
+                    diagnosticIncidents = diagnosticIncidents,
+                    onExportDiagnostics = {
+                        diagnosticsExportPicker.launch(CrashDiagnostics.exportFileName())
+                    },
+                    onClearDiagnostics = {
+                        CrashDiagnostics.clearHistory()
+                        diagnosticIncidents = emptyList()
+                        announcement = getString(R.string.diag_cleared)
                     },
                 )
             }
@@ -690,6 +720,10 @@ class MainActivity : ComponentActivity() {
         if (developerTapCount >= TouchPreferences.DEVELOPER_MODE_TAPS_REQUIRED && !developerMode) {
             developerMode = true
             prefs.edit().putBoolean(TouchPreferences.DEVELOPER_MODE, true).apply()
+            // The unlock is the consent: diagnostics collection starts now, and
+            // only now. With developer mode off the store is never created.
+            CrashDiagnostics.install(this)
+            refreshDiagnosticIncidents()
             announcement = "Developer mode unlocked."
         }
     }
@@ -837,6 +871,37 @@ class MainActivity : ComponentActivity() {
      * because everything it reads is one-shot: the crash note is deleted as it is
      * read, and the log is written by an engine that is no longer running.
      */
+    /** Reloads the Developer Mode diagnostics list off the main thread. */
+    private fun refreshDiagnosticIncidents() {
+        if (!CrashDiagnostics.isEnabled()) {
+            diagnosticIncidents = emptyList()
+            return
+        }
+        worker.submit {
+            val loaded = CrashDiagnostics.loadIncidents()
+            runOnUiThread { diagnosticIncidents = loaded }
+        }
+    }
+
+    /** Writes the JSON diagnostics export to the SAF destination the user picked. */
+    private fun writeDiagnosticsExport(uri: android.net.Uri) {
+        worker.submit {
+            val outcome = runCatching {
+                val json = CrashDiagnostics.buildExportJson()
+                val stream = contentResolver.openOutputStream(uri)
+                    ?: throw java.io.IOException("no output stream for export")
+                stream.use { it.write(json.toByteArray(Charsets.UTF_8)) }
+            }
+            runOnUiThread {
+                announcement = if (outcome.isSuccess) {
+                    getString(R.string.diag_exported)
+                } else {
+                    outcome.exceptionOrNull()?.message ?: "Export failed."
+                }
+            }
+        }
+    }
+
     private fun publishLaunchReport(
         title: String,
         reason: String,
@@ -844,6 +909,12 @@ class MainActivity : ComponentActivity() {
         extraLog: File? = null,
         slug: String? = null,
     ) {
+        // Diagnostics (Developer Mode only): every user-visible launch refusal
+        // is also recorded as an incident, and the launch watchdog stands down
+        // because this launch has concluded. Both no-op when collection is off.
+        CrashDiagnostics.recordLaunchFailure(title, reason, slug)
+        CrashDiagnostics.endGameLaunchClean()
+        refreshDiagnosticIncidents()
         // Captured here: the worker may run after the activity is gone, and reading
         // these from it then would be reaching into a dead instance.
         // The storage slug is not the title: TH07.5 imports into games/th075,
@@ -986,6 +1057,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        // Returning from a game: ingest any native crash file it left, then
+        // stand the launch watchdog down (a clean exit records nothing).
+        CrashDiagnostics.onLauncherResumed()
+        if (CrashDiagnostics.isEnabled()) refreshDiagnosticIncidents()
         listener = WeakReference(this)
         if (activeImport == null) importingGame = null
         showLaunchFailure(intent)
@@ -1178,6 +1253,13 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun launchGame(gameId: String) {
+        CrashDiagnostics.markOperation("launch:$gameId")
+        CrashDiagnostics.beginGameLaunch(
+            gameId = gameId,
+            gameTitle = titleName(gameId),
+            engineId = CrashDiagnostics.engineIdFor(gameId) ?: gameId,
+            stage = "validation",
+        )
         val preferences = getSharedPreferences(PREFERENCES, MODE_PRIVATE)
         // Clear any previous error log when starting a new session.
         launchReport = null
@@ -1731,7 +1813,7 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     if (names.isEmpty()) {
-                        "The translation changed no files."
+                        "T          "The translation changed no files."
                     } else {
                         "$languageName patch installed for ${titleName(gameId)} (${names.size} files from Touhou Patch Center)."
                     }
@@ -1778,6 +1860,17 @@ class MainActivity : ComponentActivity() {
                 isTranslationDiscoveryInProgress = false
                 translationProgressMessage = if (found.isEmpty()) "No languages found." else "${found.size} language(s) available."
             }
+        }
+        // Same pass, richer answer: each published patch's own manifest says
+        // which games it covers. That metadata drives per-title availability
+        // in Game Languages; the code list above remains the offline fallback.
+        installer.discoverLanguageMetadata { patches ->
+            publish {
+                if (patches.isNotEmpty()) {
+                    discoveredPatches = patches.associateBy { it.id }
+                }
+            }
+            installer.shutdown()
         }
     }
 
@@ -1943,7 +2036,9 @@ class MainActivity : ComponentActivity() {
 private fun titleName(gameId: String): String = when (gameId) {
     "th06" -> "TH06"
     "th07" -> "TH07"
+    "th075" -> "TH07.5"
     "th08" -> "TH08"
+    "th095" -> "TH09.5"
     "th09" -> "TH09"
     "th10" -> "TH10"
     "th11" -> "TH11"

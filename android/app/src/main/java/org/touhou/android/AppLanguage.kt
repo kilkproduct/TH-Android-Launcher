@@ -74,6 +74,22 @@ internal object AppLanguage {
         Option("id", "Bahasa Indonesia"),
         Option("pl", "Polski"),
         Option("zh-TW", "繁體中文"),
+        Option("pt", "Português"),
+        Option("nl", "Nederlands"),
+        Option("uk", "Українська"),
+        Option("sv", "Svenska"),
+        Option("cs", "Čeština"),
+        Option("da", "Dansk"),
+        Option("no", "Norsk"),
+        Option("fi", "Suomi"),
+        Option("he", "עברית"),
+        Option("ar", "العربية"),
+        Option("hi", "हिन्दी"),
+        Option("bn", "বাংলা"),
+        Option("ta", "தமிழ்"),
+        Option("th", "ไทย"),
+        Option("ms", "Bahasa Melayu"),
+        Option("fil", "Filipino"),
     )
 
     /**

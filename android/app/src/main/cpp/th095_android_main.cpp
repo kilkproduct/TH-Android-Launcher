@@ -39,6 +39,13 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE prevInstance, LPTSTR cmdLine, i
 // linux_compat.cpp) so lifecycle transitions can pause and resume it.
 extern "C" Uint32 th095_android_audio_device(void);
 
+// The staged backend's signal handler (linux_runtime.cpp): writes
+// modern-crash.txt into the cwd (= the game directory) on a fatal signal,
+// then re-raises so the platform tombstone still happens. It was defined
+// but never called in the Android build, so a native crash in the engine
+// left no trace at all; SDL_main arms it before WinMain.
+namespace th08 { namespace modern { void InstallCrashReporter(); } }
+
 static const char *const kLogTag = "TH095Android";
 
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, kLogTag, __VA_ARGS__)
@@ -52,6 +59,10 @@ char g_dataDir[4096] = "";
 // the "needed <file>" sentence), and the engine's own fatal message.
 char g_lastFailure[4096] = "";
 char g_lastFatal[4096] = "";
+// Last launch stage reached, reported to Kotlin for diagnostics: when the
+// engine dies inside WinMain the stage says how far startup got (config,
+// D3D interface, window, device, first chain registration).
+char g_lastStage[256] = "";
 
 void SetLastFailure(const char *text)
 {
@@ -61,6 +72,11 @@ void SetLastFailure(const char *text)
 void SetLastFatal(const char *text)
 {
     snprintf(g_lastFatal, sizeof(g_lastFatal), "%s", text != NULL ? text : "");
+}
+
+void SetLastStage(const char *text)
+{
+    snprintf(g_lastStage, sizeof(g_lastStage), "%s", text != NULL ? text : "");
 }
 
 // Missing or empty required data file; returns its name or NULL when present.
@@ -100,6 +116,7 @@ Java_org_touhou_android_Th095Native_beginSession(JNIEnv *, jobject)
 {
     g_lastFailure[0] = '\0';
     g_lastFatal[0] = '\0';
+    g_lastStage[0] = '\0';
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -119,6 +136,12 @@ Java_org_touhou_android_Th095Native_lastFatalMessage(JNIEnv *env, jobject)
     return env->NewStringUTF(g_lastFatal);
 }
 
+extern "C" JNIEXPORT jstring JNICALL
+Java_org_touhou_android_Th095Native_lastLaunchStage(JNIEnv *env, jobject)
+{
+    return env->NewStringUTF(g_lastStage);
+}
+
 // Lifecycle-aware audio: the activity pauses playback whenever the game
 // leaves the foreground and resumes it on return, independent of SDL's own
 // background handling.
@@ -133,6 +156,9 @@ extern "C" int SDL_main(int argc, char *argv[])
 {
     (void)argc;
     (void)argv;
+
+    th08::modern::InstallCrashReporter();
+    SetLastStage("sdl-main-entered");
 
     if (g_dataDir[0] == '\0')
     {
@@ -152,6 +178,7 @@ extern "C" int SDL_main(int argc, char *argv[])
         return 1;
     }
 
+    SetLastStage("data-verified");
     setenv("TH095_DATA_DIR", g_dataDir, 1);
     char fontPath[sizeof(g_dataDir) + 32];
     snprintf(fontPath, sizeof(fontPath), "%s/msgothic.ttc", g_dataDir);
@@ -165,7 +192,9 @@ extern "C" int SDL_main(int argc, char *argv[])
     }
 
     LOGI("TH095: starting WinMain in %s", g_dataDir);
+    SetLastStage("winmain-entered");
     int result = WinMain(NULL, NULL, NULL, 1);
+    SetLastStage("winmain-returned");
     if (result != 0 && g_lastFailure[0] == '\0' && g_lastFatal[0] == '\0')
     {
         snprintf(g_lastFatal, sizeof(g_lastFatal), "the game exited with code %d", result);

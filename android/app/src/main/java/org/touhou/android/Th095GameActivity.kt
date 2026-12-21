@@ -26,6 +26,7 @@ class Th095GameActivity : SDLActivity() {
         super.onCreate(savedInstanceState)
         if (failure != null) {
             SDLActivity.mBrokenLibraries = true
+            recordDiagnostic(failure, stage = "prepare")
             reportLaunchFailure(failure)
             return
         }
@@ -73,6 +74,17 @@ class Th095GameActivity : SDLActivity() {
     }
 
     private fun prepare(): String? {
+        // The font, before anything native starts. Every other title's activity
+        // does this (TH06/TH07/TH09-TH20 install into their game directory in
+        // onCreate); TH09.5 was the exception, so unless the first-launch font
+        // setup happened to run after the TH09.5 folder already existed, the
+        // backend's ResolveJapaneseFont found no TH08_FONT and no fontconfig
+        // fallback on Android, and the engine drew no text at all. Installing
+        // here is idempotent and never overwrites a player's own font.
+        runCatching {
+            FontStore.installInto("th095", filesDir)
+            BundledFont.installInto("th095", BundledFont.TH095_NAME, assets, filesDir)
+        }
         val loadFailure = runCatching { Th095Native.loadEngine() }.exceptionOrNull()
         if (loadFailure != null) {
             return describe("Its native libraries could not be loaded", loadFailure)
@@ -101,6 +113,36 @@ class Th095GameActivity : SDLActivity() {
 
         runCatching { Th095Native.beginSession() }
         return null
+    }
+
+    /**
+     * Developer-Mode diagnostics from inside the game process: when the
+     * engine refuses or dies, leave an incident in the shared store (the
+     * launcher process reads it on return). Writes nothing unless the user
+     * explicitly unlocked Developer Mode, and never throws: a diagnostics
+     * failure must not mask the launch failure itself.
+     */
+    private fun recordDiagnostic(reason: String, stage: String) {
+        runCatching {
+            val prefs = getSharedPreferences(TouchPreferences.FILE, MODE_PRIVATE)
+            if (!TouchPreferences.isDeveloperMode(prefs)) return
+            val (category, confidence) = IncidentClassifier.fromLaunchFailure(reason)
+            DiagnosticStore(File(filesDir, "diagnostics")).record(
+                DiagnosticIncident(
+                    id = DiagnosticIncident.newId(),
+                    timestampMs = System.currentTimeMillis(),
+                    category = category,
+                    confidence = confidence,
+                    summary = reason.take(300),
+                    message = reason,
+                    launchStage = stage,
+                    gameId = "th095",
+                    gameTitle = "TH09.5",
+                    engineId = "th095-sdl2",
+                    gameLanguage = TouchPreferences.translationLanguage(prefs),
+                )
+            )
+        }
     }
 
     private fun describe(what: String, failure: Throwable): String =
@@ -157,6 +199,8 @@ class Th095GameActivity : SDLActivity() {
             missing.isNotEmpty() -> "The engine needed $missing but could not open it. Re-import that file."
             else -> "The engine could not start. It reported: $fatal"
         }
+        val stage = runCatching { Th095Native.lastLaunchStage() }.getOrDefault("")
+        recordDiagnostic(reason, stage.ifBlank { "engine-exit" })
         startActivity(
             Intent(this, MainActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)

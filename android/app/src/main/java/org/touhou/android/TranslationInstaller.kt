@@ -104,6 +104,36 @@ internal class TranslationInstaller(
     }
 
     /**
+     * Discovers full patch metadata for every candidate language by reading
+     * each candidate's `patch.js` manifest: the patch id, its human title,
+     * the games it declares support for, and its dependencies.
+     *
+     * This is the source of truth for per-game availability: a language is
+     * only offered for a game when its own manifest lists that game (or is
+     * silent, which upstream treats as all games). The candidate codes are a
+     * probe list, not a gate — anything the server actually publishes under
+     * one of them is reported back with whatever metadata it declares, and
+     * [TranslationLanguages.displayName] names codes this build has never
+     * heard of. Runs on the background executor; callback on the main thread.
+     */
+    fun discoverLanguageMetadata(callback: (List<ThcrapPatch>) -> Unit) {
+        backgroundExecutor.submit {
+            val codes = (TranslationLanguages.catalogue + EXTRA_CANDIDATE_CODES).distinct()
+            val found = mutableListOf<ThcrapPatch>()
+            for (code in codes) {
+                try {
+                    val manifest = ThcrapPatch.parse("", code, readText("$baseUrl/$code/patch.js"))
+                    if (manifest != null) found += manifest
+                } catch (_: Exception) {
+                    // Not published under this code, or offline: skip quietly.
+                    // The caller keeps showing the known catalogue.
+                }
+            }
+            mainHandler.post { callback(found) }
+        }
+    }
+
+    /**
      * Patches published for one game in [language].
      *
      * Checks Touhou Patch Center's live root layout (`lang_XX`) first, then legacy
@@ -301,6 +331,18 @@ internal class TranslationInstaller(
             "lang_en", "lang_es", "lang_fr", "lang_de", "lang_it",
             "lang_zh", "lang_zt", "lang_ru", "lang_ko", "lang_pl",
             "lang_pt", "lang_nl", "lang_ja", "lang_uk", "lang_vi"
+        )
+
+        /**
+         * Further codes worth probing for a manifest. Probing costs one small
+         * GET each; a 404 simply means Touhou Patch Center does not publish
+         * that language, and nothing here is offered unless the server
+         * actually answers with a readable patch.js.
+         */
+        val EXTRA_CANDIDATE_CODES = listOf(
+            "lang_th", "lang_ms", "lang_fil", "lang_ar", "lang_hi",
+            "lang_bn", "lang_ta", "lang_sv", "lang_da", "lang_fi",
+            "lang_cs", "lang_no", "lang_tr", "lang_id"
         )
 
         /**

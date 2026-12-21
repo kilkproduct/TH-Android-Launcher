@@ -173,8 +173,14 @@ class SettingsPlumbingTest(unittest.TestCase):
         self.assertIn("onInstallTranslation(title.id, translationLanguage)", text)
 
     def test_the_install_targets_are_the_imported_patchable_titles(self) -> None:
+        # Game Languages now lists every imported patch-supported title and
+        # gates each row on the discovered patch metadata, instead of hiding
+        # titles the selected language cannot cover. The targets are still
+        # exactly the imported, patchable titles; availability is per row.
         text = read(SCREENS)
-        self.assertIn("TranslationLanguages.installableGames(titles, installedMap)", text)
+        self.assertIn("installedMap[title.id] == true && PatchInstallPlan.supportedFor(title.id)", text)
+        self.assertIn("TranslationLanguages.availability(", text)
+        self.assertIn("TranslationLanguages.Availability.AVAILABLE", text)
 
     def test_the_monitor_is_draggable_and_pinchable(self) -> None:
         view = read(MAIN / "SystemMonitorView.kt")

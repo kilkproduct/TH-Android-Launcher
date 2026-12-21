@@ -54,7 +54,6 @@
     <string name="settings_button_size">ボタンの大きさ</string>
     <string name="settings_button_opacity">ボタンの不透明度</string>
     <string name="settings_joystick_dead_zone">スティックの遊び</string>
-    <string name="settings_translation_section">翻訳言語</string>
     <string name="settings_translation_discovering">Touhou Patch Center に言語一覧を問い合わせています…</string>
     <string name="settings_translation_refresh">Touhou Patch Center から一覧を更新</string>
     <string name="settings_translation_no_titles">言語パッチを適用できるタイトルがまだありません。先にゲームを取り込んでください。</string>
@@ -100,4 +99,49 @@
     <string name="settings_install_patch_title">%1$s のパッチをインストール</string>
     <string name="settings_translation_none_can_show">%1$s を表示できる取り込み済みタイトルがありません。TH08 は内蔵の英語パックのみ対応です。含めるには英語を選んでください。</string>
     <string name="settings_developer_unlock_hint">バージョン表示をあと %1$d 回タップすると開発者モードが有効になります。タップすると %2$s のリポジトリを GitHub で開きます。</string>
+
+    <!-- Manage sheet, Developer section, diagnostics, Game Languages: added with the diagnostics release. -->
+    <string name="manage_game_files_title">ゲームファイル</string>
+    <string name="manage_game_files_imported">ゲームファイルはアプリのプライベートストレージにインポートされました。 </string>
+    <string name="manage_import_to_play">プレイするには %1$s のゲームファイルをインポートしてください。 </string>
+    <string name="manage_optional_files">背景音楽、カスタム日本語フォント、既存のセーブデータは、存在すれば自動的にインポートされます。</string>
+    <string name="manage_optional_files_generic">背景音楽、フォント、セーブデータは、存在すれば自動的にインポートされます。</string>
+    <string name="manage_reimport">再インポート</string>
+    <string name="manage_import_game_files">ゲームファイルをインポート</string>
+    <string name="manage_translation_title">翻訳言語</string>
+    <string name="manage_translation_detail">言語を選んで、インポート済みタイトルにインストールします。ダウンロード元は Touhou Patch Center です。</string>
+    <string name="manage_open_settings">設定を開く</string>
+    <string name="manage_touch_title">タッチとゲームパッド</string>
+    <string name="manage_touch_detail_left">左利き用画面ボタン、360度タッチ操作、メニューと名前入力での4方向スワイプ。</string>
+    <string name="manage_touch_detail_right">右利き用画面ボタン、360度タッチ操作、メニューと名前入力での4方向スワイプ。</string>
+    <string name="manage_configure">設定</string>
+    <string name="settings_library_title">ライブラリ（%2$d 件中 %1$d 件が準備完了）</string>
+    <string name="settings_library_patched">準備完了 · %1$s パッチ</string>
+    <string name="dev_title">開発者</string>
+    <string name="dev_monitor_title">フローティングシステムモニター</string>
+    <string name="dev_monitor_detail">CPU、RAM、GPU、温度、FPS を表示するオーバーレイ。</string>
+    <string name="dev_monitor_active_title">システムモニターのオーバーレイが有効です。</string>
+    <string name="dev_monitor_active_detail">求められたら「他のアプリ上に表示」権限を許可してください。ウィンドウをドラッグして移動し、2本指でつまんでサイズを変更します。前回の位置で再表示されます。</string>
+    <string name="diag_title">クラッシュ診断</string>
+    <string name="diag_status_on">診断情報の収集が有効です。インシデントはこのデバイス上だけに保存され、アップロードされません。</string>
+    <string name="diag_status_none">まだインシデントは記録されていません。</string>
+    <string name="diag_export">診断情報をエクスポート (.json)</string>
+    <string name="diag_clear">診断履歴をクリア</string>
+    <string name="diag_cleared">診断履歴をクリアしました。</string>
+    <string name="diag_exported">診断情報をエクスポートしました。</string>
+    <string name="diag_export_cancelled">エクスポートをキャンセルしました。何も書き込まれていません。</string>
+    <string name="diag_no_game">ランチャー</string>
+    <string name="diag_line_game_engine">ゲーム %1$s · エンジン %2$s</string>
+    <string name="diag_details">詳細</string>
+    <string name="settings_game_languages_title">ゲーム言語</string>
+    <string name="settings_game_languages_summary">翻訳と言語設定を管理</string>
+    <string name="settings_game_languages_detail">ゲームのテキストは上記のランチャー言語とは別に翻訳されます。ゲーム言語を変更してもアプリの言語は変わらず、アプリの言語を変更してもゲームは変わりません。</string>
+    <string name="settings_translation_downloading">%1$s パッチをダウンロード中…</string>
+    <string name="settings_translation_not_for_game">%1$s パッチは %2$s に対応していないため、インストールできません。</string>
+    <string name="settings_translation_no_metadata">Touhou Patch Center からパッチ詳細がまだ届いていません。このビルドが知っている言語を表示しています。可用性はインストール時に確認されます。</string>
+    <string name="diag_field_exception">例外</string>
+    <string name="diag_field_stage">起動ステージ</string>
+    <string name="diag_field_operation">最後の操作</string>
+    <string name="diag_field_signal">ネイティブシグナル</string>
+    <string name="diag_field_confidence">確信度</string>
 </resources>

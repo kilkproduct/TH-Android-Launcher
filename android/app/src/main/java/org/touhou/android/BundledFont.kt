@@ -51,6 +51,9 @@ internal object BundledFont {
     /** The font name TH09 opens from its private game directory. */
     const val TH09_NAME = "msgothic.ttc"
 
+    /** The font name TH09.5's backend resolves via TH08_FONT from its game directory. */
+    const val TH095_NAME = "msgothic.ttc"
+
     /** The font name TH10 opens from its private game directory. */
     const val TH10_NAME = "msgothic.ttc"
 
@@ -98,7 +101,7 @@ internal object BundledFont {
             "th075" to TH07_NAME,
             "th08" to TH08_NAME,
             "th09" to TH09_NAME,
-            "th095" to TH09_NAME,
+            "th095" to TH095_NAME,
             "th10" to TH10_NAME,
             "th11" to TH11_NAME,
             "th12" to TH12_NAME,

@@ -60,6 +60,9 @@ object Th095Native {
     /** The engine's fatal-error text, or "" when none was recorded. */
     external fun lastFatalMessage(): String
 
+    /** The last launch stage the native host reached, or "" when it never started. */
+    external fun lastLaunchStage(): String
+
     /**
      * Pauses or resumes the backend's audio device when the activity loses or
      * regains the foreground. No-op when audio is not open (before the first

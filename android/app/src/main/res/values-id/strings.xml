@@ -49,7 +49,6 @@
     <string name="settings_button_size">Ukuran tombol</string>
     <string name="settings_button_opacity">Opasitas tombol</string>
     <string name="settings_joystick_dead_zone">Zona mati tuas</string>
-    <string name="settings_translation_section">Bahasa terjemahan</string>
     <string name="settings_translation_discovering">Menanyakan bahasa yang ada ke Touhou Patch Center…</string>
     <string name="settings_translation_refresh">Segarkan daftar dari Touhou Patch Center</string>
     <string name="settings_translation_no_titles">Belum ada judul terimpor yang bisa menerima patch bahasa. Impor game dulu.</string>
@@ -93,4 +92,49 @@
     <string name="settings_install_patch_title">Pasang patch %1$s</string>
     <string name="settings_translation_none_can_show">Tak ada judul terimpor yang bisa menampilkan %1$s. TH08 hanya menerima paket Inggris bawaan; pilih Inggris untuk menyertakannya.</string>
     <string name="settings_developer_unlock_hint">Ketuk teks versi %1$d kali lagi untuk membuka mode pengembang. Membuka repositori %2$s di GitHub.</string>
+
+    <!-- Manage sheet, Developer section, diagnostics, Game Languages: added with the diagnostics release. -->
+    <string name="manage_game_files_title">File game</string>
+    <string name="manage_game_files_imported">File game telah diimpor ke penyimpanan pribadi aplikasi. </string>
+    <string name="manage_import_to_play">Impor file game %1$s untuk bermain. </string>
+    <string name="manage_optional_files">Musik latar, fon Jepang khusus, dan simpanan yang sudah ada diimpor otomatis bila tersedia.</string>
+    <string name="manage_optional_files_generic">Musik latar, fon, dan simpanan diimpor otomatis bila tersedia.</string>
+    <string name="manage_reimport">Impor ulang</string>
+    <string name="manage_import_game_files">Impor file game</string>
+    <string name="manage_translation_title">Bahasa terjemahan</string>
+    <string name="manage_translation_detail">Pilih bahasa, lalu instal untuk judul yang telah diimpor. Unduhan berasal dari Touhou Patch Center.</string>
+    <string name="manage_open_settings">Buka pengaturan</string>
+    <string name="manage_touch_title">Sentuh &amp; gamepad</string>
+    <string name="manage_touch_detail_left">Tombol di layar untuk tangan kiri, kemudi sentuh 360 derajat, dan usapan 4 arah di menu &amp; memasukkan nama.</string>
+    <string name="manage_touch_detail_right">Tombol di layar untuk tangan kanan, kemudi sentuh 360 derajat, dan usapan 4 arah di menu &amp; memasukkan nama.</string>
+    <string name="manage_configure">Konfigurasi</string>
+    <string name="settings_library_title">Perpustakaan (%1$d dari %2$d siap)</string>
+    <string name="settings_library_patched">Siap · patch %1$s</string>
+    <string name="dev_title">Pengembang</string>
+    <string name="dev_monitor_title">Monitor sistem mengambang</string>
+    <string name="dev_monitor_detail">Overlay menunjukkan CPU, RAM, GPU, suhu, dan FPS.</string>
+    <string name="dev_monitor_active_title">Overlay monitor sistem aktif.</string>
+    <string name="dev_monitor_active_detail">Berikan izin \'Tampilkan di atas aplikasi lain\' bila diminta. Seret jendela untuk memindahkannya, cubit dengan dua jari untuk mengubah ukurannya, dan jendela akan terbuka kembali di tempat terakhirnya.</string>
+    <string name="diag_title">Diagnostik crash</string>
+    <string name="diag_status_on">Pengumpulan diagnostik aktif. Insiden hanya disimpan di perangkat ini, tidak pernah diunggah.</string>
+    <string name="diag_status_none">Belum ada insiden tercatat.</string>
+    <string name="diag_export">Ekspor diagnostik (.json)</string>
+    <string name="diag_clear">Hapus riwayat diagnostik</string>
+    <string name="diag_cleared">Riwayat diagnostik dihapus.</string>
+    <string name="diag_exported">Diagnostik diekspor.</string>
+    <string name="diag_export_cancelled">Ekspor dibatalkan. Tidak ada yang ditulis.</string>
+    <string name="diag_no_game">Launcher</string>
+    <string name="diag_line_game_engine">Game %1$s · Engine %2$s</string>
+    <string name="diag_details">Detail</string>
+    <string name="settings_game_languages_title">Bahasa Game</string>
+    <string name="settings_game_languages_summary">Kelola terjemahan dan pengaturan bahasa</string>
+    <string name="settings_game_languages_detail">Teks game diterjemahkan terpisah dari bahasa launcher di atas. Mengubah bahasa game tidak pernah mengubah bahasa aplikasi ini, dan mengubah bahasa aplikasi tidak pernah mengubah game.</string>
+    <string name="settings_translation_downloading">Mengunduh patch %1$s…</string>
+    <string name="settings_translation_not_for_game">Patch %1$s tidak mencakup %2$s, jadi tidak dapat diinstal untuknya.</string>
+    <string name="settings_translation_no_metadata">Touhou Patch Center belum menjawab dengan detail patch. Menampilkan bahasa yang diketahui build ini; ketersediaan diperiksa saat instalasi.</string>
+    <string name="diag_field_exception">Pengecualian</string>
+    <string name="diag_field_stage">Tahap peluncuran</string>
+    <string name="diag_field_operation">Operasi terakhir</string>
+    <string name="diag_field_signal">Sinyal native</string>
+    <string name="diag_field_confidence">Keyakinan</string>
 </resources>

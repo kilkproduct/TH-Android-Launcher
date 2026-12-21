@@ -6,6 +6,7 @@ import android.os.Looper
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
@@ -375,6 +376,10 @@ internal fun TouhouApp(
     developerMonitorShown: Boolean = false,
     onVersionTap: () -> Unit = {},
     onToggleDeveloperMonitor: () -> Unit = {},
+    diagnosticIncidents: List<DiagnosticIncident> = emptyList(),
+    onExportDiagnostics: () -> Unit = {},
+    onClearDiagnostics: () -> Unit = {},
+    discoveredPatches: Map<String, ThcrapPatch> = emptyMap(),
 ) {
     if (fontSetup?.visible == true) {
         FontSetupScreen(
@@ -568,6 +573,10 @@ internal fun TouhouApp(
                     developerMonitorShown = developerMonitorShown,
                     onVersionTap = onVersionTap,
                     onToggleDeveloperMonitor = onToggleDeveloperMonitor,
+                    diagnosticIncidents = diagnosticIncidents,
+                    onExportDiagnostics = onExportDiagnostics,
+                    onClearDiagnostics = onClearDiagnostics,
+                    discoveredPatches = discoveredPatches,
                 )
             }
             LauncherRoute.TouchLayout -> {
@@ -1322,18 +1331,21 @@ private fun TitleSetupSheetContent(
         // 1. Game Files Row
         SetupActionRow(
             icon = Icons.Rounded.FolderOpen,
-            title = "Game files",
-            detail = buildString {
-                append(
-                    if (installed) {
-                        "Game files imported into private app storage. "
-                    } else {
-                        "Import ${LauncherUiLogic.requiredArchiveSummary(title.id)} to play. "
-                    },
-                )
-                append(LauncherUiLogic.optionalFilesSummary(title.id))
-            },
-            actionLabel = if (installed) "Re-import" else "Import game files",
+            title = stringResource(R.string.manage_game_files_title),
+            detail = (if (installed) {
+                stringResource(R.string.manage_game_files_imported)
+            } else {
+                stringResource(R.string.manage_import_to_play, title.code)
+            }) + stringResource(
+                if (PatchInstallPlan.supportedFor(title.id)) {
+                    R.string.manage_optional_files
+                } else {
+                    R.string.manage_optional_files_generic
+                }
+            ),
+            actionLabel = stringResource(
+                if (installed) R.string.manage_reimport else R.string.manage_import_game_files
+            ),
             busy = busyImporting,
             enabled = !anyBusy,
             onAction = onImport,
@@ -1352,9 +1364,9 @@ private fun TitleSetupSheetContent(
         if (supportsPatch) {
             SetupActionRow(
                 icon = Icons.Rounded.Language,
-                title = "Translation languages",
-                detail = "Pick a language, then install it for an imported title. Downloads come from Touhou Patch Center.",
-                actionLabel = "Open settings",
+                title = stringResource(R.string.manage_translation_title),
+                detail = stringResource(R.string.manage_translation_detail),
+                actionLabel = stringResource(R.string.manage_open_settings),
                 busy = false,
                 enabled = true,
                 onAction = onOpenSettings,
@@ -1365,9 +1377,11 @@ private fun TitleSetupSheetContent(
         // 4. Touch & Gamepad Row
         SetupActionRow(
             icon = Icons.Rounded.SportsEsports,
-            title = "Touch & gamepad",
-            detail = "${if (leftHanded) "Left-handed" else "Right-handed"} on-screen buttons, 360-degree touch steering, and 4-way menu & name-entry swiping.",
-            actionLabel = "Configure",
+            title = stringResource(R.string.manage_touch_title),
+            detail = stringResource(
+                if (leftHanded) R.string.manage_touch_detail_left else R.string.manage_touch_detail_right
+            ),
+            actionLabel = stringResource(R.string.manage_configure),
             busy = false,
             enabled = true,
             onAction = onOpenSettings,
@@ -1504,10 +1518,15 @@ private fun SettingsScreen(
     developerMonitorShown: Boolean = false,
     onVersionTap: () -> Unit = {},
     onToggleDeveloperMonitor: () -> Unit = {},
+    diagnosticIncidents: List<DiagnosticIncident> = emptyList(),
+    onExportDiagnostics: () -> Unit = {},
+    onClearDiagnostics: () -> Unit = {},
+    discoveredPatches: Map<String, ThcrapPatch> = emptyMap(),
 ) {
     val palette = LocalTouhouPalette.current
     val uriHandler = LocalUriHandler.current
     var copiedFeedback by remember { mutableStateOf(false) }
+    var gameLanguagesExpanded by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(copiedFeedback) {
         if (copiedFeedback) {
@@ -1965,8 +1984,20 @@ private fun SettingsScreen(
             // The built-in names come first so the list is usable before the server
             // answers; discovery only adds languages this build has not heard of.
             val languages = (availableLanguages + TranslationLanguages.catalogue).distinct()
-            SettingsSection(title = stringResource(R.string.settings_translation_section)) {
+            SettingsSection(title = stringResource(R.string.settings_game_languages_title)) {
+                SettingsExpandRow(
+                    label = stringResource(R.string.settings_game_languages_title),
+                    current = stringResource(R.string.settings_game_languages_summary),
+                    expanded = gameLanguagesExpanded,
+                    onToggle = { gameLanguagesExpanded = !gameLanguagesExpanded },
+                )
+                AnimatedVisibility(visible = gameLanguagesExpanded) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        text = stringResource(R.string.settings_game_languages_detail),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                     when {
                         isTranslationDiscoveryInProgress -> {
                             // A progress spinner is a status glyph, not a section. Left to
@@ -2046,6 +2077,13 @@ private fun SettingsScreen(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
+                            if (discoveredPatches.isEmpty()) {
+                                Text(
+                                    text = stringResource(R.string.settings_translation_no_metadata),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                             TextButton(
                                 onClick = onDiscoverLanguages,
                                 enabled = !isTranslationDiscoveryInProgress,
@@ -2062,11 +2100,15 @@ private fun SettingsScreen(
                         )
                         Text(
                             text = translationProgressMessage.takeIf { it.isNotEmpty() }
-                                ?: "Downloading the ${TranslationLanguages.displayName(translationLanguage)} patch…",
+                                ?: stringResource(
+                                    R.string.settings_translation_downloading,
+                                    TranslationLanguages.displayName(translationLanguage),
+                                ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
+                }
                 }
             }
 
@@ -2075,16 +2117,23 @@ private fun SettingsScreen(
             // A patch overlays one game, so installing needs a game: the old single
             // button passed the language code to the install path where a game id
             // belonged, and every press was refused as an unsupported title.
-            val patchableTitles = TranslationLanguages.installableGames(titles, installedMap, translationLanguage)
+            val patchableTitles = titles.filter { title ->
+                installedMap[title.id] == true && PatchInstallPlan.supportedFor(title.id)
+            }
+            if (gameLanguagesExpanded) {
             SettingsSection(
                 title = stringResource(
                     R.string.settings_install_patch_title,
                     TranslationLanguages.displayName(translationLanguage),
                 ),
             ) {
-                if (patchableTitles.isEmpty()) {
+                val anyAvailable = patchableTitles.any { candidate ->
+                    TranslationLanguages.availability(candidate.id, translationLanguage, discoveredPatches) ==
+                        TranslationLanguages.Availability.AVAILABLE
+                }
+                if (patchableTitles.isEmpty() || !anyAvailable) {
                     Text(
-                        text = if (TranslationLanguages.installableGames(titles, installedMap).isEmpty()) {
+                        text = if (patchableTitles.isEmpty()) {
                             stringResource(R.string.settings_translation_no_titles)
                         } else {
                             stringResource(
@@ -2105,6 +2154,9 @@ private fun SettingsScreen(
                             patchableTitles.forEachIndexed { index, title ->
                                 val patched = patchedMap[title.id] == true
                                 val busy = translatingGame == title.id
+                            val availability = TranslationLanguages.availability(
+                                title.id, translationLanguage, discoveredPatches
+                            )
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -2126,7 +2178,17 @@ private fun SettingsScreen(
                                             overflow = TextOverflow.Ellipsis,
                                         )
                                         Text(
-                                            text = if (patched) stringResource(R.string.settings_patch_installed) else stringResource(R.string.settings_no_patch),
+                                            text = when {
+                                                availability == TranslationLanguages.Availability.PATCH_DOES_NOT_COVER_TITLE ||
+                                                    availability == TranslationLanguages.Availability.ENGLISH_ONLY_TITLE ->
+                                                    stringResource(
+                                                        R.string.settings_translation_not_for_game,
+                                                        TranslationLanguages.displayName(translationLanguage),
+                                                        title.code,
+                                                    )
+                                                patched -> stringResource(R.string.settings_patch_installed)
+                                                else -> stringResource(R.string.settings_no_patch)
+                                            },
                                             style = MaterialTheme.typography.bodySmall,
                                             color = if (patched) {
                                                 palette.readyContent
@@ -2137,7 +2199,7 @@ private fun SettingsScreen(
                                     }
                                     FilledTonalButton(
                                         onClick = { onInstallTranslation(title.id, translationLanguage) },
-                                        enabled = !isTranslating,
+                                        enabled = availability == TranslationLanguages.Availability.AVAILABLE && !isTranslating,
                                         shape = RoundedCornerShape(10.dp),
                                     ) {
                                         Text(
@@ -2160,9 +2222,16 @@ private fun SettingsScreen(
                     }
                 }
             }
+            }
 
             // 6. Library
-            SettingsSection(title = "Library (${LauncherUiLogic.installedCount(titles, installedMap)} of ${titles.size} ready)") {
+            SettingsSection(
+                title = stringResource(
+                    R.string.settings_library_title,
+                    LauncherUiLogic.installedCount(titles, installedMap),
+                    titles.size,
+                )
+            ) {
                 Surface(
                     shape = RoundedCornerShape(14.dp),
                     color = palette.cardElevated,
@@ -2201,7 +2270,7 @@ private fun SettingsScreen(
                                     Text(
                                         text = when {
                                             !ready -> stringResource(R.string.stage_not_imported)
-                                            patched -> "Ready · ${TranslationLanguages.displayName(translationLanguage)} patch"
+                                            patched -> stringResource(R.string.settings_library_patched, TranslationLanguages.displayName(translationLanguage))
                                             hasFont -> stringResource(R.string.settings_ready_japanese_font)
                                             else -> stringResource(R.string.settings_ready_bundled_font)
                                         },
@@ -2474,6 +2543,9 @@ private fun SettingsScreen(
                     DeveloperSection(
                         monitorShown = developerMonitorShown,
                         onToggleMonitor = onToggleDeveloperMonitor,
+                        incidents = diagnosticIncidents,
+                        onExportDiagnostics = onExportDiagnostics,
+                        onClearDiagnostics = onClearDiagnostics,
                     )
                 }
             }
@@ -2489,9 +2561,12 @@ private fun SettingsScreen(
 private fun DeveloperSection(
     monitorShown: Boolean,
     onToggleMonitor: () -> Unit,
+    incidents: List<DiagnosticIncident> = emptyList(),
+    onExportDiagnostics: () -> Unit = {},
+    onClearDiagnostics: () -> Unit = {},
 ) {
     val palette = LocalTouhouPalette.current
-    SettingsSection(title = "Developer") {
+    SettingsSection(title = stringResource(R.string.dev_title)) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -2503,12 +2578,12 @@ private fun DeveloperSection(
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Text(
-                        text = "Floating system monitor",
+                        text = stringResource(R.string.dev_monitor_title),
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                     Text(
-                        text = "Overlay showing CPU, RAM, GPU, temperature and FPS.",
+                        text = stringResource(R.string.dev_monitor_detail),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -2529,20 +2604,192 @@ private fun DeveloperSection(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Text(
-                            text = "System monitor overlay is active.",
+                            text = stringResource(R.string.dev_monitor_active_title),
                             style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
                             color = MaterialTheme.colorScheme.onSecondaryContainer,
                         )
                         Text(
-                            text = "Grant 'Display over other apps' permission if prompted. Drag the window to move it, pinch it with two fingers to resize it, and it reopens where you left it.",
+                            text = stringResource(R.string.dev_monitor_active_detail),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
             }
+            HorizontalDivider(color = palette.hairline)
+            DiagnosticsBlock(
+                incidents = incidents,
+                onExportDiagnostics = onExportDiagnostics,
+                onClearDiagnostics = onClearDiagnostics,
+            )
         }
     }
+}
+
+/**
+ * Crash diagnostics, inside Developer Mode only: collection status, the
+ * recorded incidents (newest first), per-incident details, JSON export and
+ * history clearing. Hidden entirely while developer mode is off, because
+ * DeveloperSection itself is.
+ */
+@Composable
+private fun DiagnosticsBlock(
+    incidents: List<DiagnosticIncident>,
+    onExportDiagnostics: () -> Unit,
+    onClearDiagnostics: () -> Unit,
+) {
+    val palette = LocalTouhouPalette.current
+    var expandedId by remember { mutableStateOf<String?>(null) }
+    val timestampFormat = remember {
+        java.text.DateFormat.getDateTimeInstance(
+            java.text.DateFormat.SHORT,
+            java.text.DateFormat.SHORT,
+        )
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(
+            text = stringResource(R.string.diag_title),
+            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Text(
+            text = stringResource(R.string.diag_status_on),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (incidents.isEmpty()) {
+            Text(
+                text = stringResource(R.string.diag_status_none),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else {
+            incidents.take(20).forEach { incident ->
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = palette.cardElevated,
+                    border = BorderStroke(1.dp, palette.hairline),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = incident.category.name,
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = timestampFormat.format(java.util.Date(incident.timestampMs)),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Text(
+                            text = incident.summary,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = stringResource(
+                                R.string.diag_line_game_engine,
+                                incident.gameTitle ?: stringResource(R.string.diag_no_game),
+                                incident.engineId ?: "-",
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        TextButton(onClick = {
+                            expandedId = if (expandedId == incident.id) null else incident.id
+                        }) {
+                            Text(stringResource(R.string.diag_details))
+                        }
+                        if (expandedId == incident.id) {
+                            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                DetailLine(stringResource(R.string.diag_field_confidence), incident.confidence)
+                                incident.exceptionType?.let {
+                                    DetailLine(stringResource(R.string.diag_field_exception), it)
+                                }
+                                incident.nativeSignal?.let {
+                                    DetailLine(stringResource(R.string.diag_field_signal), it)
+                                }
+                                incident.launchStage?.let {
+                                    DetailLine(stringResource(R.string.diag_field_stage), it)
+                                }
+                                incident.lastOperation?.let {
+                                    DetailLine(stringResource(R.string.diag_field_operation), it)
+                                }
+                                incident.message?.takeIf { it.isNotBlank() }?.let { message ->
+                                    Text(
+                                        text = message,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                }
+                                if (incident.stackTrace.isNotEmpty()) {
+                                    Text(
+                                        text = incident.stackTrace.take(10).joinToString("\n"),
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFamily = FontFamily.Monospace
+                                        ),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                if (incident.nativeBacktrace.isNotEmpty()) {
+                                    Text(
+                                        text = incident.nativeBacktrace.take(10).joinToString("\n"),
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFamily = FontFamily.Monospace
+                                        ),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                incident.causeChain.forEach { cause ->
+                                    Text(
+                                        text = cause,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilledTonalButton(
+                onClick = onExportDiagnostics,
+                enabled = incidents.isNotEmpty(),
+                shape = RoundedCornerShape(10.dp),
+            ) {
+                Text(stringResource(R.string.diag_export))
+            }
+            TextButton(
+                onClick = onClearDiagnostics,
+                enabled = incidents.isNotEmpty(),
+            ) {
+                Text(stringResource(R.string.diag_clear))
+            }
+        }
+    }
+}
+
+@Composable
+private fun DetailLine(label: String, value: String) {
+    Text(
+        text = "$label: $value",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 }
 
 @Composable
