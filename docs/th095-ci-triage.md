@@ -215,13 +215,22 @@ Purpose: approximate the NDK build without an NDK. All paths below live in
 
 1. **Done:** dry-run #5 (`50857386694` @ `502a3e4`) is green end to end —
    verify ✓, CTest ✓, release ✓, artifact `release-dry-run-apks` (arm64).
-2. Device gameplay verification with the user's own `th095.dat`/`thbgm.dat`
+2. **Done:** the crash-diagnostics / thcrap-languages / localization
+   branch reached green via dry runs #6–#9. #6 (`50876419339`) died in
+   `compileReleaseKotlin` — a mangled string literal (`99f84fa`); #7
+   (`50880805548`) in `DiagnosticsTest` — two test bugs (`f0b4e65`);
+   #8 (`50885973641`) in lint — `SuspiciousIndentation` (`5f1c896`);
+   #9 (`50890423950` @ `5f1c896`) green: JVM unit tests (incl.
+   `AppLanguageTest` over 30 locales and the new `DiagnosticsTest`),
+   lint, signed arm64 APK build + verify + upload. armv7/universal
+   still skipped on dry runs (see 4).
+3. Device gameplay verification with the user's own `th095.dat`/`thbgm.dat`
    — rendering, timing, audio, camera loop, lifecycle — before any
    support-table change or "playable" claim. This is the only remaining
    gate for the TH09.5 mandate's "playable" language.
-3. A **non-dry** release run builds armv7 + universal (still unproven —
+4. A **non-dry** release run builds armv7 + universal (still unproven —
    every dry run skips them) and is the path to a real published version.
-4. If a fresh source ZIP is requested, regenerate `th095-android-port.zip`
+5. If a fresh source ZIP is requested, regenerate `th095-android-port.zip`
    + `SHA256SUMS-th095.txt` (the existing ones predate `cc50f4c`+).
 
 ## 8. Where things live
