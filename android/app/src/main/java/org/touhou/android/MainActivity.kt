@@ -1813,7 +1813,7 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     if (names.isEmpty()) {
-                        "T          "The translation changed no files."
+                        "The translation changed no files."
                     } else {
                         "$languageName patch installed for ${titleName(gameId)} (${names.size} files from Touhou Patch Center)."
                     }
