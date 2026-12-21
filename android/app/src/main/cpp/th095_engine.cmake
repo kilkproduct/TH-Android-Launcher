@@ -543,12 +543,14 @@ void Float3::FromAngleMagnitude(f32 angle, f32 magnitude)
         -Wno-sign-compare
         -Wno-return-type
         "-D__forceinline=inline __attribute__((always_inline))"
-        -include
-        "${CMAKE_CURRENT_SOURCE_DIR}/th095_android_port.hpp"
-        -include
-        "${TH095_STAGE_DIR}/backend/linux_compat.hpp"
-        -include
-        "${TH095_STAGE_DIR}/platform/th095-apis.hpp"
+        # SHELL:-include, not bare -include: CMake de-duplicates identical
+        # compile-option items, and the three plain "-include" tokens are
+        # identical - only the first survived into build.ninja, turning the
+        # other two headers into stray input files ("clang++: error: cannot
+        # specify -o when generating multiple output files", CI debug run #3).
+        "SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/th095_android_port.hpp"
+        "SHELL:-include ${TH095_STAGE_DIR}/backend/linux_compat.hpp"
+        "SHELL:-include ${TH095_STAGE_DIR}/platform/th095-apis.hpp"
     )
 
     target_link_libraries(th095 PRIVATE

@@ -171,6 +171,18 @@ class EngineCMakeTest(unittest.TestCase):
         # The C fallback needs libm's cos/sin; AnmManager.cpp includes no math.h.
         self.assertIn("math.h", self.text)
 
+    def test_force_includes_survive_cmake_dedup(self) -> None:
+        # CMake collapses repeated identical compile-option items: three bare
+        # "-include" tokens became one, and the two orphaned header paths were
+        # parsed as input files (CI debug run #3). SHELL:-include items are
+        # distinct strings and pass through verbatim.
+        self.assertEqual(3, self.text.count('"SHELL:-include '),
+                         "all three force-includes must use SHELL:-include")
+        self.assertNotIn(
+            "        -include\n", self.text,
+            "a bare -include item will be de-duplicated against its siblings",
+        )
+
     def test_global_hpp_gets_stdlib(self) -> None:
         # Global.hpp calls malloc/free with no include; libstdc++ hides that,
         # the NDK's libc++ does not (undeclared malloc across 19 TUs).
