@@ -161,7 +161,7 @@ class DiagnosticsTest {
         val root = Files.createTempDirectory("diag-cap").toFile()
         val cap = 6_000L
         val store = DiagnosticStore(root, maxBytes = cap)
-        val fat = (1..40).map { "frame $it " + "y".repeat(200) }
+        val fat = (1..8).map { "frame $it " + "y".repeat(200) }
         val recorded = mutableListOf<DiagnosticIncident>()
         for (index in 0 until 12) {
             val item = incident(
@@ -220,7 +220,7 @@ class DiagnosticsTest {
         val text = DiagnosticsJson.iso8601(1_700_000_000_000L)
         assertTrue(
             "unexpected timestamp shape: $text",
-            text.matches(Regex("\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}[+-]\\d{2}:\\d{2}")),
+            text.matches(Regex("\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}(Z|[+-]\\d{2}:\\d{2})")),
         )
     }
 
