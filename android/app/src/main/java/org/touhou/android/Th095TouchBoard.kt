@@ -1,7 +1,6 @@
 package org.touhou.android
 
 import android.content.Context
-import org.libsdl.app.sdl2.SdlKey
 import org.libsdl.app.sdl2.SDLActivity
 
 /**
@@ -73,8 +72,8 @@ internal class Th095TouchBoard(
      */
     private fun directionsOf(x: Float, y: Float): Set<Int> {
         if (x == 0f && y == 0f) return emptySet()
-        val horizontal = if (x < 0f) SdlKey.KEYCODE_DPAD_LEFT else SdlKey.KEYCODE_DPAD_RIGHT
-        val vertical = if (y < 0f) SdlKey.KEYCODE_DPAD_UP else SdlKey.KEYCODE_DPAD_DOWN
+        val horizontal = (if (x < 0f) SdlKey.KEYCODE_DPAD_LEFT else SdlKey.KEYCODE_DPAD_RIGHT).androidKeyCode
+        val vertical = (if (y < 0f) SdlKey.KEYCODE_DPAD_UP else SdlKey.KEYCODE_DPAD_DOWN).androidKeyCode
         val ax = kotlin.math.abs(x)
         val ay = kotlin.math.abs(y)
         return when {

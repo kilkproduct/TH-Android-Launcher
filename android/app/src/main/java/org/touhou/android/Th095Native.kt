@@ -54,11 +54,11 @@ object Th095Native {
     /** Writes the engine's own log to the report directory; safe to call twice. */
     external fun endSession()
 
-    /** The engine's launch-failure reason, or null when the start succeeded. */
-    external fun lastLaunchFailure(): String?
+    /** The engine's launch-failure reason, or "" when the start succeeded. */
+    external fun lastLaunchFailure(): String
 
-    /** The engine's fatal-error text, or null when none was recorded. */
-    external fun lastFatalMessage(): String?
+    /** The engine's fatal-error text, or "" when none was recorded. */
+    external fun lastFatalMessage(): String
 
     /**
      * Pauses or resumes the backend's audio device when the activity loses or
