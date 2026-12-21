@@ -224,6 +224,14 @@ Purpose: approximate the NDK build without an NDK. All paths below live in
    `AppLanguageTest` over 30 locales and the new `DiagnosticsTest`),
    lint, signed arm64 APK build + verify + upload. armv7/universal
    still skipped on dry runs (see 4).
+   #10 (`50897109737` @ `bfb0ad2`) green after the device-export
+   follow-up (`a26f87d` diagnostics pipeline, `bfb0ad2` native stage
+   trail): the first on-device TH09.5 death reported only stage
+   'validation' with no native crash file, so stages now persist to
+   `modern-stage.txt` (Kotlin checkpoints + ten patched WinMain steps)
+   and the watchdog snapshot rides in the marker. The next device
+   death pinpoints the exact WinMain step; the underlying TH09.5
+   startup death is still open until then.
 3. Device gameplay verification with the user's own `th095.dat`/`thbgm.dat`
    — rendering, timing, audio, camera loop, lifecycle — before any
    support-table change or "playable" claim. This is the only remaining
