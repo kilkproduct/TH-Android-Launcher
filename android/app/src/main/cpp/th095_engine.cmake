@@ -250,6 +250,17 @@ extern "C" Uint32 th095_android_audio_device(void) { return g_audioDevice; }]]
     # /proc/self/exe is the app binary on Android, not the game data. The
     # CPbgFile consumer takes the directory of whatever this returns, so a
     # synthetic trailing component keeps <dataDir>/ as the resolved root.
+    # upload.cpp: NDK clang19 in C++98 mode does not expose ULLONG_MAX
+    # through bionic's <limits.h> ("use of undeclared identifier", CI debug
+    # run #4). The value is the all-ones value of the local Wide typedef
+    # (unsigned long long), so write it portably.
+    file(READ "${TH095_STAGE_DIR}/platform/upload.cpp" _text)
+    string(REPLACE
+        "numerator <= (ULLONG_MAX-denominator/2)/max"
+        "numerator <= ((Wide)-1-denominator/2)/max"
+        _text "${_text}")
+    file(WRITE "${TH095_STAGE_DIR}/platform/upload.cpp" "${_text}")
+
     file(READ "${TH095_STAGE_DIR}/platform/paths.cpp" _text)
     th095_patch_replace(_text
         [[#include <limits.h>]]
@@ -543,12 +554,14 @@ void Float3::FromAngleMagnitude(f32 angle, f32 magnitude)
         -Wno-sign-compare
         -Wno-return-type
         "-D__forceinline=inline __attribute__((always_inline))"
-        -include
-        "${CMAKE_CURRENT_SOURCE_DIR}/th095_android_port.hpp"
-        -include
-        "${TH095_STAGE_DIR}/backend/linux_compat.hpp"
-        -include
-        "${TH095_STAGE_DIR}/platform/th095-apis.hpp"
+        # SHELL:-include, not bare -include: CMake de-duplicates identical
+        # compile-option items, and the three plain "-include" tokens are
+        # identical - only the first survived into build.ninja, turning the
+        # other two headers into stray input files ("clang++: error: cannot
+        # specify -o when generating multiple output files", CI debug run #3).
+        "SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/th095_android_port.hpp"
+        "SHELL:-include ${TH095_STAGE_DIR}/backend/linux_compat.hpp"
+        "SHELL:-include ${TH095_STAGE_DIR}/platform/th095-apis.hpp"
     )
 
     target_link_libraries(th095 PRIVATE

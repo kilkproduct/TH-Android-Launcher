@@ -171,6 +171,31 @@ class EngineCMakeTest(unittest.TestCase):
         # The C fallback needs libm's cos/sin; AnmManager.cpp includes no math.h.
         self.assertIn("math.h", self.text)
 
+    def test_force_includes_survive_cmake_dedup(self) -> None:
+        # CMake collapses repeated identical compile-option items: three bare
+        # "-include" tokens became one, and the two orphaned header paths were
+        # parsed as input files (CI debug run #3). SHELL:-include items are
+        # distinct strings and pass through verbatim.
+        self.assertEqual(3, self.text.count('"SHELL:-include '),
+                         "all three force-includes must use SHELL:-include")
+        self.assertNotIn(
+            "        -include\n", self.text,
+            "a bare -include item will be de-duplicated against its siblings",
+        )
+
+    def test_upload_patch_drops_ullong_max(self) -> None:
+        # NDK clang19/C++98: bionic <limits.h> does not expose ULLONG_MAX
+        # (CI debug run #4). The staged file must be rewritten to the
+        # portable all-ones form of the local Wide typedef.
+        self.assertIn(
+            "numerator <= ((Wide)-1-denominator/2)/max", self.text,
+            "upload.cpp ULLONG_MAX patch replacement missing",
+        )
+        self.assertIn(
+            '${TH095_STAGE_DIR}/platform/upload.cpp', self.text,
+            "upload.cpp patch target missing",
+        )
+
     def test_global_hpp_gets_stdlib(self) -> None:
         # Global.hpp calls malloc/free with no include; libstdc++ hides that,
         # the NDK's libc++ does not (undeclared malloc across 19 TUs).
