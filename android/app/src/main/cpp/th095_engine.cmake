@@ -92,6 +92,17 @@ if(TH095_UPSTREAM_AVAILABLE)
     configure_file("${CMAKE_CURRENT_SOURCE_DIR}/th095-port/d3d8_compat_gles.cpp"
                    "${TH095_STAGE_DIR}/backend/d3d8_compat.cpp" COPYONLY)
 
+    # CP932 -> UTF-8 replacement for iconv: bionic ships no iconv at all
+    # (NDK clang19: "use of undeclared identifier 'iconv_open'"), but the
+    # backend's ConvertCp932ToUtf8 feeds every Japanese TextOutA string to
+    # SDL_ttf through it. Self-contained converter + generated table.
+    configure_file("${CMAKE_CURRENT_SOURCE_DIR}/th095-port/cp932_utf8.hpp"
+                   "${TH095_STAGE_DIR}/backend/cp932_utf8.hpp" COPYONLY)
+    configure_file("${CMAKE_CURRENT_SOURCE_DIR}/th095-port/cp932_utf8.cpp"
+                   "${TH095_STAGE_DIR}/backend/cp932_utf8.cpp" COPYONLY)
+    configure_file("${CMAKE_CURRENT_SOURCE_DIR}/th095-port/cp932_table.inc"
+                   "${TH095_STAGE_DIR}/backend/cp932_table.inc" COPYONLY)
+
     # The TH08 backend files ship CRLF; normalize the staged copies that are
     # patched below so anchors match verbatim.
     set(_TH095_CRLF_FILES
@@ -127,6 +138,41 @@ if(TH095_UPSTREAM_AVAILABLE)
         "windows.h C_ASSERT"
     )
     file(WRITE "${TH095_STAGE_DIR}/backend/include/windows.h" "${_text}")
+
+    # --- Patch: bionic has no iconv -> self-contained CP932 converter -------
+    # TextOutA converts every Japanese string with ConvertCp932ToUtf8 before
+    # SDL_ttf renders it; glibc's iconv does the job upstream, but bionic
+    # ships neither <iconv.h> declarations nor the symbols. Swap in the
+    # port's converter (cp932_utf8.hpp), which keeps the raw-byte fallback
+    # contract of the original.
+    file(READ "${TH095_STAGE_DIR}/backend/linux_compat.cpp" _text)
+    th095_patch_replace(_text
+        [[#include <iconv.h>]]
+        [[#include "cp932_utf8.hpp"]]
+        "linux_compat.cpp iconv include"
+    )
+    th095_patch_replace(_text
+        [[    iconv_t converter = iconv_open("UTF-8", "CP932");
+    if (converter == reinterpret_cast<iconv_t>(-1)) return std::string(text, length);
+
+    std::vector<char> output(length * 4 + 8, 0);
+    char *input = const_cast<char *>(text);
+    char *destination = &output[0];
+    size_t inputLeft = length;
+    size_t outputLeft = output.size() - 1;
+    if (iconv(converter, &input, &inputLeft, &destination, &outputLeft) == static_cast<size_t>(-1))
+    {
+        iconv_close(converter);
+        return std::string(text, length);
+    }
+    iconv_close(converter);
+    return std::string(&output[0], destination - &output[0]);]]
+        [[    // bionic has no iconv; cp932_utf8.hpp keeps the same contract
+    // (raw-byte fallback on any undefined or truncated sequence).
+    return Cp932ToUtf8(text, length);]]
+        "linux_compat.cpp iconv body"
+    )
+    file(WRITE "${TH095_STAGE_DIR}/backend/linux_compat.cpp" "${_text}")
 
     # --- Patch: fontconfig is not in the Android NDK ------------------------
     # ResolveJapaneseFont keeps its TH08_FONT override first (th095_android_main
@@ -250,6 +296,17 @@ extern "C" Uint32 th095_android_audio_device(void) { return g_audioDevice; }]]
     # /proc/self/exe is the app binary on Android, not the game data. The
     # CPbgFile consumer takes the directory of whatever this returns, so a
     # synthetic trailing component keeps <dataDir>/ as the resolved root.
+    # upload.cpp: NDK clang19 in C++98 mode does not expose ULLONG_MAX
+    # through bionic's <limits.h> ("use of undeclared identifier", CI debug
+    # run #4). The value is the all-ones value of the local Wide typedef
+    # (unsigned long long), so write it portably.
+    file(READ "${TH095_STAGE_DIR}/platform/upload.cpp" _text)
+    string(REPLACE
+        "numerator <= (ULLONG_MAX-denominator/2)/max"
+        "numerator <= ((Wide)-1-denominator/2)/max"
+        _text "${_text}")
+    file(WRITE "${TH095_STAGE_DIR}/platform/upload.cpp" "${_text}")
+
     file(READ "${TH095_STAGE_DIR}/platform/paths.cpp" _text)
     th095_patch_replace(_text
         [[#include <limits.h>]]
@@ -496,6 +553,7 @@ void Float3::FromAngleMagnitude(f32 angle, f32 magnitude)
         ${TH095_GAME_SOURCES}
         "${TH095_STAGE_DIR}/backend/d3d8_compat.cpp"
         "${TH095_STAGE_DIR}/backend/d3dx8_compat.cpp"
+        "${TH095_STAGE_DIR}/backend/cp932_utf8.cpp"
         "${TH095_STAGE_DIR}/backend/linux_compat.cpp"
         "${TH095_STAGE_DIR}/backend/linux_runtime.cpp"
         "${TH095_STAGE_DIR}/platform/runtime.cpp"
@@ -543,12 +601,14 @@ void Float3::FromAngleMagnitude(f32 angle, f32 magnitude)
         -Wno-sign-compare
         -Wno-return-type
         "-D__forceinline=inline __attribute__((always_inline))"
-        -include
-        "${CMAKE_CURRENT_SOURCE_DIR}/th095_android_port.hpp"
-        -include
-        "${TH095_STAGE_DIR}/backend/linux_compat.hpp"
-        -include
-        "${TH095_STAGE_DIR}/platform/th095-apis.hpp"
+        # SHELL:-include, not bare -include: CMake de-duplicates identical
+        # compile-option items, and the three plain "-include" tokens are
+        # identical - only the first survived into build.ninja, turning the
+        # other two headers into stray input files ("clang++: error: cannot
+        # specify -o when generating multiple output files", CI debug run #3).
+        "SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/th095_android_port.hpp"
+        "SHELL:-include ${TH095_STAGE_DIR}/backend/linux_compat.hpp"
+        "SHELL:-include ${TH095_STAGE_DIR}/platform/th095-apis.hpp"
     )
 
     target_link_libraries(th095 PRIVATE
