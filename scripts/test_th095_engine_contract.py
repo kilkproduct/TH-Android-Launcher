@@ -396,6 +396,41 @@ class JniWiringTest(unittest.TestCase):
         self.assertIn("lastLaunchStage", read(ACTIVITY))
         self.assertIn("lastLaunchStage", read(CPP / "th095_stub.cpp"))
 
+    def test_launch_stage_trail_survives_process_death(self) -> None:
+        # A signal death cannot run Kotlin: the launch stage must already
+        # be on disk. The host mirrors stages into modern-stage.txt
+        # (deduped, flushed once the data dir lands), WinMain's startup
+        # steps are patched to report theirs, and prepare() marks its
+        # checkpoints before SDL starts. The watchdog reads the trail
+        # (CrashDiagnostics) instead of the marker's frozen stage.
+        self.assertIn("modern-stage.txt", self.engine)
+        self.assertIn("th095_android_set_launch_stage", self.engine)
+        self.assertIn("th095_android_set_launch_stage", read(PORT_H))
+        self.assertIn(
+            "Java_org_touhou_android_Th095Native_setLaunchStage", self.engine
+        )
+        self.assertIn(
+            "Java_org_touhou_android_Th095Native_setLaunchStage", read(STUB)
+        )
+        self.assertIn("setLaunchStage", read(NATIVE_KT))
+        cmake = read(CMAKE)
+        for stage in (
+            "config-loaded",
+            "d3d-interface-ready",
+            "sound-init-begin",
+            "sound-ready",
+            "rendering-ready",
+            "anm-manager-begin",
+            "anm-manager-ready",
+            "register-chain-begin",
+            "frame-loop-begin",
+            "first-render",
+        ):
+            self.assertIn(stage, cmake)
+        activity = read(ACTIVITY)
+        for stage in ("prepare-entered", "engine-loaded", "storage-ready"):
+            self.assertIn(stage, activity)
+
     def test_audio_suspend_is_wired(self) -> None:
         self.assertIn("th095_android_audio_device", self.engine)
         self.assertIn("setAudioSuspended", read(ACTIVITY))

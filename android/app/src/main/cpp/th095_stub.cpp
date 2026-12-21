@@ -41,4 +41,5 @@ extern "C" jstring Java_org_touhou_android_Th095Native_lastLaunchStage(JNIEnv *e
 {
     return env->NewStringUTF("");
 }
+extern "C" void Java_org_touhou_android_Th095Native_setLaunchStage(JNIEnv *, jobject, jstring) {}
 extern "C" void Java_org_touhou_android_Th095Native_setAudioSuspended(JNIEnv *, jobject, jboolean) {}

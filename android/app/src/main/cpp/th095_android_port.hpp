@@ -25,3 +25,19 @@
 #else
 #define TH095_LAYOUT_RELAXED 0
 #endif
+
+// Launch-stage trail for crash diagnostics: the Android host
+// (th095_android_main.cpp) mirrors WinMain startup progress into
+// modern-stage.txt so a signal death still reports how far startup got.
+// Declared here — force-included first into every TU, game sources
+// included — so th095_engine.cmake can patch stage calls into the staged
+// Main.cpp without touching its includes. A no-op on host lanes, which
+// neither run this host nor need the trail. (The trail file itself is
+// written on Android regardless of the Developer-Mode diagnostics gate —
+// stage words only, in the game's own directory, like the backend's
+// modern-crash.txt; ingestion stays gated.)
+#if defined(__ANDROID__)
+extern "C" void th095_android_set_launch_stage(const char *stage);
+#else
+#define th095_android_set_launch_stage(stage) ((void)(stage))
+#endif

@@ -64,6 +64,14 @@ object Th095Native {
     external fun lastLaunchStage(): String
 
     /**
+     * Records a launch checkpoint on the native side: mirrors it into the
+     * game's stage trail (modern-stage.txt) so a native death still reports
+     * how far the launch got. Safe before storage is set; the trail flushes
+     * once [setStoragePaths] lands.
+     */
+    external fun setLaunchStage(stage: String)
+
+    /**
      * Pauses or resumes the backend's audio device when the activity loses or
      * regains the foreground. No-op when audio is not open (before the first
      * frame, or after a fatal exit).

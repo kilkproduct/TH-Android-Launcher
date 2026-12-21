@@ -30,6 +30,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <fcntl.h>
 #include <unistd.h>
 
 // Game entry (src/Main.cpp), bound to the Win32-shaped compatibility layer.
@@ -74,9 +75,36 @@ void SetLastFatal(const char *text)
     snprintf(g_lastFatal, sizeof(g_lastFatal), "%s", text != NULL ? text : "");
 }
 
+// The stage trail: every stage is mirrored to modern-stage.txt in the
+// game directory (best effort) so a signal death still tells the launcher
+// how far startup got — a dying process cannot run Kotlin to report it.
+// Writes are deduped: the frame loop re-reports its stage every frame.
+// The watchdog reads the trail from disk (CrashDiagnostics.takeNativeStage).
+void WriteStageFile()
+{
+    if (g_dataDir[0] == '\0' || g_lastStage[0] == '\0') return;
+    char path[sizeof(g_dataDir) + 32];
+    snprintf(path, sizeof(path), "%s/modern-stage.txt", g_dataDir);
+    int file = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (file < 0) return;
+    write(file, g_lastStage, strlen(g_lastStage));
+    close(file);
+}
+
+void ClearStageFile()
+{
+    if (g_dataDir[0] == '\0') return;
+    char path[sizeof(g_dataDir) + 32];
+    snprintf(path, sizeof(path), "%s/modern-stage.txt", g_dataDir);
+    unlink(path);
+}
+
 void SetLastStage(const char *text)
 {
-    snprintf(g_lastStage, sizeof(g_lastStage), "%s", text != NULL ? text : "");
+    const char *value = text != NULL ? text : "";
+    if (strcmp(g_lastStage, value) == 0) return;
+    snprintf(g_lastStage, sizeof(g_lastStage), "%s", value);
+    WriteStageFile();
 }
 
 // Missing or empty required data file; returns its name or NULL when present.
@@ -93,6 +121,16 @@ const char *CheckRequiredFile(const char *directory, const char *name)
 }
 } // namespace
 
+// Stage entry point for the staged game sources: th095_engine.cmake
+// patches stage calls into WinMain's startup steps, and the declaration
+// reaches every TU through the force-included th095_android_port.hpp.
+// Synchronous on purpose: the stage must already be on disk when the
+// next step crashes.
+extern "C" void th095_android_set_launch_stage(const char *stage)
+{
+    SetLastStage(stage);
+}
+
 extern "C" JNIEXPORT void JNICALL
 Java_org_touhou_android_Th095Native_setStoragePaths(JNIEnv *env, jobject, jstring dataRoot)
 {
@@ -101,6 +139,9 @@ Java_org_touhou_android_Th095Native_setStoragePaths(JNIEnv *env, jobject, jstrin
     if (chars == NULL) return;
     snprintf(g_dataDir, sizeof(g_dataDir), "%s", chars);
     env->ReleaseStringUTFChars(dataRoot, chars);
+    // Flush a stage recorded before the directory was known (prepare's
+    // "engine-loaded" checkpoint) so the trail starts from launch.
+    WriteStageFile();
 }
 
 // True for the engine build; the stub (th095_stub.cpp) answers false so the
@@ -116,12 +157,17 @@ Java_org_touhou_android_Th095Native_beginSession(JNIEnv *, jobject)
 {
     g_lastFailure[0] = '\0';
     g_lastFatal[0] = '\0';
+    ClearStageFile();
     g_lastStage[0] = '\0';
+    SetLastStage("session-begun");
 }
 
 extern "C" JNIEXPORT void JNICALL
 Java_org_touhou_android_Th095Native_endSession(JNIEnv *, jobject)
 {
+    // Clean exit: the trail has done its job (or startup succeeded), and a
+    // stale stage must not be attributed to the next launch's death.
+    ClearStageFile();
 }
 
 extern "C" JNIEXPORT jstring JNICALL
@@ -140,6 +186,16 @@ extern "C" JNIEXPORT jstring JNICALL
 Java_org_touhou_android_Th095Native_lastLaunchStage(JNIEnv *env, jobject)
 {
     return env->NewStringUTF(g_lastStage);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_org_touhou_android_Th095Native_setLaunchStage(JNIEnv *env, jobject, jstring stage)
+{
+    if (stage == NULL) return;
+    const char *chars = env->GetStringUTFChars(stage, NULL);
+    if (chars == NULL) return;
+    SetLastStage(chars);
+    env->ReleaseStringUTFChars(stage, chars);
 }
 
 // Lifecycle-aware audio: the activity pauses playback whenever the game

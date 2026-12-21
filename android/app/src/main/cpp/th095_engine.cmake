@@ -39,9 +39,10 @@
 #   6. paths.cpp resolves Z:\ module paths to TH095_DATA_DIR (the imported
 #      game directory) instead of /proc/self/exe.
 #
-# Isolated into its own Android process (`:th095`) via `Th095GameActivity`
-# using the shared SDL2 / SDL2_image / SDL2_ttf / FreeType targets that
-# th06_engine.cmake defines.
+# Driven by `Th095GameActivity` in the launcher process (the manifest sets
+# no android:process for it, so the diagnostics store and watchdog marker
+# are directly shared) using the shared SDL2 / SDL2_image / SDL2_ttf /
+# FreeType targets that th06_engine.cmake defines.
 
 set(TH095_UPSTREAM_DIR "${CMAKE_CURRENT_SOURCE_DIR}/th095-upstream")
 set(TH08_UPSTREAM_DIR "${CMAKE_CURRENT_SOURCE_DIR}/th08-upstream")
@@ -355,6 +356,58 @@ extern "C" Uint32 th095_android_audio_device(void) { return g_audioDevice; }]]
         "linux_runtime.cpp backtrace block"
     )
     file(WRITE "${TH095_STAGE_DIR}/backend/linux_runtime.cpp" "${_text}")
+
+    # --- Patch: WinMain launch stages for crash diagnostics -----------------
+    # Each startup step in the staged Main.cpp mirrors its stage into
+    # modern-stage.txt (th095_android_main.cpp) as startup advances. A
+    # signal death inside WinMain then still reports how far startup got,
+    # instead of the watchdog marker's frozen launch-time stage. The
+    # declaration comes from the force-included th095_android_port.hpp
+    # (a no-op macro on host lanes). Anchors are exact upstream lines,
+    # each verified to occur once in src/Main.cpp; th095_patch_replace
+    # fails the configure if one rots.
+    file(READ "${TH095_STAGE_DIR}/src/Main.cpp" _text)
+    th095_patch_replace(_text
+        "    QueryPerformanceFrequency(&g_GameWindow.performanceFrequency);"
+        "    th095_android_set_launch_stage(\"config-loaded\");\n    QueryPerformanceFrequency(&g_GameWindow.performanceFrequency);"
+        "Main.cpp config-loaded stage"
+    )
+    th095_patch_replace(_text
+        "    if (GameWindow::CreateGameWindow(hInstance))"
+        "    th095_android_set_launch_stage(\"d3d-interface-ready\");\n    if (GameWindow::CreateGameWindow(hInstance))"
+        "Main.cpp d3d-interface-ready stage"
+    )
+    th095_patch_replace(_text
+        "    g_SoundPlayer.Initialize(g_GameWindow.window);"
+        "    th095_android_set_launch_stage(\"sound-init-begin\");\n    g_SoundPlayer.Initialize(g_GameWindow.window);\n    th095_android_set_launch_stage(\"sound-ready\");"
+        "Main.cpp sound stages"
+    )
+    th095_patch_replace(_text
+        "    Controller::GetJoystickCaps();"
+        "    th095_android_set_launch_stage(\"rendering-ready\");\n    Controller::GetJoystickCaps();"
+        "Main.cpp rendering-ready stage"
+    )
+    th095_patch_replace(_text
+        "    g_AnmManager = MainPublishAnmManagerPhase(new AnmManager());"
+        "    th095_android_set_launch_stage(\"anm-manager-begin\");\n    g_AnmManager = MainPublishAnmManagerPhase(new AnmManager());\n    th095_android_set_launch_stage(\"anm-manager-ready\");"
+        "Main.cpp AnmManager stages"
+    )
+    th095_patch_replace(_text
+        "    renderResult = Supervisor::RegisterChain();"
+        "    th095_android_set_launch_stage(\"register-chain-begin\");\n    renderResult = Supervisor::RegisterChain();"
+        "Main.cpp register-chain stage"
+    )
+    th095_patch_replace(_text
+        "    while (!g_GameWindow.windowIsClosing)"
+        "    th095_android_set_launch_stage(\"frame-loop-begin\");\n    while (!g_GameWindow.windowIsClosing)"
+        "Main.cpp frame-loop stage"
+    )
+    th095_patch_replace(_text
+        "                renderResult = g_GameWindow.Render();"
+        "                th095_android_set_launch_stage(\"first-render\");\n                renderResult = g_GameWindow.Render();"
+        "Main.cpp first-render stage"
+    )
+    file(WRITE "${TH095_STAGE_DIR}/src/Main.cpp" "${_text}")
 
     # --- Patch: Z:\ module paths resolve to the imported game directory ------
     # /proc/self/exe is the app binary on Android, not the game data. The

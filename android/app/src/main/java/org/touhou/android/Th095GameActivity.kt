@@ -74,6 +74,7 @@ class Th095GameActivity : SDLActivity() {
     }
 
     private fun prepare(): String? {
+        markStage("prepare-entered")
         // The font, before anything native starts. Every other title's activity
         // does this (TH06/TH07/TH09-TH20 install into their game directory in
         // onCreate); TH09.5 was the exception, so unless the first-launch font
@@ -100,6 +101,7 @@ class Th095GameActivity : SDLActivity() {
                 "files are kept; playing TH09.5 needs a build with the engine in it."
         }
 
+        markStage("engine-loaded")
         // The storage root must be known before the engine opens any file: the
         // launcher sets TH095_DATA_DIR to the same path in SDL_main.
         val storageFailure = runCatching {
@@ -111,6 +113,7 @@ class Th095GameActivity : SDLActivity() {
             return describe("The engine's storage could not be prepared", storageFailure)
         }
 
+        markStage("storage-ready")
         runCatching { Th095Native.beginSession() }
         return null
     }
@@ -142,6 +145,21 @@ class Th095GameActivity : SDLActivity() {
                     gameLanguage = TouchPreferences.translationLanguage(prefs),
                 )
             )
+        }
+    }
+
+    /**
+     * Launch checkpoint for the watchdog: persists the stage into the
+     * pending marker (shared store, same process) and mirrors it into the
+     * native stage trail. Developer-Mode gated like [recordDiagnostic];
+     * never throws.
+     */
+    private fun markStage(stage: String) {
+        runCatching {
+            val prefs = getSharedPreferences(TouchPreferences.FILE, MODE_PRIVATE)
+            if (!TouchPreferences.isDeveloperMode(prefs)) return
+            DiagnosticStore(File(filesDir, "diagnostics")).updatePendingStage(stage)
+            Th095Native.setLaunchStage(stage)
         }
     }
 
