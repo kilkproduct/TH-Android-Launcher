@@ -42,10 +42,10 @@ Instead of requiring a separate application for every game, TH Android Launcher 
 
 ## Supported Games
 
-✅ = Fully playable
-🚧 = Playable but has issues
-❌ = Unplayable but planned to be supported
-❌❌ = Not planned to be supported
+✅ = Fully playable.
+🚧 = Playable but has issues.
+❌ = Unplayable but planned to be supported.
+❌❌ = Not planned to be supported.
 
 | Game | Support |
 | --- | --- |
@@ -59,7 +59,7 @@ Instead of requiring a separate application for every game, TH Android Launcher 
 | Touhou 7.5 | ❌ |
 | Touhou 8 | ✅ |
 | Touhou 9 | ✅ |
-| Touhou 9.5 | ❌ * |
+| Touhou 9.5 | ❌ |
 | Touhou 10 | ✅ |
 | Touhou 10.5 | ❌❌ |
 | Touhou 11 | ✅ |
@@ -82,10 +82,6 @@ Instead of requiring a separate application for every game, TH Android Launcher 
 | Touhou 18.5 | ❌❌ |
 | Touhou 19 | 🚧 |
 | Touhou 20 | 🚧 |
-
-\* TH09.5 (Shoot the Bullet) ships a native SDL2 / OpenGL ES 2 port in this
-build, but it has not yet been verified on a device — see
-[docs/th095-port.md](docs/th095-port.md) for what was tested and what was not.
 
 ## Installation
 
