@@ -89,8 +89,8 @@ internal object CrashDiagnostics {
         // previous process ended mid-launch or mid-game.
         writer.submit {
             runCatching {
-                ingestNativeCrashFiles()
-                finalizePendingLaunch()
+                val ingested = ingestNativeCrashFiles()
+                finalizePendingLaunch(ingested)
             }
         }
     }
@@ -100,7 +100,12 @@ internal object CrashDiagnostics {
     }
 
     fun markStage(stage: String) {
-        lastStage = stage.take(80)
+        val value = stage.take(80)
+        lastStage = value
+        // Persisted, not just remembered: if the process dies on a signal the
+        // volatile copy dies with it, and the watchdog would otherwise report
+        // the launch-time stage ("validation") for every native death.
+        runCatching { store?.updatePendingStage(value) }
     }
 
     /**
@@ -112,6 +117,11 @@ internal object CrashDiagnostics {
         if (!enabled) return
         lastStage = stage
         runCatching {
+            // The snapshot rides along in the marker: if the process dies, the
+            // watchdog incident is finalized by the NEXT process, and lending
+            // it that process's uptime/memory would describe the relaunch,
+            // not the dying launch.
+            val snapshot = deviceSnapshot()
             store?.writePending(
                 PendingLaunch(
                     gameId = gameId,
@@ -119,6 +129,9 @@ internal object CrashDiagnostics {
                     engineId = engineId,
                     stage = stage,
                     startedAtMs = System.currentTimeMillis(),
+                    processUptimeMs = uptimeMs(),
+                    availableMemoryMb = snapshot.memory?.availMb,
+                    totalMemoryMb = snapshot.memory?.totalMb,
                 )
             )
         }
@@ -140,8 +153,10 @@ internal object CrashDiagnostics {
         if (!enabled) return
         writer.submit {
             runCatching {
+                val pending = store?.readPending()
                 ingestNativeCrashFiles()
                 store?.clearPending()
+                deleteNativeStage(pending?.gameId)
             }
         }
     }
@@ -284,9 +299,24 @@ internal object CrashDiagnostics {
         runCatching { store?.record(incident) }
     }
 
-    private fun finalizePendingLaunch() {
+    /**
+     * Turns a surviving pending marker into a GAME_PROCESS_TERMINATED
+     * incident — unless the same game's native crash was just ingested
+     * ([ingestedGameIds]), in which case the native incident already says
+     * everything a second record would. The stage prefers the native stage
+     * trail over the marker, and the device snapshot prefers the marker's
+     * launch-time capture over this process's: this runs after a relaunch,
+     * whose own uptime is meaningless for the dead launch.
+     */
+    private fun finalizePendingLaunch(ingestedGameIds: Set<String> = emptySet()) {
         val active = store ?: return
         val pending = active.readPending() ?: return
+        val nativeStage = pending.gameId?.let { takeNativeStage(it) }
+        if (pending.gameId != null && pending.gameId in ingestedGameIds) {
+            active.clearPending()
+            lastStage = null
+            return
+        }
         val snapshot = deviceSnapshot()
         val memory = snapshot.memory
         recordNow(
@@ -298,10 +328,12 @@ internal object CrashDiagnostics {
                 summary = "Launch of ${pending.gameTitle ?: pending.gameId ?: "a game"} " +
                     "ended without a clean-exit record.",
                 lastOperation = lastOperation,
-                launchStage = pending.stage,
+                launchStage = nativeStage ?: pending.stage,
                 gameId = pending.gameId,
                 gameTitle = pending.gameTitle,
                 engineId = pending.engineId,
+                gameLanguage = selectedGameLanguage(),
+                thcrapEnabled = selectedGameLanguage()?.let { it != "lang_en" },
                 appVersion = snapshot.appVersionName,
                 versionCode = snapshot.versionCode,
                 buildType = buildType(),
@@ -310,9 +342,9 @@ internal object CrashDiagnostics {
                 manufacturer = Build.MANUFACTURER,
                 model = Build.MODEL,
                 architecture = Build.SUPPORTED_ABIS.firstOrNull(),
-                processUptimeMs = uptimeMs(),
-                availableMemoryMb = memory?.availMb,
-                totalMemoryMb = memory?.totalMb,
+                processUptimeMs = pending.processUptimeMs ?: uptimeMs(),
+                availableMemoryMb = pending.availableMemoryMb ?: memory?.availMb,
+                totalMemoryMb = pending.totalMemoryMb ?: memory?.totalMb,
             )
         )
         active.clearPending()
@@ -321,20 +353,29 @@ internal object CrashDiagnostics {
 
     /**
      * Reads `modern-crash.txt` files the staged native backend's signal
-     * handler writes into each game directory (see th095_android_main.cpp:
-     * InstallCrashReporter). A file present here means the game process
-     * died on a signal; it is ingested once and removed so it cannot be
-     * recorded twice.
+     * handler writes (see th095_android_main.cpp: InstallCrashReporter).
+     * The handler opens the RELATIVE name, so the file lands in the
+     * process cwd at crash time — the game directory once SDL_main has
+     * chdir'd there. A death before that chdir (or before SDL_main at all)
+     * leaves it in the files root or the games root instead, so those are
+     * searched too and attributed to the pending launch. A file found is
+     * ingested once and removed. Returns the attributed game ids so the
+     * watchdog does not double-report the same death.
      */
-    private fun ingestNativeCrashFiles() {
-        val root = filesRoot ?: return
+    private fun ingestNativeCrashFiles(): Set<String> {
+        val root = filesRoot ?: return emptySet()
         val gamesDir = File(root, "games")
-        val candidates = gamesDir.listFiles().orEmpty()
-            .map { File(it, "modern-crash.txt") }
-            .filter { it.isFile && it.length() > 0 }
         val pending = store?.readPending()
-        for (crashFile in candidates) {
-            val gameDirName = crashFile.parentFile?.name
+        val candidates = mutableListOf<Pair<File, String?>>()
+        gamesDir.listFiles().orEmpty().forEach { dir ->
+            if (dir.isDirectory) candidates += File(dir, "modern-crash.txt") to dir.name
+        }
+        candidates += File(gamesDir, "modern-crash.txt") to null
+        candidates += File(root, "modern-crash.txt") to null
+        val ingested = mutableSetOf<String>()
+        for ((crashFile, dirGameId) in candidates) {
+            if (!crashFile.isFile || crashFile.length() == 0L) continue
+            val attributedId = dirGameId ?: pending?.gameId
             val lines = runCatching {
                 crashFile.readLines(Charsets.UTF_8).take(120)
             }.getOrDefault(emptyList())
@@ -343,7 +384,8 @@ internal object CrashDiagnostics {
             val signalLine = lines.firstOrNull { it.startsWith("signal=") }
             val snapshot = deviceSnapshot()
             val memory = snapshot.memory
-            val isPendingGame = pending?.gameId != null && pending.gameId == gameDirName
+            val isPendingGame = pending?.gameId != null && attributedId == pending.gameId
+            val nativeStage = attributedId?.let { takeNativeStage(it) }
             recordNow(
                 DiagnosticIncident(
                     id = DiagnosticIncident.newId(),
@@ -351,16 +393,17 @@ internal object CrashDiagnostics {
                         ?: System.currentTimeMillis(),
                     category = category,
                     confidence = confidence,
-                    summary = signalLine ?: "Native crash in ${gameDirName ?: "a game"}",
+                    summary = signalLine ?: "Native crash in ${attributedId ?: "a game"}",
                     nativeSignal = signalLine,
                     nativeBacktrace = DiagnosticScrubber.scrubLines(
                         lines, listOfNotNull(root.absolutePath)
                     ),
                     lastOperation = lastOperation,
-                    launchStage = if (isPendingGame) pending.stage else lastStage,
-                    gameId = gameDirName,
+                    launchStage = nativeStage
+                        ?: if (isPendingGame) pending.stage else lastStage,
+                    gameId = attributedId,
                     gameTitle = pending?.takeIf { isPendingGame }?.gameTitle,
-                    engineId = engineIdFor(gameDirName),
+                    engineId = engineIdFor(attributedId),
                     gameLanguage = selectedGameLanguage(),
                     appVersion = snapshot.appVersionName,
                     versionCode = snapshot.versionCode,
@@ -376,7 +419,33 @@ internal object CrashDiagnostics {
                 )
             )
             runCatching { crashFile.delete() }
+            attributedId?.let { ingested += it }
         }
+        return ingested
+    }
+
+    // ── native stage trail ─────────────────────────────────────────────
+    //
+    // The TH09.5 host (th095_android_main.cpp) mirrors every launch stage
+    // into `modern-stage.txt` in the game directory as startup advances.
+    // A signal death cannot run Kotlin code to report how far it got, so
+    // the watchdog reads the trail from disk instead of trusting the
+    // marker's launch-time stage. Read-and-delete: consumed exactly once.
+
+    private fun takeNativeStage(gameId: String): String? {
+        val root = filesRoot ?: return null
+        val file = File(File(File(root, "games"), gameId), "modern-stage.txt")
+        if (!file.isFile) return null
+        val stage = runCatching { file.readText(Charsets.UTF_8) }
+            .getOrDefault("").trim().take(80).takeIf { it.isNotEmpty() }
+        runCatching { file.delete() }
+        return stage
+    }
+
+    private fun deleteNativeStage(gameId: String?) {
+        val root = filesRoot ?: return
+        val id = gameId ?: return
+        runCatching { File(File(File(root, "games"), id), "modern-stage.txt").delete() }
     }
 
     // ── snapshots ──────────────────────────────────────────────────────

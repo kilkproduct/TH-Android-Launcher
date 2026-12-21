@@ -1486,6 +1486,7 @@ class MainActivity : ComponentActivity() {
                 )
                 return
             }
+            CrashDiagnostics.markStage("validated")
             startActivity(Intent(this, Th095GameActivity::class.java))
             return
         }

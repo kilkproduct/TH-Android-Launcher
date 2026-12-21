@@ -195,14 +195,46 @@ class DiagnosticsTest {
         val root = Files.createTempDirectory("diag-pending").toFile()
         val store = DiagnosticStore(root)
         assertEquals(null, store.readPending())
-        store.writePending(PendingLaunch("th095", "TH09.5", "th095-sdl2", "winmain", 42L))
+        store.writePending(
+            PendingLaunch(
+                "th095", "TH09.5", "th095-sdl2", "winmain", 42L,
+                processUptimeMs = 1234L, availableMemoryMb = 2048L, totalMemoryMb = 8192L,
+            )
+        )
         val pending = store.readPending()
         assertNotNull(pending)
         assertEquals("th095", pending!!.gameId)
         assertEquals("winmain", pending.stage)
+        // The launch-time snapshot rides along: a watchdog incident finalized
+        // by the next process must describe the dying launch, not the relaunch.
+        assertEquals(1234L, pending.processUptimeMs)
+        assertEquals(2048L, pending.availableMemoryMb)
+        assertEquals(8192L, pending.totalMemoryMb)
         assertEquals(42L, pending.startedAtMs)
         store.clearPending()
         assertEquals(null, store.readPending())
+    }
+
+    @Test
+    fun `pending stage updates in place and keeps the snapshot`() {
+        val root = Files.createTempDirectory("diag-pending-stage").toFile()
+        val store = DiagnosticStore(root)
+        // No marker: advancing a stage must not resurrect one.
+        store.updatePendingStage("validated")
+        assertEquals(null, store.readPending())
+        store.writePending(
+            PendingLaunch(
+                "th095", "TH09.5", "th095-sdl2", "validation", 42L,
+                processUptimeMs = 99L, availableMemoryMb = 1000L, totalMemoryMb = 8000L,
+            )
+        )
+        store.updatePendingStage("winmain-entered")
+        val pending = store.readPending()
+        assertNotNull(pending)
+        assertEquals("winmain-entered", pending!!.stage)
+        assertEquals("th095", pending.gameId)
+        assertEquals(99L, pending.processUptimeMs)
+        assertEquals(42L, pending.startedAtMs)
     }
 
     @Test

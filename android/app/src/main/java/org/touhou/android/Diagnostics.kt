@@ -107,13 +107,19 @@ internal data class DeviceSnapshot(
 )
 
 /** A launch marker left behind while a game runs. Its survival past a clean
- * exit is how process death is detected on the next start. */
+ * exit is how process death is detected on the next start. The snapshot
+ * fields capture the launch-time device state: an incident finalized after
+ * process death is written by the NEXT process, whose own uptime/memory
+ * would describe the relaunch, not the dying launch. */
 internal data class PendingLaunch(
     val gameId: String?,
     val gameTitle: String?,
     val engineId: String?,
     val stage: String?,
     val startedAtMs: Long,
+    val processUptimeMs: Long? = null,
+    val availableMemoryMb: Long? = null,
+    val totalMemoryMb: Long? = null,
 )
 
 /**
@@ -427,7 +433,10 @@ internal class DiagnosticStore(
                 "\"gameTitle\":${DiagnosticsJson.quoted(pending.gameTitle)}," +
                 "\"engineId\":${DiagnosticsJson.quoted(pending.engineId)}," +
                 "\"stage\":${DiagnosticsJson.quoted(pending.stage)}," +
-                "\"startedAtMs\":${pending.startedAtMs}" +
+                "\"startedAtMs\":${pending.startedAtMs}," +
+                "\"processUptimeMs\":${pending.processUptimeMs ?: "null"}," +
+                "\"availableMemoryMb\":${pending.availableMemoryMb ?: "null"}," +
+                "\"totalMemoryMb\":${pending.totalMemoryMb ?: "null"}" +
                 "}"
             val incoming = File(root, ".pending-launch.incoming")
             incoming.writeText(text, Charsets.UTF_8)
@@ -451,6 +460,9 @@ internal class DiagnosticStore(
                 engineId = json.optStringOrNull("engineId"),
                 stage = json.optStringOrNull("stage"),
                 startedAtMs = json.optLong("startedAtMs", 0L),
+                processUptimeMs = json.optLongOrNull("processUptimeMs"),
+                availableMemoryMb = json.optLongOrNull("availableMemoryMb"),
+                totalMemoryMb = json.optLongOrNull("totalMemoryMb"),
             )
         } catch (failure: Exception) {
             null
@@ -460,6 +472,15 @@ internal class DiagnosticStore(
     @Synchronized
     fun clearPending() {
         pendingFile.delete()
+    }
+
+    /** Advances the marker's stage in place, keeping every other field. No-op
+     * when no launch is pending (the marker is the watchdog record; writing a
+     * stage without one would resurrect a finished launch). */
+    @Synchronized
+    fun updatePendingStage(stage: String) {
+        val pending = readPending() ?: return
+        writePending(pending.copy(stage = stage.take(80)))
     }
 
     companion object {
