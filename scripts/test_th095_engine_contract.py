@@ -231,6 +231,22 @@ class EngineCMakeTest(unittest.TestCase):
         # FATALs at configure if it is absent); that the staged file ends up
         # with no glob() at all is enforced by the CI compile itself.
 
+    def test_catalog_size_assertion_tracks_the_catalog(self) -> None:
+        # The Android unit tests only run in the release job, so when th095
+        # became the 17th TitleCatalog entry the LauncherUiLogicTest size
+        # assertion stayed at 16 and survived until a dry run finally reached
+        # testReleaseUnitTest (run 50850363178). Pin the two together so the
+        # drift is visible from the local suite.
+        catalog = read(JAVA / "LauncherTheme.kt")
+        entries = len(re.findall(r'^\s+id = "th', catalog, flags=re.M))
+        self.assertGreaterEqual(entries, 17, "the th095 entry must stay catalogued")
+        logic_test = read(ROOT / "android/app/src/test/java/org/touhou/android"
+                                "/LauncherUiLogicTest.kt")
+        m = re.search(r"assertEquals\((\d+), TitleCatalog\.all\.size\)", logic_test)
+        self.assertIsNotNone(m, "LauncherUiLogicTest must assert the catalog size")
+        self.assertEqual(entries, int(m.group(1)),
+                         "TitleCatalog grew/shrank without the unit test following")
+
     def test_global_hpp_gets_stdlib(self) -> None:
         # Global.hpp calls malloc/free with no include; libstdc++ hides that,
         # the NDK's libc++ does not (undeclared malloc across 19 TUs).
