@@ -6,11 +6,14 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        # No default: a prefilled tag names a release that already exists, so a
-        # dispatch that kept the default would fail the "release already exists"
-        # guard below before doing any work.
-        description: 'Release version tag to create (e.g. v1.2.1)'
+        # v9.9.9 is the placeholder dry-run version: SemVer-valid (versionCode
+        # 90909), never a real release, and with dry_run defaulted to true a
+        # dispatch that keeps both defaults builds and verifies without
+        # publishing anything. A real manual release changes this tag AND
+        # unchecks dry_run; the normal release path is pushing a v* tag.
+        description: 'Release version tag (default v9.9.9 = dry run)'
         required: true
+        default: 'v9.9.9'
         type: string
       changelog_line_1:
         description: 'Line 1 (prefilled header)'
@@ -42,11 +45,14 @@ on:
         required: false
         type: string
       dry_run:
-        # Builds and verifies the three APKs and then stops, so the release path
-        # can be exercised from a branch without creating a release or a tag.
+        # Builds and verifies the APKs and then stops, so the release path can
+        # be exercised from any branch without creating a release or a tag.
+        # Default true: the kept-default dispatch is a v9.9.9 dry run, and a
+        # real release has to ask for one explicitly (or push a v* tag, which
+        # never sets this input).
         description: 'Build and verify only: do not create a release'
         required: false
-        default: false
+        default: true
         type: boolean
 permissions:
   contents: write
@@ -238,7 +244,11 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends \
             clang-18 lld-18 llvm-18 wasi-libc libc++-18-dev-wasm32 \
-            libclang-rt-18-dev-wasm32 wabt ninja-build
+            libclang-rt-18-dev-wasm32 ninja-build
+          # wabt deliberately NOT from apt: Ubuntu's package drifted to
+          # 1.0.35+, whose wasm-rt-impl.c no longer matches the exact-match
+          # assertions in the pinned TH20 build_wasm.sh (CI: debug run #1).
+          bash scripts/install-pinned-wabt.sh
 
       # ── 3. Cache eagler / TH15 / TH17 / TH20 upstream fetches ──
       - name: Cache eagler and TH15/TH17/TH20 upstream sources
@@ -456,9 +466,13 @@ jobs:
           # the block Gradle prints under "* What went wrong:" — the only place
           # the reason for a failure appears. It is shared so the three APK
           # builds cannot drift apart again.
-          log="$(mktemp)"
+          log_native="$RUNNER_TEMP/gradle-arm64-native.log"
+          log_main="$RUNNER_TEMP/gradle-arm64.log"
+          active_log="$log_native"
           source ../scripts/report-gradle-failure.sh
-          trap 'report_gradle_failure "ARM64 Gradle step" "$log" "$?"' EXIT
+          # Two chained calls: report_gradle_failure always exits 0, so the
+          # status has to be captured once for both.
+          trap 'rc=$?; report_gradle_failure "ARM64 Gradle step" "$active_log" "$rc"; diagnose_native_failure "$rc" "$active_log" || true' EXIT
           # Facts that decide whether Gradle can configure at all: a missing SDK
           # component, a full disk, or a JDK that does not match the toolchain
           # fails the build before any task runs. Printed here so a failure of
@@ -472,10 +486,20 @@ jobs:
             "${ANDROID_HOME:-/nonexistent}/ndk" 2>/dev/null | tr '\n' ' ' || true
           echo
           echo "::endgroup::"
+          # Native first, in its own invocation: running the CMake build in
+          # the same JVM as Kotlin compile + lint + tests overlapped four
+          # parallel clang processes with the Gradle/Kotlin/test workers and
+          # the single-use daemon died mid-ninja ("Could not receive a message
+          # from the daemon"), taking the real FAILED: line with it. The debug
+          # workflow ran exactly this native-only invocation for 23 minutes
+          # without a daemon death; the second invocation then finds the CMake
+          # task up to date and only does Kotlin/lint/tests.
+          run_gradle "$log_native" gradle --no-daemon --stacktrace --info --console=plain ":app:buildCMakeRelWithDebInfo[arm64-v8a]"
+          active_log="$log_main"
           if [[ "${{ steps.signing.outputs.mode }}" == "release" ]]; then
-            run_gradle "$log" gradle --no-daemon --stacktrace --info --console=plain testReleaseUnitTest lintRelease assembleRelease -PthalAbi=arm64-v8a
+            run_gradle "$log_main" gradle --no-daemon --stacktrace --info --console=plain testReleaseUnitTest lintRelease assembleRelease -PthalAbi=arm64-v8a
           else
-            run_gradle "$log" gradle --no-daemon --stacktrace --info --console=plain testDebugUnitTest lintDebug assembleDebug -PthalAbi=arm64-v8a
+            run_gradle "$log_main" gradle --no-daemon --stacktrace --info --console=plain testDebugUnitTest lintDebug assembleDebug -PthalAbi=arm64-v8a
           fi
           out_dir="app/build/outputs/apk/${{ steps.signing.outputs.mode }}"
           mkdir -p ../dist
@@ -506,7 +530,9 @@ jobs:
           # builds cannot drift apart again.
           log="$(mktemp)"
           source ../scripts/report-gradle-failure.sh
-          trap 'report_gradle_failure "ARMv7 Gradle step" "$log" "$?"' EXIT
+          # Two chained calls: report_gradle_failure always exits 0, so the
+          # status has to be captured once for both.
+          trap 'rc=$?; report_gradle_failure "ARMv7 Gradle step" "$log" "$rc"; diagnose_native_failure "$rc" "$log" || true' EXIT
           if [[ "${{ steps.signing.outputs.mode }}" == "release" ]]; then
             run_gradle "$log" gradle --no-daemon --stacktrace --console=plain assembleRelease -PthalAbi=armeabi-v7a
           else
@@ -538,7 +564,9 @@ jobs:
           # builds cannot drift apart again.
           log="$(mktemp)"
           source ../scripts/report-gradle-failure.sh
-          trap 'report_gradle_failure "Universal Gradle step" "$log" "$?"' EXIT
+          # Two chained calls: report_gradle_failure always exits 0, so the
+          # status has to be captured once for both.
+          trap 'rc=$?; report_gradle_failure "Universal Gradle step" "$log" "$rc"; diagnose_native_failure "$rc" "$log" || true' EXIT
           if [[ "${{ steps.signing.outputs.mode }}" == "release" ]]; then
             run_gradle "$log" gradle --no-daemon --stacktrace --console=plain assembleRelease -PthalAbi=universal
           else

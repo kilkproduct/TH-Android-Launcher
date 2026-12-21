@@ -19,7 +19,6 @@ ROOT = Path(__file__).resolve().parent.parent
 WORKFLOWS = ROOT / ".github" / "workflows"
 
 RELEASE = WORKFLOWS / "android-release.yml"
-DEBUG = WORKFLOWS / "debug-native-build.yml"
 
 STATS = WORKFLOWS / "update-download-stats.yml"
 
@@ -168,15 +167,33 @@ class ReleaseNotesTest(unittest.TestCase):
 
 
 class ReleaseGuardTest(unittest.TestCase):
-    def test_dispatch_does_not_prefill_an_existing_tag(self) -> None:
+    def test_the_default_dispatch_is_a_safe_dry_run(self) -> None:
+        """Kept defaults must build v9.9.9 and publish nothing.
+
+        The tag input used to have no default (a prefilled tag named a
+        release that already existed and failed the guard before any
+        work). It now defaults to the placeholder dry-run version
+        v9.9.9, which is only safe because dry_run defaults to true:
+        the kept-default dispatch builds and verifies one APK and stops.
+        A real manual release has to change the tag AND uncheck dry_run;
+        the normal release path (pushing a v* tag) never reads either
+        input.
+        """
         body = text(RELEASE)
         tag_block = body[body.index("      tag:"):body.index("      changelog_line_1:")]
-        code = "\n".join(
+        tag_code = "\n".join(
             line for line in tag_block.splitlines() if not line.lstrip().startswith("#")
         )
-        self.assertIn("required: true", code)
-        self.assertNotIn("default:", code,
-                         "a prefilled tag names an existing release and always fails the guard")
+        self.assertIn("required: true", tag_code)
+        self.assertIn("default: 'v9.9.9'", tag_code,
+                      "the dispatch default must be the placeholder dry-run tag")
+        dry_block = body[body.index("      dry_run:"):body.index("permissions:")]
+        dry_code = "\n".join(
+            line for line in dry_block.splitlines() if not line.lstrip().startswith("#")
+        )
+        self.assertIn("default: true", dry_code,
+                      "dry_run must default to true so the kept-default "
+                      "dispatch (tag v9.9.9) publishes nothing")
 
     def test_release_runs_are_serialised_per_tag(self) -> None:
         body = text(RELEASE)
@@ -194,9 +211,6 @@ class GradleFailureReportingTest(unittest.TestCase):
     `scripts/test_report_gradle_failure.py`, and one call per step.
     """
 
-    # The debug workflow runs Gradle too, but deliberately not through the
-    # reporter: its whole job is to keep the raw log and re-emit ninja's
-    # diagnostics as annotations, which the shared reporter cannot do.
     GRADLE_STEPS = (RELEASE,)
 
     def test_every_gradle_step_uses_the_shared_reporter(self) -> None:
@@ -225,6 +239,24 @@ class GradleFailureReportingTest(unittest.TestCase):
                         " the wrapper that retries a startup failure",
                     )
 
+    def test_the_arm64_step_builds_natively_before_the_kotlin_tasks(self) -> None:
+        """One invocation used to run native + Kotlin + lint + tests together.
+
+        Four parallel clang processes overlapped the Gradle/Kotlin/test
+        workers and the single-use daemon died mid-ninja ("Could not
+        receive a message from the daemon"), which hid the real FAILED:
+        line. The native build now runs first in its own invocation (the
+        shape the debug workflow proved stable for 23 minutes); the second
+        invocation finds CMake up to date and only does Kotlin/lint/tests.
+        """
+        body = text(RELEASE)
+        self.assertIn('log_native="$RUNNER_TEMP/gradle-arm64-native.log"', body)
+        native = body.index('run_gradle "$log_native" gradle')
+        kotlin = body.index("testReleaseUnitTest")
+        self.assertLess(native, kotlin,
+                        "the native build must be its own earlier invocation")
+        self.assertIn('":app:buildCMakeRelWithDebInfo[arm64-v8a]"', body)
+
     def test_no_inline_copy_of_the_reporter_survives(self) -> None:
         for path in self.GRADLE_STEPS:
             body = text(path)
@@ -240,25 +272,60 @@ class GradleFailureReportingTest(unittest.TestCase):
         # reported at all; the release workflow's three APK build steps each
         # install one.
         release = text(RELEASE)
-        self.assertEqual(3, release.count("trap 'report_gradle_failure"))
+        self.assertEqual(
+            3, len(re.findall(r"trap '[^\n]*report_gradle_failure", release)),
+            "each of the three APK steps must install the reporter trap",
+        )
+        self.assertEqual(
+            3, release.count('diagnose_native_failure "$rc"'),
+            "each APK step must chain the native-failure diagnostics",
+        )
+
+
+class PinnedWabtTest(unittest.TestCase):
+    """The TH20 wasm pipeline asserts on wabt's exact runtime content.
+
+    Ubuntu's floating `wabt` package drifted to 1.0.35+, whose
+    wasm-rt-impl.c no longer contains the lines the pinned
+    build_wasm.sh patches (exact `count == 1` assertions), so the fetch
+    step died. The wasm-building workflow must install wabt from the
+    pinned commit via scripts/install-pinned-wabt.sh instead of apt.
+    """
+
+    def test_wabt_is_installed_from_the_pinned_script(self) -> None:
+        for path in (RELEASE,):
+            body = text(path)
+            with self.subTest(workflow=path.name):
+                self.assertIn("bash scripts/install-pinned-wabt.sh", body)
+                self.assertNotIn(
+                    "libclang-rt-18-dev-wasm32 wabt ninja-build", body,
+                    f"{path.name}: apt-installed wabt drifts and breaks the "
+                    "TH20 wasm assertions",
+                )
+
+    def test_the_script_pins_a_commit_and_fetches_by_it(self) -> None:
+        body = text(WORKFLOWS.parent.parent / "scripts" / "install-pinned-wabt.sh")
+        pin = re.search(r'WABT_COMMIT:-([0-9a-f]{40})\}', body)
+        self.assertIsNotNone(pin, "the wabt pin must be a full commit sha")
+        self.assertIn('fetch -q --depth 1 origin "$WABT_COMMIT"', body)
+        self.assertIn("third_party/picosha2", body,
+                      "src/sha256.cc needs picosha2.h; the other submodules "
+                      "are tests-only or option-gated")
 
 
 class TriggerTest(unittest.TestCase):
     def test_retired_workflows_stay_gone(self) -> None:
         """multi-abi duplicated the release build; the submodule cache check
-        existed only while the cache key was reworked. Both are retired: the
+        existed only while the cache key was reworked; the debug triage
+        workflow was a hand-dispatched slice of the release job and its
+        triage value never repaid the second workflow to maintain. The
         release workflow owns verification and every APK variant."""
-        for name in ("multi-abi.yml", "submodule-cache-check.yml"):
+        for name in ("multi-abi.yml", "submodule-cache-check.yml",
+                     "debug-native-build.yml"):
             self.assertFalse(
                 (WORKFLOWS / name).exists(),
                 f"{name} is retired; android-release.yml is the only build path",
             )
-
-    def test_debug_triage_is_manual_only(self) -> None:
-        body = text(DEBUG)
-        self.assertIn("workflow_dispatch:", body)
-        self.assertNotIn("push:", body,
-                         "the triage workflow must only run on demand")
 
     def test_the_release_dry_run_is_the_verified_installable_build(self) -> None:
         """The release workflow is the only path that builds APKs now.

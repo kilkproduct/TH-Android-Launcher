@@ -9,11 +9,14 @@ repository. Read this before re-diagnosing a red run.
 
 | | |
 | --- | --- |
-| Branch | `arena/3fe41947-th-android-launcher` (PR #55 open, head `2cc95ab`) |
+| Branch | PR #55 **merged** (`45a4c9c`); follow-up work on `arena/23caec99-th-android-launcher` |
 | TH09.5 implementation | `4fd35ba` (engine, launcher wiring, Kotlin, tests, docs) |
 | Contract-skip fix | `cc50f4c` (fetch-aware tests for the gitignored upstream tree) |
 | NDK compile-breaker fixes | `3d73045` (ES3 depth enum, missing `<stdlib.h>`) |
 | CI triage tooling + cache hardening | `2cc95ab` (debug workflow, eagler-v2 key, always-fetch, pin checks) |
+| Docs handoff | `4c7357b` (`docs/th095-ci-triage.md` + verification-status sync) |
+| Workflow retirement | `920a6c6` (multi-abi + submodule-cache-check removed, guarded by tests) |
+| wabt pin (see run history) | `scripts/install-pinned-wabt.sh` — apt wabt drift broke the TH20 wasm assertions |
 | Test totals | contract **54** tests; full CI python list **185/185** (12 files); kotlin precheck 0 real issues |
 | Still unverified | the CI Android build for both ABIs (green = compile truth), any gameplay on a device |
 
@@ -34,6 +37,7 @@ this account; do not retry it, ask the user to dispatch from the Actions tab
 | #80 `50607402840`-era | `4fd35ba` | ✗ | — | — | 3 contract tests read the **gitignored** `th095-upstream/` tree in a job that never fetches → `FileNotFoundError`. Fixed in `cc50f4c`: tree-dependent checks `skipTest` when absent; tracked stand-ins assert unconditionally. |
 | #81 `50660613719` | `cc50f4c` | ✓ (184) | ✓ | ✗ ninja arm64 | Two NDK breakers found by reproducing locally with a clang sweep: (1) `GL_DEPTH_COMPONENT24` is ES3-only, absent from `GLES2/gl2.h` → `GL_DEPTH_COMPONENT16`; (2) `Global.hpp` used `malloc`/`free` with no `<stdlib.h>` — libstdc++ includes it transitively, the NDK's libc++ does not (19 TUs). Fixed in `3d73045`. |
 | #82 `50664614462` | `3d73045` | ✓ (184→185) | ✓ | ✗ ninja arm64 | Same visible symptom (annotation cut at `[42/2386]`), **different suspects**: annotation showed `Failed to restore: "/usr/bin/tar" … exit code 2` on the eagler cache; fetch was skipped on cache hit; `Verify pinned engine SHAs` never checked th095/th075/th08-cpp/eagler pins. Hardened in `2cc95ab` (§4). The actual compiler line for #82 is still unknown — the debug workflow (§3) exists to expose it. |
+| debug #1 `50673075763` | `45a4c9c` (main) | — | — | fetch step ✗ (build never ran) | **wabt drift**: the always-run fetch builds `th20.wasm` and runs the pinned `build_wasm.sh`, which patches wabt's `wasm-rt-impl.c` with exact `count == 1` assertions. Ubuntu's apt `wabt` had moved to 1.0.35+, where `memory->data = calloc(byte_length, 1);` no longer exists → assertion failed. Fixed by `scripts/install-pinned-wabt.sh`: both wasm workflows build wabt from pinned commit `46e5549` (tag 1.0.34, the last version matching the assertions) and no longer apt-install `wabt`. Verified locally: script builds `wasm2c --version` = 1.0.34, and both of `build_wasm.sh`'s python patch blocks pass against the installed files. |
 
 Key fact: GitHub's failure annotation carries only **the first ~4 KB of the
 step output** (Gradle's exception, whose ninja excerpt is itself truncated).
@@ -41,21 +45,23 @@ Both #81 and #82 annotations cut at the identical `[42/2386]` line because the
 log *heads* are identical — the cut point carries **no** information about
 where the build actually died.
 
-## 3. The debug workflow (primary triage tool)
+## 3. Triage path (the debug workflow is retired)
 
-`.github/workflows/debug-native-build.yml` — **"Debug native build
-(compiler-error triage)"**.
+`.github/workflows/debug-native-build.yml` ("Debug native build
+(compiler-error triage)") was a hand-dispatched slice of the release job,
+kept only while the TH09.5 build was being brought up. It is **deleted** —
+a second workflow to keep in sync was never worth what it added, and the
+release workflow's dry run builds the same native code with the same pins.
 
-- Dispatch it on the branch above (input `abi`, default `arm64-v8a`).
-- It replays the release job's native build with the same pins, caches and
-  toolchain, runs `gradle ":app:buildCMakeRelWithDebInfo[<abi>]"`, keeps the
-  full log, and on failure re-emits the `FAILED:` line plus the diagnostics
-  after it as `::error::` annotations.
+- Dispatch **"TH Android Launcher Release"** (`android-release.yml`) from
+  the branch under test with the defaults: `tag=v9.9.9`,
+  `dry_run=true`. That builds and verifies the ARM64 APK and stops —
+  nothing is published.
 - Read the result with:
 
   ```sh
-  gh run list --workflow debug-native-build.yml --limit 1
-  # then, using the release job's id from:
+  gh run list --workflow android-release.yml --limit 1
+  # then, using the failing job's id from:
   gh api repos/kilkproduct/TH-Android-Launcher/actions/runs/<run-id>/jobs \
     --jq '.jobs[] | {id, name, conclusion}'
   gh api repos/kilkproduct/TH-Android-Launcher/check-runs/<job-id>/annotations \
@@ -76,9 +82,9 @@ and paste the lines around `FAILED:`.
 The eagler cache stores `th095-upstream`, `th08-upstream`, `th075-upstream`,
 `eagler-upstream` etc. (`scripts/fetch-eagler-upstream.sh` pins: TH095
 `0dac44c…`, TH08-cpp `55e4aad…`, TH075 `73741ed…`, eagler `5f6f338…`).
-Three holes closed in `android-release.yml` (the debug workflow shares the
-same `eagler-v2` key and always-run fetch; the multi-abi workflow and the
-submodule cache check were retired as no longer used):
+Three holes closed in `android-release.yml` (the multi-abi workflow, the
+submodule cache check and the debug triage workflow were retired as no
+longer used):
 
 1. **Key bumped to `eagler-v2-…`** — discards any entry saved by a failed run
    (a `tar exit 2` restore warning means a partial tree, and warnings do not
@@ -189,21 +195,21 @@ Purpose: approximate the NDK build without an NDK. All paths below live in
   actions/keys) before pushing.
 - **`gh` limits**: dispatch = 403 (user must do it); job logs = blocked;
   annotations API = the only machine-readable failure channel. Annotation
-  count per step is small (~10) — debug workflow emits the most valuable
-  lines first (`FAILED:` + following diagnostics).
+  count per step is small (~10); the first ones carry the `FAILED:` line
+  and the diagnostics after it.
 - Host-sweep environment gaps (missing Android/NDK headers) are **not** CI
   bugs; conversely a green sweep is not an Android compile — CI is.
 
 ## 7. Next steps (in order)
 
-1. User dispatches **"Debug native build (compiler-error triage)"** on
-   `arena/3fe41947-th-android-launcher` (or pastes `FAILED:` lines from the
-   release step's raw log).
-2. Read the annotations (§3), fix the real error, add/adjust contract pins,
-   run the local suites (contract 54, CI list 185, kotlin, both sweeps),
-   commit and push.
-3. User re-dispatches the **release** workflow; confirm verify ✓, CTest ✓,
-   release ✓ for arm64 (then armv7/universal on a non-dry run).
+1. **Done:** debug run #1 exposed the wabt-drift failure in the fetch step;
+   the pin fix (`scripts/install-pinned-wabt.sh`) is in this branch.
+2. User dispatches the **release** workflow from this branch with the
+   defaults (`tag=v9.9.9`, `dry_run=true`) → fetch step green → the build
+   step runs for real and its annotations carry any genuine compiler error
+   (fix, pin, re-run as needed).
+3. Confirm verify ✓, CTest ✓, release ✓ on the dry run (arm64 only); a
+   non-dry run is what produces armv7/universal for a real release.
 4. Only after a green Android build: device gameplay verification with the
    user's own `th095.dat`/`thbgm.dat` — rendering, timing, audio, camera
    loop, lifecycle — before any support-table change or "playable" claim.
@@ -220,7 +226,7 @@ Purpose: approximate the NDK build without an NDK. All paths below live in
 | `android/app/src/main/cpp/th095-port/d3d8_compat_gles.cpp` | GLES2 renderer (ES2 depth enum!) |
 | `scripts/test_th095_engine_contract.py` | 54 contract tests (both CI unittest lists) |
 | `scripts/fetch-eagler-upstream.sh` | pinned sparse fetches (TH095/TH08/TH075/eagler/…) |
-| `.github/workflows/debug-native-build.yml` | compiler-error triage (§3) |
+| `.github/workflows/debug-native-build.yml` | retired (§3); the release dry run is the triage path |
 | `docs/th095-port.md` | port design, required files, controls, honest verification status |
 | `reports/th095-engineering-report.md` | 10-item engineering report |
 | `THIRD_PARTY_LICENSES/` | MIT texts for th095/th08 upstream + deps.json |

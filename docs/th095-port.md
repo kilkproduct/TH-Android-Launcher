@@ -147,8 +147,8 @@ Not verified yet — do not read the support table as "playable":
 
 - **No Android compile has run in this workspace** (no local NDK/gradle);
   the first truth for both ABIs is the CI Android build. As of this writing
-  the CI release job has not yet gone green for TH09.5 — triage state and the
-  debug workflow live in [docs/th095-ci-triage.md](th095-ci-triage.md).
+  the CI release job has not yet gone green for TH09.5 — triage state lives
+  in [docs/th095-ci-triage.md](th095-ci-triage.md).
 - **No gameplay verification.** Nothing here claims the game runs on a
   device: rendering, timing, audio and the camera loop need a real launch
   with real game data before the support row can move off ❌.
