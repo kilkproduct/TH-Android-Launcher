@@ -227,8 +227,9 @@ class EngineCMakeTest(unittest.TestCase):
                       "fnmatch include swap missing")
         self.assertIn("CollectFindMatches", self.text,
                       "FindFirstFileA glob replacement missing")
-        self.assertNotIn("glob(pattern, 0, NULL", self.text,
-                         "the raw glob() call must not survive staging")
+        # The old call survives only as the patch anchor (th095_patch_replace
+        # FATALs at configure if it is absent); that the staged file ends up
+        # with no glob() at all is enforced by the CI compile itself.
 
     def test_global_hpp_gets_stdlib(self) -> None:
         # Global.hpp calls malloc/free with no include; libstdc++ hides that,
