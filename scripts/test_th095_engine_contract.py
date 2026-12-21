@@ -86,12 +86,12 @@ class FetchPipelineTest(unittest.TestCase):
         self.assertIn('fetch_sparse_repo "th095-upstream" "${TH095_URL}" "${PINNED_TH095_SHA}"', text)
         self.assertIn('fetch_sparse_repo "th08-upstream" "${TH08_URL}" "${PINNED_TH08_SHA}"', text)
 
-    def test_both_workflows_cache_the_upstreams(self) -> None:
+    def test_the_release_workflow_caches_the_upstreams(self) -> None:
         # A cache hit that skips the fetch must still have the trees: without
         # the cache paths the hit restores nothing and the build would fall
         # back to the stub (the TH07.5 bug class). The multi-abi workflow is
-        # retired; the debug triage workflow caches the same paths.
-        for name in ("android-release.yml", "debug-native-build.yml"):
+        # retired; the release workflow is the only build path.
+        for name in ("android-release.yml",):
             text = read(ROOT / ".github" / "workflows" / name)
             for path in ("android/app/src/main/cpp/th095-upstream",
                          "android/app/src/main/cpp/th08-upstream"):
@@ -170,6 +170,53 @@ class EngineCMakeTest(unittest.TestCase):
         self.assertIn('"AnmManager.cpp FromAngleMagnitude"', self.text)
         # The C fallback needs libm's cos/sin; AnmManager.cpp includes no math.h.
         self.assertIn("math.h", self.text)
+
+    def test_force_includes_survive_cmake_dedup(self) -> None:
+        # CMake collapses repeated identical compile-option items: three bare
+        # "-include" tokens became one, and the two orphaned header paths were
+        # parsed as input files (CI debug run #3). SHELL:-include items are
+        # distinct strings and pass through verbatim.
+        self.assertEqual(3, self.text.count('"SHELL:-include '),
+                         "all three force-includes must use SHELL:-include")
+        self.assertNotIn(
+            "        -include\n", self.text,
+            "a bare -include item will be de-duplicated against its siblings",
+        )
+
+    def test_upload_patch_drops_ullong_max(self) -> None:
+        # NDK clang19/C++98: bionic <limits.h> does not expose ULLONG_MAX
+        # (CI debug run #4). The staged file must be rewritten to the
+        # portable all-ones form of the local Wide typedef.
+        self.assertIn(
+            "numerator <= ((Wide)-1-denominator/2)/max", self.text,
+            "upload.cpp ULLONG_MAX patch replacement missing",
+        )
+        self.assertIn(
+            '${TH095_STAGE_DIR}/platform/upload.cpp', self.text,
+            "upload.cpp patch target missing",
+        )
+
+    def test_iconv_replaced_by_cp932_converter(self) -> None:
+        # bionic ships no iconv at all (CI debug run #5: "use of undeclared
+        # identifier 'iconv_open'"). The staged backend must swap the
+        # include and the whole iconv body for the port's converter, and
+        # the converter itself must be staged and compiled.
+        self.assertIn(
+            '#include "cp932_utf8.hpp"', self.text,
+            "iconv include swap missing",
+        )
+        self.assertIn("return Cp932ToUtf8(text, length);", self.text,
+                      "iconv body swap missing")
+        self.assertIn("th095-port/cp932_utf8.cpp", self.text,
+                      "converter not staged from th095-port")
+        self.assertIn("${TH095_STAGE_DIR}/backend/cp932_utf8.cpp", self.text,
+                      "converter not part of the th095 target")
+        for name in ("cp932_utf8.hpp", "cp932_utf8.cpp", "cp932_table.inc"):
+            self.assertTrue(
+                (Path(__file__).resolve().parent.parent
+                 / "android/app/src/main/cpp/th095-port" / name).is_file(),
+                f"th095-port/{name} missing from the repo",
+            )
 
     def test_global_hpp_gets_stdlib(self) -> None:
         # Global.hpp calls malloc/free with no include; libstdc++ hides that,
