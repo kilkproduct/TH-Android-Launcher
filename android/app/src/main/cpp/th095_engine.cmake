@@ -174,6 +174,70 @@ if(TH095_UPSTREAM_AVAILABLE)
     )
     file(WRITE "${TH095_STAGE_DIR}/backend/linux_compat.cpp" "${_text}")
 
+    # --- Patch: bionic glob() is API 28+, the app targets API 26 -------------
+    # FindFirstFileA's directory walk: opendir/readdir/fnmatch instead.
+    file(READ "${TH095_STAGE_DIR}/backend/linux_compat.cpp" _text)
+    th095_patch_replace(_text
+        [[#include <glob.h>]]
+        [[#include <algorithm>
+#include <dirent.h>
+#include <fnmatch.h>]]
+        "linux_compat.cpp glob include"
+    )
+    th095_patch_replace(_text
+        [[HANDLE FindFirstFileA(LPCSTR pattern, WIN32_FIND_DATAA *data)
+{
+    glob_t result;
+    if (glob(pattern, 0, NULL, &result) != 0) return INVALID_HANDLE_VALUE;
+    FindHandle *handle = new FindHandle();
+    for (size_t i = 0; i < result.gl_pathc; ++i) handle->paths.push_back(result.gl_pathv[i]);
+    globfree(&result);
+    if (!FillFindData(handle, data)) { delete handle; return INVALID_HANDLE_VALUE; }
+    return handle;
+}]]
+        [[// bionic's glob()/globfree() are API 28+ (__BIONIC_AVAILABILITY_GUARD(28))
+// and this app targets API 26, so the declarations are hidden from the
+// compiler ("use of undeclared identifier 'glob'", dry run 50836549459).
+// Win32 FindFirstFile only ever wildcards the final path component, so
+// walk the directory by hand with opendir/readdir/fnmatch (all API 1),
+// sort like glob does by default, and keep the FindHandle contract.
+static void CollectFindMatches(const char *pattern, std::vector<std::string> &out)
+{
+    std::string pat(pattern != NULL ? pattern : "");
+    size_t slash = pat.find_last_of('/');
+    std::string dir = slash != std::string::npos ? pat.substr(0, slash) : std::string(".");
+    if (dir.empty()) dir = "/";
+    std::string filePat = slash != std::string::npos ? pat.substr(slash + 1) : pat;
+    DIR *d = opendir(dir.c_str());
+    if (d == NULL) return;
+    for (struct dirent *e = readdir(d); e != NULL; e = readdir(d))
+    {
+        if (fnmatch(filePat.c_str(), e->d_name, 0) != 0) continue;
+        if (slash != std::string::npos)
+            out.push_back(dir + "/" + e->d_name);
+        else
+            out.push_back(std::string(e->d_name));
+    }
+    closedir(d);
+    std::sort(out.begin(), out.end());
+}
+
+HANDLE FindFirstFileA(LPCSTR pattern, WIN32_FIND_DATAA *data)
+{
+    FindHandle *handle = new FindHandle();
+    CollectFindMatches(pattern, handle->paths);
+    if (handle->paths.empty())
+    {
+        delete handle;
+        return INVALID_HANDLE_VALUE;
+    }
+    if (!FillFindData(handle, data)) { delete handle; return INVALID_HANDLE_VALUE; }
+    return handle;
+}]]
+        "linux_compat.cpp FindFirstFileA glob body"
+    )
+    file(WRITE "${TH095_STAGE_DIR}/backend/linux_compat.cpp" "${_text}")
+
     # --- Patch: fontconfig is not in the Android NDK ------------------------
     # ResolveJapaneseFont keeps its TH08_FONT override first (th095_android_main
     # points it at the launcher-installed msgothic.ttc); without fontconfig it

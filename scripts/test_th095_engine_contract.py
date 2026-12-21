@@ -218,6 +218,18 @@ class EngineCMakeTest(unittest.TestCase):
                 f"th095-port/{name} missing from the repo",
             )
 
+    def test_glob_replaced_for_api26(self) -> None:
+        # bionic declares glob()/globfree() only for API 28
+        # (__BIONIC_AVAILABILITY_GUARD(28)); the app targets API 26, so the
+        # FindFirstFileA walk must go through opendir/readdir/fnmatch
+        # (dry run 50836549459: "use of undeclared identifier 'glob'").
+        self.assertIn("#include <fnmatch.h>", self.text,
+                      "fnmatch include swap missing")
+        self.assertIn("CollectFindMatches", self.text,
+                      "FindFirstFileA glob replacement missing")
+        self.assertNotIn("glob(pattern, 0, NULL", self.text,
+                         "the raw glob() call must not survive staging")
+
     def test_global_hpp_gets_stdlib(self) -> None:
         # Global.hpp calls malloc/free with no include; libstdc++ hides that,
         # the NDK's libc++ does not (undeclared malloc across 19 TUs).
