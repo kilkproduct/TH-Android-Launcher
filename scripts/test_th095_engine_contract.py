@@ -478,7 +478,13 @@ class CatalogAndLicenseTest(unittest.TestCase):
         self.assertIn("R.drawable.th095_poster", text)
 
     def test_poster_exists(self) -> None:
-        self.assertTrue((RES / "drawable-nodpi" / "th095_poster.png").is_file())
+        # Format follows whatever art was contributed (png/jpg/webp are all
+        # valid aapt2 drawables and BitmapFactory sniffs content, not the
+        # extension) - require exactly one file under the shared base name.
+        matches = sorted((RES / "drawable-nodpi").glob("th095_poster.*"))
+        self.assertEqual(1, len(matches),
+                         f"expected exactly one th095_poster drawable, got {matches}")
+        self.assertGreater(matches[0].stat().st_size, 0)
 
     def test_credits_name_both_upstreams(self) -> None:
         text = read(JAVA / "CreditsCatalog.kt")
