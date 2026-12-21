@@ -243,6 +243,37 @@ class GradleFailureReportingTest(unittest.TestCase):
         self.assertEqual(3, release.count("trap 'report_gradle_failure"))
 
 
+class PinnedWabtTest(unittest.TestCase):
+    """The TH20 wasm pipeline asserts on wabt's exact runtime content.
+
+    Ubuntu's floating `wabt` package drifted to 1.0.35+, whose
+    wasm-rt-impl.c no longer contains the lines the pinned
+    build_wasm.sh patches (exact `count == 1` assertions), so the fetch
+    step died. Both wasm-building workflows must install wabt from the
+    pinned commit via scripts/install-pinned-wabt.sh instead of apt.
+    """
+
+    def test_wabt_is_installed_from_the_pinned_script(self) -> None:
+        for path in (RELEASE, DEBUG):
+            body = text(path)
+            with self.subTest(workflow=path.name):
+                self.assertIn("bash scripts/install-pinned-wabt.sh", body)
+                self.assertNotIn(
+                    "libclang-rt-18-dev-wasm32 wabt ninja-build", body,
+                    f"{path.name}: apt-installed wabt drifts and breaks the "
+                    "TH20 wasm assertions",
+                )
+
+    def test_the_script_pins_a_commit_and_fetches_by_it(self) -> None:
+        body = text(WORKFLOWS.parent.parent / "scripts" / "install-pinned-wabt.sh")
+        pin = re.search(r'WABT_COMMIT:-([0-9a-f]{40})\}', body)
+        self.assertIsNotNone(pin, "the wabt pin must be a full commit sha")
+        self.assertIn('fetch -q --depth 1 origin "$WABT_COMMIT"', body)
+        self.assertIn("third_party/picosha2", body,
+                      "src/sha256.cc needs picosha2.h; the other submodules "
+                      "are tests-only or option-gated")
+
+
 class TriggerTest(unittest.TestCase):
     def test_retired_workflows_stay_gone(self) -> None:
         """multi-abi duplicated the release build; the submodule cache check
