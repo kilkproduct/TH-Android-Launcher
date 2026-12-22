@@ -95,8 +95,7 @@
     <string name="diag_export">ייצוא אבחון (.json)</string>
     <string name="diag_clear">ניקוי היסטוריית אבחון</string>
     <string name="diag_cleared">היסטוריית אבחון נוקתה.</string>
-    <string name="diag_exported">אבחון יוצא.</string>
-    <string name="diag_export_cancelled">הייצוא בוטל. לא נכתב דבר.</string>
+        <string name="diag_export_cancelled">הייצוא בוטל. לא נכתב דבר.</string>
     <string name="diag_no_game">משגר</string>
     <string name="diag_line_game_engine">משחק %1$s · מנוע %2$s</string>
     <string name="diag_details">פרטים</string>

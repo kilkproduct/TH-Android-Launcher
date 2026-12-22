@@ -95,8 +95,7 @@
     <string name="diag_export">ডায়াগনস্টিক রপ্তানি করুন (.json)</string>
     <string name="diag_clear">ডায়াগনস্টিক ইতিহাস মুছুন</string>
     <string name="diag_cleared">ডায়াগনস্টিক ইতিহাস মুছে ফেলা হয়েছে।</string>
-    <string name="diag_exported">ডায়াগনস্টিক রপ্তানি করা হয়েছে।</string>
-    <string name="diag_export_cancelled">রপ্তানি বাতিল করা হয়েছে। কিছু লেখা হয়নি।</string>
+        <string name="diag_export_cancelled">রপ্তানি বাতিল করা হয়েছে। কিছু লেখা হয়নি।</string>
     <string name="diag_no_game">লঞ্চার</string>
     <string name="diag_line_game_engine">গেম %1$s · ইঞ্জিন %2$s</string>
     <string name="diag_details">বিবরণ</string>

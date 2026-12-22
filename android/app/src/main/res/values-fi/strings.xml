@@ -95,8 +95,7 @@
     <string name="diag_export">Vie diagnostiikka (.json)</string>
     <string name="diag_clear">Tyhjennä diagnostiikkahistoria</string>
     <string name="diag_cleared">Diagnostiikkahistoria tyhjennetty.</string>
-    <string name="diag_exported">Diagnostiikka viety.</string>
-    <string name="diag_export_cancelled">Vienti peruutettu. Mitään ei kirjoitettu.</string>
+        <string name="diag_export_cancelled">Vienti peruutettu. Mitään ei kirjoitettu.</string>
     <string name="diag_no_game">Käynnistin</string>
     <string name="diag_line_game_engine">Peli %1$s · Moottori %2$s</string>
     <string name="diag_details">Tiedot</string>

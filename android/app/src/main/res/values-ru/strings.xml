@@ -97,8 +97,7 @@
     <string name="diag_export">Экспорт диагностики (.json)</string>
     <string name="diag_clear">Очистить историю диагностики</string>
     <string name="diag_cleared">История диагностики очищена.</string>
-    <string name="diag_exported">Диагностика экспортирована.</string>
-    <string name="diag_export_cancelled">Экспорт отменён. Ничего не записано.</string>
+        <string name="diag_export_cancelled">Экспорт отменён. Ничего не записано.</string>
     <string name="diag_no_game">Launcher</string>
     <string name="diag_line_game_engine">Игра %1$s · Движок %2$s</string>
     <string name="diag_details">Подробности</string>

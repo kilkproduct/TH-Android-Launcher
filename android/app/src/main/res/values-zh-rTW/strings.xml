@@ -97,8 +97,7 @@
     <string name="diag_export">匯出診斷 (.json)</string>
     <string name="diag_clear">清除診斷歷史</string>
     <string name="diag_cleared">診斷歷史已清除。</string>
-    <string name="diag_exported">診斷已匯出。</string>
-    <string name="diag_export_cancelled">匯出已取消。未寫入任何內容。</string>
+        <string name="diag_export_cancelled">匯出已取消。未寫入任何內容。</string>
     <string name="diag_no_game">啟動器</string>
     <string name="diag_line_game_engine">遊戲 %1$s · 引擎 %2$s</string>
     <string name="diag_details">詳細資訊</string>

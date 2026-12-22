@@ -95,8 +95,7 @@
     <string name="diag_export">डायग्नोस्टिक्स निर्यात करें (.json)</string>
     <string name="diag_clear">डायग्नोस्टिक इतिहास साफ़ करें</string>
     <string name="diag_cleared">डायग्नोस्टिक इतिहास साफ़ किया गया।</string>
-    <string name="diag_exported">डायग्नोस्टिक्स निर्यात किए गए।</string>
-    <string name="diag_export_cancelled">निर्यात रद्द किया गया। कुछ नहीं लिखा गया।</string>
+        <string name="diag_export_cancelled">निर्यात रद्द किया गया। कुछ नहीं लिखा गया।</string>
     <string name="diag_no_game">लॉन्चर</string>
     <string name="diag_line_game_engine">गेम %1$s · इंजन %2$s</string>
     <string name="diag_details">विवरण</string>

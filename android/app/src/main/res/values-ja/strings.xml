@@ -104,8 +104,7 @@
     <string name="diag_export">診断情報をエクスポート (.json)</string>
     <string name="diag_clear">診断履歴をクリア</string>
     <string name="diag_cleared">診断履歴をクリアしました。</string>
-    <string name="diag_exported">診断情報をエクスポートしました。</string>
-    <string name="diag_export_cancelled">エクスポートをキャンセルしました。何も書き込まれていません。</string>
+        <string name="diag_export_cancelled">エクスポートをキャンセルしました。何も書き込まれていません。</string>
     <string name="diag_no_game">ランチャー</string>
     <string name="diag_line_game_engine">ゲーム %1$s · エンジン %2$s</string>
     <string name="diag_details">詳細</string>

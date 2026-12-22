@@ -887,10 +887,10 @@ class MainActivity : ComponentActivity() {
                 stream.use { it.write(json.toByteArray(Charsets.UTF_8)) }
             }
             runOnUiThread {
-                announcement = if (outcome.isSuccess) {
-                    getString(R.string.diag_exported)
-                } else {
-                    outcome.exceptionOrNull()?.message ?: "Export failed."
+                // No success pill: the export already landed where the player
+                // picked it, and the announcement banner is for failures.
+                if (!outcome.isSuccess) {
+                    announcement = outcome.exceptionOrNull()?.message ?: "Export failed."
                 }
             }
         }

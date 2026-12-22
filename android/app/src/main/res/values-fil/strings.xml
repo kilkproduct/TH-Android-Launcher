@@ -95,8 +95,7 @@
     <string name="diag_export">I-export ang mga diagnostic (.json)</string>
     <string name="diag_clear">I-clear ang kasaysayan ng diagnostic</string>
     <string name="diag_cleared">Na-clear ang kasaysayan ng diagnostic.</string>
-    <string name="diag_exported">Na-export ang mga diagnostic.</string>
-    <string name="diag_export_cancelled">Kinansela ang export. Walang isinulat.</string>
+        <string name="diag_export_cancelled">Kinansela ang export. Walang isinulat.</string>
     <string name="diag_no_game">Launcher</string>
     <string name="diag_line_game_engine">Laro %1$s · Engine %2$s</string>
     <string name="diag_details">Mga detalye</string>

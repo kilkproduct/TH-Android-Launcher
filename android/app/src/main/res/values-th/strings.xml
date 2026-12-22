@@ -95,8 +95,7 @@
     <string name="diag_export">ส่งออกข้อมูลวินิจฉัย (.json)</string>
     <string name="diag_clear">ล้างประวัติการวินิจฉัย</string>
     <string name="diag_cleared">ล้างประวัติการวินิจฉัยแล้ว</string>
-    <string name="diag_exported">ส่งออกข้อมูลวินิจฉัยแล้ว</string>
-    <string name="diag_export_cancelled">ยกเลิกการส่งออก ไม่ได้เขียนอะไรเลย</string>
+        <string name="diag_export_cancelled">ยกเลิกการส่งออก ไม่ได้เขียนอะไรเลย</string>
     <string name="diag_no_game">ลันเชอร์</string>
     <string name="diag_line_game_engine">เกม %1$s · เอนจิน %2$s</string>
     <string name="diag_details">รายละเอียด</string>

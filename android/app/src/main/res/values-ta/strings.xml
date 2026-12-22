@@ -95,8 +95,7 @@
     <string name="diag_export">கண்டறிதல்களை ஏற்றுமதி செய் (.json)</string>
     <string name="diag_clear">கண்டறிதல் வரலாற்றை அழி</string>
     <string name="diag_cleared">கண்டறிதல் வரலாறு அழிக்கப்பட்டது.</string>
-    <string name="diag_exported">கண்டறிதல்கள் ஏற்றுமதி செய்யப்பட்டன.</string>
-    <string name="diag_export_cancelled">ஏற்றுமதி ரத்து செய்யப்பட்டது. எதுவும் எழுதப்படவில்லை.</string>
+        <string name="diag_export_cancelled">ஏற்றுமதி ரத்து செய்யப்பட்டது. எதுவும் எழுதப்படவில்லை.</string>
     <string name="diag_no_game">ஏவுகணை</string>
     <string name="diag_line_game_engine">கேம் %1$s · இயந்திரம் %2$s</string>
     <string name="diag_details">விவரங்கள்</string>

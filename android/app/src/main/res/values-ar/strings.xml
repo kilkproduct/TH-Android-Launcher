@@ -95,8 +95,7 @@
     <string name="diag_export">تصدير التشخيص (.json)</string>
     <string name="diag_clear">مسح سجل التشخيص</string>
     <string name="diag_cleared">تم مسح سجل التشخيص.</string>
-    <string name="diag_exported">تم تصدير التشخيص.</string>
-    <string name="diag_export_cancelled">أُلغي التصدير. لم يُكتب شيء.</string>
+        <string name="diag_export_cancelled">أُلغي التصدير. لم يُكتب شيء.</string>
     <string name="diag_no_game">المشغّل</string>
     <string name="diag_line_game_engine">اللعبة %1$s · المحرك %2$s</string>
     <string name="diag_details">التفاصيل</string>

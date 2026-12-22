@@ -117,8 +117,7 @@
     <string name="diag_export">Export diagnostics (.json)</string>
     <string name="diag_clear">Clear diagnostic history</string>
     <string name="diag_cleared">Diagnostic history cleared.</string>
-    <string name="diag_exported">Diagnostics exported.</string>
-    <string name="diag_export_cancelled">Export cancelled. Nothing was written.</string>
+        <string name="diag_export_cancelled">Export cancelled. Nothing was written.</string>
     <string name="diag_no_game">Launcher</string>
     <string name="diag_line_game_engine">Game %1$s · Engine %2$s</string>
     <string name="diag_details">Details</string>

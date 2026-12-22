@@ -97,8 +97,7 @@
     <string name="diag_export">Tanılamayı dışa aktar (.json)</string>
     <string name="diag_clear">Tanılama geçmişini temizle</string>
     <string name="diag_cleared">Tanılama geçmişi temizlendi.</string>
-    <string name="diag_exported">Tanılama dışa aktarıldı.</string>
-    <string name="diag_export_cancelled">Dışa aktarma iptal edildi. Hiçbir şey yazılmadı.</string>
+        <string name="diag_export_cancelled">Dışa aktarma iptal edildi. Hiçbir şey yazılmadı.</string>
     <string name="diag_no_game">Launcher</string>
     <string name="diag_line_game_engine">Oyun %1$s · Motor %2$s</string>
     <string name="diag_details">Ayrıntılar</string>

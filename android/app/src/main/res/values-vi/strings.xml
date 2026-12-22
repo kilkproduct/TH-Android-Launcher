@@ -97,8 +97,7 @@
     <string name="diag_export">Xuất chẩn đoán (.json)</string>
     <string name="diag_clear">Xóa lịch sử chẩn đoán</string>
     <string name="diag_cleared">Đã xóa lịch sử chẩn đoán.</string>
-    <string name="diag_exported">Đã xuất chẩn đoán.</string>
-    <string name="diag_export_cancelled">Đã hủy xuất. Không có gì được ghi.</string>
+        <string name="diag_export_cancelled">Đã hủy xuất. Không có gì được ghi.</string>
     <string name="diag_no_game">Launcher</string>
     <string name="diag_line_game_engine">Trò chơi %1$s · Engine %2$s</string>
     <string name="diag_details">Chi tiết</string>

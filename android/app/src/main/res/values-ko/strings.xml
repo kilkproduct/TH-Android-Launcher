@@ -97,8 +97,7 @@
     <string name="diag_export">진단 내보내기 (.json)</string>
     <string name="diag_clear">진단 기록 지우기</string>
     <string name="diag_cleared">진단 기록이 지워졌습니다.</string>
-    <string name="diag_exported">진단을 내보냈습니다.</string>
-    <string name="diag_export_cancelled">내보내기가 취소되었습니다. 기록된 내용이 없습니다.</string>
+        <string name="diag_export_cancelled">내보내기가 취소되었습니다. 기록된 내용이 없습니다.</string>
     <string name="diag_no_game">런처</string>
     <string name="diag_line_game_engine">게임 %1$s · 엔진 %2$s</string>
     <string name="diag_details">자세히</string>

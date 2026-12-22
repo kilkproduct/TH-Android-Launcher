@@ -95,8 +95,7 @@
     <string name="diag_export">Eksporter diagnostikk (.json)</string>
     <string name="diag_clear">Tøm diagnostikkhistorikk</string>
     <string name="diag_cleared">Diagnostikkhistorikk tømt.</string>
-    <string name="diag_exported">Diagnostikk eksportert.</string>
-    <string name="diag_export_cancelled">Eksport avbrutt. Ingenting ble skrevet.</string>
+        <string name="diag_export_cancelled">Eksport avbrutt. Ingenting ble skrevet.</string>
     <string name="diag_no_game">Startprogram</string>
     <string name="diag_line_game_engine">Spill %1$s · Motor %2$s</string>
     <string name="diag_details">Detaljer</string>

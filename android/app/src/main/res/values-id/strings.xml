@@ -97,8 +97,7 @@
     <string name="diag_export">Ekspor diagnostik (.json)</string>
     <string name="diag_clear">Hapus riwayat diagnostik</string>
     <string name="diag_cleared">Riwayat diagnostik dihapus.</string>
-    <string name="diag_exported">Diagnostik diekspor.</string>
-    <string name="diag_export_cancelled">Ekspor dibatalkan. Tidak ada yang ditulis.</string>
+        <string name="diag_export_cancelled">Ekspor dibatalkan. Tidak ada yang ditulis.</string>
     <string name="diag_no_game">Launcher</string>
     <string name="diag_line_game_engine">Game %1$s · Engine %2$s</string>
     <string name="diag_details">Detail</string>
