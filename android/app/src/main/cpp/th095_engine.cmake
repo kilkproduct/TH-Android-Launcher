@@ -346,7 +346,9 @@ extern "C" Uint32 th095_android_audio_device(void) { return g_audioDevice; }]]
     file(WRITE "${TH095_STAGE_DIR}/src/Global.hpp" "${_text}")
 
     # --- Patch: no execinfo.h/backtrace in the NDK --------------------------
-    # The crash file keeps its signal line; only the frame dump is skipped.
+    # Android frames come from _Unwind_Backtrace + dladdr instead (below), so
+    # the crash file carries the functions libth095 died in, not just the
+    # signal line -- a stage word alone cannot say which call aborted.
     file(READ "${TH095_STAGE_DIR}/backend/linux_runtime.cpp" _text)
     th095_patch_replace(_text
         [[#include <execinfo.h>]]
@@ -369,6 +371,99 @@ extern "C" Uint32 th095_android_audio_device(void) { return g_audioDevice; }]]
         fsync(file);
         close(file);]]
         "linux_runtime.cpp backtrace block"
+    )
+    # Android frame dump: unwind with the runtime unwinder and name each
+    # frame with dladdr, plus the faulting pc/lr from the signal context.
+    th095_patch_replace(_text
+        [[#include <unistd.h>]]
+        [[#include <unistd.h>
+#if defined(__ANDROID__)
+#include <dlfcn.h>
+#include <ucontext.h>
+#include <unwind.h>
+#endif]]
+        "linux_runtime.cpp unwind includes"
+    )
+    th095_patch_replace(_text
+        [[void ReportFatalSignal(int signalNumber, siginfo_t *signalInfo, void *)]]
+        [[#if defined(__ANDROID__)
+struct UnwindCapture
+{
+    void *frames[48];
+    int count;
+};
+
+_Unwind_Reason_Code CaptureUnwindFrame(_Unwind_Context *context, void *argument)
+{
+    UnwindCapture *capture = static_cast<UnwindCapture *>(argument);
+    if (capture->count < 48)
+        capture->frames[capture->count++] = reinterpret_cast<void *>(_Unwind_GetIP(context));
+    return _URC_NO_REASON;
+}
+
+void WriteUnwindFrames(int file)
+{
+    UnwindCapture capture;
+    capture.count = 0;
+    _Unwind_Backtrace(&CaptureUnwindFrame, &capture);
+    for (int i = 0; i < capture.count; i++)
+    {
+        char line[512];
+        Dl_info info;
+        void *address = capture.frames[i];
+        if (dladdr(address, &info) != 0 && info.dli_sname != NULL)
+        {
+            snprintf(line, sizeof(line), "frame %d %p %s (%s+%p)\n", i, address, info.dli_sname,
+                     info.dli_fname != NULL ? info.dli_fname : "",
+                     reinterpret_cast<void *>(static_cast<char *>(address) - static_cast<char *>(info.dli_fbase)));
+        }
+        else
+        {
+            snprintf(line, sizeof(line), "frame %d %p\n", i, address);
+        }
+        WriteCrashLine(file, line);
+    }
+}
+#endif
+
+void ReportFatalSignal(int signalNumber, siginfo_t *signalInfo, void *signalContext)]]
+        "linux_runtime.cpp unwind frames"
+    )
+    th095_patch_replace(_text
+        [[        snprintf(line, sizeof(line), "signal=%d fault-address=%p pid=%ld\n", signalNumber,
+                 signalInfo != NULL ? signalInfo->si_addr : NULL, static_cast<long>(getpid()));
+        WriteCrashLine(file, line);]]
+        [[        snprintf(line, sizeof(line), "signal=%d fault-address=%p pid=%ld\n", signalNumber,
+                 signalInfo != NULL ? signalInfo->si_addr : NULL, static_cast<long>(getpid()));
+        WriteCrashLine(file, line);
+#if defined(__ANDROID__) && defined(__aarch64__)
+        if (signalContext != NULL)
+        {
+            const ucontext_t *context = static_cast<const ucontext_t *>(signalContext);
+            snprintf(line, sizeof(line), "pc=%p lr=%p\n",
+                     reinterpret_cast<void *>(context->uc_mcontext.regs[32]),
+                     reinterpret_cast<void *>(context->uc_mcontext.regs[30]));
+            WriteCrashLine(file, line);
+        }
+#endif]]
+        "linux_runtime.cpp fault pc/lr"
+    )
+    th095_patch_replace(_text
+        [[#if !defined(__ANDROID__)
+        void *frames[64];
+        int frameCount = backtrace(frames, sizeof(frames) / sizeof(frames[0]));
+        backtrace_symbols_fd(frames, frameCount, file);
+#endif
+        fsync(file);]]
+        [[#if !defined(__ANDROID__)
+        void *frames[64];
+        int frameCount = backtrace(frames, sizeof(frames) / sizeof(frames[0]));
+        backtrace_symbols_fd(frames, frameCount, file);
+#else
+        WriteUnwindFrames(file);
+#endif
+        fsync(file);]]
+        "linux_runtime.cpp Android unwind block"
     )
     file(WRITE "${TH095_STAGE_DIR}/backend/linux_runtime.cpp" "${_text}")
 

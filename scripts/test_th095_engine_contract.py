@@ -462,6 +462,15 @@ class JniWiringTest(unittest.TestCase):
         self.assertIn("memset(&startupInfo, 0, sizeof(startupInfo))", cmake)
         self.assertIn("startupInfo.cb = sizeof(startupInfo)", cmake)
 
+    def test_android_crash_reporter_writes_unwind_frames(self) -> None:
+        # The staged reporter unwinds on Android and names frames with
+        # dladdr, so a crash log carries the aborting call chain -- the
+        # signal line plus stage word alone could not say which call died.
+        cmake = read(CMAKE)
+        self.assertIn("_Unwind_Backtrace", cmake)
+        self.assertIn("WriteUnwindFrames", cmake)
+        self.assertIn("dladdr", cmake)
+
     def test_activity_load_order_matches_cmake_links(self) -> None:
         self.assertIn('arrayOf("SDL2", "SDL2_image", "SDL2_ttf", "th095")', read(ACTIVITY))
 
@@ -534,7 +543,8 @@ class InputContractTest(unittest.TestCase):
         self.assertIn('"SHOOT" -> "Photo"', text)
         self.assertIn('"FOCUS" -> "Aim"', text)
         view = read(JAVA / "TouchBoardView.kt")
-        self.assertEqual(view.count("labelFor(control.label)"), 3)
+        # Measure (cluster + corner fit) plus two draw sites.
+        self.assertEqual(view.count("labelFor(control.label)"), 4)
 
     def test_board_reads_the_shared_settings(self) -> None:
         activity = read(ACTIVITY)
