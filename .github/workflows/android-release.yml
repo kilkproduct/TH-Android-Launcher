@@ -588,7 +588,7 @@ jobs:
           import pathlib, sys, zipfile
 
           markers = [
-              b"settings_language_description",   # a resource name from this branch
+              b"settings_credits_open",            # a resource name from this branch
               b"app_language",                    # the preference the picker writes
               b"BUILD_SHA",                       # the build identity field
           ]
