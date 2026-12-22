@@ -245,6 +245,7 @@ internal object CrashDiagnostics {
             device = device,
             generatedAtMs = System.currentTimeMillis(),
             recentLogs = recentLogLines(),
+            liveLaunch = liveLaunchStates(),
         )
     }
 
@@ -513,6 +514,35 @@ internal object CrashDiagnostics {
             .getOrDefault("").trim().take(80).takeIf { it.isNotEmpty() }
         runCatching { file.delete() }
         return stage
+    }
+
+    /** Live launch state for the export: every game's native stage trail
+     * still on disk, plus the pending watchdog marker. Read WITHOUT
+     * deleting -- a hung game is still running on it; ingestion stays the
+     * consumer that owns the files. */
+    private fun liveLaunchStates(): List<LiveLaunch> {
+        val root = filesRoot ?: return emptyList()
+        val gamesDir = File(root, "games")
+        val pending = runCatching { store?.readPending() }.getOrNull()
+        val stages = mutableMapOf<String, String>()
+        gamesDir.listFiles().orEmpty().filter { it.isDirectory }.forEach { dir ->
+            val stageFile = File(dir, "modern-stage.txt")
+            if (stageFile.isFile) {
+                val stage = runCatching { stageFile.readText(Charsets.UTF_8) }
+                    .getOrDefault("").trim().take(80).takeIf { it.isNotEmpty() }
+                if (stage != null) stages[dir.name] = stage
+            }
+        }
+        val ids = (stages.keys + listOfNotNull(pending?.gameId)).distinct()
+        return ids.map { id ->
+            LiveLaunch(
+                gameId = id,
+                stage = stages[id],
+                pendingStage = pending?.takeIf { it.gameId == id }?.stage,
+                markerAgeMs = pending?.takeIf { it.gameId == id }
+                    ?.let { (System.currentTimeMillis() - it.startedAtMs).coerceAtLeast(0L) },
+            )
+        }
     }
 
     private fun deleteNativeStage(gameId: String?) {

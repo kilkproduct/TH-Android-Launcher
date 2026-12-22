@@ -480,6 +480,23 @@ class JniWiringTest(unittest.TestCase):
         self.assertIn("reporter=unwind+fpwalk v2", cmake)
         self.assertIn("regs[29]", cmake)
 
+    def test_hang_guards_and_loading_stages(self) -> None:
+        # A hang leaves no crash file, so the freeze paths are guarded in
+        # code: PumpSdlEvents must not report empty messages (that starved
+        # Render at the first presented frame), the sound cleanup spin is
+        # bounded, and the loading/title path carries stage markers the
+        # diagnostics export reads back live.
+        cmake = read(CMAKE)
+        self.assertIn("guard++ < 64", cmake)
+        self.assertIn("translated != 0", cmake)
+        self.assertIn("cleanupWait++ < 500", cmake)
+        self.assertIn("added-after-checkfps", cmake)
+        self.assertIn("startup-thread-started", cmake)
+        self.assertIn("startup-text-preload", cmake)
+        self.assertIn("startup-thread-idle", cmake)
+        self.assertIn("startup-thread-failed", cmake)
+        self.assertIn("update-scene-state", cmake)
+
     def test_activity_load_order_matches_cmake_links(self) -> None:
         self.assertIn('arrayOf("SDL2", "SDL2_image", "SDL2_ttf", "th095")', read(ACTIVITY))
 

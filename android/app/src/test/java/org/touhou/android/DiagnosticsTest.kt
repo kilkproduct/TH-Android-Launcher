@@ -274,6 +274,9 @@ class DiagnosticsTest {
             ),
             generatedAtMs = 1_700_000_000_000L,
             recentLogs = listOf("2026-01-01T00:00:00.000Z op: launch"),
+            liveLaunch = listOf(
+                LiveLaunch("th095", "update-scene-state", "validation", 42000L),
+            ),
         )
         val json = JSONObject(text)
         assertEquals("abc1234", json.getJSONObject("application").getString("buildSha"))
@@ -283,6 +286,10 @@ class DiagnosticsTest {
         assertEquals(1, json.getJSONArray("recentLogs").length())
         val first = json.getJSONArray("incidents").getJSONObject(0)
         assertEquals("abc1234", first.getJSONObject("application").getString("buildSha"))
+        val live = json.getJSONArray("liveLaunch").getJSONObject(0)
+        assertEquals("th095", live.getString("gameId"))
+        assertEquals("update-scene-state", live.getString("stage"))
+        assertEquals(42000L, live.getLong("markerAgeMs"))
     }
 
     @Test

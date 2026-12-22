@@ -309,6 +309,82 @@ HANDLE FindFirstFileA(LPCSTR pattern, WIN32_FIND_DATAA *data)
     )
     file(WRITE "${TH095_STAGE_DIR}/backend/linux_compat.cpp" "${_text}")
 
+    # --- Patch: PumpSdlEvents must not report empty messages -------------------
+    # Upstream sets hasMessage=true for EVERY SDL event, including the ones
+    # it maps to message 0. PeekMessageA therefore returns TRUE for each
+    # queued window/finger event, the WinMain loop dispatches an empty
+    # message and skips Render -- with a continuous event stream the game
+    # freezes on its first presented frame. Drain unrecognized events and
+    # only report the translated ones (QUIT, focus changes).
+    file(READ "${TH095_STAGE_DIR}/backend/linux_compat.cpp" _text)
+    th095_patch_replace(_text
+        [[void PumpSdlEvents(MSG *message, bool *hasMessage)
+{
+    *hasMessage = false;
+    if (SDL_WasInit(SDL_INIT_VIDEO) == 0)
+        return;
+    SDL_Event event;
+    if (!SDL_PollEvent(&event))
+        return;
+    memset(message, 0, sizeof(*message));
+    message->hwnd = reinterpret_cast<HWND>(g_window);
+    if (event.type == SDL_QUIT)
+        message->message = WM_CLOSE;
+    else if (event.type == SDL_WINDOWEVENT && event.window.event == SDL_WINDOWEVENT_FOCUS_GAINED)
+    {
+        message->message = WM_ACTIVATEAPP;
+        message->wParam = TRUE;
+    }
+    else if (event.type == SDL_WINDOWEVENT && event.window.event == SDL_WINDOWEVENT_FOCUS_LOST)
+    {
+        message->message = WM_ACTIVATEAPP;
+        message->wParam = FALSE;
+    }
+    else
+        message->message = 0;
+    *hasMessage = true;
+}]]
+        [[void PumpSdlEvents(MSG *message, bool *hasMessage)
+{
+    *hasMessage = false;
+    if (SDL_WasInit(SDL_INIT_VIDEO) == 0)
+        return;
+    SDL_Event event;
+    int guard = 0;
+    while (SDL_PollEvent(&event) && guard++ < 64)
+    {
+        UINT translated = 0;
+        WPARAM activate = 0;
+        if (event.type == SDL_QUIT)
+        {
+            translated = WM_CLOSE;
+        }
+        else if (event.type == SDL_WINDOWEVENT &&
+                 event.window.event == SDL_WINDOWEVENT_FOCUS_GAINED)
+        {
+            translated = WM_ACTIVATEAPP;
+            activate = TRUE;
+        }
+        else if (event.type == SDL_WINDOWEVENT && event.window.event == SDL_WINDOWEVENT_FOCUS_LOST)
+        {
+            translated = WM_ACTIVATEAPP;
+            activate = FALSE;
+        }
+        if (translated != 0)
+        {
+            memset(message, 0, sizeof(*message));
+            message->hwnd = reinterpret_cast<HWND>(g_window);
+            message->message = translated;
+            message->wParam = activate;
+            *hasMessage = true;
+            return;
+        }
+    }
+}]]
+        "linux_compat.cpp PumpSdlEvents drain"
+    )
+    file(WRITE "${TH095_STAGE_DIR}/backend/linux_compat.cpp" "${_text}")
+
     # --- Patch: expose the audio device for lifecycle pause/resume -----------
     # th095_android_main.cpp pauses this device when the activity loses
     # foreground; SDL2 keeps its own background handling, so the two paths
@@ -652,7 +728,72 @@ void ReportFatalSignal(int signalNumber, siginfo_t *signalInfo, void *signalCont
     }]]
         "Main.cpp single-instance minus1 stage"
     )
+    th095_patch_replace(_text
+        [[    while (g_SoundPlayer.ProcessQueues() != 0)
+        ;]]
+        [[    {
+        // Bounded: a BGM command stuck on a dead worker must not spin the
+        // cleanup forever with the last frame frozen on screen (~5 s max).
+        int cleanupWait = 0;
+        while (g_SoundPlayer.ProcessQueues() != 0 && cleanupWait++ < 500)
+            Sleep(10);
+    }]]
+        "Main.cpp bounded sound cleanup"
+    )
     file(WRITE "${TH095_STAGE_DIR}/src/Main.cpp" "${_text}")
+    # --- Patch: launch-stage markers through the loading/title path ----------
+    # The crash reporter covers deaths; a HANG leaves only modern-stage.txt,
+    # so the loading sequence gets markers too: after the FPS calibration
+    # presents, when the startup thread starts/finishes, and when the scene
+    # state machine first runs. CRLF-normalized like the backend files.
+    foreach(_f IN ITEMS
+        "${TH095_STAGE_DIR}/src/SupervisorAddedCallback.inl"
+        "${TH095_STAGE_DIR}/src/SupervisorStartup.inl"
+        "${TH095_STAGE_DIR}/src/SupervisorOnUpdate.inl")
+        file(READ "${_f}" _text)
+        string(REPLACE "\r\n" "\n" _text "${_text}")
+        file(WRITE "${_f}" "${_text}")
+    endforeach()
+
+    file(READ "${TH095_STAGE_DIR}/src/SupervisorAddedCallback.inl" _text)
+    th095_patch_replace(_text
+        "    StartSoundLoadThread();"
+        "    th095_android_set_launch_stage(\"added-after-checkfps\");\n    StartSoundLoadThread();"
+        "SupervisorAddedCallback.inl after-checkfps stage"
+    )
+    th095_patch_replace(_text
+        "    g_Supervisor.startupThreadState = SUPERVISOR_STARTUP_PHASE_RUNNING;"
+        "    g_Supervisor.startupThreadState = SUPERVISOR_STARTUP_PHASE_RUNNING;\n    th095_android_set_launch_stage(\"startup-thread-started\");"
+        "SupervisorAddedCallback.inl startup-started stage"
+    )
+    file(WRITE "${TH095_STAGE_DIR}/src/SupervisorAddedCallback.inl" "${_text}")
+
+    file(READ "${TH095_STAGE_DIR}/src/SupervisorStartup.inl" _text)
+    th095_patch_replace(_text
+        "    g_Supervisor.textAnm = g_AnmManager->PreloadAnm(ANM_RESOURCE_SLOT_TEXT, \"text.anm\");"
+        "    th095_android_set_launch_stage(\"startup-text-preload\");\n    g_Supervisor.textAnm = g_AnmManager->PreloadAnm(ANM_RESOURCE_SLOT_TEXT, \"text.anm\");"
+        "SupervisorStartup.inl text-preload stage"
+    )
+    th095_patch_replace(_text
+        "    g_Supervisor.startupThreadState = SUPERVISOR_STARTUP_PHASE_IDLE;"
+        "    g_Supervisor.startupThreadState = SUPERVISOR_STARTUP_PHASE_IDLE;\n    th095_android_set_launch_stage(\"startup-thread-idle\");"
+        "SupervisorStartup.inl startup-idle stage"
+    )
+    th095_patch_replace(_text
+        "    g_Supervisor.startupThreadState = SUPERVISOR_STARTUP_PHASE_FAILED;"
+        "    g_Supervisor.startupThreadState = SUPERVISOR_STARTUP_PHASE_FAILED;\n    th095_android_set_launch_stage(\"startup-thread-failed\");"
+        "SupervisorStartup.inl startup-failed stage"
+    )
+    file(WRITE "${TH095_STAGE_DIR}/src/SupervisorStartup.inl" "${_text}")
+
+    file(READ "${TH095_STAGE_DIR}/src/SupervisorOnUpdate.inl" _text)
+    th095_patch_replace(_text
+        "    locals.result = supervisor->UpdateSceneState();"
+        "    th095_android_set_launch_stage(\"update-scene-state\");\n    locals.result = supervisor->UpdateSceneState();"
+        "SupervisorOnUpdate.inl scene-state stage"
+    )
+    file(WRITE "${TH095_STAGE_DIR}/src/SupervisorOnUpdate.inl" "${_text}")
+
 
     # --- Patch: Z:\ module paths resolve to the imported game directory ------
     # /proc/self/exe is the app binary on Android, not the game data. The

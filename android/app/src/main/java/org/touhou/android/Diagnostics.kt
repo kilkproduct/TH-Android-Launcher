@@ -142,6 +142,17 @@ internal data class DeviceSnapshot(
     val debuggable: Boolean? = null,
 )
 
+/** A game launch that is (or was) in flight at export time: the native
+ * stage trail read live from disk plus the watchdog marker. A HANG leaves
+ * no incident -- this section is how an export still says where the
+ * engine stopped. */
+internal data class LiveLaunch(
+    val gameId: String?,
+    val stage: String?,
+    val pendingStage: String?,
+    val markerAgeMs: Long?,
+)
+
 /** A launch marker left behind while a game runs. Its survival past a clean
  * exit is how process death is detected on the next start. The snapshot
  * fields capture the launch-time device state: an incident finalized after
@@ -441,6 +452,7 @@ internal object DiagnosticsJson {
         generatedAtMs: Long,
         buildSha: String? = null,
         recentLogs: List<String> = emptyList(),
+        liveLaunch: List<LiveLaunch> = emptyList(),
         maxBytes: Long = MAX_EXPORT_BYTES,
     ): String {
         val sorted = incidents.sortedByDescending { it.timestampMs }
@@ -475,6 +487,13 @@ internal object DiagnosticsJson {
             fields += "\"incidents\":[$body]"
             val logBody = logs.joinToString(separator = ",") { quoted(it) }
             fields += "\"recentLogs\":[$logBody]"
+            val liveBody = liveLaunch.joinToString(separator = ",") { entry ->
+                "{\"gameId\":${quoted(entry.gameId)}," +
+                    "\"stage\":${quoted(entry.stage)}," +
+                    "\"pendingStage\":${quoted(entry.pendingStage)}," +
+                    "\"markerAgeMs\":${entry.markerAgeMs?.toString() ?: "null"}}"
+            }
+            fields += "\"liveLaunch\":[$liveBody]"
             return fields.joinToString(prefix = "{", postfix = "}")
         }
 
