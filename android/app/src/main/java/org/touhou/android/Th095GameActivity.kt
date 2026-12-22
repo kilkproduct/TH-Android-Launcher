@@ -24,6 +24,7 @@ class Th095GameActivity : SDLActivity() {
     override fun onCreate(savedInstanceState: android.os.Bundle?) {
         val failure = prepare()
         super.onCreate(savedInstanceState)
+        markStage("activity-created")
         if (failure != null) {
             SDLActivity.mBrokenLibraries = true
             recordDiagnostic(failure, stage = "prepare")
@@ -115,6 +116,7 @@ class Th095GameActivity : SDLActivity() {
 
         markStage("storage-ready")
         runCatching { Th095Native.beginSession() }
+        markStage("session-begun")
         return null
     }
 
@@ -192,6 +194,7 @@ class Th095GameActivity : SDLActivity() {
 
     override fun onResume() {
         super.onResume()
+        markStage("activity-resumed")
         runCatching { Th095Native.setAudioSuspended(false) }
     }
 

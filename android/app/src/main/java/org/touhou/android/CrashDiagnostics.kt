@@ -345,6 +345,15 @@ internal object CrashDiagnostics {
                 processUptimeMs = pending.processUptimeMs ?: uptimeMs(),
                 availableMemoryMb = pending.availableMemoryMb ?: memory?.availMb,
                 totalMemoryMb = pending.totalMemoryMb ?: memory?.totalMb,
+                // Both stage sources recorded verbatim: which one supplied
+                // launchStage (and whether the native trail existed at all)
+                // is itself diagnostic when a death window is ambiguous.
+                logs = listOf(
+                    "marker-stage=${pending.stage}",
+                    "native-stage=${nativeStage ?: "<absent>"}",
+                    "launch-age-ms=" +
+                        (System.currentTimeMillis() - pending.startedAtMs).coerceAtLeast(0L),
+                ),
             )
         )
         active.clearPending()

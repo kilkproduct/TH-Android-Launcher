@@ -428,7 +428,15 @@ class JniWiringTest(unittest.TestCase):
         ):
             self.assertIn(stage, cmake)
         activity = read(ACTIVITY)
-        for stage in ("prepare-entered", "engine-loaded", "storage-ready"):
+        self.assertIn("crash-reporter-armed", self.engine)
+        for stage in (
+            "prepare-entered",
+            "engine-loaded",
+            "storage-ready",
+            "session-begun",
+            "activity-created",
+            "activity-resumed",
+        ):
             self.assertIn(stage, activity)
 
     def test_audio_suspend_is_wired(self) -> None:

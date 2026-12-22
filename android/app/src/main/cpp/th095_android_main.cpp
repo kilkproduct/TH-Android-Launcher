@@ -213,8 +213,11 @@ extern "C" int SDL_main(int argc, char *argv[])
     (void)argc;
     (void)argv;
 
-    th08::modern::InstallCrashReporter();
+    // Stage BEFORE arming: if the process dies between the two (or the
+    // arming itself ever faults), the trail still says SDL_main was entered.
     SetLastStage("sdl-main-entered");
+    th08::modern::InstallCrashReporter();
+    SetLastStage("crash-reporter-armed");
 
     if (g_dataDir[0] == '\0')
     {
