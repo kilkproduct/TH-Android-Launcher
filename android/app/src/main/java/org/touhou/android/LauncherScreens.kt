@@ -2378,6 +2378,7 @@ private fun SettingsScreen(
  * Reached by the Credits button in Settings; kept out of the settings list
  * itself, which is for choices, not attributions.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun CreditsScreen(onBack: () -> Unit) {
     val uriHandler = LocalUriHandler.current
