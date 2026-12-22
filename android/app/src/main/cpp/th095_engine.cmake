@@ -444,6 +444,20 @@ extern "C" Uint32 th095_android_audio_device(void) { return g_audioDevice; }]]
         "    th095_android_set_launch_stage(\"rendering-init-begin\");\n    if (GameWindow::InitD3DRendering())"
         "Main.cpp rendering-init-begin stage"
     )
+    # --- Patch: STARTUPINFOA zero-fill must not overrun on LP64 ---------------
+    # Upstream memsets `sizeof(startupInfo) - sizeof(startupInfo.cb)` bytes
+    # starting at lpReserved. On the 32-bit target lpReserved follows cb
+    # immediately; on LP64 (arm64) there are 4 bytes of padding after cb, so
+    # the write runs 4 bytes past the struct and _FORTIFY_SOURCE's
+    # __memset_chk aborts (SIGABRT) inside CheckForRunningGameInstance --
+    # every Android launch dies at the single-instance-checked stage.
+    # Zero the whole struct and restore cb instead; the compat
+    # GetStartupInfoA re-zeroes it anyway, so behavior is unchanged.
+    th095_patch_replace(_text
+        "    memset(&startupInfo.lpReserved, 0, sizeof(startupInfo) - sizeof(startupInfo.cb));"
+        "    memset(&startupInfo, 0, sizeof(startupInfo));\n    startupInfo.cb = sizeof(startupInfo);"
+        "Main.cpp STARTUPINFOA memset"
+    )
     file(WRITE "${TH095_STAGE_DIR}/src/Main.cpp" "${_text}")
 
     # --- Patch: Z:\ module paths resolve to the imported game directory ------

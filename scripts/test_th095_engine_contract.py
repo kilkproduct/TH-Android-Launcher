@@ -448,6 +448,20 @@ class JniWiringTest(unittest.TestCase):
         self.assertIn("th095_android_audio_device", self.engine)
         self.assertIn("setAudioSuspended", read(ACTIVITY))
 
+    def test_startupinfo_memset_does_not_overrun_on_lp64(self) -> None:
+        # Upstream zero-fills from lpReserved for sizeof(cb)-less bytes; on
+        # LP64 the padding after cb makes that write overrun the struct and
+        # __memset_chk aborts (SIGABRT) inside
+        # CheckForRunningGameInstance, at the single-instance-checked stage.
+        # The staged patch zeroes the whole struct and restores cb instead.
+        cmake = read(CMAKE)
+        self.assertIn(
+            "memset(&startupInfo.lpReserved, 0, sizeof(startupInfo) - sizeof(startupInfo.cb))",
+            cmake,
+        )
+        self.assertIn("memset(&startupInfo, 0, sizeof(startupInfo))", cmake)
+        self.assertIn("startupInfo.cb = sizeof(startupInfo)", cmake)
+
     def test_activity_load_order_matches_cmake_links(self) -> None:
         self.assertIn('arrayOf("SDL2", "SDL2_image", "SDL2_ttf", "th095")', read(ACTIVITY))
 
