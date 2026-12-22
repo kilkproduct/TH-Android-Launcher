@@ -185,7 +185,6 @@ internal object LauncherUiLogic {
         "th15" -> "TH15 game files (v1.00b)"
         "th16" -> "TH16 game files (v1.00a)"
         "th17" -> "TH17 game files (v1.00b)"
-        "th18" -> "TH18 game files"
         "th19" -> "TH19 game files"
         "th20" -> "TH20 game files (v1.00a)"
         else -> "game files"
@@ -193,7 +192,7 @@ internal object LauncherUiLogic {
 
     /** Optional files automatically picked up from the chosen game files folder. */
     fun optionalFilesSummary(gameId: String): String = when (gameId) {
-        "th06", "th07", "th075", "th08", "th09", "th095", "th10", "th11", "th12", "th13", "th14", "th15", "th16", "th17", "th18", "th19", "th20" ->
+        "th06", "th07", "th075", "th08", "th09", "th095", "th10", "th11", "th12", "th13", "th14", "th15", "th16", "th17", "th19", "th20" ->
             "Background music, custom Japanese fonts, and existing saves are imported automatically when present."
         else -> "Background music, fonts, and saves are imported automatically when present."
     }
@@ -246,7 +245,6 @@ internal fun TouhouApp(
     th15Installed: Boolean = false,
     th16Installed: Boolean = false,
     th17Installed: Boolean = false,
-    th18Installed: Boolean = false,
     th19Installed: Boolean = false,
     th20Installed: Boolean = false,
     th06FontInstalled: Boolean,
@@ -263,7 +261,6 @@ internal fun TouhouApp(
     th15FontInstalled: Boolean = false,
     th16FontInstalled: Boolean = false,
     th17FontInstalled: Boolean = false,
-    th18FontInstalled: Boolean = false,
     th19FontInstalled: Boolean = false,
     th20FontInstalled: Boolean = false,
     th06Patched: Boolean,
@@ -280,7 +277,6 @@ internal fun TouhouApp(
     th15Patched: Boolean = false,
     th16Patched: Boolean = false,
     th17Patched: Boolean = false,
-    th18Patched: Boolean = false,
     th19Patched: Boolean = false,
     th20Patched: Boolean = false,
     importingGame: String?,
@@ -376,7 +372,7 @@ internal fun TouhouApp(
 
     val titles = TitleCatalog.all
     val installedMap = remember(
-        th06Installed, th07Installed, th075Installed, th08Installed, th09Installed, th095Installed, th10Installed, th11Installed, th12Installed, th13Installed, th14Installed, th15Installed, th16Installed, th17Installed, th18Installed, th19Installed, th20Installed,
+        th06Installed, th07Installed, th075Installed, th08Installed, th09Installed, th095Installed, th10Installed, th11Installed, th12Installed, th13Installed, th14Installed, th15Installed, th16Installed, th17Installed, th19Installed, th20Installed,
     ) {
         mapOf(
             "th06" to th06Installed,
@@ -393,14 +389,13 @@ internal fun TouhouApp(
             "th15" to th15Installed,
             "th16" to th16Installed,
             "th17" to th17Installed,
-            "th18" to th18Installed,
             "th19" to th19Installed,
             "th20" to th20Installed,
         )
     }
     val fontMap = remember(
         th06FontInstalled, th07FontInstalled, th075FontInstalled, th08FontInstalled,
-        th09FontInstalled, th095FontInstalled, th10FontInstalled, th11FontInstalled, th12FontInstalled, th13FontInstalled, th14FontInstalled, th15FontInstalled, th16FontInstalled, th17FontInstalled, th18FontInstalled, th19FontInstalled, th20FontInstalled,
+        th09FontInstalled, th095FontInstalled, th10FontInstalled, th11FontInstalled, th12FontInstalled, th13FontInstalled, th14FontInstalled, th15FontInstalled, th16FontInstalled, th17FontInstalled, th19FontInstalled, th20FontInstalled,
     ) {
         mapOf(
             "th06" to th06FontInstalled,
@@ -417,13 +412,12 @@ internal fun TouhouApp(
             "th15" to th15FontInstalled,
             "th16" to th16FontInstalled,
             "th17" to th17FontInstalled,
-            "th18" to th18FontInstalled,
             "th19" to th19FontInstalled,
             "th20" to th20FontInstalled,
         )
     }
     val patchedMap = remember(
-        th06Patched, th07Patched, th075Patched, th08Patched, th09Patched, th095Patched, th10Patched, th11Patched, th12Patched, th13Patched, th14Patched, th15Patched, th16Patched, th17Patched, th18Patched, th19Patched, th20Patched,
+        th06Patched, th07Patched, th075Patched, th08Patched, th09Patched, th095Patched, th10Patched, th11Patched, th12Patched, th13Patched, th14Patched, th15Patched, th16Patched, th17Patched, th19Patched, th20Patched,
     ) {
         mapOf(
             "th06" to th06Patched,
@@ -440,7 +434,6 @@ internal fun TouhouApp(
             "th15" to th15Patched,
             "th16" to th16Patched,
             "th17" to th17Patched,
-            "th18" to th18Patched,
             "th19" to th19Patched,
             "th20" to th20Patched,
         )
@@ -2099,8 +2092,6 @@ private fun SettingsScreen(
                     Column(modifier = Modifier.fillMaxWidth()) {
                         titles.forEachIndexed { index, title ->
                             val ready = installedMap[title.id] == true
-                            val patched = patchedMap[title.id] == true
-                            val hasFont = fontMap[title.id] == true
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -2125,16 +2116,6 @@ private fun SettingsScreen(
                                         color = MaterialTheme.colorScheme.onSurface,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
-                                    )
-                                    Text(
-                                        text = when {
-                                            !ready -> stringResource(R.string.stage_not_imported)
-                                            patched -> stringResource(R.string.settings_library_patched, TranslationLanguages.displayName(translationLanguage))
-                                            hasFont -> stringResource(R.string.settings_ready_japanese_font)
-                                            else -> stringResource(R.string.settings_ready_bundled_font)
-                                        },
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = if (ready) palette.readyContent else MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
                                 Icon(
@@ -2186,6 +2167,8 @@ private fun SettingsScreen(
                                         R.string.settings_update_available,
                                         updateState.release.version,
                                     )
+                                is UpdateUiState.Failed ->
+                                    updateState.message
                                 else -> ""
                             }
                             if (statusText.isNotEmpty()) {

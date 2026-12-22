@@ -51,9 +51,7 @@
     <string name="settings_action_installing">מתקין…</string>
     <string name="settings_action_update">עדכון</string>
     <string name="settings_action_install">התקנה</string>
-    <string name="settings_ready_japanese_font">מוכן · גופן יפני</string>
-    <string name="settings_ready_bundled_font">מוכן · גופן מצורף</string>
-    <string name="settings_updates_section">עדכוני אפליקציה</string>
+            <string name="settings_updates_section">עדכוני אפליקציה</string>
     <string name="settings_update_checking_releases">בודק גרסאות GitHub…</string>
     <string name="settings_update_latest">אתם בגרסה היציבה האחרונה.</string>
         <string name="settings_update_checking">בודק…</string>
@@ -67,6 +65,11 @@
     <string name="settings_credits_engines">קרדיט: מנועי המשחק (TH06-TH20)</string>
     <string name="settings_credits_libraries">קרדיט: ספריות, גופנים ותרגומים</string>
     <string name="settings_version">גרסה %1$s</string>
+    <string name="settings_update_offline">No internet connection. Check your connection and try again.</string>
+    <string name="settings_update_rate_limited">GitHub is rate-limiting update checks right now. Try again in a few minutes.</string>
+    <string name="settings_update_server_error">GitHub returned a server error. Please try again later.</string>
+    <string name="settings_update_invalid_response">The update information from GitHub was invalid. Please try again later.</string>
+    <string name="settings_update_check_failed">Could not check for updates. Check your internet connection and try again.</string>
     <string name="settings_update_available">עדכון v%1$s זמין.</string>
                 <string name="settings_developer_unlocked">מצב מפתח נפתח. הקישו שוב על טקסט הגרסה כדי לסגור, או הקישו על קישור המאגר כדי לפתוח את GitHub.</string>
                                 <string name="settings_edit_layout_changed">עריכת פריסה (%1$d שונו)</string>
@@ -81,8 +84,7 @@
     <string name="manage_touch_title">מגע ובקר משחק</string>
     <string name="manage_configure">הגדרה</string>
     <string name="settings_library_title">ספרייה (%1$d מתוך %2$d מוכנים)</string>
-    <string name="settings_library_patched">מוכן · טלאי %1$s</string>
-    <string name="dev_title">מפתח</string>
+        <string name="dev_title">מפתח</string>
     <string name="dev_monitor_title">צג מערכת צף</string>
     <string name="dev_monitor_detail">שכבת-על המציגה CPU, RAM, GPU, טמפרטורה ו-FPS.</string>
     <string name="dev_monitor_active_title">שכבת-העל של צג המערכת פעילה.</string>

@@ -51,9 +51,7 @@
     <string name="settings_action_installing">Installiere…</string>
     <string name="settings_action_update">Aktualisieren</string>
     <string name="settings_action_install">Installieren</string>
-    <string name="settings_ready_japanese_font">Bereit · japanische Schrift</string>
-    <string name="settings_ready_bundled_font">Bereit · mitgelieferte Schrift</string>
-    <string name="settings_updates_section">App-Updates</string>
+            <string name="settings_updates_section">App-Updates</string>
     <string name="settings_update_checking_releases">Prüfe GitHub Releases…</string>
     <string name="settings_update_latest">Du hast die neueste stabile Version.</string>
         <string name="settings_update_checking">Prüfe…</string>
@@ -67,6 +65,11 @@
     <string name="settings_credits_engines">Danksagungen: Spiel-Engines (TH06-TH20)</string>
     <string name="settings_credits_libraries">Danksagungen: Bibliotheken, Schriften und Übersetzungen</string>
     <string name="settings_version">Version %1$s</string>
+    <string name="settings_update_offline">Keine Internetverbindung. Prüfe deine Verbindung und versuche es erneut.</string>
+    <string name="settings_update_rate_limited">GitHub begrenzt Update-Prüfungen gerade. Versuche es in ein paar Minuten erneut.</string>
+    <string name="settings_update_server_error">GitHub hat einen Serverfehler zurückgegeben. Bitte versuche es später erneut.</string>
+    <string name="settings_update_invalid_response">Die Aktualisierungsinformationen von GitHub waren ungültig. Bitte versuche es später erneut.</string>
+    <string name="settings_update_check_failed">Aktualisierungen konnten nicht geprüft werden. Prüfe deine Internetverbindung und versuche es erneut.</string>
     <string name="settings_update_available">Update v%1$s ist verfügbar.</string>
                 <string name="settings_developer_unlocked">Entwicklermodus freigeschaltet. Tippe erneut auf den Versionstext, um ihn zu schließen, oder auf den Repository-Link, um GitHub zu öffnen.</string>
                                 <string name="settings_edit_layout_changed">Layout bearbeiten (%1$d geändert)</string>
@@ -83,8 +86,7 @@
     <string name="manage_touch_title">Touch &amp; Gamepad</string>
     <string name="manage_configure">Konfigurieren</string>
     <string name="settings_library_title">Bibliothek (%1$d von %2$d bereit)</string>
-    <string name="settings_library_patched">Bereit · %1$s Patch</string>
-    <string name="dev_title">Entwickler</string>
+        <string name="dev_title">Entwickler</string>
     <string name="dev_monitor_title">Schwebender Systemmonitor</string>
     <string name="dev_monitor_detail">Overlay mit CPU, RAM, GPU, Temperatur und FPS.</string>
     <string name="dev_monitor_active_title">Systemmonitor-Overlay ist aktiv.</string>

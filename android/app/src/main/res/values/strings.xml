@@ -62,9 +62,7 @@
     <string name="settings_action_installing">Installing…</string>
     <string name="settings_action_update">Update</string>
     <string name="settings_action_install">Install</string>
-    <string name="settings_ready_japanese_font">Ready · Japanese font</string>
-    <string name="settings_ready_bundled_font">Ready · Bundled font</string>
-    <string name="settings_updates_section">App updates</string>
+            <string name="settings_updates_section">App updates</string>
     <string name="settings_update_checking_releases">Checking GitHub Releases…</string>
     <string name="settings_update_latest">You are on the latest stable release.</string>
         <string name="settings_update_checking">Checking…</string>
@@ -78,6 +76,11 @@
     <string name="settings_credits_engines">Credits: game engines (TH06-TH20)</string>
     <string name="settings_credits_libraries">Credits: libraries, fonts &amp; translations</string>
     <string name="settings_version">Version %1$s</string>
+    <string name="settings_update_offline">No internet connection. Check your connection and try again.</string>
+    <string name="settings_update_rate_limited">GitHub is rate-limiting update checks right now. Try again in a few minutes.</string>
+    <string name="settings_update_server_error">GitHub returned a server error. Please try again later.</string>
+    <string name="settings_update_invalid_response">The update information from GitHub was invalid. Please try again later.</string>
+    <string name="settings_update_check_failed">Could not check for updates. Check your internet connection and try again.</string>
     <string name="settings_update_available">Update v%1$s is available.</string>
 
     <!-- Settings screen: explanatory text and the arrow pad. -->
@@ -99,8 +102,7 @@
 
     <!-- Settings: Library section heading and per-title status. -->
     <string name="settings_library_title">Library (%1$d of %2$d ready)</string>
-    <string name="settings_library_patched">Ready · %1$s patch</string>
-
+    
     <!-- Settings: Developer section. -->
     <string name="dev_title">Developer</string>
     <string name="dev_monitor_title">Floating system monitor</string>

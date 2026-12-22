@@ -51,9 +51,7 @@
     <string name="settings_action_installing">설치 중…</string>
     <string name="settings_action_update">업데이트</string>
     <string name="settings_action_install">설치</string>
-    <string name="settings_ready_japanese_font">준비됨 · 일본어 글꼴</string>
-    <string name="settings_ready_bundled_font">준비됨 · 내장 글꼴</string>
-    <string name="settings_updates_section">앱 업데이트</string>
+            <string name="settings_updates_section">앱 업데이트</string>
     <string name="settings_update_checking_releases">GitHub Releases 확인 중…</string>
     <string name="settings_update_latest">최신 안정 버전을 사용 중입니다.</string>
         <string name="settings_update_checking">확인 중…</string>
@@ -67,6 +65,11 @@
     <string name="settings_credits_engines">크레딧: 게임 엔진 (TH06-TH20)</string>
     <string name="settings_credits_libraries">크레딧: 라이브러리, 글꼴 및 번역</string>
     <string name="settings_version">버전 %1$s</string>
+    <string name="settings_update_offline">인터넷 연결이 없습니다. 연결을 확인하고 다시 시도하세요.</string>
+    <string name="settings_update_rate_limited">GitHub가 업데이트 확인을 제한하고 있습니다. 몇 분 후에 다시 시도하세요.</string>
+    <string name="settings_update_server_error">GitHub에서 서버 오류를 반환했습니다. 나중에 다시 시도하세요.</string>
+    <string name="settings_update_invalid_response">GitHub의 업데이트 정보가 유효하지 않았습니다. 나중에 다시 시도하세요.</string>
+    <string name="settings_update_check_failed">업데이트를 확인할 수 없습니다. 인터넷 연결을 확인하고 다시 시도하세요.</string>
     <string name="settings_update_available">업데이트 v%1$s을(를) 사용할 수 있습니다.</string>
                 <string name="settings_developer_unlocked">개발자 모드가 열렸습니다. 버전 텍스트를 다시 누르면 닫히고, 저장소 링크를 누르면 GitHub가 열립니다.</string>
                                 <string name="settings_edit_layout_changed">배치 편집 (%1$d개 변경)</string>
@@ -83,8 +86,7 @@
     <string name="manage_touch_title">터치 및 게임패드</string>
     <string name="manage_configure">구성</string>
     <string name="settings_library_title">라이브러리 (%2$d개 중 %1$d개 준비됨)</string>
-    <string name="settings_library_patched">준비됨 · %1$s 패치</string>
-    <string name="dev_title">개발자</string>
+        <string name="dev_title">개발자</string>
     <string name="dev_monitor_title">플로팅 시스템 모니터</string>
     <string name="dev_monitor_detail">CPU, RAM, GPU, 온도, FPS를 표시하는 오버레이.</string>
     <string name="dev_monitor_active_title">시스템 모니터 오버레이가 활성화되어 있습니다.</string>

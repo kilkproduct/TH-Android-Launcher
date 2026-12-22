@@ -51,9 +51,7 @@
     <string name="settings_action_installing">Memasang…</string>
     <string name="settings_action_update">Kemas kini</string>
     <string name="settings_action_install">Pasang</string>
-    <string name="settings_ready_japanese_font">Sedia · Fon Jepun</string>
-    <string name="settings_ready_bundled_font">Sedia · Fon disertakan</string>
-    <string name="settings_updates_section">Kemas kini apl</string>
+            <string name="settings_updates_section">Kemas kini apl</string>
     <string name="settings_update_checking_releases">Menyemak keluaran GitHub…</string>
     <string name="settings_update_latest">Anda menggunakan keluaran stabil terkini.</string>
         <string name="settings_update_checking">Menyemak…</string>
@@ -67,6 +65,11 @@
     <string name="settings_credits_engines">Kredit: enjin permainan (TH06-TH20)</string>
     <string name="settings_credits_libraries">Kredit: perpustakaan, fon &amp; terjemahan</string>
     <string name="settings_version">Versi %1$s</string>
+    <string name="settings_update_offline">No internet connection. Check your connection and try again.</string>
+    <string name="settings_update_rate_limited">GitHub is rate-limiting update checks right now. Try again in a few minutes.</string>
+    <string name="settings_update_server_error">GitHub returned a server error. Please try again later.</string>
+    <string name="settings_update_invalid_response">The update information from GitHub was invalid. Please try again later.</string>
+    <string name="settings_update_check_failed">Could not check for updates. Check your internet connection and try again.</string>
     <string name="settings_update_available">Kemas kini v%1$s tersedia.</string>
                 <string name="settings_developer_unlocked">Mod pembangun dibuka kunci. Ketik teks versi sekali lagi untuk menolak, atau ketik pautan repositori untuk membuka GitHub.</string>
                                 <string name="settings_edit_layout_changed">Edit susunan (%1$d diubah)</string>
@@ -81,8 +84,7 @@
     <string name="manage_touch_title">Sentuh &amp; gamepad</string>
     <string name="manage_configure">Konfigurasi</string>
     <string name="settings_library_title">Perpustakaan (%1$d daripada %2$d siap)</string>
-    <string name="settings_library_patched">Sedia · patch %1$s</string>
-    <string name="dev_title">Pembangun</string>
+        <string name="dev_title">Pembangun</string>
     <string name="dev_monitor_title">Monitor sistem terapung</string>
     <string name="dev_monitor_detail">Overlay menunjukkan CPU, RAM, GPU, suhu dan FPS.</string>
     <string name="dev_monitor_active_title">Overlay monitor sistem aktif.</string>

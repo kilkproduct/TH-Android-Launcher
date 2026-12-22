@@ -51,9 +51,7 @@
     <string name="settings_action_installing">Ini-install…</string>
     <string name="settings_action_update">I-update</string>
     <string name="settings_action_install">I-install</string>
-    <string name="settings_ready_japanese_font">Handa · Japanese font</string>
-    <string name="settings_ready_bundled_font">Handa · Kasamang font</string>
-    <string name="settings_updates_section">Mga update ng app</string>
+            <string name="settings_updates_section">Mga update ng app</string>
     <string name="settings_update_checking_releases">Sinusuri ang GitHub Releases…</string>
     <string name="settings_update_latest">Nasa pinakabagong stable release ka.</string>
         <string name="settings_update_checking">Sinusuri…</string>
@@ -67,6 +65,11 @@
     <string name="settings_credits_engines">Credits: mga game engine (TH06-TH20)</string>
     <string name="settings_credits_libraries">Credits: mga library, font at pagsasalin</string>
     <string name="settings_version">Bersyon %1$s</string>
+    <string name="settings_update_offline">No internet connection. Check your connection and try again.</string>
+    <string name="settings_update_rate_limited">GitHub is rate-limiting update checks right now. Try again in a few minutes.</string>
+    <string name="settings_update_server_error">GitHub returned a server error. Please try again later.</string>
+    <string name="settings_update_invalid_response">The update information from GitHub was invalid. Please try again later.</string>
+    <string name="settings_update_check_failed">Could not check for updates. Check your internet connection and try again.</string>
     <string name="settings_update_available">May available na update v%1$s.</string>
                 <string name="settings_developer_unlocked">Naka-unlock ang developer mode. I-tap muli ang text ng bersyon upang i-dismiss, o i-tap ang link ng repository upang buksan ang GitHub.</string>
                                 <string name="settings_edit_layout_changed">I-edit ang layout (%1$d ang nagbago)</string>
@@ -81,8 +84,7 @@
     <string name="manage_touch_title">Touch at gamepad</string>
     <string name="manage_configure">I-configure</string>
     <string name="settings_library_title">Library (%1$d sa %2$d ang handa)</string>
-    <string name="settings_library_patched">Handa · %1$s patch</string>
-    <string name="dev_title">Developer</string>
+        <string name="dev_title">Developer</string>
     <string name="dev_monitor_title">Floating system monitor</string>
     <string name="dev_monitor_detail">Overlay na nagpapakita ng CPU, RAM, GPU, temperatura at FPS.</string>
     <string name="dev_monitor_active_title">Aktibo ang system monitor overlay.</string>

@@ -78,7 +78,7 @@ Instead of requiring a separate application for every game, TH Android Launcher 
 | Touhou 16.5 | ❌❌ |
 | Touhou 17 | ✅ |
 | Touhou 17.5 | ❌❌ |
-| Touhou 18 | ✅ |
+| Touhou 18 | ❌❌ |
 | Touhou 18.5 | ❌❌ |
 | Touhou 19 | 🚧 |
 | Touhou 20 | 🚧 |

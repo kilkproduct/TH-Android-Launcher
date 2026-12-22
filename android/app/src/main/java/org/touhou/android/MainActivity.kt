@@ -100,7 +100,6 @@ class MainActivity : ComponentActivity() {
     private var th15Installed by mutableStateOf(false)
     private var th16Installed by mutableStateOf(false)
     private var th17Installed by mutableStateOf(false)
-    private var th18Installed by mutableStateOf(false)
     private var th19Installed by mutableStateOf(false)
     private var th20Installed by mutableStateOf(false)
     private var th075Installed by mutableStateOf(false)
@@ -120,7 +119,6 @@ class MainActivity : ComponentActivity() {
     private var th15FontInstalled by mutableStateOf(false)
     private var th16FontInstalled by mutableStateOf(false)
     private var th17FontInstalled by mutableStateOf(false)
-    private var th18FontInstalled by mutableStateOf(false)
     private var th19FontInstalled by mutableStateOf(false)
     private var th20FontInstalled by mutableStateOf(false)
     private var th06Patched by mutableStateOf(false)
@@ -135,7 +133,6 @@ class MainActivity : ComponentActivity() {
     private var th15Patched by mutableStateOf(false)
     private var th16Patched by mutableStateOf(false)
     private var th17Patched by mutableStateOf(false)
-    private var th18Patched by mutableStateOf(false)
     private var th19Patched by mutableStateOf(false)
     private var th20Patched by mutableStateOf(false)
     private var th075Patched by mutableStateOf(false)
@@ -425,7 +422,6 @@ class MainActivity : ComponentActivity() {
                     th15Installed = th15Installed,
                     th16Installed = th16Installed,
                     th17Installed = th17Installed,
-                    th18Installed = th18Installed,
                     th19Installed = th19Installed,
                     th20Installed = th20Installed,
                     th06FontInstalled = th06FontInstalled,
@@ -442,7 +438,6 @@ class MainActivity : ComponentActivity() {
                     th15FontInstalled = th15FontInstalled,
                     th16FontInstalled = th16FontInstalled,
                     th17FontInstalled = th17FontInstalled,
-                    th18FontInstalled = th18FontInstalled,
                     th19FontInstalled = th19FontInstalled,
                     th20FontInstalled = th20FontInstalled,
                     th06Patched = th06Patched,
@@ -459,7 +454,6 @@ class MainActivity : ComponentActivity() {
                     th15Patched = th15Patched,
                     th16Patched = th16Patched,
                     th17Patched = th17Patched,
-                    th18Patched = th18Patched,
                     th19Patched = th19Patched,
                     th20Patched = th20Patched,
                     importingGame = importingGame,
@@ -1077,7 +1071,6 @@ class MainActivity : ComponentActivity() {
         reportTh15Error()
         reportTh16Error()
         reportTh17Error()
-        reportTh18Error()
         reportTh19Error()
         reportTh20Error()
         if (launchReport == null) {
@@ -1211,17 +1204,6 @@ class MainActivity : ComponentActivity() {
         )
     }
 
-    /** Reports a startup or runtime failure written by the isolated `:th18` process. */
-    private fun reportTh18Error() {
-        val saveDir = File(filesDir, Th18LaunchConfig.SAVE_RELATIVE_DIR)
-        val errorText = Th18LaunchConfig.consumeLastError(saveDir) ?: return
-        val reason = Th18LaunchConfig.headline(errorText)
-        publishLaunchReport(
-            title = "TH18",
-            reason = reason,
-            crashNote = errorText
-        )
-    }
 
     /** Reports a startup or runtime failure written by the isolated `:th19` process. */
     private fun reportTh19Error() {
@@ -1414,20 +1396,6 @@ class MainActivity : ComponentActivity() {
             startActivity(Intent(this, Th17GameActivity::class.java))
             return
         }
-        if (gameId == "th18") {
-            val dataDir = File(filesDir, Th18LaunchConfig.DATA_RELATIVE_DIR)
-            val validation = Th18InstallValidation.inspect(dataDir)
-            if (validation is Th18InstallValidation.Outcome.Rejected) {
-                publishLaunchReport(
-                    title = "TH18",
-                    reason = validation.reason,
-                    crashNote = null
-                )
-                return
-            }
-            startActivity(Intent(this, Th18GameActivity::class.java))
-            return
-        }
         if (gameId == "th19") {
             val dataDir = File(filesDir, Th19LaunchConfig.DATA_RELATIVE_DIR)
             val validation = Th19InstallValidation.inspect(dataDir)
@@ -1618,7 +1586,7 @@ class MainActivity : ComponentActivity() {
             }.getOrNull()
             // The titles that already have game data get the file straight away;
             // the app-level copy covers every import that comes later.
-            val targets = listOf("th06", "th07", "th075", "th08", "th09", "th095", "th10", "th11", "th12", "th13", "th14", "th15", "th16", "th17", "th18", "th19", "th20").filter { GameRegistry(this).isImported(it) }
+            val targets = listOf("th06", "th07", "th075", "th08", "th09", "th095", "th10", "th11", "th12", "th13", "th14", "th15", "th16", "th17", "th19", "th20").filter { GameRegistry(this).isImported(it) }
             val outcome = FontInstaller(contentResolver).install(uri, displayName, targets, filesDir)
             publish {
                 scanningForFont = false
@@ -1894,7 +1862,7 @@ class MainActivity : ComponentActivity() {
             th08FontInstalled || th09FontInstalled || th10FontInstalled ||
             th11FontInstalled || th12FontInstalled || th13FontInstalled ||
             th14FontInstalled || th15FontInstalled || th16FontInstalled ||
-            th17FontInstalled || th18FontInstalled || th19FontInstalled || th20FontInstalled,
+            th17FontInstalled || th19FontInstalled || th20FontInstalled,
         bundledAvailable = bundledFontAvailable
     ) == FontSetupState.Offer.REQUIRED
 
@@ -1912,7 +1880,6 @@ class MainActivity : ComponentActivity() {
         th15Installed = registry.isImported("th15")
         th16Installed = registry.isImported("th16")
         th17Installed = registry.isImported("th17")
-        th18Installed = registry.isImported("th18")
         th19Installed = registry.isImported("th19")
         th20Installed = registry.isImported("th20")
         th075Installed = registry.isImported("th075")
@@ -1935,7 +1902,6 @@ class MainActivity : ComponentActivity() {
         th15FontInstalled = registry.hasFont("th15")
         th16FontInstalled = registry.hasFont("th16")
         th17FontInstalled = registry.hasFont("th17")
-        th18FontInstalled = registry.hasFont("th18")
         th19FontInstalled = registry.hasFont("th19")
         th20FontInstalled = registry.hasFont("th20")
         th06Patched = registry.hasEnglishPatch("th06")
@@ -1950,7 +1916,6 @@ class MainActivity : ComponentActivity() {
         th15Patched = registry.hasEnglishPatch("th15")
         th16Patched = registry.hasEnglishPatch("th16")
         th17Patched = registry.hasEnglishPatch("th17")
-        th18Patched = registry.hasEnglishPatch("th18")
         th19Patched = registry.hasEnglishPatch("th19")
         th20Patched = registry.hasEnglishPatch("th20")
         // The app-level copy is separate from the per-title ones: it is what a
@@ -1981,7 +1946,7 @@ class MainActivity : ComponentActivity() {
         val assetManager = assets
         val storage = filesDir
         worker.submit {
-            val allGames = listOf("th06", "th07", "th075", "th08", "th09", "th095", "th10", "th11", "th12", "th13", "th14", "th15", "th16", "th17", "th18", "th19", "th20")
+            val allGames = listOf("th06", "th07", "th075", "th08", "th09", "th095", "th10", "th11", "th12", "th13", "th14", "th15", "th16", "th17", "th19", "th20")
             val before = allGames.associateWith { GameRegistry(this).hasFont(it) }
             runCatching {
                 if (appCopy) FontStore.installIntoAll(storage)
@@ -2049,7 +2014,6 @@ private fun titleName(gameId: String): String = when (gameId) {
     "th15" -> "TH15"
     "th16" -> "TH16"
     "th17" -> "TH17"
-    "th18" -> "TH18"
     "th19" -> "TH19"
     "th20" -> "TH20"
     else -> gameId.uppercase()

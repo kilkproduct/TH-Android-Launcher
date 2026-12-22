@@ -51,9 +51,7 @@
     <string name="settings_action_installing">Installeren…</string>
     <string name="settings_action_update">Bijwerken</string>
     <string name="settings_action_install">Installeren</string>
-    <string name="settings_ready_japanese_font">Gereed · Japans lettertype</string>
-    <string name="settings_ready_bundled_font">Gereed · Meegeleverd lettertype</string>
-    <string name="settings_updates_section">App-updates</string>
+            <string name="settings_updates_section">App-updates</string>
     <string name="settings_update_checking_releases">GitHub-releases controleren…</string>
     <string name="settings_update_latest">Je gebruikt de nieuwste stabiele release.</string>
         <string name="settings_update_checking">Controleren…</string>
@@ -67,6 +65,11 @@
     <string name="settings_credits_engines">Credits: spelengines (TH06-TH20)</string>
     <string name="settings_credits_libraries">Credits: bibliotheken, lettertypen &amp; vertalingen</string>
     <string name="settings_version">Versie %1$s</string>
+    <string name="settings_update_offline">Geen internetverbinding. Controleer je verbinding en probeer het opnieuw.</string>
+    <string name="settings_update_rate_limited">GitHub beperkt updatecontroles op dit moment. Probeer het over een paar minuten opnieuw.</string>
+    <string name="settings_update_server_error">GitHub gaf een serverfout terug. Probeer het later opnieuw.</string>
+    <string name="settings_update_invalid_response">De update-informatie van GitHub was ongeldig. Probeer het later opnieuw.</string>
+    <string name="settings_update_check_failed">Kon niet op updates controleren. Controleer je internetverbinding en probeer het opnieuw.</string>
     <string name="settings_update_available">Update v%1$s is beschikbaar.</string>
                 <string name="settings_developer_unlocked">Ontwikkelaarsmodus ontgrendeld. Tik opnieuw op de versietekst om te sluiten, of tik op de repositorylink om GitHub te openen.</string>
                                 <string name="settings_edit_layout_changed">Indeling bewerken (%1$d gewijzigd)</string>
@@ -81,8 +84,7 @@
     <string name="manage_touch_title">Touch &amp; gamepad</string>
     <string name="manage_configure">Configureren</string>
     <string name="settings_library_title">Bibliotheek (%1$d van %2$d gereed)</string>
-    <string name="settings_library_patched">Gereed · %1$s-patch</string>
-    <string name="dev_title">Ontwikkelaar</string>
+        <string name="dev_title">Ontwikkelaar</string>
     <string name="dev_monitor_title">Zwevende systeemmonitor</string>
     <string name="dev_monitor_detail">Overlay met CPU, RAM, GPU, temperatuur en FPS.</string>
     <string name="dev_monitor_active_title">Overlay van systeemmonitor is actief.</string>

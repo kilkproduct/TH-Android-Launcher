@@ -53,7 +53,6 @@ class SaveRootsTest {
             Th15LaunchConfig.SAVE_RELATIVE_DIR,
             Th16LaunchConfig.SAVE_RELATIVE_DIR,
             Th17LaunchConfig.SAVE_RELATIVE_DIR,
-            Th18LaunchConfig.SAVE_RELATIVE_DIR,
             Th19LaunchConfig.SAVE_RELATIVE_DIR,
             Th20LaunchConfig.SAVE_RELATIVE_DIR,
         )

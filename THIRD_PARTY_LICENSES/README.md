@@ -29,7 +29,6 @@ APK; user-imported game data belongs to Team Shanghai Alice.
 | TH15 | [`saekaze/th15-switch`](https://github.com/saekaze/th15-switch) | `8865550470233157283e255abe674bb25ef4c380` | CC0-1.0 / MIT | `libth15.so` | `th15-saekaze-CC0-MIT.txt` |
 | TH16 | [`Ritosa2333/eagler-touhou`](https://github.com/Ritosa2333/eagler-touhou) (`ports/th16`) | `5f6f3381d3a003490c80ef0d7e0f62db8d57cc7a` | MIT | `libth16.so` | `th16-eagler-touhou-MIT.txt` |
 | TH17 | [`saekaze/th17-switch`](https://github.com/saekaze/th17-switch) & [`Ritosa2333/eagler-touhou`](https://github.com/Ritosa2333/eagler-touhou) (`ports/th17`, upstream `61b48d3882fab77fe660871da0d1d8ff04a8937b`) | `2b4ade94307ad5787915b1f2cfa50c707f811107` | CC0-1.0 / MIT | `libth17.so` | `th17-saekaze-CC0-MIT.txt` |
-| TH18 | Clean-room native C++17 / SDL3 / GLES3 engine (`../android/app/src/main/cpp/th18`) | In-tree | Project license (GPL-3.0 combined work) | `libth18.so` | Authored directly in this repository |
 | TH19 | [`Ritosa2333/eagler-touhou`](https://github.com/Ritosa2333/eagler-touhou) (`ports/th19`) | `5f6f3381d3a003490c80ef0d7e0f62db8d57cc7a` | MIT | `libth19.so` | `th19-eagler-touhou-MIT.txt` |
 | TH20 | [`saekaze/th20-switch`](https://github.com/saekaze/th20-switch) & [`Ritosa2333/eagler-touhou`](https://github.com/Ritosa2333/eagler-touhou) (`ports/th20`, upstream `85941f0d564cf10378d2af6b14d41a000bd27612`) | `6b4c9f545a890215e931d5cf750df80952be5c5c` | CC0-1.0 / MIT | `libth20.so` | `th20-saekaze-CC0-MIT.txt` |
 
@@ -97,8 +96,10 @@ and license). SDL2's Java glue is repackaged in the build tree as
 ## Considered and not integrated
 
 - `CNTianQi233/th06-sdl2`: 32-bit (`armeabi-v7a`) only; not linked.
-- `owo-aya/th18`: missing an open-source license; replaced by the clean-room
-  in-tree TH18 engine (`../android/app/src/main/cpp/th18`).
+- `owo-aya/th18`: missing an open-source license. The clean-room engine that
+  briefly replaced it was removed in the TH18 maintenance pass: it never
+  verified as a working port of Unconnected Marketeers, so this launcher now
+  lists TH18 as unsupported rather than playable.
 
 If anything here is incomplete or incorrect, contact
 `kilkproduct@protonmail.com` or follow [`../TAKEDOWN_REQUESTS.md`](../TAKEDOWN_REQUESTS.md).

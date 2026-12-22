@@ -51,9 +51,7 @@
     <string name="settings_action_installing">Đang cài…</string>
     <string name="settings_action_update">Cập nhật</string>
     <string name="settings_action_install">Cài</string>
-    <string name="settings_ready_japanese_font">Sẵn sàng · phông tiếng Nhật</string>
-    <string name="settings_ready_bundled_font">Sẵn sàng · phông đi kèm</string>
-    <string name="settings_updates_section">Cập nhật ứng dụng</string>
+            <string name="settings_updates_section">Cập nhật ứng dụng</string>
     <string name="settings_update_checking_releases">Đang kiểm tra GitHub Releases…</string>
     <string name="settings_update_latest">Bạn đang dùng bản ổn định mới nhất.</string>
         <string name="settings_update_checking">Đang kiểm tra…</string>
@@ -67,6 +65,11 @@
     <string name="settings_credits_engines">Ghi công: engine game (TH06-TH20)</string>
     <string name="settings_credits_libraries">Ghi công: thư viện, phông và bản dịch</string>
     <string name="settings_version">Phiên bản %1$s</string>
+    <string name="settings_update_offline">No internet connection. Check your connection and try again.</string>
+    <string name="settings_update_rate_limited">GitHub is rate-limiting update checks right now. Try again in a few minutes.</string>
+    <string name="settings_update_server_error">GitHub returned a server error. Please try again later.</string>
+    <string name="settings_update_invalid_response">The update information from GitHub was invalid. Please try again later.</string>
+    <string name="settings_update_check_failed">Could not check for updates. Check your internet connection and try again.</string>
     <string name="settings_update_available">Đã có bản cập nhật v%1$s.</string>
                 <string name="settings_developer_unlocked">Đã mở chế độ nhà phát triển. Chạm lại vào chữ phiên bản để tắt, hoặc vào liên kết kho để mở GitHub.</string>
                                 <string name="settings_edit_layout_changed">Sửa bố cục (đã đổi %1$d)</string>
@@ -83,8 +86,7 @@
     <string name="manage_touch_title">Cảm ứng &amp; tay cầm</string>
     <string name="manage_configure">Cấu hình</string>
     <string name="settings_library_title">Thư viện (%1$d trong %2$d đã sẵn sàng)</string>
-    <string name="settings_library_patched">Sẵn sàng · bản vá %1$s</string>
-    <string name="dev_title">Nhà phát triển</string>
+        <string name="dev_title">Nhà phát triển</string>
     <string name="dev_monitor_title">Màn hình hệ thống nổi</string>
     <string name="dev_monitor_detail">Lớp phủ hiển thị CPU, RAM, GPU, nhiệt độ và FPS.</string>
     <string name="dev_monitor_active_title">Lớp phủ màn hình hệ thống đang hoạt động.</string>

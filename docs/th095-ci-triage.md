@@ -182,7 +182,7 @@ Purpose: approximate the NDK build without an NDK. All paths below live in
   `zig c++` rejects them as unknown clang options.
 - The `-Wno-*` set mirrors `th095_engine.cmake`'s `target_compile_options`;
   adding `-Wall` will flood with upstream warnings that CI does not treat as
-  errors (no `-Werror` on th095; `th18` has its own `-Werror`, untouched).
+  errors (no `-Werror` on th095).
 - Sweep results before the current fixes (for reference): 97/97 clang at
   `-O0` and `-O2`, 97/97 aarch64, 97/97 with real JNI/log headers,
   96/97 g++.

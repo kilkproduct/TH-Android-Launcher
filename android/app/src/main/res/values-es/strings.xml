@@ -51,9 +51,7 @@
     <string name="settings_action_installing">Instalando…</string>
     <string name="settings_action_update">Actualizar</string>
     <string name="settings_action_install">Instalar</string>
-    <string name="settings_ready_japanese_font">Listo · fuente japonesa</string>
-    <string name="settings_ready_bundled_font">Listo · fuente incluida</string>
-    <string name="settings_updates_section">Actualizaciones de la app</string>
+            <string name="settings_updates_section">Actualizaciones de la app</string>
     <string name="settings_update_checking_releases">Comprobando GitHub Releases…</string>
     <string name="settings_update_latest">Tienes la última versión estable.</string>
         <string name="settings_update_checking">Comprobando…</string>
@@ -67,6 +65,11 @@
     <string name="settings_credits_engines">Créditos: motores de juego (TH06-TH20)</string>
     <string name="settings_credits_libraries">Créditos: librerías, fuentes y traducciones</string>
     <string name="settings_version">Versión %1$s</string>
+    <string name="settings_update_offline">Sin conexión a Internet. Comprueba tu conexión e inténtalo de nuevo.</string>
+    <string name="settings_update_rate_limited">GitHub está limitando las comprobaciones de actualizaciones. Inténtalo de nuevo en unos minutos.</string>
+    <string name="settings_update_server_error">GitHub devolvió un error del servidor. Inténtalo de nuevo más tarde.</string>
+    <string name="settings_update_invalid_response">La información de actualización de GitHub no era válida. Inténtalo de nuevo más tarde.</string>
+    <string name="settings_update_check_failed">No se pudieron comprobar las actualizaciones. Comprueba tu conexión a Internet e inténtalo de nuevo.</string>
     <string name="settings_update_available">La actualización v%1$s está disponible.</string>
                 <string name="settings_developer_unlocked">Modo desarrollador desbloqueado. Toca otra vez el texto de la versión para descartarlo, o el enlace del repositorio para abrir GitHub.</string>
                                 <string name="settings_edit_layout_changed">Editar diseño (%1$d cambiados)</string>
@@ -83,8 +86,7 @@
     <string name="manage_touch_title">Táctil y mando</string>
     <string name="manage_configure">Configurar</string>
     <string name="settings_library_title">Biblioteca (%1$d de %2$d listos)</string>
-    <string name="settings_library_patched">Listo · parche %1$s</string>
-    <string name="dev_title">Desarrollador</string>
+        <string name="dev_title">Desarrollador</string>
     <string name="dev_monitor_title">Monitor del sistema flotante</string>
     <string name="dev_monitor_detail">Superposición con CPU, RAM, GPU, temperatura y FPS.</string>
     <string name="dev_monitor_active_title">La superposición del monitor del sistema está activa.</string>

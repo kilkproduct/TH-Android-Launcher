@@ -51,9 +51,7 @@
     <string name="settings_action_installing">Instalowanie…</string>
     <string name="settings_action_update">Aktualizuj</string>
     <string name="settings_action_install">Zainstaluj</string>
-    <string name="settings_ready_japanese_font">Gotowe · czcionka japońska</string>
-    <string name="settings_ready_bundled_font">Gotowe · czcionka dołączona</string>
-    <string name="settings_updates_section">Aktualizacje aplikacji</string>
+            <string name="settings_updates_section">Aktualizacje aplikacji</string>
     <string name="settings_update_checking_releases">Sprawdzam GitHub Releases…</string>
     <string name="settings_update_latest">Masz najnowsze stabilne wydanie.</string>
         <string name="settings_update_checking">Sprawdzam…</string>
@@ -67,6 +65,11 @@
     <string name="settings_credits_engines">Podziękowania: silniki gier (TH06-TH20)</string>
     <string name="settings_credits_libraries">Podziękowania: biblioteki, czcionki i tłumaczenia</string>
     <string name="settings_version">Wersja %1$s</string>
+    <string name="settings_update_offline">Brak połączenia z internetem. Sprawdź połączenie i spróbuj ponownie.</string>
+    <string name="settings_update_rate_limited">GitHub ogranicza sprawdzanie aktualizacji. Spróbuj ponownie za kilka minut.</string>
+    <string name="settings_update_server_error">GitHub zwrócił błąd serwera. Spróbuj ponownie później.</string>
+    <string name="settings_update_invalid_response">Informacje o aktualizacji z GitHub były nieprawidłowe. Spróbuj ponownie później.</string>
+    <string name="settings_update_check_failed">Nie udało się sprawdzić aktualizacji. Sprawdź połączenie z internetem i spróbuj ponownie.</string>
     <string name="settings_update_available">Dostępna jest aktualizacja v%1$s.</string>
                 <string name="settings_developer_unlocked">Tryb programisty odblokowany. Dotknij ponownie tekstu wersji, aby zamknąć, lub linku repozytorium, aby otworzyć GitHub.</string>
                                 <string name="settings_edit_layout_changed">Edytuj układ (zmieniono %1$d)</string>
@@ -83,8 +86,7 @@
     <string name="manage_touch_title">Dotyk i gamepad</string>
     <string name="manage_configure">Konfiguruj</string>
     <string name="settings_library_title">Biblioteka (%1$d z %2$d gotowych)</string>
-    <string name="settings_library_patched">Gotowe · łatka %1$s</string>
-    <string name="dev_title">Deweloper</string>
+        <string name="dev_title">Deweloper</string>
     <string name="dev_monitor_title">Pływający monitor systemu</string>
     <string name="dev_monitor_detail">Nakładka z CPU, RAM, GPU, temperaturą i FPS.</string>
     <string name="dev_monitor_active_title">Nakładka monitora systemu jest aktywna.</string>

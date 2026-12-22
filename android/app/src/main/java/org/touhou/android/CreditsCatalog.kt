@@ -21,7 +21,7 @@ internal object CreditsCatalog {
     val appCredits: List<CreditEntry> = listOf(
         CreditEntry(
             title = PROJECT_NAME,
-            detail = "This app: native Android launcher, SAF importer, updater, and TH18 engine ($PROJECT_REPO_LABEL)",
+            detail = "This app: native Android launcher, SAF importer, and updater ($PROJECT_REPO_LABEL)",
             license = "GPL-3.0",
             url = PROJECT_REPO_URL,
         ),
@@ -117,12 +117,6 @@ internal object CreditsCatalog {
             detail = "Portable C++17 / SDL2 engine with eagler-touhou TH17 runtime",
             license = "CC0-1.0 / MIT",
             url = "https://github.com/saekaze/th17-switch",
-        ),
-        CreditEntry(
-            title = "TH18: TH-Android-Launcher Native Engine",
-            detail = "Clean-room C++17 / SDL3 / GLES3 engine (Unconnected Marketeers)",
-            license = "GPL-3.0",
-            url = PROJECT_REPO_URL,
         ),
         CreditEntry(
             title = "TH20: saekaze/th20-switch",

@@ -236,10 +236,11 @@ class EngineCMakeTest(unittest.TestCase):
         # became the 17th TitleCatalog entry the LauncherUiLogicTest size
         # assertion stayed at 16 and survived until a dry run finally reached
         # testReleaseUnitTest (run 50850363178). Pin the two together so the
-        # drift is visible from the local suite.
+        # drift is visible from the local suite. TH18's removal brought the
+        # catalog back to 16 (see docs/maintenance/TH18_REMOVAL.md).
         catalog = read(JAVA / "LauncherTheme.kt")
         entries = len(re.findall(r'^\s+id = "th', catalog, flags=re.M))
-        self.assertGreaterEqual(entries, 17, "the th095 entry must stay catalogued")
+        self.assertGreaterEqual(entries, 16, "the th095 entry must stay catalogued")
         logic_test = read(ROOT / "android/app/src/test/java/org/touhou/android"
                                 "/LauncherUiLogicTest.kt")
         m = re.search(r"assertEquals\((\d+), TitleCatalog\.all\.size\)", logic_test)

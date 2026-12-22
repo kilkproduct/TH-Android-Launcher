@@ -56,9 +56,7 @@
     <string name="settings_action_installing">インストール中…</string>
     <string name="settings_action_update">更新</string>
     <string name="settings_action_install">インストール</string>
-    <string name="settings_ready_japanese_font">準備完了 · 日本語フォント</string>
-    <string name="settings_ready_bundled_font">準備完了 · 同梱フォント</string>
-    <string name="settings_updates_section">アプリの更新</string>
+            <string name="settings_updates_section">アプリの更新</string>
     <string name="settings_update_checking_releases">GitHub Releases を確認中…</string>
     <string name="settings_update_latest">最新の安定版を使用しています。</string>
         <string name="settings_update_checking">確認中…</string>
@@ -72,6 +70,11 @@
     <string name="settings_credits_engines">クレジット: ゲームエンジン (TH06-TH20)</string>
     <string name="settings_credits_libraries">クレジット: ライブラリ・フォント・翻訳</string>
     <string name="settings_version">バージョン %1$s</string>
+    <string name="settings_update_offline">インターネット接続がありません。接続を確認して再試行してください。</string>
+    <string name="settings_update_rate_limited">GitHub がアップデート確認を制限しています。数分後に再試行してください。</string>
+    <string name="settings_update_server_error">GitHub からサーバーエラーが返されました。後で再試行してください。</string>
+    <string name="settings_update_invalid_response">GitHub のアップデート情報が無効でした。後で再試行してください。</string>
+    <string name="settings_update_check_failed">アップデートを確認できませんでした。インターネット接続を確認して再試行してください。</string>
     <string name="settings_update_available">更新 v%1$s が利用可能です。</string>
 
     <!-- Settings screen: explanatory text and the arrow pad. -->
@@ -90,8 +93,7 @@
     <string name="manage_touch_title">タッチとゲームパッド</string>
     <string name="manage_configure">設定</string>
     <string name="settings_library_title">ライブラリ（%2$d 件中 %1$d 件が準備完了）</string>
-    <string name="settings_library_patched">準備完了 · %1$s パッチ</string>
-    <string name="dev_title">開発者</string>
+        <string name="dev_title">開発者</string>
     <string name="dev_monitor_title">フローティングシステムモニター</string>
     <string name="dev_monitor_detail">CPU、RAM、GPU、温度、FPS を表示するオーバーレイ。</string>
     <string name="dev_monitor_active_title">システムモニターのオーバーレイが有効です。</string>

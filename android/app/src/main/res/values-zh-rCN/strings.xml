@@ -56,9 +56,7 @@
     <string name="settings_action_installing">正在安装…</string>
     <string name="settings_action_update">更新</string>
     <string name="settings_action_install">安装</string>
-    <string name="settings_ready_japanese_font">就绪 · 日文字体</string>
-    <string name="settings_ready_bundled_font">就绪 · 内置字体</string>
-    <string name="settings_updates_section">应用更新</string>
+            <string name="settings_updates_section">应用更新</string>
     <string name="settings_update_checking_releases">正在检查 GitHub Releases…</string>
     <string name="settings_update_latest">已是最新的稳定版。</string>
         <string name="settings_update_checking">检查中…</string>
@@ -72,6 +70,11 @@
     <string name="settings_credits_engines">致谢：游戏引擎（TH06-TH20）</string>
     <string name="settings_credits_libraries">致谢：库、字体与翻译</string>
     <string name="settings_version">版本 %1$s</string>
+    <string name="settings_update_offline">无互联网连接。请检查您的连接后重试。</string>
+    <string name="settings_update_rate_limited">GitHub 正在限制更新检查。请在几分钟后重试。</string>
+    <string name="settings_update_server_error">GitHub 返回了服务器错误。请稍后再试。</string>
+    <string name="settings_update_invalid_response">GitHub 的更新信息无效。请稍后再试。</string>
+    <string name="settings_update_check_failed">无法检查更新。请检查您的互联网连接后重试。</string>
     <string name="settings_update_available">有可用更新 v%1$s。</string>
 
     <!-- Settings screen: explanatory text and the arrow pad. -->
@@ -90,8 +93,7 @@
     <string name="manage_touch_title">触摸与手柄</string>
     <string name="manage_configure">配置</string>
     <string name="settings_library_title">游戏库（%2$d 个中已就绪 %1$d 个）</string>
-    <string name="settings_library_patched">就绪 · %1$s 补丁</string>
-    <string name="dev_title">开发者</string>
+        <string name="dev_title">开发者</string>
     <string name="dev_monitor_title">悬浮系统监视器</string>
     <string name="dev_monitor_detail">显示 CPU、RAM、GPU、温度和 FPS 的浮层。</string>
     <string name="dev_monitor_active_title">系统监视器浮层已启用。</string>

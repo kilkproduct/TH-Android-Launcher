@@ -51,9 +51,7 @@
     <string name="settings_action_installing">स्थापित किया जा रहा है…</string>
     <string name="settings_action_update">अपडेट करें</string>
     <string name="settings_action_install">स्थापित करें</string>
-    <string name="settings_ready_japanese_font">तैयार · जापानी फ़ॉन्ट</string>
-    <string name="settings_ready_bundled_font">तैयार · शामिल फ़ॉन्ट</string>
-    <string name="settings_updates_section">ऐप अपडेट</string>
+            <string name="settings_updates_section">ऐप अपडेट</string>
     <string name="settings_update_checking_releases">GitHub रिलीज़ जाँचे जा रहे हैं…</string>
     <string name="settings_update_latest">आप नवीनतम स्थिर रिलीज़ पर हैं।</string>
         <string name="settings_update_checking">जाँच की जा रही है…</string>
@@ -67,6 +65,11 @@
     <string name="settings_credits_engines">क्रेडिट: गेम इंजन (TH06-TH20)</string>
     <string name="settings_credits_libraries">क्रेडिट: लाइब्रेरी, फ़ॉन्ट और अनुवाद</string>
     <string name="settings_version">संस्करण %1$s</string>
+    <string name="settings_update_offline">No internet connection. Check your connection and try again.</string>
+    <string name="settings_update_rate_limited">GitHub is rate-limiting update checks right now. Try again in a few minutes.</string>
+    <string name="settings_update_server_error">GitHub returned a server error. Please try again later.</string>
+    <string name="settings_update_invalid_response">The update information from GitHub was invalid. Please try again later.</string>
+    <string name="settings_update_check_failed">Could not check for updates. Check your internet connection and try again.</string>
     <string name="settings_update_available">अपडेट v%1$s उपलब्ध है।</string>
                 <string name="settings_developer_unlocked">डेवलपर मोड अनलॉक हुआ। बंद करने के लिए संस्करण टेक्स्ट फिर टैप करें, या GitHub खोलने के लिए रिपॉज़िटरी लिंक टैप करें।</string>
                                 <string name="settings_edit_layout_changed">लेआउट संपादित करें (%1$d बदले गए)</string>
@@ -81,8 +84,7 @@
     <string name="manage_touch_title">टच और गेमपैड</string>
     <string name="manage_configure">कॉन्फ़िगर करें</string>
     <string name="settings_library_title">लाइब्रेरी (%2$d में से %1$d तैयार)</string>
-    <string name="settings_library_patched">तैयार · %1$s पैच</string>
-    <string name="dev_title">डेवलपर</string>
+        <string name="dev_title">डेवलपर</string>
     <string name="dev_monitor_title">फ्लोटिंग सिस्टम मॉनिटर</string>
     <string name="dev_monitor_detail">CPU, RAM, GPU, तापमान और FPS दिखाने वाला ओवरले।</string>
     <string name="dev_monitor_active_title">सिस्टम मॉनिटर ओवरले सक्रिय है।</string>

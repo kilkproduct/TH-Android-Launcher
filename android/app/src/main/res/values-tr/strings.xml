@@ -51,9 +51,7 @@
     <string name="settings_action_installing">Kuruluyor…</string>
     <string name="settings_action_update">Güncelle</string>
     <string name="settings_action_install">Kur</string>
-    <string name="settings_ready_japanese_font">Hazır · Japonca yazı tipi</string>
-    <string name="settings_ready_bundled_font">Hazır · paket yazı tipi</string>
-    <string name="settings_updates_section">Uygulama güncellemeleri</string>
+            <string name="settings_updates_section">Uygulama güncellemeleri</string>
     <string name="settings_update_checking_releases">GitHub Releases denetleniyor…</string>
     <string name="settings_update_latest">En son kararlı sürümdesiniz.</string>
         <string name="settings_update_checking">Denetleniyor…</string>
@@ -67,6 +65,11 @@
     <string name="settings_credits_engines">Katkılar: oyun motorları (TH06-TH20)</string>
     <string name="settings_credits_libraries">Katkılar: kütüphaneler, yazı tipleri ve çeviriler</string>
     <string name="settings_version">Sürüm %1$s</string>
+    <string name="settings_update_offline">İnternet bağlantısı yok. Bağlantınızı kontrol edip tekrar deneyin.</string>
+    <string name="settings_update_rate_limited">GitHub şu anda güncelleme kontrollerini sınırlıyor. Birkaç dakika sonra tekrar deneyin.</string>
+    <string name="settings_update_server_error">GitHub bir sunucu hatası döndürdü. Lütfen daha sonra tekrar deneyin.</string>
+    <string name="settings_update_invalid_response">GitHub\'daki güncelleme bilgileri geçersizdi. Lütfen daha sonra tekrar deneyin.</string>
+    <string name="settings_update_check_failed">Güncellemeler denetlenemedi. İnternet bağlantınızı kontrol edip tekrar deneyin.</string>
     <string name="settings_update_available">v%1$s güncellemesi var.</string>
                 <string name="settings_developer_unlocked">Geliştirici modu açıldı. Kapatmak için sürüm metnine yeniden dokunun, GitHub açmak için depo bağlantısına dokunun.</string>
                                 <string name="settings_edit_layout_changed">Yerleşimi düzenle (%1$d değişti)</string>
@@ -83,8 +86,7 @@
     <string name="manage_touch_title">Dokunmatik ve oyun kolu</string>
     <string name="manage_configure">Yapılandır</string>
     <string name="settings_library_title">Kütüphane (%2$d oyundan %1$d hazır)</string>
-    <string name="settings_library_patched">Hazır · %1$s yaması</string>
-    <string name="dev_title">Geliştirici</string>
+        <string name="dev_title">Geliştirici</string>
     <string name="dev_monitor_title">Yüzen sistem izleyicisi</string>
     <string name="dev_monitor_detail">CPU, RAM, GPU, sıcaklık ve FPS gösteren katman.</string>
     <string name="dev_monitor_active_title">Sistem izleyici katmanı etkin.</string>

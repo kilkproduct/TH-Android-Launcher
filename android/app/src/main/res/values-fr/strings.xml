@@ -51,9 +51,7 @@
     <string name="settings_action_installing">Installation…</string>
     <string name="settings_action_update">Mettre à jour</string>
     <string name="settings_action_install">Installer</string>
-    <string name="settings_ready_japanese_font">Prêt · police japonaise</string>
-    <string name="settings_ready_bundled_font">Prêt · police fournie</string>
-    <string name="settings_updates_section">Mises à jour de l’app</string>
+            <string name="settings_updates_section">Mises à jour de l’app</string>
     <string name="settings_update_checking_releases">Vérification de GitHub Releases…</string>
     <string name="settings_update_latest">Vous avez la dernière version stable.</string>
         <string name="settings_update_checking">Vérification…</string>
@@ -67,6 +65,11 @@
     <string name="settings_credits_engines">Crédits : moteurs de jeu (TH06-TH20)</string>
     <string name="settings_credits_libraries">Crédits : bibliothèques, polices et traductions</string>
     <string name="settings_version">Version %1$s</string>
+    <string name="settings_update_offline">Pas de connexion Internet. Vérifiez votre connexion et réessayez.</string>
+    <string name="settings_update_rate_limited">GitHub limite les vérifications de mises à jour. Réessayez dans quelques minutes.</string>
+    <string name="settings_update_server_error">GitHub a renvoyé une erreur serveur. Réessayez plus tard.</string>
+    <string name="settings_update_invalid_response">Les informations de mise à jour de GitHub étaient invalides. Réessayez plus tard.</string>
+    <string name="settings_update_check_failed">Impossible de vérifier les mises à jour. Vérifiez votre connexion Internet et réessayez.</string>
     <string name="settings_update_available">La mise à jour v%1$s est disponible.</string>
                 <string name="settings_developer_unlocked">Mode développeur déverrouillé. Touchez à nouveau le texte de version pour le fermer, ou le lien du dépôt pour ouvrir GitHub.</string>
                                 <string name="settings_edit_layout_changed">Modifier la disposition (%1$d modifiés)</string>
@@ -83,8 +86,7 @@
     <string name="manage_touch_title">Tactile et manette</string>
     <string name="manage_configure">Configurer</string>
     <string name="settings_library_title">Bibliothèque (%1$d sur %2$d prêts)</string>
-    <string name="settings_library_patched">Prêt · patch %1$s</string>
-    <string name="dev_title">Développeur</string>
+        <string name="dev_title">Développeur</string>
     <string name="dev_monitor_title">Moniteur système flottant</string>
     <string name="dev_monitor_detail">Superposition affichant CPU, RAM, GPU, température et FPS.</string>
     <string name="dev_monitor_active_title">La superposition du moniteur système est active.</string>

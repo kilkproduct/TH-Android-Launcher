@@ -194,15 +194,6 @@ internal object TitleCatalog {
             accentLight = Color(0xFF9E2B14),
         ),
         TitleMeta(
-            id = "th18",
-            code = "TH18",
-            year = "2021",
-            subtitle = "Unconnected Marketeers",
-            posterRes = R.drawable.th18_poster,
-            accentDark = Color(0xFF66F0D8),
-            accentLight = Color(0xFF0E6B5E),
-        ),
-        TitleMeta(
             id = "th19",
             code = "TH19",
             year = "2023",
