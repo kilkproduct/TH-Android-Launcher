@@ -230,7 +230,9 @@ internal fun TouchLayoutEditorScreen(
                     ) {
                         Text(
                             text = control.label,
-                            fontSize = with(density) { ((rect[3] - rect[1]) * 0.34f).toSp() },
+                            fontSize = with(density) {
+                                ((rect[3] - rect[1]) * 0.34f * minOf(1f, 4.5f / control.label.length.coerceAtLeast(1))).toSp()
+                            },
                             fontWeight = FontWeight.SemiBold,
                             color = if (placement.visible) Color.White else palette.hairline,
                         )

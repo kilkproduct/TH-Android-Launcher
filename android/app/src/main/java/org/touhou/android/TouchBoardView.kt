@@ -269,17 +269,17 @@ internal abstract class TouchBoardView(
         return floatArrayOf(r[0], r[1], r[2] - r[0], (r[0] + r[2]) / 2f, (r[1] + r[3]) / 2f)
     }
 
-    /** Reusable scratch path for TH07.5's X-shaped pad, rebuilt each frame it draws. */
+    /** Reusable scratch path for the pads' plus, rebuilt each frame it draws. */
     private val padScratchPath = Path()
 
     /**
-     * The plus TH07.5's pad is drawn as, upright: four arms pointing the way the
+     * The plus both pads are drawn as, upright: four arms pointing the way the
      * directions report -- up, down, left, right -- so the shape on screen is the
      * shape a thumb expects from a d-pad. The held direction is lit on the arm
      * itself (see [drawHeldArms]); nothing on this pad leans or tilts toward the
      * thumb, which is what made the last version read as a joystick.
      */
-    private fun buildTh075PadPath(box: FloatArray) {
+    private fun buildPadPath(box: FloatArray) {
         val halfArm = 0.32f
         val verts = floatArrayOf(
             -halfArm, -1f, halfArm, -1f, halfArm, -halfArm, 1f, -halfArm,
@@ -297,7 +297,7 @@ internal abstract class TouchBoardView(
     }
 
     /**
-     * Lights the arm of the held direction on TH07.5's upright plus (both arms of
+     * Lights the arm of the held direction on the upright plus (both arms of
      * a diagonal). The release path resets [dpadDirection] to NONE, which is what
      * un-lights it: the highlight lasts exactly as long as the thumb is down, and
      * the pad itself never moves.
@@ -333,36 +333,6 @@ internal abstract class TouchBoardView(
         ) {
             canvas.drawRect(cx, cy - arm, cx + scale, cy + arm, paint)
         }
-    }
-
-    /** Scratch path and bounds for the shared pad's held-direction wedge. */
-    private val padWedgePath = Path()
-    private val padWedgeBounds = RectF()
-
-    /**
-     * Lights the sector of the shared d-pad square the thumb is holding. Same
-     * contract as [drawHeldArms]: lit while held, dark on release, and the square
-     * itself never tilts toward the thumb.
-     */
-    private fun drawHeldWedge(canvas: Canvas, box: FloatArray, paint: Paint) {
-        val angle = when (dpadDirection) {
-            TouchBoard.Direction.UP -> -90f
-            TouchBoard.Direction.UP_RIGHT -> -45f
-            TouchBoard.Direction.RIGHT -> 0f
-            TouchBoard.Direction.DOWN_RIGHT -> 45f
-            TouchBoard.Direction.DOWN -> 90f
-            TouchBoard.Direction.DOWN_LEFT -> 135f
-            TouchBoard.Direction.LEFT -> 180f
-            TouchBoard.Direction.UP_LEFT -> -135f
-            else -> return
-        }
-        val radius = box[2] * 0.46f
-        padWedgeBounds.set(box[3] - radius, box[4] - radius, box[3] + radius, box[4] + radius)
-        padWedgePath.reset()
-        padWedgePath.moveTo(box[3], box[4])
-        padWedgePath.arcTo(padWedgeBounds, angle - 22.5f, 45f, false)
-        padWedgePath.close()
-        canvas.drawPath(padWedgePath, paint)
     }
 
     /** Computes [left, top, right, bottom] for the optional special (`C`) button above the cluster. */
@@ -473,7 +443,18 @@ internal abstract class TouchBoardView(
             val textSize: Float
             val baselineOffset: Float
             if (control.isCornerButton) {
-                textSize = (rw * 0.4f).coerceIn(14f, 48f)
+                // Same fit shrink as the cluster buttons: a word like Start must
+                // stay inside its small corner circle instead of spilling over.
+                val baseSize = (rw * 0.4f).coerceIn(14f, 48f)
+                label.textSize = baseSize
+                val maxTextWidth = rw * 0.92f
+                val measured = label.measureText(labelFor(control.label))
+                textSize = if (measured > maxTextWidth && measured > 0f) {
+                    (baseSize * (maxTextWidth / measured)).coerceAtLeast(10f)
+                } else {
+                    baseSize
+                }
+                label.textSize = textSize
                 baselineOffset = textSize * 0.36f
             } else {
                 val baseSize = (radius * 0.55f).coerceIn(14f, 44f)
@@ -526,6 +507,10 @@ internal abstract class TouchBoardView(
         if (focusLatch.engaged) mask = mask or (1L shl 40)
         if (autoShoot.engaged) mask = mask or (1L shl 41)
         if (specialPointers.isNotEmpty()) mask = mask or (1L shl 42)
+        // The pad's held direction is visual state too: releasing a pad thumb
+        // changes nothing above, and without this the lit arm stayed lit
+        // after let-go until something else happened to redraw.
+        mask = mask or (dpadDirection.ordinal.toLong() shl 44)
         return mask
     }
 
@@ -656,16 +641,17 @@ internal abstract class TouchBoardView(
             strokeOpaque.color = faded(cachedStrokeColor, padFade)
             heldFillOpaque.color = faded(cachedHeldFillColor, padFade)
             if (controlMethod == TouchBoard.CONTROL_METHOD_TH075) {
-                buildTh075PadPath(box)
+                buildPadPath(box)
                 canvas.drawPath(padScratchPath, fillOpaque)
                 drawHeldArms(canvas, box, heldFillOpaque)
                 canvas.drawPath(padScratchPath, strokeOpaque)
             } else {
-                roundRect.set(box[0], box[1], box[0] + box[2], box[1] + box[2])
-                val padCorner = box[2] * 0.22f
-                canvas.drawRoundRect(roundRect, padCorner, padCorner, fillOpaque)
-                drawHeldWedge(canvas, box, heldFillOpaque)
-                canvas.drawRoundRect(roundRect, padCorner, padCorner, strokeOpaque)
+                // The same upright plus TH07.5 draws, diagonals lighting both arms
+                // they sit between: one pad shape on every board, never a joystick.
+                buildPadPath(box)
+                canvas.drawPath(padScratchPath, fillOpaque)
+                drawHeldArms(canvas, box, heldFillOpaque)
+                canvas.drawPath(padScratchPath, strokeOpaque)
             }
             // The hub: fixed dead centre, whatever is held.
             val hubRadius = box[2] * 0.11f

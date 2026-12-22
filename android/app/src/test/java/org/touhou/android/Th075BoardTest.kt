@@ -38,6 +38,17 @@ class Th075BoardTest {
         assertEquals(listOf(SdlKey.KEYCODE_S), TouchBoard.keysFor(th075("D")))
         assertEquals(listOf(SdlKey.KEYCODE_ESCAPE), TouchBoard.keysFor(th075("ESC")))
         assertEquals(listOf(SdlKey.KEYCODE_ENTER), TouchBoard.keysFor(th075("Q")))
+        // Labels promise the action, not the key cap: pause reads II like every
+        // other game's pause button, Return reads Start, and the duplicated
+        // arcade buttons say so twice.
+        assertEquals("Weak", th075("A").label)
+        assertEquals("Weak", th075("Z").label)
+        assertEquals("Strong", th075("X").label)
+        assertEquals("Spell", th075("C").label)
+        assertEquals("Dash", th075("D").label)
+        assertEquals("Dash", th075("S").label)
+        assertEquals("II", th075("ESC").label)
+        assertEquals("Start", th075("Q").label)
     }
 
     @Test

@@ -378,22 +378,25 @@ internal object TouchBoard {
      * duplicate buttons for the actions a thumb lives on.
      */
     internal val th075Controls: List<Control> = listOf(
-        Control("D", "D", listOf(SdlKey.KEYCODE_S),
+        Control("D", "Dash", listOf(SdlKey.KEYCODE_S),
             column = 0, row = 0, board = Board.TH075),
-        Control("A", "A", listOf(SdlKey.KEYCODE_Z),
+        Control("A", "Weak", listOf(SdlKey.KEYCODE_Z),
             column = 1, row = 0, board = Board.TH075),
-        Control("S", "S", listOf(SdlKey.KEYCODE_S),
+        Control("S", "Dash", listOf(SdlKey.KEYCODE_S),
             column = 2, row = 0, board = Board.TH075),
-        Control("Z", "Z", listOf(SdlKey.KEYCODE_Z),
+        Control("Z", "Weak", listOf(SdlKey.KEYCODE_Z),
             column = 0, row = 1, board = Board.TH075),
-        Control("X", "X", listOf(SdlKey.KEYCODE_X),
+        Control("X", "Strong", listOf(SdlKey.KEYCODE_X),
             column = 1, row = 1, board = Board.TH075),
-        Control("C", "C", listOf(SdlKey.KEYCODE_C),
+        Control("C", "Spell", listOf(SdlKey.KEYCODE_C),
             column = 2, row = 1, board = Board.TH075),
-        // The pause key, and the start edge character select and name entry read.
-        Control("ESC", "ESC", listOf(SdlKey.KEYCODE_ESCAPE),
+        // Pause, labeled II like the shared board's pause button -- and Start,
+        // the Return edge character select and name entry read. Buttons are
+        // labeled by what they do, not by their key caps; names stay key-derived
+        // so stored layouts keep their placements.
+        Control("ESC", "II", listOf(SdlKey.KEYCODE_ESCAPE),
             column = 0, row = 0, isCornerButton = true, board = Board.TH075),
-        Control("Q", "Q", listOf(SdlKey.KEYCODE_ENTER),
+        Control("Q", "Start", listOf(SdlKey.KEYCODE_ENTER),
             column = 1, row = 0, isCornerButton = true, board = Board.TH075),
         // The pad: placed and sized like a button (so the editor can move it), but it
         // reports eight directions instead of holding a key -- see the view.
