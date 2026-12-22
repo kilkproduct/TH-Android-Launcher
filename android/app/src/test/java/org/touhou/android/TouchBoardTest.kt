@@ -258,7 +258,11 @@ class TouchBoardTest {
     fun `every control is reachable and has a label`() {
         for (control in TouchBoard.controls) {
             assertTrue("${control.name} has no label", control.label.isNotBlank())
-            assertTrue("${control.name} presses no key", TouchBoard.keysFor(control).isNotEmpty())
+            // Pads press no held key: the view reads the direction a thumb sits in.
+            assertTrue(
+                "${control.name} presses no key",
+                control.isDpad || TouchBoard.keysFor(control).isNotEmpty(),
+            )
         }
         assertEquals("Shoot", TouchBoard.control("SHOOT").label)
         assertEquals("Focus", TouchBoard.control("FOCUS").label)
@@ -275,7 +279,8 @@ class TouchBoardTest {
         val w = 2412f
         val h = 1080f
         val mirrored = TouchBoard.activeControls()
-        assertEquals(TouchBoard.controls.size, mirrored.size + 4)
+        // Regular mode hides the four arrow buttons and the integrated pad.
+        assertEquals(TouchBoard.controls.size, mirrored.size + 5)
         for (control in mirrored) {
             val right = TouchBoard.rect(control, w, h, TouchBoard.Handedness.RIGHT)
             val left = TouchBoard.rect(control, w, h, TouchBoard.Handedness.LEFT)
