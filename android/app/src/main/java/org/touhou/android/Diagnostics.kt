@@ -55,6 +55,9 @@ internal data class DiagnosticIncident(
     val message: String? = null,
     val stackTrace: List<String> = emptyList(),
     val causeChain: List<String> = emptyList(),
+    val threadName: String? = null,
+    /** Every thread's stack at capture ("== thread 'x' ==" headers + frames). */
+    val threadDump: List<String> = emptyList(),
     val nativeSignal: String? = null,
     val nativeBacktrace: List<String> = emptyList(),
     val lastOperation: String? = null,
@@ -67,6 +70,8 @@ internal data class DiagnosticIncident(
     val appVersion: String? = null,
     val versionCode: Long? = null,
     val buildType: String? = null,
+    /** Short git SHA of the build that captured this incident (BuildConfig.BUILD_SHA). */
+    val buildSha: String? = null,
     val androidVersion: String? = null,
     val apiLevel: Int? = null,
     val manufacturer: String? = null,
@@ -105,6 +110,36 @@ internal data class DeviceSnapshot(
     val availableMemoryMb: Long?,
     val totalMemoryMb: Long?,
     val processUptimeMs: Long?,
+    // Richer build/display/memory facts, captured best-effort at export time.
+    // All defaulted null so older call sites and stored JSON stay valid.
+    val board: String? = null,
+    val brand: String? = null,
+    val deviceCodename: String? = null,
+    val product: String? = null,
+    val hardware: String? = null,
+    val buildFingerprint: String? = null,
+    val buildId: String? = null,
+    val supportedAbis: String? = null,
+    val displayWidthPx: Int? = null,
+    val displayHeightPx: Int? = null,
+    val densityDpi: Int? = null,
+    val refreshRateHz: Float? = null,
+    val lowRamDevice: Boolean? = null,
+    val memoryClassMb: Int? = null,
+    val largeMemoryClassMb: Int? = null,
+    val availableProcessors: Int? = null,
+    val processIs64Bit: Boolean? = null,
+    val freeStorageMb: Long? = null,
+    val batteryLevelPercent: Int? = null,
+    val batteryCharging: Boolean? = null,
+    val locale: String? = null,
+    val timezone: String? = null,
+    val targetSdk: Int? = null,
+    val minSdk: Int? = null,
+    val firstInstallTimeMs: Long? = null,
+    val lastUpdateTimeMs: Long? = null,
+    val installerPackage: String? = null,
+    val debuggable: Boolean? = null,
 )
 
 /** A launch marker left behind while a game runs. Its survival past a clean
@@ -208,11 +243,46 @@ internal object DiagnosticScrubber {
  */
 internal object DiagnosticsJson {
 
-    const val SCHEMA_VERSION = 1
-    const val MAX_STACK_LINES = 60
-    const val MAX_BACKTRACE_LINES = 40
-    const val MAX_LOG_LINES = 80
-    const val MAX_LINE_CHARS = 400
+    const val SCHEMA_VERSION = 2
+    const val MAX_STACK_LINES = 200
+    const val MAX_BACKTRACE_LINES = 200
+    const val MAX_LOG_LINES = 400
+    const val MAX_THREAD_DUMP_LINES = 300
+    const val MAX_LINE_CHARS = 1000
+    /** Hard ceiling for one written export file: 10 MB of UTF-8 JSON. */
+    const val MAX_EXPORT_BYTES: Long = 10L * 1024L * 1024L
+
+    /**
+     * Per-export line budgets. The export document shrinks these (newest
+     * incident first, oldest dropped) until the whole file fits
+     * [MAX_EXPORT_BYTES], so a pathological store can never produce an
+     * over-cap export; loss is reported in the report object, not hidden.
+     */
+    internal data class LineCaps(
+        val stackLines: Int,
+        val backtraceLines: Int,
+        val logLines: Int,
+        val threadDumpLines: Int,
+        val causeLines: Int,
+        val lineChars: Int,
+    ) {
+        fun scaled(factor: Double): LineCaps = LineCaps(
+            stackLines = (stackLines * factor).toInt().coerceAtLeast(0),
+            backtraceLines = (backtraceLines * factor).toInt().coerceAtLeast(0),
+            logLines = (logLines * factor).toInt().coerceAtLeast(0),
+            threadDumpLines = (threadDumpLines * factor).toInt().coerceAtLeast(0),
+            causeLines = (causeLines * factor).toInt().coerceAtLeast(0),
+            lineChars = (lineChars * factor).toInt().coerceAtLeast(200),
+        )
+
+        companion object {
+            val FULL = LineCaps(
+                MAX_STACK_LINES, MAX_BACKTRACE_LINES, MAX_LOG_LINES,
+                MAX_THREAD_DUMP_LINES, MAX_LOG_LINES, MAX_LINE_CHARS,
+            )
+            val MINIMAL = LineCaps(10, 10, 0, 0, 10, 200)
+        }
+    }
 
     fun iso8601(timestampMs: Long): String =
         SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSSXXX", Locale.US).format(Date(timestampMs))
@@ -243,9 +313,11 @@ internal object DiagnosticsJson {
     fun quoted(value: String?): String =
         if (value == null) "null" else "\"" + escape(value) + "\""
 
-    private fun truncatedLines(lines: List<String>, maxLines: Int): List<String> {
+    private fun boolOrNull(value: Boolean?): String = value?.toString() ?: "null"
+
+    private fun truncatedLines(lines: List<String>, maxLines: Int, lineChars: Int): List<String> {
         val capped = lines.take(maxLines).map { line ->
-            if (line.length > MAX_LINE_CHARS) line.take(MAX_LINE_CHARS) + "…[line truncated]" else line
+            if (line.length > lineChars) line.take(lineChars) + "…[line truncated]" else line
         }
         return if (lines.size > maxLines) {
             capped + "…[truncated: ${lines.size - maxLines} more line(s) omitted]"
@@ -254,11 +326,13 @@ internal object DiagnosticsJson {
         }
     }
 
-    private fun stringArray(lines: List<String>, maxLines: Int): String =
-        truncatedLines(lines, maxLines).joinToString(prefix = "[", postfix = "]") { quoted(it) }
+    private fun stringArray(lines: List<String>, maxLines: Int, lineChars: Int): String =
+        truncatedLines(lines, maxLines, lineChars).joinToString(prefix = "[", postfix = "]") { quoted(it) }
+
+    private fun utf8Size(text: String): Long = text.toByteArray(Charsets.UTF_8).size.toLong()
 
     /** One incident as a JSON object. Stable field order; nulls stay null. */
-    fun incidentObject(incident: DiagnosticIncident): String {
+    fun incidentObject(incident: DiagnosticIncident, caps: LineCaps = LineCaps.FULL): String {
         val fields = mutableListOf<String>()
         fun add(name: String, raw: String) {
             fields += "\"$name\":$raw"
@@ -272,10 +346,12 @@ internal object DiagnosticsJson {
         val failure = mutableListOf<String>()
         failure += "\"exceptionType\":${quoted(incident.exceptionType)}"
         failure += "\"message\":${quoted(incident.message)}"
-        failure += "\"stackTrace\":${stringArray(incident.stackTrace, MAX_STACK_LINES)}"
-        failure += "\"causeChain\":${stringArray(incident.causeChain, MAX_LOG_LINES)}"
+        failure += "\"stackTrace\":${stringArray(incident.stackTrace, caps.stackLines, caps.lineChars)}"
+        failure += "\"causeChain\":${stringArray(incident.causeChain, caps.causeLines, caps.lineChars)}"
+        failure += "\"threadName\":${quoted(incident.threadName)}"
+        failure += "\"threadDump\":${stringArray(incident.threadDump, caps.threadDumpLines, caps.lineChars)}"
         failure += "\"nativeSignal\":${quoted(incident.nativeSignal)}"
-        failure += "\"nativeBacktrace\":${stringArray(incident.nativeBacktrace, MAX_BACKTRACE_LINES)}"
+        failure += "\"nativeBacktrace\":${stringArray(incident.nativeBacktrace, caps.backtraceLines, caps.lineChars)}"
         failure += "\"lastOperation\":${quoted(incident.lastOperation)}"
         failure += "\"launchStage\":${quoted(incident.launchStage)}"
         add("failure", failure.joinToString(prefix = "{", postfix = "}"))
@@ -290,6 +366,7 @@ internal object DiagnosticsJson {
         app += "\"version\":${quoted(incident.appVersion)}"
         app += "\"versionCode\":${incident.versionCode?.toString() ?: "null"}"
         app += "\"buildType\":${quoted(incident.buildType)}"
+        app += "\"buildSha\":${quoted(incident.buildSha)}"
         add("application", app.joinToString(prefix = "{", postfix = "}"))
         val device = mutableListOf<String>()
         device += "\"manufacturer\":${quoted(incident.manufacturer)}"
@@ -301,33 +378,11 @@ internal object DiagnosticsJson {
         device += "\"availableMemoryMb\":${incident.availableMemoryMb?.toString() ?: "null"}"
         device += "\"totalMemoryMb\":${incident.totalMemoryMb?.toString() ?: "null"}"
         add("device", device.joinToString(prefix = "{", postfix = "}"))
-        add("logs", stringArray(incident.logs, MAX_LOG_LINES))
+        add("logs", stringArray(incident.logs, caps.logLines, caps.lineChars))
         return fields.joinToString(prefix = "{", postfix = "}")
     }
 
-    /** The whole export document: one report wrapping every stored incident. */
-    fun exportDocument(
-        incidents: List<DiagnosticIncident>,
-        appName: String,
-        appVersion: String?,
-        versionCode: Long?,
-        buildType: String?,
-        device: DeviceSnapshot?,
-        generatedAtMs: Long,
-    ): String {
-        val report = mutableListOf<String>()
-        report += "\"reportId\":${quoted(DiagnosticIncident.newId())}"
-        report += "\"createdAt\":${quoted(iso8601(generatedAtMs))}"
-        report += "\"incidentCount\":${incidents.size}"
-        val fields = mutableListOf<String>()
-        fields += "\"schemaVersion\":$SCHEMA_VERSION"
-        fields += "\"report\":${report.joinToString(prefix = "{", postfix = "}")}"
-        val app = mutableListOf<String>()
-        app += "\"name\":${quoted(appName)}"
-        app += "\"version\":${quoted(appVersion)}"
-        app += "\"versionCode\":${versionCode?.toString() ?: "null"}"
-        app += "\"buildType\":${quoted(buildType)}"
-        fields += "\"application\":${app.joinToString(prefix = "{", postfix = "}")}"
+    private fun deviceObject(device: DeviceSnapshot?): String {
         val dev = mutableListOf<String>()
         dev += "\"manufacturer\":${quoted(device?.manufacturer)}"
         dev += "\"model\":${quoted(device?.model)}"
@@ -337,10 +392,172 @@ internal object DiagnosticsJson {
         dev += "\"processUptimeMs\":${device?.processUptimeMs?.toString() ?: "null"}"
         dev += "\"availableMemoryMb\":${device?.availableMemoryMb?.toString() ?: "null"}"
         dev += "\"totalMemoryMb\":${device?.totalMemoryMb?.toString() ?: "null"}"
-        fields += "\"device\":${dev.joinToString(prefix = "{", postfix = "}")}"
-        val body = incidents.joinToString(separator = ",") { incidentObject(it) }
-        fields += "\"incidents\":[$body]"
-        return fields.joinToString(prefix = "{", postfix = "}")
+        dev += "\"board\":${quoted(device?.board)}"
+        dev += "\"brand\":${quoted(device?.brand)}"
+        dev += "\"deviceCodename\":${quoted(device?.deviceCodename)}"
+        dev += "\"product\":${quoted(device?.product)}"
+        dev += "\"hardware\":${quoted(device?.hardware)}"
+        dev += "\"buildFingerprint\":${quoted(device?.buildFingerprint)}"
+        dev += "\"buildId\":${quoted(device?.buildId)}"
+        dev += "\"supportedAbis\":${quoted(device?.supportedAbis)}"
+        dev += "\"displayWidthPx\":${device?.displayWidthPx?.toString() ?: "null"}"
+        dev += "\"displayHeightPx\":${device?.displayHeightPx?.toString() ?: "null"}"
+        dev += "\"densityDpi\":${device?.densityDpi?.toString() ?: "null"}"
+        dev += "\"refreshRateHz\":${device?.refreshRateHz?.toString() ?: "null"}"
+        dev += "\"lowRamDevice\":${boolOrNull(device?.lowRamDevice)}"
+        dev += "\"memoryClassMb\":${device?.memoryClassMb?.toString() ?: "null"}"
+        dev += "\"largeMemoryClassMb\":${device?.largeMemoryClassMb?.toString() ?: "null"}"
+        dev += "\"availableProcessors\":${device?.availableProcessors?.toString() ?: "null"}"
+        dev += "\"processIs64Bit\":${boolOrNull(device?.processIs64Bit)}"
+        dev += "\"freeStorageMb\":${device?.freeStorageMb?.toString() ?: "null"}"
+        dev += "\"batteryLevelPercent\":${device?.batteryLevelPercent?.toString() ?: "null"}"
+        dev += "\"batteryCharging\":${boolOrNull(device?.batteryCharging)}"
+        dev += "\"locale\":${quoted(device?.locale)}"
+        dev += "\"timezone\":${quoted(device?.timezone)}"
+        dev += "\"targetSdk\":${device?.targetSdk?.toString() ?: "null"}"
+        dev += "\"minSdk\":${device?.minSdk?.toString() ?: "null"}"
+        dev += "\"firstInstallTimeMs\":${device?.firstInstallTimeMs?.toString() ?: "null"}"
+        dev += "\"lastUpdateTimeMs\":${device?.lastUpdateTimeMs?.toString() ?: "null"}"
+        dev += "\"installerPackage\":${quoted(device?.installerPackage)}"
+        dev += "\"debuggable\":${boolOrNull(device?.debuggable)}"
+        return dev.joinToString(prefix = "{", postfix = "}")
+    }
+
+    /**
+     * The whole export document (schemaVersion 2), guaranteed to serialize
+     * to at most [maxBytes] UTF-8 bytes. Incidents are newest-first; when
+     * the budget runs out, older incidents are omitted (counted in the
+     * report), the newest incident's line caps shrink, and the recent-log
+     * tail gives way last. [recentLogs] are the app's own diagnostic log
+     * lines, newest last.
+     */
+    fun exportDocument(
+        incidents: List<DiagnosticIncident>,
+        appName: String,
+        appVersion: String?,
+        versionCode: Long?,
+        buildType: String?,
+        device: DeviceSnapshot?,
+        generatedAtMs: Long,
+        buildSha: String? = null,
+        recentLogs: List<String> = emptyList(),
+        maxBytes: Long = MAX_EXPORT_BYTES,
+    ): String {
+        val sorted = incidents.sortedByDescending { it.timestampMs }
+
+        fun assemble(
+            included: List<DiagnosticIncident>,
+            caps: LineCaps,
+            logs: List<String>,
+            omitted: Int,
+            truncated: Boolean,
+        ): String {
+            val report = mutableListOf<String>()
+            report += "\"reportId\":${quoted(DiagnosticIncident.newId())}"
+            report += "\"createdAt\":${quoted(iso8601(generatedAtMs))}"
+            report += "\"incidentCount\":${included.size}"
+            report += "\"incidentsStored\":${sorted.size}"
+            report += "\"incidentsOmitted\":$omitted"
+            report += "\"exportTruncated\":$truncated"
+            report += "\"maxExportBytes\":$maxBytes"
+            val fields = mutableListOf<String>()
+            fields += "\"schemaVersion\":$SCHEMA_VERSION"
+            fields += "\"report\":${report.joinToString(prefix = "{", postfix = "}")}"
+            val app = mutableListOf<String>()
+            app += "\"name\":${quoted(appName)}"
+            app += "\"version\":${quoted(appVersion)}"
+            app += "\"versionCode\":${versionCode?.toString() ?: "null"}"
+            app += "\"buildType\":${quoted(buildType)}"
+            app += "\"buildSha\":${quoted(buildSha)}"
+            fields += "\"application\":${app.joinToString(prefix = "{", postfix = "}")}"
+            fields += "\"device\":${deviceObject(device)}"
+            val body = included.joinToString(separator = ",") { incidentObject(it, caps) }
+            fields += "\"incidents\":[$body]"
+            val logBody = logs.joinToString(separator = ",") { quoted(it) }
+            fields += "\"recentLogs\":[$logBody]"
+            return fields.joinToString(prefix = "{", postfix = "}")
+        }
+
+        val skeletonBytes = utf8Size(assemble(emptyList(), LineCaps.FULL, emptyList(), sorted.size, sorted.isNotEmpty()))
+        val logReserve = if (recentLogs.isEmpty()) 0L else minOf(600_000L, maxBytes / 8)
+        var budget = (maxBytes - skeletonBytes - logReserve - 4096L).coerceAtLeast(0L)
+
+        val included = mutableListOf<DiagnosticIncident>()
+        var caps = LineCaps.FULL
+        var truncated = false
+        var used = 0L
+        for (incident in sorted) {
+            val cost = utf8Size(incidentObject(incident, caps)) + 1L
+            if (used + cost <= budget) {
+                included += incident
+                used += cost
+            } else {
+                truncated = true
+                break
+            }
+        }
+        if (included.isEmpty() && sorted.isNotEmpty()) {
+            // The newest incident alone busts the budget: shrink line caps
+            // until it fits, so the most important record is never dropped
+            // whole. MINIMAL is the floor; if even that cannot fit, the
+            // final guard below drops it rather than breaking the cap.
+            val newest = sorted.first()
+            var factor = 0.5
+            var placed = false
+            while (factor >= 0.03 && !placed) {
+                val shrunk = LineCaps.FULL.scaled(factor)
+                if (utf8Size(incidentObject(newest, shrunk)) + 1L <= budget) {
+                    included += newest
+                    caps = shrunk
+                    placed = true
+                }
+                factor /= 2.0
+            }
+            if (!placed) {
+                included += newest
+                caps = LineCaps.MINIMAL
+            }
+            truncated = true
+        }
+        var omitted = sorted.size - included.size
+
+        // Recent-log tail fills whatever budget remains, newest lines first.
+        val pickedLogs = mutableListOf<String>()
+        var logBudget = (maxBytes - utf8Size(assemble(included, caps, emptyList(), omitted, truncated)) - 1024L)
+            .coerceAtLeast(0L)
+        var droppedLogs = 0
+        for (line in recentLogs.asReversed()) {
+            val capped = if (line.length > 500) line.take(500) + "…[line truncated]" else line
+            val cost = utf8Size(capped) + 3L
+            if (cost <= logBudget) {
+                pickedLogs += capped
+                logBudget -= cost
+            } else {
+                droppedLogs++
+                break
+            }
+        }
+        pickedLogs.reverse()
+        if (droppedLogs > 0) truncated = true
+
+        var document = assemble(included, caps, pickedLogs, omitted, truncated)
+        // Absolute guard: the estimates above should already fit, but the
+        // 10 MB promise to the user is not left to arithmetic. Shed the
+        // oldest log line, then the oldest incident, until it fits.
+        var guard = 0
+        while (utf8Size(document) > maxBytes && guard < 64) {
+            guard++
+            when {
+                pickedLogs.isNotEmpty() -> pickedLogs.removeAt(0)
+                included.isNotEmpty() -> {
+                    included.removeAt(included.size - 1)
+                    omitted = sorted.size - included.size
+                }
+                else -> break
+            }
+            document = assemble(included, caps, pickedLogs, omitted, true)
+        }
+        return document
     }
 }
 
@@ -526,6 +743,8 @@ internal fun parseIncident(json: JSONObject): DiagnosticIncident {
         message = failure.optStringOrNull("message"),
         stackTrace = failure.stringList("stackTrace"),
         causeChain = failure.stringList("causeChain"),
+        threadName = failure.optStringOrNull("threadName"),
+        threadDump = failure.stringList("threadDump"),
         nativeSignal = failure.optStringOrNull("nativeSignal"),
         nativeBacktrace = failure.stringList("nativeBacktrace"),
         lastOperation = failure.optStringOrNull("lastOperation"),
@@ -542,6 +761,7 @@ internal fun parseIncident(json: JSONObject): DiagnosticIncident {
         appVersion = app.optStringOrNull("version"),
         versionCode = app.optLongOrNull("versionCode"),
         buildType = app.optStringOrNull("buildType"),
+        buildSha = app.optStringOrNull("buildSha"),
         androidVersion = device.optStringOrNull("androidVersion"),
         apiLevel = device.optIntOrNull("apiLevel"),
         manufacturer = device.optStringOrNull("manufacturer"),

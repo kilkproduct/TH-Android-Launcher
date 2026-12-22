@@ -54,7 +54,20 @@ android {
         // without this there is no way to tell a fresh install from a failed one: the
         // phone keeps the old app and the version string reads the same. CI passes the
         // commit it built; a local build says so.
-        def buildSha = (System.getenv('APP_BUILD_SHA') ?: 'local').trim().take(7)
+        def buildSha = (System.getenv('APP_BUILD_SHA') ?: '').trim()
+        if (!buildSha) {
+            // Local builds fingerprint too: resolve the checkout's HEAD so a
+            // sideloaded APK still names its exact commit in diagnostics.
+            try {
+                def proc = ['git', '-C', projectDir.path, 'rev-parse', '--short=7', 'HEAD'].execute()
+                proc.waitFor()
+                if (proc.exitValue() == 0) buildSha = proc.text.trim()
+            } catch (Exception ignored) {
+                buildSha = ''
+            }
+        }
+        if (!buildSha) buildSha = 'local'
+        buildSha = buildSha.take(7)
         buildConfigField 'String', 'BUILD_SHA', '"' + buildSha + '"'
 
         // Integrated native engines are built and verified for ARM64 in CI.

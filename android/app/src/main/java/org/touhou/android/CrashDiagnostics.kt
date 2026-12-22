@@ -2,9 +2,14 @@ package org.touhou.android
 
 import android.app.ActivityManager
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ApplicationInfo
+import android.hardware.display.DisplayManager
 import android.os.Build
+import android.os.StatFs
 import android.os.SystemClock
+import java.util.TimeZone
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Locale
@@ -45,7 +50,10 @@ internal object CrashDiagnostics {
     private var store: DiagnosticStore? = null
     private var filesRoot: File? = null
     private val processStartedUptimeMs: Long = SystemClock.uptimeMillis()
+    private const val APP_LOG_MAX_BYTES: Long = 512L * 1024L
+    private const val APP_LOG_TAIL_LINES = 1500
     private val recordingGuard = AtomicBoolean(false)
+    private val appLogLock = Any()
     private val writer = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "crash-diagnostics").apply { isDaemon = true }
     }
@@ -85,6 +93,7 @@ internal object CrashDiagnostics {
             }
             previous?.uncaughtException(thread, error)
         }
+        logEvent("diagnostics installed buildSha=" + (buildSha() ?: "<none>"))
         // Process-restart finalization: a marker that survived means the
         // previous process ended mid-launch or mid-game.
         writer.submit {
@@ -96,7 +105,11 @@ internal object CrashDiagnostics {
     }
 
     fun markOperation(operation: String) {
-        lastOperation = operation.take(160)
+        val value = operation.take(160)
+        if (value != lastOperation) {
+            lastOperation = value
+            logEvent("op: $value")
+        }
     }
 
     fun markStage(stage: String) {
@@ -116,6 +129,7 @@ internal object CrashDiagnostics {
     fun beginGameLaunch(gameId: String, gameTitle: String, engineId: String, stage: String) {
         if (!enabled) return
         lastStage = stage
+        logEvent("launch begin game=$gameId title=$gameTitle stage=$stage")
         runCatching {
             // The snapshot rides along in the marker: if the process dies, the
             // watchdog incident is finalized by the NEXT process, and lending
@@ -187,6 +201,7 @@ internal object CrashDiagnostics {
                         appVersion = snapshot.appVersionName,
                         versionCode = snapshot.versionCode,
                         buildType = buildType(),
+                        buildSha = buildSha(),
                         androidVersion = Build.VERSION.RELEASE,
                         apiLevel = Build.VERSION.SDK_INT,
                         manufacturer = Build.MANUFACTURER,
@@ -217,25 +232,19 @@ internal object CrashDiagnostics {
         val versionName = snapshot.appVersionName
         val versionCode = snapshot.versionCode
         val memory = snapshot.memory
-        val device = DeviceSnapshot(
-            manufacturer = Build.MANUFACTURER,
-            model = Build.MODEL,
-            androidVersion = Build.VERSION.RELEASE,
-            apiLevel = Build.VERSION.SDK_INT,
-            architecture = Build.SUPPORTED_ABIS.firstOrNull(),
-            availableMemoryMb = memory?.availMb,
-            totalMemoryMb = memory?.totalMb,
-            processUptimeMs = uptimeMs(),
-        )
+        val device = richDeviceSnapshot(memory)
         val incidents = store?.loadAll().orEmpty()
+        logEvent("export requested incidents=${incidents.size}")
         return DiagnosticsJson.exportDocument(
             incidents = incidents,
             appName = context?.getString(R.string.app_name) ?: "TH Android Launcher",
             appVersion = versionName,
             versionCode = versionCode,
             buildType = buildType(),
+            buildSha = buildSha(),
             device = device,
             generatedAtMs = System.currentTimeMillis(),
+            recentLogs = recentLogLines(),
         )
     }
 
@@ -277,12 +286,15 @@ internal object CrashDiagnostics {
                 message = error.message,
                 stackTrace = DiagnosticScrubber.scrubLines(traceText.lines(), scrubRoots),
                 causeChain = DiagnosticScrubber.scrubLines(causeChain, scrubRoots),
+                threadName = Thread.currentThread().name,
+                threadDump = DiagnosticScrubber.scrubLines(dumpAllThreads(), scrubRoots),
                 lastOperation = lastOperation,
                 launchStage = stage,
                 gameLanguage = selectedGameLanguage(),
                 appVersion = snapshot.appVersionName,
                 versionCode = snapshot.versionCode,
                 buildType = buildType(),
+                buildSha = buildSha(),
                 androidVersion = Build.VERSION.RELEASE,
                 apiLevel = Build.VERSION.SDK_INT,
                 manufacturer = Build.MANUFACTURER,
@@ -297,6 +309,55 @@ internal object CrashDiagnostics {
 
     private fun recordNow(incident: DiagnosticIncident) {
         runCatching { store?.record(incident) }
+        logEvent("incident ${incident.category} stage=${incident.launchStage} game=${incident.gameId} :: ${incident.summary.take(160)}")
+    }
+
+    /** Appends one timestamped line to the persistent diagnostic log
+     * (`<files>/diagnostics/app.log`, tail-capped). Survives process death,
+     * unlike an in-memory buffer, so an export made after a relaunch still
+     * shows what the dying session saw. Best-effort: never throws. */
+    fun logEvent(text: String) {
+        if (!enabled) return
+        val line = DiagnosticsJson.iso8601(System.currentTimeMillis()) + " " + text.take(400) + "\n"
+        synchronized(appLogLock) {
+            runCatching {
+                val file = appLogFile() ?: return@synchronized
+                file.parentFile?.mkdirs()
+                if (file.length() > APP_LOG_MAX_BYTES) {
+                    val tail = file.readLines(Charsets.UTF_8).takeLast(APP_LOG_TAIL_LINES)
+                    file.writeText(tail.joinToString("\n") + "\n", Charsets.UTF_8)
+                }
+                file.appendText(line, Charsets.UTF_8)
+            }
+        }
+    }
+
+    private fun appLogFile(): File? = filesRoot?.let { File(File(it, "diagnostics"), "app.log") }
+
+    /** Newest tail of the persistent app log, scrubbed, for the export. */
+    private fun recentLogLines(): List<String> {
+        val file = appLogFile() ?: return emptyList()
+        val lines = runCatching { file.readLines(Charsets.UTF_8) }.getOrDefault(emptyList())
+        if (lines.isEmpty()) return emptyList()
+        val roots = listOfNotNull(filesRoot?.absolutePath)
+        return DiagnosticScrubber.scrubLines(lines.takeLast(2000), roots)
+    }
+
+    private fun buildSha(): String? =
+        try { BuildConfig.BUILD_SHA.takeIf { it.isNotBlank() } } catch (failure: Throwable) { null }
+
+    /** Snapshot of every thread's stack, for APP_EXCEPTION incidents: the
+     * throwing thread's trace alone rarely explains a hang or a race. */
+    private fun dumpAllThreads(): List<String> {
+        val lines = mutableListOf<String>()
+        runCatching {
+            for ((thread, trace) in Thread.getAllStackTraces()) {
+                lines += "== thread '${thread.name}' state=${thread.state} =="
+                lines += trace.map { "    at $it" }
+                if (lines.size > 600) break
+            }
+        }
+        return lines
     }
 
     /**
@@ -337,6 +398,7 @@ internal object CrashDiagnostics {
                 appVersion = snapshot.appVersionName,
                 versionCode = snapshot.versionCode,
                 buildType = buildType(),
+                buildSha = buildSha(),
                 androidVersion = Build.VERSION.RELEASE,
                 apiLevel = Build.VERSION.SDK_INT,
                 manufacturer = Build.MANUFACTURER,
@@ -386,7 +448,7 @@ internal object CrashDiagnostics {
             if (!crashFile.isFile || crashFile.length() == 0L) continue
             val attributedId = dirGameId ?: pending?.gameId
             val lines = runCatching {
-                crashFile.readLines(Charsets.UTF_8).take(120)
+                crashFile.readLines(Charsets.UTF_8).take(400)
             }.getOrDefault(emptyList())
             if (lines.isEmpty()) continue
             val (category, confidence) = IncidentClassifier.fromNativeCrash(lines)
@@ -417,6 +479,7 @@ internal object CrashDiagnostics {
                     appVersion = snapshot.appVersionName,
                     versionCode = snapshot.versionCode,
                     buildType = buildType(),
+                    buildSha = buildSha(),
                     androidVersion = Build.VERSION.RELEASE,
                     apiLevel = Build.VERSION.SDK_INT,
                     manufacturer = Build.MANUFACTURER,
@@ -427,6 +490,7 @@ internal object CrashDiagnostics {
                     totalMemoryMb = memory?.totalMb,
                 )
             )
+            logEvent("native crash ingested file=${crashFile.name} game=$attributedId lines=${lines.size} stage=${nativeStage ?: "<none>"}")
             runCatching { crashFile.delete() }
             attributedId?.let { ingested += it }
         }
@@ -503,6 +567,147 @@ internal object CrashDiagnostics {
             }
         }
         return AppSnapshot(versionName, versionCode, memory)
+    }
+
+    /**
+     * The export-time device snapshot: every fact that helps reproduce or
+     * triage a fault on an unknown handset, each captured best-effort so
+     * one unavailable API never costs the rest. Identity fields mirror
+     * Build.*; the rest describe the display, memory class, storage,
+     * battery and install provenance of this exact build.
+     */
+    private fun richDeviceSnapshot(memory: MemorySnapshot?): DeviceSnapshot {
+        val context = appContext
+        var widthPx: Int? = null
+        var heightPx: Int? = null
+        var densityDpi: Int? = null
+        var refreshHz: Float? = null
+        var lowRam: Boolean? = null
+        var memClassMb: Int? = null
+        var largeMemClassMb: Int? = null
+        var freeStorageMb: Long? = null
+        var batteryPercent: Int? = null
+        var batteryCharging: Boolean? = null
+        var targetSdk: Int? = null
+        var minSdk: Int? = null
+        var firstInstallMs: Long? = null
+        var lastUpdateMs: Long? = null
+        var installer: String? = null
+        var debuggable: Boolean? = null
+        if (context != null) {
+            runCatching {
+                val metrics = context.resources.displayMetrics
+                widthPx = metrics.widthPixels
+                heightPx = metrics.heightPixels
+                densityDpi = metrics.densityDpi
+            }
+            runCatching {
+                val displayManager =
+                    context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
+                refreshHz = displayManager?.getDisplay(android.view.Display.DEFAULT_DISPLAY)
+                    ?.refreshRate?.takeIf { it > 0f }
+            }
+            runCatching {
+                val manager = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+                if (manager != null) {
+                    lowRam = manager.isLowRamDevice
+                    memClassMb = manager.memoryClass
+                    largeMemClassMb = manager.largeMemoryClass
+                }
+            }
+            runCatching {
+                val root = filesRoot ?: context.filesDir
+                freeStorageMb = StatFs(root.absolutePath).availableBytes / 1024L / 1024L
+            }
+            runCatching {
+                val sticky = context.registerReceiver(
+                    null,
+                    IntentFilter(Intent.ACTION_BATTERY_CHANGED),
+                )
+                if (sticky != null) {
+                    val level = sticky.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1)
+                    val scale = sticky.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, -1)
+                    if (level >= 0 && scale > 0) batteryPercent = level * 100 / scale
+                    val status = sticky.getIntExtra(
+                        android.os.BatteryManager.EXTRA_STATUS,
+                        android.os.BatteryManager.BATTERY_STATUS_UNKNOWN,
+                    )
+                    batteryCharging = status == android.os.BatteryManager.BATTERY_STATUS_CHARGING ||
+                        status == android.os.BatteryManager.BATTERY_STATUS_FULL
+                }
+            }
+            runCatching {
+                val appInfo = context.applicationInfo
+                debuggable =
+                    (appInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+                targetSdk = appInfo.targetSdkVersion
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) minSdk = appInfo.minSdkVersion
+            }
+            runCatching {
+                val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    context.packageManager.getPackageInfo(
+                        context.packageName,
+                        android.content.pm.PackageManager.PackageInfoFlags.of(0L),
+                    )
+                } else {
+                    @Suppress("DEPRECATION")
+                    context.packageManager.getPackageInfo(context.packageName, 0)
+                }
+                firstInstallMs = info.firstInstallTime.takeIf { it > 0 }
+                lastUpdateMs = info.lastUpdateTime.takeIf { it > 0 }
+                installer = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    @Suppress("DEPRECATION")
+                    context.packageManager.getInstallSourceInfo(context.packageName)
+                        .installingPackageName
+                } else {
+                    @Suppress("DEPRECATION")
+                    context.packageManager.getInstallerPackageName(context.packageName)
+                }
+            }
+        }
+        return DeviceSnapshot(
+            manufacturer = Build.MANUFACTURER,
+            model = Build.MODEL,
+            androidVersion = Build.VERSION.RELEASE,
+            apiLevel = Build.VERSION.SDK_INT,
+            architecture = Build.SUPPORTED_ABIS.firstOrNull(),
+            availableMemoryMb = memory?.availMb,
+            totalMemoryMb = memory?.totalMb,
+            processUptimeMs = uptimeMs(),
+            board = Build.BOARD,
+            brand = Build.BRAND,
+            deviceCodename = Build.DEVICE,
+            product = Build.PRODUCT,
+            hardware = Build.HARDWARE,
+            buildFingerprint = Build.FINGERPRINT,
+            buildId = Build.ID,
+            supportedAbis = Build.SUPPORTED_ABIS.joinToString(","),
+            displayWidthPx = widthPx,
+            displayHeightPx = heightPx,
+            densityDpi = densityDpi,
+            refreshRateHz = refreshHz,
+            lowRamDevice = lowRam,
+            memoryClassMb = memClassMb,
+            largeMemoryClassMb = largeMemClassMb,
+            availableProcessors = runCatching { Runtime.getRuntime().availableProcessors() }
+                .getOrNull(),
+            processIs64Bit = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                runCatching { android.os.Process.is64Bit() }.getOrNull()
+            } else {
+                null
+            },
+            freeStorageMb = freeStorageMb,
+            batteryLevelPercent = batteryPercent,
+            batteryCharging = batteryCharging,
+            locale = runCatching { java.util.Locale.getDefault().toLanguageTag() }.getOrNull(),
+            timezone = runCatching { TimeZone.getDefault().id }.getOrNull(),
+            targetSdk = targetSdk,
+            minSdk = minSdk,
+            firstInstallTimeMs = firstInstallMs,
+            lastUpdateTimeMs = lastUpdateMs,
+            installerPackage = installer,
+            debuggable = debuggable,
+        )
     }
 
     private fun buildType(): String? {
