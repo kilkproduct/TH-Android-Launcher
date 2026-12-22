@@ -1480,7 +1480,7 @@ class TouchBoardTest {
     }
 
     @Test
-    fun `the standard d-pad is a layout control like TH07.5's`() {
+    fun `the standard pad is a layout control`() {
         // The pad must sit where dpadGeometry puts it at the default layout, and a
         // placement from the layout editor must move it: before it was a control,
         // the editor had nothing to drag and the view ignored the layout entirely.
