@@ -30,6 +30,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <fcntl.h>
 #include <unistd.h>
 
@@ -165,9 +166,12 @@ Java_org_touhou_android_Th095Native_beginSession(JNIEnv *, jobject)
 extern "C" JNIEXPORT void JNICALL
 Java_org_touhou_android_Th095Native_endSession(JNIEnv *, jobject)
 {
-    // Clean exit: the trail has done its job (or startup succeeded), and a
-    // stale stage must not be attributed to the next launch's death.
-    ClearStageFile();
+    // Deliberately does NOT clear the stage file. The activity reads the
+    // trail as it is destroyed -- a silent early exit leaves its last stage
+    // there and nowhere else -- and the next launch's beginSession clears it
+    // before writing its own first stage, so a stale trail can never be
+    // attributed to the wrong launch. Clearing here deleted exactly the
+    // evidence a clean-but-dead startup needed.
 }
 
 extern "C" JNIEXPORT jstring JNICALL
@@ -251,13 +255,35 @@ extern "C" int SDL_main(int argc, char *argv[])
     }
 
     LOGI("TH095: starting WinMain in %s", g_dataDir);
+    struct timespec winMainStarted;
+    clock_gettime(CLOCK_MONOTONIC, &winMainStarted);
     SetLastStage("winmain-entered");
     int result = WinMain(NULL, NULL, NULL, 1);
+    // The stage WinMain reached, captured before "winmain-returned" overwrites
+    // it: a clean return seconds after launch is a startup gate giving up
+    // (device creation, window creation, config), and this stage is the only
+    // evidence of which one. Recorded as a fatal so the exit reports itself
+    // instead of looking like the player simply quit.
+    char reachedStage[sizeof(g_lastStage)];
+    snprintf(reachedStage, sizeof(reachedStage), "%s", g_lastStage);
     SetLastStage("winmain-returned");
     if (result != 0 && g_lastFailure[0] == '\0' && g_lastFatal[0] == '\0')
     {
         snprintf(g_lastFatal, sizeof(g_lastFatal), "the game exited with code %d", result);
         LOGE("TH095: WinMain returned %d", result);
+    }
+    else if (result == 0 && g_lastFailure[0] == '\0' && g_lastFatal[0] == '\0')
+    {
+        struct timespec now;
+        clock_gettime(CLOCK_MONOTONIC, &now);
+        double elapsedSeconds = (double)(now.tv_sec - winMainStarted.tv_sec)
+            + (double)(now.tv_nsec - winMainStarted.tv_nsec) / 1.0e9;
+        if (elapsedSeconds < 10.0)
+        {
+            snprintf(g_lastFatal, sizeof(g_lastFatal),
+                     "the game exited during startup at stage %s", reachedStage);
+            LOGE("TH095: WinMain returned 0 after %.2fs at stage %s", elapsedSeconds, reachedStage);
+        }
     }
     return result;
 }

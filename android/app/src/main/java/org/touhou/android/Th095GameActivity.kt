@@ -210,17 +210,20 @@ class Th095GameActivity : SDLActivity() {
             super.onDestroy()
             return
         }
-        runCatching { Th095Native.endSession() }
-        super.onDestroy()
+        // The stage first, before the session ends: it is the evidence for a
+        // silent early exit, and once the session is over the trail belongs to
+        // the next launch.
+        val stage = runCatching { Th095Native.lastLaunchStage() }.getOrDefault("")
         val missing = runCatching { Th095Native.lastLaunchFailure() }.getOrDefault("")
         val fatal = runCatching { Th095Native.lastFatalMessage() }.getOrDefault("")
+        runCatching { Th095Native.endSession() }
+        super.onDestroy()
         if (missing.isEmpty() && fatal.isEmpty()) return
         failureReported = true
         val reason = when {
             missing.isNotEmpty() -> "The engine needed $missing but could not open it. Re-import that file."
             else -> "The engine could not start. It reported: $fatal"
         }
-        val stage = runCatching { Th095Native.lastLaunchStage() }.getOrDefault("")
         recordDiagnostic(reason, stage.ifBlank { "engine-exit" })
         startActivity(
             Intent(this, MainActivity::class.java)

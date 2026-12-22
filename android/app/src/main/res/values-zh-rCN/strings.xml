@@ -3,8 +3,7 @@
     <string name="app_name">TH Android Launcher</string>
 
     <string name="settings_language">语言</string>
-    <string name="settings_language_description">启动器自身的显示语言。游戏内文本由“翻译语言”中的补丁单独切换。</string>
-    <string name="settings_language_system">跟随系统</string>
+        <string name="settings_language_system">跟随系统</string>
 
     <!-- Stage (library) screen: top bar, action deck and cover strip. -->
     <string name="stage_settings">设置</string>
@@ -32,12 +31,9 @@
     <string name="settings_light">浅色</string>
     <string name="settings_gpu_section">GPU / 功耗模式</string>
     <string name="settings_gpu_performance">性能</string>
-    <string name="settings_gpu_performance_detail">不限制：帧率最高，发热也最大。</string>
-    <string name="settings_gpu_balanced">均衡</string>
-    <string name="settings_gpu_balanced_detail">适度限制帧率和分辨率以减少发热。</string>
-    <string name="settings_gpu_saver">省电</string>
-    <string name="settings_gpu_saver_detail">大幅限制以防止过热和耗电。</string>
-    <string name="settings_controls_section">屏幕操作</string>
+        <string name="settings_gpu_balanced">均衡</string>
+        <string name="settings_gpu_saver">省电</string>
+        <string name="settings_controls_section">屏幕操作</string>
     <string name="settings_buttons_right">按键在右侧</string>
     <string name="settings_buttons_left">按键在左侧</string>
     <string name="settings_edit_layout">编辑布局</string>
@@ -45,9 +41,7 @@
     <string name="settings_control_analog">摇杆</string>
     <string name="settings_control_arrows">方向键</string>
     <string name="settings_control_dpad">D-pad</string>
-    <string name="settings_arrows_on">方向键位置</string>
-    <string name="settings_dpad_on">D-pad on</string>
-    <string name="settings_arrows_auto">自动</string>
+            <string name="settings_arrows_auto">自动</string>
     <string name="settings_arrows_left">左</string>
     <string name="settings_arrows_right">右</string>
     <string name="settings_touch_section">触摸操作选项</string>
@@ -67,13 +61,13 @@
     <string name="settings_updates_section">应用更新</string>
     <string name="settings_update_checking_releases">正在检查 GitHub Releases…</string>
     <string name="settings_update_latest">已是最新的稳定版。</string>
-    <string name="settings_update_note">稳定版更新会通过 SHA-256 和签名证书校验。</string>
-    <string name="settings_update_checking">检查中…</string>
+        <string name="settings_update_checking">检查中…</string>
     <string name="settings_update_check">检查</string>
     <string name="settings_storage_section">存储与游戏文件</string>
     <string name="settings_browse_data_folder">浏览数据文件夹</string>
     <string name="settings_export_saves">导出存档</string>
     <string name="settings_import_saves">导入存档</string>
+    <string name="settings_credits_open">制作人员</string>
     <string name="settings_credits_app">致谢：本应用</string>
     <string name="settings_credits_engines">致谢：游戏引擎（TH06-TH20）</string>
     <string name="settings_credits_libraries">致谢：库、字体与翻译</string>
@@ -81,16 +75,8 @@
     <string name="settings_update_available">有可用更新 v%1$s。</string>
 
     <!-- Settings screen: explanatory text and the arrow pad. -->
-    <string name="settings_storage_note">导入的游戏文件、存档、录像和设置都保存在应用私有存储中。本启动器不附带任何受版权保护的东方游戏文件。</string>
-    <string name="settings_data_folder_note">打开本机上的文件夹，导出存档与录像，或把翻译和 MOD 数据导入到游戏中。</string>
-    <string name="settings_saves_note">导出会把各作品的分数、存档配置和录像打包成一个 zip，存放位置由你选择。导入会读回这样的 zip，同名的存档将被替换。</string>
-    <string name="settings_developer_unlocked">已启用开发者模式。再次点击版本文字可关闭，点击仓库链接可打开 GitHub。</string>
-    <string name="settings_custom_layout_note">正在使用自定义布局：%1$s。打开“编辑布局”可以移动、缩放或隐藏按键。</string>
-    <string name="settings_arrows_auto_detail">自动：方向键位于按键的另一侧——目前方向键在%1$s，按键在%2$s。固定一侧可以把方向键交给另一只拇指。</string>
-    <string name="settings_dpad_auto_detail">Auto: the d-pad takes the side the buttons are not on -- currently the %1$s, with the buttons on the %2$s. Pin a side to give the pad to the other thumb.</string>
-    <string name="settings_dpad_pinned_detail">The d-pad stays on the %1$s, whichever hand the buttons are set for. Auto puts it back on the side the buttons are not on.</string>
-    <string name="settings_arrows_pinned_detail">方向键固定在%1$s，不随按键的手侧改变。选择自动会把它放回按键的另一侧。</string>
-    <string name="settings_side_left">左侧</string>
+                <string name="settings_developer_unlocked">已启用开发者模式。再次点击版本文字可关闭，点击仓库链接可打开 GitHub。</string>
+                        <string name="settings_side_left">左侧</string>
     <string name="settings_side_right">右侧</string>
     <string name="settings_edit_layout_changed">编辑布局（已更改 %1$d 项）</string>
     <string name="settings_install_patch_title">安装 %1$s 补丁</string>
@@ -125,8 +111,7 @@
     <string name="diag_details">详情</string>
     <string name="settings_game_languages_title">游戏语言</string>
     <string name="settings_game_languages_summary">管理翻译与语言设置</string>
-    <string name="settings_game_languages_detail">游戏文本与上方的启动器语言分开翻译。更改游戏语言永远不会更改应用语言，更改应用语言也永远不会更改游戏。</string>
-    <string name="settings_translation_downloading">正在下载 %1$s 补丁…</string>
+        <string name="settings_translation_downloading">正在下载 %1$s 补丁…</string>
     <string name="settings_translation_not_for_game">%1$s 补丁不涵盖 %2$s，因此无法为其安装。</string>
     <string name="settings_translation_no_metadata">Touhou Patch Center 尚未返回补丁详情。显示此版本已知的语言；安装时会检查可用性。</string>
     <string name="diag_field_exception">异常</string>

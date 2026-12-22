@@ -362,7 +362,7 @@ internal object TouchBoard {
      * dash, plus Escape to pause and Return as the start edge. This board presses
      * exactly those keys, laid out as the reference touch overlays draw it: six equal
      * buttons in two rows of three, ESC and Q small in the top corner, and the
-     * integrated pad (the DPAD control) in the bottom-left corner.
+     * integrated pad (the DPAD control) in the corner opposite the buttons.
      *
      * Z, X, C and S are the keys a desktop player presses (upstream's own keyboard
      * map, with S for dash as the shim has always read it). A and D are IaMP's own
@@ -616,31 +616,40 @@ internal object TouchBoard {
     )
 
     /**
-     * Where TH07.5's controls sit before the player's adjustments: the pad in the
-     * bottom-left corner, six equal buttons in two rows of three in the bottom-right,
-     * ESC and Q small in the top-right -- the layout the reference overlays use, fixed
-     * for this board rather than mirrored by handedness, because a fighter's pad hand
-     * is not a preference the danmaku setting speaks for. The editor can still move
-     * any of it. Everything shrinks together on a narrow board so the pad and the
-     * grid never meet.
+     * Where TH07.5's controls sit before the player's adjustments: the pad in one
+     * bottom corner, six equal buttons in two rows of three in the other, ESC and Q
+     * small in the top corner above the buttons. Which corner the pad takes is the
+     * handedness setting's job, exactly as on the shared board -- the buttons go to
+     * the hand the player picked, the pad to the other thumb, and a pinned pad side
+     * ([arrowPad]) wins over both. The editor can still move any of it; the setting
+     * chooses the starting corners. Everything shrinks together on a narrow board
+     * so the pad and the grid never meet.
      */
     private fun th075BaseRect(
         control: Control,
         width: Float,
         height: Float,
+        handedness: Handedness,
+        arrowPad: Handedness?,
         buttonScale: Float,
     ): FloatArray {
         val short = minOf(width, height)
         val margin = short * CLUSTER_MARGIN_FRACTION
         val scale = buttonScale.coerceIn(MIN_BUTTON_SCALE, MAX_BUTTON_SCALE)
 
+        // The pad takes the side opposite the buttons (or its pinned side); the two
+        // corner keys sit above the buttons, at the far edge, clear of both thumbs'
+        // resting places -- Q outermost, ESC beside it.
+        val padSide = arrowPad ?: handedness.opposite()
         if (control.isCornerButton) {
-            // ESC and Q in the top-right corner, Q outermost: the two system keys sit
-            // together, clear of both thumbs' resting places.
             val size = minOf(height * TH075_CORNER_FRACTION, width * 0.18f)
             val gap = size * TH075_CORNER_GAP_FRACTION
-            val right = width - margin
-            val left = if (control.name == "Q") right - size else right - size - gap - size
+            val left = if (padSide == Handedness.LEFT) {
+                val right = width - margin
+                if (control.name == "Q") right - size else right - size - gap - size
+            } else {
+                if (control.name == "Q") margin else margin + size + gap
+            }
             return floatArrayOf(left, margin, left + size, margin + size)
         }
 
@@ -662,10 +671,15 @@ internal object TouchBoard {
             // The pad is as tall as the grid is, so the two controls read as one row
             // of furniture along the bottom of the screen.
             val top = height - margin - gridHeight
-            return floatArrayOf(margin, top, margin + gridHeight, height - margin)
+            val left = if (padSide == Handedness.LEFT) margin else width - margin - gridHeight
+            return floatArrayOf(left, top, left + gridHeight, height - margin)
         }
 
-        val gridLeft = width - margin - gridWidth
+        val gridLeft = if (padSide == Handedness.LEFT) {
+            width - margin - gridWidth
+        } else {
+            margin
+        }
         val gridTop = height - margin - gridHeight
         val cell = diameter + gap
         val left = gridLeft + control.column * cell
@@ -690,7 +704,7 @@ internal object TouchBoard {
     ): FloatArray {
         // TH07.5's board has its own geometry entirely; see th075BaseRect.
         if (control.board == Board.TH075) {
-            return th075BaseRect(control, width, height, buttonScale)
+            return th075BaseRect(control, width, height, handedness, arrowPad, buttonScale)
         }
         if (control.isCornerButton) {
             // The pause button takes a top corner, on the side the arrow pad is *not*

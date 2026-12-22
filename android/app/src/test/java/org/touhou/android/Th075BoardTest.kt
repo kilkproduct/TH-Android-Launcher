@@ -96,23 +96,23 @@ class Th075BoardTest {
     fun `the pad sits bottom-left and moves with the layout`() {
         val w = 2412f
         val h = 1080f
-        val r = TouchBoard.rect(th075("DPAD"), w, h, TouchBoard.Handedness.LEFT)
+        val r = TouchBoard.rect(th075("DPAD"), w, h, TouchBoard.Handedness.RIGHT)
         assertTrue("the pad must hug the left edge", r[0] < w * 0.05f)
         assertTrue("the pad must hug the bottom", r[3] > h * 0.95f)
         assertEquals(
             "the pad is square", (r[2] - r[0]).toDouble(), (r[3] - r[1]).toDouble(), 0.01,
         )
         // The buttons hug the opposite corner, two rows of three.
-        val s = TouchBoard.rect(th075("S"), w, h, TouchBoard.Handedness.LEFT)
+        val s = TouchBoard.rect(th075("S"), w, h, TouchBoard.Handedness.RIGHT)
         assertTrue("the buttons must hug the right edge", s[2] > w * 0.95f)
         assertTrue("the buttons must hug the bottom", s[3] < h * 0.9f)
-        val z = TouchBoard.rect(th075("Z"), w, h, TouchBoard.Handedness.LEFT)
+        val z = TouchBoard.rect(th075("Z"), w, h, TouchBoard.Handedness.RIGHT)
         assertTrue("Z is below D, in the second row", z[1] > s[1] && z[0] < s[0])
 
         // The editor's placement moves the pad like any other button, which is what
         // makes it adjustable there.
         val moved = TouchBoard.rect(
-            th075("DPAD"), w, h, TouchBoard.Handedness.LEFT,
+            th075("DPAD"), w, h, TouchBoard.Handedness.RIGHT,
             layout = TouchLayout.DEFAULT.with(
                 "DPAD", TouchLayout.Placement(dx = 0.05f, dy = -0.05f),
             ),
@@ -125,8 +125,8 @@ class Th075BoardTest {
     fun `the corner keys sit small in the top-right`() {
         val w = 2412f
         val h = 1080f
-        val esc = TouchBoard.rect(th075("ESC"), w, h, TouchBoard.Handedness.LEFT)
-        val q = TouchBoard.rect(th075("Q"), w, h, TouchBoard.Handedness.LEFT)
+        val esc = TouchBoard.rect(th075("ESC"), w, h, TouchBoard.Handedness.RIGHT)
+        val q = TouchBoard.rect(th075("Q"), w, h, TouchBoard.Handedness.RIGHT)
         assertTrue("ESC must sit in the top band", esc[1] < h * 0.2f)
         assertTrue("Q must sit in the top band", q[1] < h * 0.2f)
         assertTrue("Q is outermost, at the right edge", q[2] > w * 0.95f)
@@ -135,6 +135,29 @@ class Th075BoardTest {
             "both are pressable",
             diameter(esc) >= 64f && diameter(q) >= 64f,
         )
+    }
+
+    @Test
+    fun `the pad and buttons follow the handedness setting`() {
+        val w = 2412f
+        val h = 1080f
+        // Buttons right (the default): pad bottom-left, buttons bottom-right.
+        val padDefault = TouchBoard.rect(th075("DPAD"), w, h, TouchBoard.Handedness.RIGHT)
+        assertTrue("pad hugs left for right-side buttons", padDefault[0] < w * 0.05f)
+        val buttonsDefault = TouchBoard.rect(th075("Z"), w, h, TouchBoard.Handedness.RIGHT)
+        assertTrue("buttons hug right", buttonsDefault[2] > w * 0.95f)
+        // Buttons left: the whole board mirrors -- the setting taking effect,
+        // which is what the editor preview and the game both draw.
+        val padLeft = TouchBoard.rect(th075("DPAD"), w, h, TouchBoard.Handedness.LEFT)
+        assertTrue("pad hugs right for left-side buttons", padLeft[2] > w * 0.95f)
+        val buttonsLeft = TouchBoard.rect(th075("Z"), w, h, TouchBoard.Handedness.LEFT)
+        assertTrue("buttons hug left", buttonsLeft[0] < w * 0.05f)
+        // A pinned pad side wins over handedness, like the shared board.
+        val pinned = TouchBoard.rect(
+            th075("DPAD"), w, h, TouchBoard.Handedness.RIGHT,
+            arrowPad = TouchBoard.Handedness.RIGHT,
+        )
+        assertTrue("a pinned pad side wins", pinned[2] > w * 0.95f)
     }
 
     @Test

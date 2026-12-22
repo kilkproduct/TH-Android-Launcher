@@ -270,9 +270,11 @@ internal abstract class TouchBoardView(
     private val padScratchPath = Path()
 
     /**
-     * The X TH07.5's pad is drawn as: a plus rotated forty-five degrees, so its four
-     * arms point at the diagonals a fighter's thumb rolls into. The knob the shared
-     * pad leans still sits in the middle and reports the same sectors.
+     * The plus TH07.5's pad is drawn as, upright: four arms pointing the way the
+     * directions report -- up, down, left, right -- so the shape on screen is the
+     * shape a thumb expects from a d-pad. The held direction is lit on the arm
+     * itself (see [drawHeldArms]); nothing on this pad leans or tilts toward the
+     * thumb, which is what made the last version read as a joystick.
      */
     private fun buildTh075PadPath(box: FloatArray) {
         val halfArm = 0.32f
@@ -281,17 +283,83 @@ internal abstract class TouchBoardView(
             1f, halfArm, halfArm, halfArm, halfArm, 1f, -halfArm, 1f,
             -halfArm, halfArm, -1f, halfArm, -1f, -halfArm, -halfArm, -halfArm,
         )
-        val diag = 0.7071f
         val scale = box[2] / 2f * 0.98f
         padScratchPath.reset()
         for (i in verts.indices step 2) {
-            val x = verts[i]
-            val y = verts[i + 1]
-            val px = box[3] + (x - y) * diag * scale
-            val py = box[4] + (x + y) * diag * scale
+            val px = box[3] + verts[i] * scale
+            val py = box[4] + verts[i + 1] * scale
             if (i == 0) padScratchPath.moveTo(px, py) else padScratchPath.lineTo(px, py)
         }
         padScratchPath.close()
+    }
+
+    /**
+     * Lights the arm of the held direction on TH07.5's upright plus (both arms of
+     * a diagonal). The release path resets [dpadDirection] to NONE, which is what
+     * un-lights it: the highlight lasts exactly as long as the thumb is down, and
+     * the pad itself never moves.
+     */
+    private fun drawHeldArms(canvas: Canvas, box: FloatArray, paint: Paint) {
+        val direction = dpadDirection
+        if (direction == TouchBoard.Direction.NONE) return
+        val scale = box[2] / 2f * 0.98f
+        val arm = 0.32f * scale
+        val cx = box[3]
+        val cy = box[4]
+        if (direction == TouchBoard.Direction.UP ||
+            direction == TouchBoard.Direction.UP_LEFT ||
+            direction == TouchBoard.Direction.UP_RIGHT
+        ) {
+            canvas.drawRect(cx - arm, cy - scale, cx + arm, cy, paint)
+        }
+        if (direction == TouchBoard.Direction.DOWN ||
+            direction == TouchBoard.Direction.DOWN_LEFT ||
+            direction == TouchBoard.Direction.DOWN_RIGHT
+        ) {
+            canvas.drawRect(cx - arm, cy, cx + arm, cy + scale, paint)
+        }
+        if (direction == TouchBoard.Direction.LEFT ||
+            direction == TouchBoard.Direction.UP_LEFT ||
+            direction == TouchBoard.Direction.DOWN_LEFT
+        ) {
+            canvas.drawRect(cx - scale, cy - arm, cx, cy + arm, paint)
+        }
+        if (direction == TouchBoard.Direction.RIGHT ||
+            direction == TouchBoard.Direction.UP_RIGHT ||
+            direction == TouchBoard.Direction.DOWN_RIGHT
+        ) {
+            canvas.drawRect(cx, cy - arm, cx + scale, cy + arm, paint)
+        }
+    }
+
+    /** Scratch path and bounds for the shared pad's held-direction wedge. */
+    private val padWedgePath = Path()
+    private val padWedgeBounds = RectF()
+
+    /**
+     * Lights the sector of the shared d-pad square the thumb is holding. Same
+     * contract as [drawHeldArms]: lit while held, dark on release, and the square
+     * itself never tilts toward the thumb.
+     */
+    private fun drawHeldWedge(canvas: Canvas, box: FloatArray, paint: Paint) {
+        val angle = when (dpadDirection) {
+            TouchBoard.Direction.UP -> -90f
+            TouchBoard.Direction.UP_RIGHT -> -45f
+            TouchBoard.Direction.RIGHT -> 0f
+            TouchBoard.Direction.DOWN_RIGHT -> 45f
+            TouchBoard.Direction.DOWN -> 90f
+            TouchBoard.Direction.DOWN_LEFT -> 135f
+            TouchBoard.Direction.LEFT -> 180f
+            TouchBoard.Direction.UP_LEFT -> -135f
+            else -> return
+        }
+        val radius = box[2] * 0.46f
+        padWedgeBounds.set(box[3] - radius, box[4] - radius, box[3] + radius, box[4] + radius)
+        padWedgePath.reset()
+        padWedgePath.moveTo(box[3], box[4])
+        padWedgePath.arcTo(padWedgeBounds, angle - 22.5f, 45f, false)
+        padWedgePath.close()
+        canvas.drawPath(padWedgePath, paint)
     }
 
     /** Computes [left, top, right, bottom] for the optional special (`C`) button above the cluster. */
@@ -570,46 +638,39 @@ internal abstract class TouchBoardView(
             canvas.drawText(labelFor(control.label), item.cx, item.cy + item.baselineOffset, labelOpaque)
         }
 
-        // The integrated d-pad: one square where the arrows would be, with a knob that
-        // sits at rest in the centre and leans the way the thumb is holding. The shared
-        // pad is not a layout control, so it takes the board's own opacity undiluted,
-        // like the special button below; TH07.5's pad is one, so its own fade applies.
+        // The integrated d-pad: one square where the arrows would be. Nothing on
+        // it leans toward the thumb -- the held direction lights up on the pad
+        // itself and goes dark again on release, and the hub stays dead centre.
+        // The shared pad is not a layout control, so it takes the board's own
+        // opacity undiluted, like the special button below; TH07.5's pad is one,
+        // so its own fade applies.
         if (controlMethod == TouchBoard.CONTROL_METHOD_DPAD ||
             controlMethod == TouchBoard.CONTROL_METHOD_TH075
         ) {
             val box = dpadBox(width.toFloat(), height.toFloat())
             fillOpaque.color = cachedFillColor
             strokeOpaque.color = cachedStrokeColor
+            heldFillOpaque.color = cachedHeldFillColor
             if (controlMethod == TouchBoard.CONTROL_METHOD_TH075) {
                 val padFade = placements.placementOf("DPAD").opacity
                 fillOpaque.color = faded(cachedFillColor, padFade)
                 strokeOpaque.color = faded(cachedStrokeColor, padFade)
+                heldFillOpaque.color = faded(cachedHeldFillColor, padFade)
                 buildTh075PadPath(box)
                 canvas.drawPath(padScratchPath, fillOpaque)
+                drawHeldArms(canvas, box, heldFillOpaque)
                 canvas.drawPath(padScratchPath, strokeOpaque)
             } else {
                 roundRect.set(box[0], box[1], box[0] + box[2], box[1] + box[2])
                 val padCorner = box[2] * 0.22f
                 canvas.drawRoundRect(roundRect, padCorner, padCorner, fillOpaque)
+                drawHeldWedge(canvas, box, heldFillOpaque)
                 canvas.drawRoundRect(roundRect, padCorner, padCorner, strokeOpaque)
             }
-            val (kdx, kdy) = when (dpadDirection) {
-                TouchBoard.Direction.UP -> 0f to -1f
-                TouchBoard.Direction.DOWN -> 0f to 1f
-                TouchBoard.Direction.LEFT -> -1f to 0f
-                TouchBoard.Direction.RIGHT -> 1f to 0f
-                TouchBoard.Direction.UP_LEFT -> -0.7071f to -0.7071f
-                TouchBoard.Direction.UP_RIGHT -> 0.7071f to -0.7071f
-                TouchBoard.Direction.DOWN_LEFT -> -0.7071f to 0.7071f
-                TouchBoard.Direction.DOWN_RIGHT -> 0.7071f to 0.7071f
-                // NONE, and any direction added later: the knob rests in the centre.
-                else -> 0f to 0f
-            }
-            val reach = box[2] * 0.24f
-            val knobRadius = box[2] * 0.16f
-            val knobPaint = if (dpadDirection == TouchBoard.Direction.NONE) fillOpaque else heldFillOpaque
-            canvas.drawCircle(box[3] + kdx * reach, box[4] + kdy * reach, knobRadius, knobPaint)
-            canvas.drawCircle(box[3] + kdx * reach, box[4] + kdy * reach, knobRadius, strokeOpaque)
+            // The hub: fixed dead centre, whatever is held.
+            val hubRadius = box[2] * 0.11f
+            canvas.drawCircle(box[3], box[4], hubRadius, fillOpaque)
+            canvas.drawCircle(box[3], box[4], hubRadius, strokeOpaque)
         }
 
         val specialLabel = specialActionLabel()

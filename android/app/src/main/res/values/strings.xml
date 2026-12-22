@@ -9,8 +9,7 @@
 
     <!-- Settings: the launcher's own language. -->
     <string name="settings_language">Language</string>
-    <string name="settings_language_description">What this launcher is drawn in. Game text is translated separately, with the patches under Translation language.</string>
-    <string name="settings_language_system">Same as the device</string>
+        <string name="settings_language_system">Same as the device</string>
 
     <!-- Stage (library) screen: top bar, action deck and cover strip. -->
     <string name="stage_settings">Settings</string>
@@ -38,12 +37,9 @@
     <string name="settings_light">Light</string>
     <string name="settings_gpu_section">GPU / power mode</string>
     <string name="settings_gpu_performance">Performance</string>
-    <string name="settings_gpu_performance_detail">No limits: highest frame rate, most heat.</string>
-    <string name="settings_gpu_balanced">Balanced</string>
-    <string name="settings_gpu_balanced_detail">Modest frame-rate and resolution limits to reduce heat.</string>
-    <string name="settings_gpu_saver">Power saver</string>
-    <string name="settings_gpu_saver_detail">Aggressive limits against overheating and battery drain.</string>
-    <string name="settings_controls_section">On-screen controls</string>
+        <string name="settings_gpu_balanced">Balanced</string>
+        <string name="settings_gpu_saver">Power saver</string>
+        <string name="settings_controls_section">On-screen controls</string>
     <string name="settings_buttons_right">Buttons on right</string>
     <string name="settings_buttons_left">Buttons on left</string>
     <string name="settings_edit_layout">Edit layout</string>
@@ -51,9 +47,7 @@
     <string name="settings_control_analog">Analog stick</string>
     <string name="settings_control_arrows">Arrow keys</string>
     <string name="settings_control_dpad">D-pad</string>
-    <string name="settings_arrows_on">Arrow keys on</string>
-    <string name="settings_dpad_on">D-pad on</string>
-    <string name="settings_arrows_auto">Auto</string>
+            <string name="settings_arrows_auto">Auto</string>
     <string name="settings_arrows_left">Left</string>
     <string name="settings_arrows_right">Right</string>
     <string name="settings_touch_section">Touch control options</string>
@@ -73,13 +67,13 @@
     <string name="settings_updates_section">App updates</string>
     <string name="settings_update_checking_releases">Checking GitHub Releases…</string>
     <string name="settings_update_latest">You are on the latest stable release.</string>
-    <string name="settings_update_note">Stable updates are verified with SHA-256 and signing certificate checks.</string>
-    <string name="settings_update_checking">Checking…</string>
+        <string name="settings_update_checking">Checking…</string>
     <string name="settings_update_check">Check</string>
     <string name="settings_storage_section">Storage &amp; game files</string>
     <string name="settings_browse_data_folder">Browse data folder</string>
     <string name="settings_export_saves">Export saves</string>
     <string name="settings_import_saves">Import saves</string>
+    <string name="settings_credits_open">Credits</string>
     <string name="settings_credits_app">Credits: this app</string>
     <string name="settings_credits_engines">Credits: game engines (TH06-TH20)</string>
     <string name="settings_credits_libraries">Credits: libraries, fonts &amp; translations</string>
@@ -87,16 +81,8 @@
     <string name="settings_update_available">Update v%1$s is available.</string>
 
     <!-- Settings screen: explanatory text and the arrow pad. -->
-    <string name="settings_storage_note">Imported game files, saves, replays, and settings stay inside private app storage. No copyrighted Touhou game files are bundled with this launcher.</string>
-    <string name="settings_data_folder_note">Open a folder on this device to export save files and replays, or import translation and mod data files into your games.</string>
-    <string name="settings_saves_note">Export writes every title\'s scores, profiles and replays into one zip you pick the place for. Import reads such a zip back; saves with the same names are replaced.</string>
-    <string name="settings_developer_unlocked">Developer mode unlocked. Tap version text again to dismiss, or tap repository link to open GitHub.</string>
-    <string name="settings_custom_layout_note">Your own layout is in use: %1$s. Open Edit layout to move, resize or hide a button.</string>
-    <string name="settings_arrows_auto_detail">Auto: the arrow keys take the side the buttons are not on -- currently the %1$s, with the buttons on the %2$s. Pin a side to give the arrows to the other thumb.</string>
-    <string name="settings_arrows_pinned_detail">The arrow keys stay on the %1$s, whichever hand the buttons are set for. Auto puts them back on the side the buttons are not on.</string>
-    <string name="settings_dpad_auto_detail">Auto: the d-pad takes the side the buttons are not on -- currently the %1$s, with the buttons on the %2$s. Pin a side to give the pad to the other thumb.</string>
-    <string name="settings_dpad_pinned_detail">The d-pad stays on the %1$s, whichever hand the buttons are set for. Auto puts it back on the side the buttons are not on.</string>
-    <string name="settings_side_left">left</string>
+                <string name="settings_developer_unlocked">Developer mode unlocked. Tap version text again to dismiss, or tap repository link to open GitHub.</string>
+                        <string name="settings_side_left">left</string>
     <string name="settings_side_right">right</string>
     <string name="settings_edit_layout_changed">Edit layout (%1$d changed)</string>
     <string name="settings_install_patch_title">Install %1$s patch</string>
@@ -141,8 +127,7 @@
          (Settings → Language) and a game's thcrap language are separate systems. -->
     <string name="settings_game_languages_title">Game Languages</string>
     <string name="settings_game_languages_summary">Manage translations and language settings</string>
-    <string name="settings_game_languages_detail">Game text is translated separately from the launcher language above. Changing a game language never changes this app\'s language, and changing the app language never changes a game.</string>
-    <string name="settings_translation_downloading">Downloading the %1$s patch…</string>
+        <string name="settings_translation_downloading">Downloading the %1$s patch…</string>
     <string name="settings_translation_not_for_game">The %1$s patch does not cover %2$s, so it cannot be installed for it.</string>
     <string name="settings_translation_no_metadata">Touhou Patch Center did not answer with patch details yet. Showing the languages this build knows; reachability is checked when you install.</string>
     <string name="diag_field_exception">Exception</string>

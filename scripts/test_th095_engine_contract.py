@@ -425,6 +425,10 @@ class JniWiringTest(unittest.TestCase):
             "register-chain-begin",
             "frame-loop-begin",
             "first-render",
+            "single-instance-checked",
+            "config-load-begin",
+            "d3d-interface-begin",
+            "rendering-init-begin",
         ):
             self.assertIn(stage, cmake)
         activity = read(ACTIVITY)

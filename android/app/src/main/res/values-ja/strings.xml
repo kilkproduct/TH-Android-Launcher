@@ -3,8 +3,7 @@
     <string name="app_name">TH Android Launcher</string>
 
     <string name="settings_language">言語</string>
-    <string name="settings_language_description">このランチャーの表示言語です。ゲーム内のテキストは「翻訳言語」のパッチで別に切り替えます。</string>
-    <string name="settings_language_system">端末の設定に合わせる</string>
+        <string name="settings_language_system">端末の設定に合わせる</string>
 
     <!-- Stage (library) screen: top bar, action deck and cover strip. -->
     <string name="stage_settings">設定</string>
@@ -32,12 +31,9 @@
     <string name="settings_light">ライト</string>
     <string name="settings_gpu_section">GPU / 電力モード</string>
     <string name="settings_gpu_performance">パフォーマンス</string>
-    <string name="settings_gpu_performance_detail">制限なし: 最高フレームレート、発熱も最大。</string>
-    <string name="settings_gpu_balanced">バランス</string>
-    <string name="settings_gpu_balanced_detail">発熱を抑えるためフレームレートと解像度をほどほどに制限。</string>
-    <string name="settings_gpu_saver">省電力</string>
-    <string name="settings_gpu_saver_detail">過熱とバッテリー消耗を抑えるため強めに制限。</string>
-    <string name="settings_controls_section">オンスクリーン操作</string>
+        <string name="settings_gpu_balanced">バランス</string>
+        <string name="settings_gpu_saver">省電力</string>
+        <string name="settings_controls_section">オンスクリーン操作</string>
     <string name="settings_buttons_right">ボタンは右</string>
     <string name="settings_buttons_left">ボタンは左</string>
     <string name="settings_edit_layout">レイアウトを編集</string>
@@ -45,9 +41,7 @@
     <string name="settings_control_analog">アナログスティック</string>
     <string name="settings_control_arrows">方向キー</string>
     <string name="settings_control_dpad">D-pad</string>
-    <string name="settings_arrows_on">方向キーの位置</string>
-    <string name="settings_dpad_on">D-pad on</string>
-    <string name="settings_arrows_auto">自動</string>
+            <string name="settings_arrows_auto">自動</string>
     <string name="settings_arrows_left">左</string>
     <string name="settings_arrows_right">右</string>
     <string name="settings_touch_section">タッチ操作の設定</string>
@@ -67,13 +61,13 @@
     <string name="settings_updates_section">アプリの更新</string>
     <string name="settings_update_checking_releases">GitHub Releases を確認中…</string>
     <string name="settings_update_latest">最新の安定版を使用しています。</string>
-    <string name="settings_update_note">安定版の更新は SHA-256 と署名証明書で検証されます。</string>
-    <string name="settings_update_checking">確認中…</string>
+        <string name="settings_update_checking">確認中…</string>
     <string name="settings_update_check">確認</string>
     <string name="settings_storage_section">保存先とゲームファイル</string>
     <string name="settings_browse_data_folder">データフォルダを開く</string>
     <string name="settings_export_saves">セーブを書き出す</string>
     <string name="settings_import_saves">セーブを読み込む</string>
+    <string name="settings_credits_open">クレジット</string>
     <string name="settings_credits_app">クレジット: このアプリ</string>
     <string name="settings_credits_engines">クレジット: ゲームエンジン (TH06-TH20)</string>
     <string name="settings_credits_libraries">クレジット: ライブラリ・フォント・翻訳</string>
@@ -81,16 +75,8 @@
     <string name="settings_update_available">更新 v%1$s が利用可能です。</string>
 
     <!-- Settings screen: explanatory text and the arrow pad. -->
-    <string name="settings_storage_note">取り込んだゲームファイル・セーブ・リプレイ・設定はアプリ専用の保存領域に置かれます。著作権のある東方のゲームファイルはこのランチャーに同梱されていません。</string>
-    <string name="settings_data_folder_note">端末上のフォルダを開いて、セーブとリプレイを書き出したり、翻訳や MOD のデータをゲームに取り込んだりできます。</string>
-    <string name="settings_saves_note">書き出しでは、各タイトルのスコア・プロファイル・リプレイを1つの zip にまとめ、保存先を選べます。読み込みではその zip を戻し、同じ名前のセーブは置き換わります。</string>
-    <string name="settings_developer_unlocked">開発者モードを有効にしました。もう一度バージョン表示をタップすると閉じ、リポジトリのリンクをタップすると GitHub が開きます。</string>
-    <string name="settings_custom_layout_note">独自のレイアウトを使用中です: %1$s。レイアウトを編集すると、ボタンの移動・サイズ変更・非表示ができます。</string>
-    <string name="settings_arrows_auto_detail">自動: 方向キーはボタンのない側に来ます -- 現在は%1$sで、ボタンは%2$sにあります。左右を指定すると、もう一方の指に方向キーを割り当てられます。</string>
-    <string name="settings_dpad_auto_detail">Auto: the d-pad takes the side the buttons are not on -- currently the %1$s, with the buttons on the %2$s. Pin a side to give the pad to the other thumb.</string>
-    <string name="settings_dpad_pinned_detail">The d-pad stays on the %1$s, whichever hand the buttons are set for. Auto puts it back on the side the buttons are not on.</string>
-    <string name="settings_arrows_pinned_detail">方向キーは%1$sに固定されます。ボタンをどちらの手に設定しても変わりません。自動に戻すと、ボタンのない側に戻ります。</string>
-    <string name="settings_side_left">左</string>
+                <string name="settings_developer_unlocked">開発者モードを有効にしました。もう一度バージョン表示をタップすると閉じ、リポジトリのリンクをタップすると GitHub が開きます。</string>
+                        <string name="settings_side_left">左</string>
     <string name="settings_side_right">右</string>
     <string name="settings_edit_layout_changed">レイアウトを編集 (%1$d 件変更)</string>
     <string name="settings_install_patch_title">%1$s のパッチをインストール</string>
@@ -125,8 +111,7 @@
     <string name="diag_details">詳細</string>
     <string name="settings_game_languages_title">ゲーム言語</string>
     <string name="settings_game_languages_summary">翻訳と言語設定を管理</string>
-    <string name="settings_game_languages_detail">ゲームのテキストは上記のランチャー言語とは別に翻訳されます。ゲーム言語を変更してもアプリの言語は変わらず、アプリの言語を変更してもゲームは変わりません。</string>
-    <string name="settings_translation_downloading">%1$s パッチをダウンロード中…</string>
+        <string name="settings_translation_downloading">%1$s パッチをダウンロード中…</string>
     <string name="settings_translation_not_for_game">%1$s パッチは %2$s に対応していないため、インストールできません。</string>
     <string name="settings_translation_no_metadata">Touhou Patch Center からパッチ詳細がまだ届いていません。このビルドが知っている言語を表示しています。可用性はインストール時に確認されます。</string>
     <string name="diag_field_exception">例外</string>

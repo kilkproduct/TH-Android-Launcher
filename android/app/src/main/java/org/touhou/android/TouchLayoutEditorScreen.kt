@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -144,14 +143,6 @@ internal fun TouchLayoutEditorScreen(
                 .widthIn(max = 720.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Text(
-                text = "Drag a button where your thumb wants it. Tap one to change its size, " +
-                    "fade it, or hide it. The game runs in landscape, so this is the shape " +
-                    "the board has there.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-
             SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                 SegmentedButton(
                     selected = !th075Board,
@@ -258,18 +249,10 @@ internal fun TouchLayoutEditorScreen(
                         .padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = chosen.label,
-                            style = MaterialTheme.typography.titleMedium,
-                        )
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Text(
-                            text = if (chosen.isDpad || chosen.edge != TouchBoard.Edge.NONE) "movement" else "action",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
+                    Text(
+                        text = chosen.label,
+                        style = MaterialTheme.typography.titleMedium,
+                    )
                     SliderRow(
                         label = "Size",
                         value = placement.scale,
@@ -308,25 +291,8 @@ internal fun TouchLayoutEditorScreen(
                         }
                     }
                 }
-            } else {
-                Text(
-                    text = "Tap a button to change it.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
             }
 
-            Text(
-                text = if (layout.isDefault) {
-                    "This is the shipped layout. Nothing is stored until you move, resize or " +
-                        "hide a button."
-                } else {
-                    "Changed: " + layout.changedNames().joinToString(", ")
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(modifier = Modifier.height(8.dp))
         }
     }
 }

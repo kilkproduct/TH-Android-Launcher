@@ -175,6 +175,21 @@ if(TH095_UPSTREAM_AVAILABLE)
     )
     file(WRITE "${TH095_STAGE_DIR}/backend/linux_compat.cpp" "${_text}")
 
+    # --- Patch: GL context attributes must be ES on Android ------------------
+    # The backend asks SDL for a desktop GL 2.1 compatibility-profile context.
+    # Android's SDL video driver only offers OpenGL ES contexts, so the
+    # request can fail outright -- SDL_GL_CreateContext returns NULL, every
+    # CreateDevice retry fails the same way, and WinMain takes its silent
+    # `goto stop`. Ask for ES 2.0 explicitly on Android; desktop keeps the
+    # upstream request byte for byte.
+    file(READ "${TH095_STAGE_DIR}/backend/linux_compat.cpp" _text)
+    th095_patch_replace(_text
+        "    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);\n    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 1);\n    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_COMPATIBILITY);"
+        "#ifdef __ANDROID__\n    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);\n    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);\n    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);\n#else\n    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);\n    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 1);\n    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_COMPATIBILITY);\n#endif"
+        "linux_compat.cpp GL context attributes"
+    )
+    file(WRITE "${TH095_STAGE_DIR}/backend/linux_compat.cpp" "${_text}")
+
     # --- Patch: bionic glob() is API 28+, the app targets API 26 -------------
     # FindFirstFileA's directory walk: opendir/readdir/fnmatch instead.
     file(READ "${TH095_STAGE_DIR}/backend/linux_compat.cpp" _text)
@@ -406,6 +421,28 @@ extern "C" Uint32 th095_android_audio_device(void) { return g_audioDevice; }]]
         "                renderResult = g_GameWindow.Render();"
         "                th095_android_set_launch_stage(\"first-render\");\n                renderResult = g_GameWindow.Render();"
         "Main.cpp first-render stage"
+    )
+    # Begin/after markers around the gates that can return cleanly with no
+    # stage of their own: with these, a silent `goto stop` names its gate.
+    th095_patch_replace(_text
+        "    if (GameWindow::CheckForRunningGameInstance(hInstance) == -1)"
+        "    th095_android_set_launch_stage(\"single-instance-checked\");\n    if (GameWindow::CheckForRunningGameInstance(hInstance) == -1)"
+        "Main.cpp single-instance stage"
+    )
+    th095_patch_replace(_text
+        "    if (g_Supervisor.LoadConfig(\"th095.cfg\") != 0)"
+        "    th095_android_set_launch_stage(\"config-load-begin\");\n    if (g_Supervisor.LoadConfig(\"th095.cfg\") != 0)"
+        "Main.cpp config-load-begin stage"
+    )
+    th095_patch_replace(_text
+        "    if (GameWindow::InitD3DInterface())"
+        "    th095_android_set_launch_stage(\"d3d-interface-begin\");\n    if (GameWindow::InitD3DInterface())"
+        "Main.cpp d3d-interface-begin stage"
+    )
+    th095_patch_replace(_text
+        "    if (GameWindow::InitD3DRendering())"
+        "    th095_android_set_launch_stage(\"rendering-init-begin\");\n    if (GameWindow::InitD3DRendering())"
+        "Main.cpp rendering-init-begin stage"
     )
     file(WRITE "${TH095_STAGE_DIR}/src/Main.cpp" "${_text}")
 

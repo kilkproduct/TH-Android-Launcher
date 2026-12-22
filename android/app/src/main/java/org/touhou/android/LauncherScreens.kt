@@ -63,7 +63,6 @@ import androidx.compose.material.icons.rounded.RestorePage
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Badge
@@ -228,7 +227,7 @@ private val TopBarShadow = Shadow(
     blurRadius = 6f,
 )
 
-private enum class LauncherRoute { Stage, Settings, TouchLayout }
+private enum class LauncherRoute { Stage, Settings, TouchLayout, Credits }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -469,7 +468,8 @@ internal fun TouhouApp(
     }
 
     BackHandler(enabled = route != LauncherRoute.Stage) {
-        route = if (route == LauncherRoute.TouchLayout) LauncherRoute.Settings else LauncherRoute.Stage
+        // Settings is the parent of both its sub-screens.
+        route = LauncherRoute.Settings
     }
 
     AnimatedContent(
@@ -547,6 +547,7 @@ internal fun TouhouApp(
                     onBrowseDataFolder = onBrowseDataFolder,
                     touchLayout = touchLayout,
                     onEditTouchLayout = { route = LauncherRoute.TouchLayout },
+                    onOpenCredits = { route = LauncherRoute.Credits },
                     saveNotice = announcement,
                     onExportSaves = onExportSaves,
                     onImportSaves = onImportSaves,
@@ -560,6 +561,9 @@ internal fun TouhouApp(
                     onClearDiagnostics = onClearDiagnostics,
                     discoveredPatches = discoveredPatches,
                 )
+            }
+            LauncherRoute.Credits -> {
+                CreditsScreen(onBack = { route = LauncherRoute.Settings })
             }
             LauncherRoute.TouchLayout -> {
                 TouchLayoutEditorScreen(
@@ -1459,6 +1463,7 @@ private fun SettingsScreen(
     // Per-button adjustments from the layout editor.
     touchLayout: TouchLayout = TouchLayout.DEFAULT,
     onEditTouchLayout: () -> Unit = {},
+    onOpenCredits: () -> Unit = {},
     // Save backup: one zip the player owns, restored from the same screen.
     // The outcome of the last backup action, shown beside the buttons: export and
     // import report through it, and without it the buttons answered nothing --
@@ -1654,7 +1659,7 @@ private fun SettingsScreen(
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         SettingsChoiceRow(
                             label = stringResource(R.string.settings_language_system),
-                            description = stringResource(R.string.settings_language_description),
+                            description = "",
                             selected = AppLanguage.isSystem(appLanguage),
                             onSelect = {
                                 onAppLanguageChanged(AppLanguage.SYSTEM)
@@ -1687,19 +1692,19 @@ private fun SettingsScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     SettingsChoiceRow(
                         label = stringResource(R.string.settings_gpu_performance),
-                        description = stringResource(R.string.settings_gpu_performance_detail),
+                        description = "",
                         selected = gpuMode == TouchPreferences.GPU_MODE_PERFORMANCE,
                         onSelect = { onGpuModeChanged(TouchPreferences.GPU_MODE_PERFORMANCE) },
                     )
                     SettingsChoiceRow(
                         label = stringResource(R.string.settings_gpu_balanced),
-                        description = stringResource(R.string.settings_gpu_balanced_detail),
+                        description = "",
                         selected = gpuMode == TouchPreferences.GPU_MODE_BALANCED,
                         onSelect = { onGpuModeChanged(TouchPreferences.GPU_MODE_BALANCED) },
                     )
                     SettingsChoiceRow(
                         label = stringResource(R.string.settings_gpu_saver),
-                        description = stringResource(R.string.settings_gpu_saver_detail),
+                        description = "",
                         selected = gpuMode == TouchPreferences.GPU_MODE_POWER_SAVER,
                         onSelect = { onGpuModeChanged(TouchPreferences.GPU_MODE_POWER_SAVER) },
                     )
@@ -1725,15 +1730,35 @@ private fun SettingsScreen(
                             label = { Text(stringResource(R.string.settings_buttons_left)) },
                         )
                     }
-                    if (!touchLayout.isDefault) {
-                        Text(
-                            text = stringResource(
-                                R.string.settings_custom_layout_note,
-                                touchLayout.changedNames().joinToString(", "),
-                            ),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                    if (touchControlMethod == TouchPreferences.CONTROL_METHOD_ARROW_KEYS ||
+                        touchControlMethod == TouchPreferences.CONTROL_METHOD_DPAD
+                    ) {
+                        // The pad's side is set with the buttons' side, in the one
+                        // place both thumbs are configured: Auto follows the
+                        // buttons setting, Left and Right pin the pad.
+                        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                            SegmentedButton(
+                                selected = arrowPadSide == null,
+                                onClick = { onArrowPadSideChanged(null) },
+                                shape = SegmentedButtonDefaults.itemShape(index = 0, count = 3),
+                                modifier = Modifier.weight(1f),
+                                label = { Text(stringResource(R.string.settings_arrows_auto), maxLines = 1) },
+                            )
+                            SegmentedButton(
+                                selected = arrowPadSide == TouchBoard.Handedness.LEFT,
+                                onClick = { onArrowPadSideChanged(TouchBoard.Handedness.LEFT) },
+                                shape = SegmentedButtonDefaults.itemShape(index = 1, count = 3),
+                                modifier = Modifier.weight(1f),
+                                label = { Text(stringResource(R.string.settings_arrows_left), maxLines = 1) },
+                            )
+                            SegmentedButton(
+                                selected = arrowPadSide == TouchBoard.Handedness.RIGHT,
+                                onClick = { onArrowPadSideChanged(TouchBoard.Handedness.RIGHT) },
+                                shape = SegmentedButtonDefaults.itemShape(index = 2, count = 3),
+                                modifier = Modifier.weight(1f),
+                                label = { Text(stringResource(R.string.settings_arrows_right), maxLines = 1) },
+                            )
+                        }
                     }
                     OutlinedButton(
                         onClick = onEditTouchLayout,
@@ -1789,85 +1814,6 @@ private fun SettingsScreen(
                             label = { Text(stringResource(R.string.settings_control_dpad), maxLines = 1) },
                         )
                     }
-                    if (touchControlMethod == TouchPreferences.CONTROL_METHOD_ARROW_KEYS ||
-                        touchControlMethod == TouchPreferences.CONTROL_METHOD_DPAD
-                    ) {
-                        // The pad has a side of its own: one thumb moves, the other
-                        // shoots, and which is which is the player's call. Only shown
-                        // for the schemes that draw it, so the setting cannot look
-                        // broken on a board with no pad on screen.
-                        Text(
-                            text = stringResource(
-                                if (touchControlMethod == TouchPreferences.CONTROL_METHOD_DPAD) {
-                                    R.string.settings_dpad_on
-                                } else {
-                                    R.string.settings_arrows_on
-                                },
-                            ),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                            // Three states, because "follow the buttons" is a real choice
-                            // and not the absence of one: a two-button row with nothing
-                            // selected when the default applies reads as broken.
-                            SegmentedButton(
-                                selected = arrowPadSide == null,
-                                onClick = { onArrowPadSideChanged(null) },
-                                shape = SegmentedButtonDefaults.itemShape(index = 0, count = 3),
-                                modifier = Modifier.weight(1f),
-                                label = { Text(stringResource(R.string.settings_arrows_auto), maxLines = 1) },
-                            )
-                            SegmentedButton(
-                                selected = arrowPadSide == TouchBoard.Handedness.LEFT,
-                                onClick = { onArrowPadSideChanged(TouchBoard.Handedness.LEFT) },
-                                shape = SegmentedButtonDefaults.itemShape(index = 1, count = 3),
-                                modifier = Modifier.weight(1f),
-                                label = { Text(stringResource(R.string.settings_arrows_left), maxLines = 1) },
-                            )
-                            SegmentedButton(
-                                selected = arrowPadSide == TouchBoard.Handedness.RIGHT,
-                                onClick = { onArrowPadSideChanged(TouchBoard.Handedness.RIGHT) },
-                                shape = SegmentedButtonDefaults.itemShape(index = 2, count = 3),
-                                modifier = Modifier.weight(1f),
-                                label = { Text(stringResource(R.string.settings_arrows_right), maxLines = 1) },
-                            )
-                        }
-                        Text(
-                            text = if (arrowPadSide == null) {
-                                stringResource(
-                                    if (touchControlMethod == TouchPreferences.CONTROL_METHOD_DPAD) {
-                                        R.string.settings_dpad_auto_detail
-                                    } else {
-                                        R.string.settings_arrows_auto_detail
-                                    },
-                                    stringResource(
-                                        if (leftHanded) R.string.settings_side_right else R.string.settings_side_left,
-                                    ),
-                                    stringResource(
-                                        if (leftHanded) R.string.settings_side_left else R.string.settings_side_right,
-                                    ),
-                                )
-                            } else {
-                                stringResource(
-                                    if (touchControlMethod == TouchPreferences.CONTROL_METHOD_DPAD) {
-                                        R.string.settings_dpad_pinned_detail
-                                    } else {
-                                        R.string.settings_arrows_pinned_detail
-                                    },
-                                    stringResource(
-                                        if (arrowPadSide == TouchBoard.Handedness.LEFT) {
-                                            R.string.settings_side_left
-                                        } else {
-                                            R.string.settings_side_right
-                                        },
-                                    ),
-                                )
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
                 }
             }
 
@@ -1916,11 +1862,6 @@ private fun SettingsScreen(
                 )
                 AnimatedVisibility(visible = gameLanguagesExpanded) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(
-                        text = stringResource(R.string.settings_game_languages_detail),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
                     when {
                         isTranslationDiscoveryInProgress -> {
                             // A progress spinner is a status glyph, not a section. Left to
@@ -1995,11 +1936,6 @@ private fun SettingsScreen(
                                     }
                                 }
                             }
-                            Text(
-                                text = TranslationLanguages.description(translationLanguage),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
                             if (discoveredPatches.isEmpty()) {
                                 Text(
                                     text = stringResource(R.string.settings_translation_no_metadata),
@@ -2250,13 +2186,15 @@ private fun SettingsScreen(
                                         R.string.settings_update_available,
                                         updateState.release.version,
                                     )
-                                else -> stringResource(R.string.settings_update_note)
+                                else -> ""
                             }
-                            Text(
-                                text = statusText,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                            if (statusText.isNotEmpty()) {
+                                Text(
+                                    text = statusText,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                         }
                         Spacer(modifier = Modifier.width(12.dp))
                         FilledTonalButton(
@@ -2276,22 +2214,6 @@ private fun SettingsScreen(
             SettingsSection(title = stringResource(R.string.settings_storage_section)) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.Top,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Shield,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp),
-                        )
-                        Text(
-                            text = stringResource(R.string.settings_storage_note),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Row(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         OutlinedButton(
@@ -2308,11 +2230,6 @@ private fun SettingsScreen(
                             Text(stringResource(R.string.settings_browse_data_folder))
                         }
                     }
-                    Text(
-                        text = stringResource(R.string.settings_data_folder_note),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
@@ -2367,39 +2284,19 @@ private fun SettingsScreen(
                             )
                         }
                     }
-                    Text(
-                        text = stringResource(R.string.settings_saves_note),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
                 }
             }
 
-            // 9. Credits: this app
-            SettingsSection(title = stringResource(R.string.settings_credits_app)) {
-                CreditListCard(
-                    entries = CreditsCatalog.appCredits,
-                    onOpenUrl = { url -> runCatching { uriHandler.openUri(url) } },
-                )
+            // 9. Credits, on their own screen
+            OutlinedButton(
+                onClick = onOpenCredits,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(stringResource(R.string.settings_credits_open))
             }
 
-            // 10. Credits: game engines
-            SettingsSection(title = stringResource(R.string.settings_credits_engines)) {
-                CreditListCard(
-                    entries = CreditsCatalog.engineCredits,
-                    onOpenUrl = { url -> runCatching { uriHandler.openUri(url) } },
-                )
-            }
-
-            // 11. Credits: libraries, fonts & translations
-            SettingsSection(title = stringResource(R.string.settings_credits_libraries)) {
-                CreditListCard(
-                    entries = CreditsCatalog.libraryCredits,
-                    onOpenUrl = { url -> runCatching { uriHandler.openUri(url) } },
-                )
-            }
-
-            // 12. Version and repository
+            // 10. Version and repository
             HorizontalDivider(color = palette.hairline)
             Column(
                 modifier = Modifier
@@ -2471,6 +2368,70 @@ private fun SettingsScreen(
                         onClearDiagnostics = onClearDiagnostics,
                     )
                 }
+            }
+        }
+    }
+}
+
+/**
+ * Credits, on their own screen: who this launcher is and what it is built on.
+ * Reached by the Credits button in Settings; kept out of the settings list
+ * itself, which is for choices, not attributions.
+ */
+@Composable
+private fun CreditsScreen(onBack: () -> Unit) {
+    val uriHandler = LocalUriHandler.current
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = {
+                    Text(
+                        text = stringResource(R.string.settings_credits_open),
+                        style = MaterialTheme.typography.titleLarge,
+                    )
+                },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = stringResource(R.string.settings_back_to_library),
+                        )
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background,
+                    titleContentColor = MaterialTheme.colorScheme.onBackground,
+                ),
+            )
+        },
+        containerColor = MaterialTheme.colorScheme.background,
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 12.dp)
+                .widthIn(max = 720.dp),
+            verticalArrangement = Arrangement.spacedBy(24.dp),
+        ) {
+            SettingsSection(title = stringResource(R.string.settings_credits_app)) {
+                CreditListCard(
+                    entries = CreditsCatalog.appCredits,
+                    onOpenUrl = { url -> runCatching { uriHandler.openUri(url) } },
+                )
+            }
+            SettingsSection(title = stringResource(R.string.settings_credits_engines)) {
+                CreditListCard(
+                    entries = CreditsCatalog.engineCredits,
+                    onOpenUrl = { url -> runCatching { uriHandler.openUri(url) } },
+                )
+            }
+            SettingsSection(title = stringResource(R.string.settings_credits_libraries)) {
+                CreditListCard(
+                    entries = CreditsCatalog.libraryCredits,
+                    onOpenUrl = { url -> runCatching { uriHandler.openUri(url) } },
+                )
             }
         }
     }
