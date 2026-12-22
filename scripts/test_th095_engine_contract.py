@@ -449,18 +449,19 @@ class JniWiringTest(unittest.TestCase):
         self.assertIn("setAudioSuspended", read(ACTIVITY))
 
     def test_startupinfo_memset_does_not_overrun_on_lp64(self) -> None:
-        # Upstream zero-fills from lpReserved for sizeof(cb)-less bytes; on
-        # LP64 the padding after cb makes that write overrun the struct and
-        # __memset_chk aborts (SIGABRT) inside
-        # CheckForRunningGameInstance, at the single-instance-checked stage.
-        # The staged patch zeroes the whole struct and restores cb instead.
+        # Upstream zero-fills STARTUPINFOA from lpReserved for
+        # sizeof(cb)-less bytes; on LP64 the padding after cb makes that
+        # write overrun the struct into the stack canary (SIGABRT at the
+        # single-instance-checked stage), and the shortcut half of the
+        # body is dead here (compat GetStartupInfoA zeroes lpTitle). The
+        # staged patch replaces the WHOLE body with the exact else-branch
+        # semantics: create the mutex, set dummyMidiTimerEnabled, return.
         cmake = read(CMAKE)
-        self.assertIn(
-            "memset(&startupInfo.lpReserved, 0, sizeof(startupInfo) - sizeof(startupInfo.cb))",
-            cmake,
-        )
-        self.assertIn("memset(&startupInfo, 0, sizeof(startupInfo))", cmake)
-        self.assertIn("startupInfo.cb = sizeof(startupInfo)", cmake)
+        self.assertIn("ci-body-entered", cmake)
+        self.assertIn("ci-mutex-created", cmake)
+        self.assertIn("ci-body-done", cmake)
+        self.assertIn("ci-returned-minus1", cmake)
+        self.assertIn("dummyMidiTimerEnabled = true;", cmake)
 
     def test_android_crash_reporter_writes_unwind_frames(self) -> None:
         # The staged reporter unwinds on Android and names frames with
@@ -470,6 +471,14 @@ class JniWiringTest(unittest.TestCase):
         self.assertIn("_Unwind_Backtrace", cmake)
         self.assertIn("WriteUnwindFrames", cmake)
         self.assertIn("dladdr", cmake)
+        # Frame-pointer fallback + self-describing trailer: the v1 reporter
+        # gated everything on __ANDROID__ and wrote nothing on device, so
+        # a crash arrived with a bare signal line. v2 runs on __aarch64__,
+        # stamps a "reporter=..." line, and always ends with bt-end.
+        self.assertIn("fpwalk", cmake)
+        self.assertIn("bt-end frames=%d mode=%s", cmake)
+        self.assertIn("reporter=unwind+fpwalk v2", cmake)
+        self.assertIn("regs[29]", cmake)
 
     def test_activity_load_order_matches_cmake_links(self) -> None:
         self.assertIn('arrayOf("SDL2", "SDL2_image", "SDL2_ttf", "th095")', read(ACTIVITY))

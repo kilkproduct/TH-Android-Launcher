@@ -377,7 +377,7 @@ extern "C" Uint32 th095_android_audio_device(void) { return g_audioDevice; }]]
     th095_patch_replace(_text
         [[#include <unistd.h>]]
         [[#include <unistd.h>
-#if defined(__ANDROID__)
+#if defined(__aarch64__)
 #include <dlfcn.h>
 #include <ucontext.h>
 #include <unwind.h>
@@ -386,7 +386,7 @@ extern "C" Uint32 th095_android_audio_device(void) { return g_audioDevice; }]]
     )
     th095_patch_replace(_text
         [[void ReportFatalSignal(int signalNumber, siginfo_t *signalInfo, void *)]]
-        [[#if defined(__ANDROID__)
+        [[#if defined(__aarch64__)
 struct UnwindCapture
 {
     void *frames[48];
@@ -401,28 +401,53 @@ _Unwind_Reason_Code CaptureUnwindFrame(_Unwind_Context *context, void *argument)
     return _URC_NO_REASON;
 }
 
-void WriteUnwindFrames(int file)
+void WriteFrameLine(int file, int index, void *address)
+{
+    char line[512];
+    Dl_info info;
+    if (dladdr(address, &info) != 0 && info.dli_sname != NULL)
+    {
+        snprintf(line, sizeof(line), "frame %d %p %s (%s+%p)\n", index, address, info.dli_sname,
+                 info.dli_fname != NULL ? info.dli_fname : "",
+                 reinterpret_cast<void *>(static_cast<char *>(address) - static_cast<char *>(info.dli_fbase)));
+    }
+    else
+    {
+        snprintf(line, sizeof(line), "frame %d %p\n", index, address);
+    }
+    WriteCrashLine(file, line);
+}
+
+void WriteUnwindFrames(int file, void *signalContext)
 {
     UnwindCapture capture;
     capture.count = 0;
     _Unwind_Backtrace(&CaptureUnwindFrame, &capture);
-    for (int i = 0; i < capture.count; i++)
+    const char *mode = "unwind";
+    if (capture.count == 0 && signalContext != NULL)
     {
-        char line[512];
-        Dl_info info;
-        void *address = capture.frames[i];
-        if (dladdr(address, &info) != 0 && info.dli_sname != NULL)
+        // Frame-pointer walk fallback: at -O0 every frame keeps x29, so the
+        // chain from the interrupted context is walkable even when DWARF
+        // unwinding yields nothing (stripped .eh_frame, signal context).
+        mode = "fpwalk";
+        const ucontext_t *context = static_cast<const ucontext_t *>(signalContext);
+        uintptr_t fp = static_cast<uintptr_t>(context->uc_mcontext.regs[29]);
+        while (fp != 0 && capture.count < 48)
         {
-            snprintf(line, sizeof(line), "frame %d %p %s (%s+%p)\n", i, address, info.dli_sname,
-                     info.dli_fname != NULL ? info.dli_fname : "",
-                     reinterpret_cast<void *>(static_cast<char *>(address) - static_cast<char *>(info.dli_fbase)));
+            if ((fp & 7) != 0) break;
+            const uintptr_t *pair = reinterpret_cast<const uintptr_t *>(fp);
+            uintptr_t next = pair[0];
+            uintptr_t lr = pair[1];
+            if (lr != 0) capture.frames[capture.count++] = reinterpret_cast<void *>(lr);
+            if (next <= fp) break;
+            fp = next;
         }
-        else
-        {
-            snprintf(line, sizeof(line), "frame %d %p\n", i, address);
-        }
-        WriteCrashLine(file, line);
     }
+    for (int i = 0; i < capture.count; i++)
+        WriteFrameLine(file, i, capture.frames[i]);
+    char endLine[96];
+    snprintf(endLine, sizeof(endLine), "bt-end frames=%d mode=%s\n", capture.count, mode);
+    WriteCrashLine(file, endLine);
 }
 #endif
 
@@ -436,7 +461,8 @@ void ReportFatalSignal(int signalNumber, siginfo_t *signalInfo, void *signalCont
         [[        snprintf(line, sizeof(line), "signal=%d fault-address=%p pid=%ld\n", signalNumber,
                  signalInfo != NULL ? signalInfo->si_addr : NULL, static_cast<long>(getpid()));
         WriteCrashLine(file, line);
-#if defined(__ANDROID__) && defined(__aarch64__)
+        WriteCrashLine(file, "reporter=unwind+fpwalk v2\n");
+#if defined(__aarch64__)
         if (signalContext != NULL)
         {
             const ucontext_t *context = static_cast<const ucontext_t *>(signalContext);
@@ -455,12 +481,12 @@ void ReportFatalSignal(int signalNumber, siginfo_t *signalInfo, void *signalCont
         backtrace_symbols_fd(frames, frameCount, file);
 #endif
         fsync(file);]]
-        [[#if !defined(__ANDROID__)
+        [[#if defined(__aarch64__)
+        WriteUnwindFrames(file, signalContext);
+#else
         void *frames[64];
         int frameCount = backtrace(frames, sizeof(frames) / sizeof(frames[0]));
         backtrace_symbols_fd(frames, frameCount, file);
-#else
-        WriteUnwindFrames(file);
 #endif
         fsync(file);]]
         "linux_runtime.cpp Android unwind block"
@@ -539,19 +565,92 @@ void ReportFatalSignal(int signalNumber, siginfo_t *signalInfo, void *signalCont
         "    th095_android_set_launch_stage(\"rendering-init-begin\");\n    if (GameWindow::InitD3DRendering())"
         "Main.cpp rendering-init-begin stage"
     )
-    # --- Patch: STARTUPINFOA zero-fill must not overrun on LP64 ---------------
-    # Upstream memsets `sizeof(startupInfo) - sizeof(startupInfo.cb)` bytes
-    # starting at lpReserved. On the 32-bit target lpReserved follows cb
-    # immediately; on LP64 (arm64) there are 4 bytes of padding after cb, so
-    # the write runs 4 bytes past the struct and _FORTIFY_SOURCE's
-    # __memset_chk aborts (SIGABRT) inside CheckForRunningGameInstance --
-    # every Android launch dies at the single-instance-checked stage.
-    # Zero the whole struct and restore cb instead; the compat
-    # GetStartupInfoA re-zeroes it anyway, so behavior is unchanged.
+    # --- Patch: replace CheckForRunningGameInstance with an Android-safe body --
+    # The upstream body zero-fills STARTUPINFOA from lpReserved for
+    # sizeof(cb)-less bytes; on LP64 the padding after cb makes that write
+    # overrun the struct into the stack canary (ASan-proven against the
+    # real compat TU), and the shortcut-resolution half of the body is dead
+    # here anyway: the compat GetStartupInfoA zeroes lpTitle, so upstream
+    # always takes the else branch. Replace the whole body with that exact
+    # else-branch semantics (mutex + dummyMidiTimerEnabled) and mark
+    # sub-stages, so any residual death in this window names its statement.
     th095_patch_replace(_text
-        "    memset(&startupInfo.lpReserved, 0, sizeof(startupInfo) - sizeof(startupInfo.cb));"
-        "    memset(&startupInfo, 0, sizeof(startupInfo));\n    startupInfo.cb = sizeof(startupInfo);"
-        "Main.cpp STARTUPINFOA memset"
+        [[i32 GameWindow::CheckForRunningGameInstance(HINSTANCE hInstance)
+{
+    char consoleTitleBuffer[MAX_PATH + 1];
+    char *fileExtension;
+    char moduleFilenameBuffer[MAX_PATH + 1];
+    STARTUPINFOA startupInfo;
+
+    g_ExclusiveMutex = CreateMutexA(NULL, TRUE, "Touhou 08 App");
+    if (GetLastError() == ERROR_ALREADY_EXISTS)
+    {
+        g_GameErrorContext.Fatal(
+            "\x93\xf1\x82\xc2\x82\xcd\x8b\x4e\x93\xae\x82\xc5\x82\xab\x82\xdc\x82\xb9\x82\xf1\r\n");
+        return -1;
+    }
+
+    startupInfo.cb = sizeof(startupInfo);
+    memset(&startupInfo.lpReserved, 0, sizeof(startupInfo) - sizeof(startupInfo.cb));
+    GetModuleFileNameA(NULL, moduleFilenameBuffer, sizeof(moduleFilenameBuffer));
+    GetConsoleTitleA(consoleTitleBuffer, sizeof(consoleTitleBuffer));
+    GetStartupInfoA(&startupInfo);
+
+    if (startupInfo.lpTitle != NULL)
+    {
+        fileExtension = strrchr(startupInfo.lpTitle, '.');
+        if (FileSystem::CheckIfFileAlreadyExists(startupInfo.lpTitle) && fileExtension != NULL)
+        {
+            if (_stricmp(fileExtension, ".lnk") == 0)
+            {
+                do
+                {
+                    ResolveShortcut(startupInfo.lpTitle, consoleTitleBuffer, MAX_PATH);
+                    fileExtension = strrchr(consoleTitleBuffer, '.');
+                } while (_stricmp(fileExtension, ".lnk") == 0);
+            }
+            else
+            {
+                strcpy(consoleTitleBuffer, startupInfo.lpTitle);
+            }
+
+            if (strcmp(moduleFilenameBuffer, consoleTitleBuffer) != 0)
+                g_GameWindow.startupPathDiffersFromExecutable = true;
+        }
+        g_Supervisor.flags.dummyMidiTimerEnabled = false;
+    }
+    else
+    {
+        g_Supervisor.flags.dummyMidiTimerEnabled = true;
+    }
+
+    if (g_ExclusiveMutex == NULL)
+        return -1;
+    return 0;
+}]]
+        [[i32 GameWindow::CheckForRunningGameInstance(HINSTANCE hInstance)
+{
+    (void)hInstance;
+    th095_android_set_launch_stage("ci-body-entered");
+    g_ExclusiveMutex = CreateMutexA(NULL, TRUE, "Touhou 08 App");
+    th095_android_set_launch_stage("ci-mutex-created");
+    g_Supervisor.flags.dummyMidiTimerEnabled = true;
+    if (g_ExclusiveMutex == NULL)
+        return -1;
+    th095_android_set_launch_stage("ci-body-done");
+    return 0;
+}]]
+        "Main.cpp single-instance body"
+    )
+    th095_patch_replace(_text
+        [[    if (GameWindow::CheckForRunningGameInstance(hInstance) == -1)
+        goto stop;]]
+        [[    if (GameWindow::CheckForRunningGameInstance(hInstance) == -1)
+    {
+        th095_android_set_launch_stage("ci-returned-minus1");
+        goto stop;
+    }]]
+        "Main.cpp single-instance minus1 stage"
     )
     file(WRITE "${TH095_STAGE_DIR}/src/Main.cpp" "${_text}")
 

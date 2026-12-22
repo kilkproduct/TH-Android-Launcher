@@ -308,8 +308,8 @@ internal object CrashDiagnostics {
     }
 
     private fun recordNow(incident: DiagnosticIncident) {
-        runCatching { store?.record(incident) }
-        logEvent("incident ${incident.category} stage=${incident.launchStage} game=${incident.gameId} :: ${incident.summary.take(160)}")
+        val stored = runCatching { store?.record(incident) }.getOrDefault(false)
+        logEvent("incident ${incident.category} stage=${incident.launchStage} game=${incident.gameId} stored=$stored :: ${incident.summary.take(160)}")
     }
 
     /** Appends one timestamped line to the persistent diagnostic log
