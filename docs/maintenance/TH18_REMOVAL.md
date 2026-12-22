@@ -54,6 +54,8 @@ Shared-file edits (TH18 lines removed; everything else untouched):
   `optionalFilesSummary` list, and the title-name map entry.
 - `scripts/check-apk.sh` — `th18` from `required_libraries`, the Th18 JNI
   expectations, and the `libth18.so` SDL_main check.
+- `native/CMakeLists.txt` — the `th18_engine_test` host CTest target that
+  compiled the deleted engine sources (caught by the final dry-run).
 - Docs — `README.md` TH18 row now ❌❌; `THIRD_PARTY_LICENSES/README.md`
   rewritten to record that the clean-room engine was removed because it
   never verified; `docs/th095-ci-triage.md` mention dropped.
