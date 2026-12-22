@@ -88,6 +88,9 @@ class LauncherUiLogicTest {
         )
         val engineText = CreditsCatalog.engineCredits.joinToString("\n") { "${it.title} ${it.detail}" }
         for (num in 6..20) {
+            // TH18 was removed from the catalogue and credits in the TH18
+            // maintenance pass (docs/maintenance/TH18_REMOVAL.md).
+            if (num == 18) continue
             val code = "TH%02d".format(num)
             assertTrue("Missing credit entry for $code", engineText.contains(code))
         }

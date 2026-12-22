@@ -61,7 +61,8 @@ class TranslationLanguagesTest {
         val everything = TitleCatalog.all.associate { it.id to true }
         val ids = TranslationLanguages.installableGames(TitleCatalog.all, everything).map { it.id }
         assertEquals(ids.sortedBy { id -> TitleCatalog.all.indexOfFirst { it.id == id } }, ids)
-        assertTrue("every supported title is offered when installed", ids.size >= 15)
+        // 16-title catalogue (TH18 removed) minus th075/th095, which take no patch.
+        assertTrue("every supported title is offered when installed", ids.size >= 14)
     }
 
     @Test
