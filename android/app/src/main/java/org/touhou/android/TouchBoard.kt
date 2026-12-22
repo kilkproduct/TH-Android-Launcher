@@ -237,9 +237,10 @@ internal object TouchBoard {
         /** Which board this control belongs to; selects its geometry in [baseRect]. */
         val board: Board = Board.STANDARD,
         /**
-         * True for TH07.5's integrated pad. The pad is placed and sized like a button
-         * -- so the layout editor can move and resize it -- but it is never pressed as
-         * a key-holding button: the view reads the direction a thumb sits in instead.
+         * True for an integrated pad (TH07.5's, and the shared board's in the dpad
+         * scheme). The pad is placed and sized like a button -- so the layout editor
+         * can move and resize it -- but it is never pressed as a key-holding button:
+         * the view reads the direction a thumb sits in instead.
          */
         val isDpad: Boolean = false,
     )
@@ -350,6 +351,12 @@ internal object TouchBoard {
             column = 0, row = 0, edge = Edge.LEFT),
         Control("DPAD_RIGHT", "→", listOf(SdlKey.KEYCODE_DPAD_RIGHT),
             column = 0, row = 0, edge = Edge.RIGHT),
+        // The integrated pad (dpad scheme): placed and sized like a button, so the
+        // layout editor can move and resize it -- the view reads the direction a
+        // thumb sits in instead of holding a key. Named apart from TH07.5's pad so
+        // the two boards keep independent placements in the one stored layout.
+        Control("ARROWPAD", "DPAD", emptyList(),
+            column = 0, row = 0, isDpad = true),
     )
 
     /**
@@ -416,10 +423,12 @@ internal object TouchBoard {
         }
         val base = if (includeAutoShoot) controls else controls.filter { it.name != "AUTO" }
         val shown = when (controlMethod) {
-            // The four arrow buttons and the integrated pad are the same corner of the
-            // board, drawn two ways; only one of them is ever on screen.
-            CONTROL_METHOD_ARROW_KEYS -> base
-            else -> base.filter { it.edge == Edge.NONE }
+            // The four arrow buttons, the integrated pad and the joystick are three
+            // drawings of movement in the same corner of the board; only one of them
+            // is ever on screen.
+            CONTROL_METHOD_ARROW_KEYS -> base.filter { it.name != "ARROWPAD" }
+            CONTROL_METHOD_DPAD -> base.filter { it.edge == Edge.NONE }
+            else -> base.filter { it.edge == Edge.NONE && it.name != "ARROWPAD" }
         }
         // A button the player removed in the layout editor is not drawn, not
         // hit-tested, and not in the dead zone -- the whole point of hiding Focus is
@@ -720,6 +729,13 @@ internal object TouchBoard {
             val left = if (pauseSide == Handedness.RIGHT) width - margin - size else margin
             // Top of the screen, in the coordinate space the view uses (y down).
             return floatArrayOf(left, margin, left + size, margin + size)
+        }
+        if (control.isDpad) {
+            // The integrated pad: one square where the arrow buttons would be, sized
+            // and placed like a button so the layout editor can move and resize it.
+            val pad = padGeometry(width, height, handedness, buttonScale, arrowPad)
+            val span = 3f * pad[2] + 2f * pad[3]
+            return floatArrayOf(pad[0], pad[1], pad[0] + span, pad[1] + span)
         }
         if (control.edge != Edge.NONE) {
             // The arrow-key d-pad: a plus in the bottom corner of its side.

@@ -1468,9 +1468,38 @@ class TouchBoardTest {
         val dpad = TouchBoard.activeControls(controlMethod = TouchBoard.CONTROL_METHOD_DPAD)
         val regular = TouchBoard.activeControls(controlMethod = TouchBoard.CONTROL_METHOD_REGULAR)
         val arrows = TouchBoard.activeControls(controlMethod = TouchBoard.CONTROL_METHOD_ARROW_KEYS)
-        assertEquals(regular.map { it.name }.toSet(), dpad.map { it.name }.toSet())
+        assertEquals(
+            regular.map { it.name }.toSet() + "ARROWPAD",
+            dpad.map { it.name }.toSet(),
+        )
         assertTrue("the d-pad hides the arrow keys", dpad.none { it.name.startsWith("DPAD_") })
         assertTrue("the arrow scheme shows them", arrows.any { it.name.startsWith("DPAD_") })
+        assertTrue("the d-pad scheme has its integrated pad", dpad.any { it.name == "ARROWPAD" && it.isDpad })
+        assertTrue("regular mode has no integrated pad", regular.none { it.name == "ARROWPAD" })
+        assertTrue("the arrow scheme has no integrated pad", arrows.none { it.name == "ARROWPAD" })
+    }
+
+    @Test
+    fun `the standard d-pad is a layout control like TH07.5's`() {
+        // The pad must sit where dpadGeometry puts it at the default layout, and a
+        // placement from the layout editor must move it: before it was a control,
+        // the editor had nothing to drag and the view ignored the layout entirely.
+        val w = 800f
+        val h = 400f
+        val pad = TouchBoard.control("ARROWPAD")
+        val box = TouchBoard.dpadGeometry(w, h, TouchBoard.Handedness.RIGHT)
+        val base = TouchBoard.rect(pad, w, h, TouchBoard.Handedness.RIGHT)
+        assertEquals(box[0], base[0], 0.5f)
+        assertEquals(box[1], base[1], 0.5f)
+        assertEquals(box[2], base[2] - base[0], 0.5f)
+
+        val moved = TouchBoard.rect(
+            pad, w, h, TouchBoard.Handedness.RIGHT,
+            layout = TouchLayout.DEFAULT.with("ARROWPAD", TouchLayout.Placement(dx = 0.1f)),
+        )
+        assertEquals(base[0] + 0.1f * w, moved[0], 0.5f)
+        assertEquals(base[1], moved[1], 0.5f)
+        assertEquals(base[2] - base[0], moved[2] - moved[0], 0.5f)
     }
 
 }

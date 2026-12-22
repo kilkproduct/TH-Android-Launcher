@@ -252,19 +252,22 @@ internal abstract class TouchBoardView(
     private var dpadDirection: TouchBoard.Direction = TouchBoard.Direction.NONE
 
     /** The integrated d-pad's square: [left], [top], [side], [centre X], [centre Y]. */
-    private fun dpadBox(boardWidth: Float, boardHeight: Float): FloatArray =
-        if (controlMethod == TouchBoard.CONTROL_METHOD_TH075) {
-            // TH07.5's pad is a layout control, so its square is the DPAD button's
-            // rectangle with the player's move and resize applied -- the same square
-            // the editor drags.
-            val r = TouchBoard.rect(
-                TouchBoard.th075Control("DPAD"), boardWidth, boardHeight,
-                handedness, buttonSize, arrowPadSide, currentLayout(),
-            )
-            floatArrayOf(r[0], r[1], r[2] - r[0], (r[0] + r[2]) / 2f, (r[1] + r[3]) / 2f)
+    private fun dpadBox(boardWidth: Float, boardHeight: Float): FloatArray {
+        // Both boards' pads are layout controls, so their squares are the pad
+        // button's rectangle with the player's move and resize applied -- the same
+        // square the editor drags. At the default layout this is exactly the
+        // geometry dpadGeometry computes.
+        val control = if (controlMethod == TouchBoard.CONTROL_METHOD_TH075) {
+            TouchBoard.th075Control("DPAD")
         } else {
-            TouchBoard.dpadGeometry(boardWidth, boardHeight, handedness, buttonSize, arrowPadSide)
+            TouchBoard.control("ARROWPAD")
         }
+        val r = TouchBoard.rect(
+            control, boardWidth, boardHeight,
+            handedness, buttonSize, arrowPadSide, currentLayout(),
+        )
+        return floatArrayOf(r[0], r[1], r[2] - r[0], (r[0] + r[2]) / 2f, (r[1] + r[3]) / 2f)
+    }
 
     /** Reusable scratch path for TH07.5's X-shaped pad, rebuilt each frame it draws. */
     private val padScratchPath = Path()
@@ -641,21 +644,18 @@ internal abstract class TouchBoardView(
         // The integrated d-pad: one square where the arrows would be. Nothing on
         // it leans toward the thumb -- the held direction lights up on the pad
         // itself and goes dark again on release, and the hub stays dead centre.
-        // The shared pad is not a layout control, so it takes the board's own
-        // opacity undiluted, like the special button below; TH07.5's pad is one,
-        // so its own fade applies.
+        // Both boards' pads are layout controls, so each takes its own fade.
         if (controlMethod == TouchBoard.CONTROL_METHOD_DPAD ||
             controlMethod == TouchBoard.CONTROL_METHOD_TH075
         ) {
             val box = dpadBox(width.toFloat(), height.toFloat())
-            fillOpaque.color = cachedFillColor
-            strokeOpaque.color = cachedStrokeColor
-            heldFillOpaque.color = cachedHeldFillColor
+            val padFade = placements.placementOf(
+                if (controlMethod == TouchBoard.CONTROL_METHOD_TH075) "DPAD" else "ARROWPAD",
+            ).opacity
+            fillOpaque.color = faded(cachedFillColor, padFade)
+            strokeOpaque.color = faded(cachedStrokeColor, padFade)
+            heldFillOpaque.color = faded(cachedHeldFillColor, padFade)
             if (controlMethod == TouchBoard.CONTROL_METHOD_TH075) {
-                val padFade = placements.placementOf("DPAD").opacity
-                fillOpaque.color = faded(cachedFillColor, padFade)
-                strokeOpaque.color = faded(cachedStrokeColor, padFade)
-                heldFillOpaque.color = faded(cachedHeldFillColor, padFade)
                 buildTh075PadPath(box)
                 canvas.drawPath(padScratchPath, fillOpaque)
                 drawHeldArms(canvas, box, heldFillOpaque)
