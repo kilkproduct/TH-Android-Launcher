@@ -1260,7 +1260,7 @@ class AppUpdateCoordinator(
                         return@execute
                     }
 
-                    val json = fetchWithRetry { textFetcher.fetchText(AppUpdateConfig.RELEASES_API_URL) }
+                    val json = fetchWithRetry(fetch = { textFetcher.fetchText(AppUpdateConfig.RELEASES_API_URL) })
                     // SUPPORTED_ABIS is available on API 21+; minSdk is 26, so it is always present.
                     val installedAbi = Build.SUPPORTED_ABIS.firstOrNull() ?: "armeabi-v7a"
                     when (val result = GitHubReleaseParser.discoverLatestStableUpdate(
