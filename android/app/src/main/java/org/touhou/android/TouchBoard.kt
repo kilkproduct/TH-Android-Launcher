@@ -569,7 +569,7 @@ internal object TouchBoard {
 
         val stacked = side == handedness
         val freeWidth = width - 2f * margin - clusterWidth
-        if (stacked || freeWidth <= 0f) {
+        if (stacked || freeWidth <= margin) {
             // They share a column -- either because the player put them on one side, or
             // because the buttons are wide enough on this board to need the whole width.
             // Either way the pad has to fit in the band between the top of the screen and
@@ -578,8 +578,9 @@ internal object TouchBoard {
             if (aboveCluster > 0f) size = minOf(size, aboveCluster)
         } else {
             // Opposite sides: they only collide where the two columns meet, so the pad is
-            // sized to leave the cluster its own width.
-            size = minOf(size, freeWidth / (3f + 2f * DPAD_GAP_FRACTION))
+            // sized to leave the cluster its own width -- and a margin beyond it, because
+            // fitting exactly is touching, and touching reads as overlap in float.
+            size = minOf(size, (freeWidth - margin) / (3f + 2f * DPAD_GAP_FRACTION))
         }
         // And never taller than the screen it sits on.
         val byHeight = (height - 2f * margin) / (3f + 2f * DPAD_GAP_FRACTION)
@@ -644,9 +645,11 @@ internal object TouchBoard {
         }
 
         // One diameter for the grid and the pad's height, shrunk until grid, pad and
-        // margins fit the width: pad (2d+g) + margin + margin + grid (3d+2g) <= width.
+        // margins fit the width with a margin to spare between pad and grid -- fitting
+        // exactly is touching, and touching reads as overlap in float:
+        // pad (2d+g) + margin + margin + grid (3d+2g) + margin <= width.
         var diameter = short * TH075_BUTTON_FRACTION * scale
-        val fitAcross = (width - 2f * margin) / (5f + 3f * TH075_GAP_FRACTION)
+        val fitAcross = (width - 3f * margin) / (5f + 3f * TH075_GAP_FRACTION)
         if (fitAcross > 0f) diameter = minOf(diameter, fitAcross)
         val byHeight = (height * 0.62f) / (2f + TH075_GAP_FRACTION)
         if (byHeight > 0f) diameter = minOf(diameter, byHeight)
