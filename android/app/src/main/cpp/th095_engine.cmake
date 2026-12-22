@@ -756,6 +756,23 @@ void ReportFatalSignal(int signalNumber, siginfo_t *signalInfo, void *signalCont
     endforeach()
 
     file(READ "${TH095_STAGE_DIR}/src/SupervisorAddedCallback.inl" _text)
+    # --- Patch: skip the desktop FPS calibration on Android -------------------
+    # CheckFps presents the logo surface up to 600 times to decide a vsync
+    # retry; through the compat layer each present is a full CPU pixel
+    # decode + texture upload, which pinned the first launch on the logo
+    # frame for tens of seconds (stage trail: register-chain-begin). Swap
+    # pacing on Android is platform-controlled, so the calibration result
+    # is meaningless here -- skip it and keep the default present path.
+    th095_patch_replace(_text
+        [[    if (!g_Supervisor.disableVsync && Supervisor::CheckFps() != 0)
+    {
+        g_AnmManager->ReleaseSurface(0);
+        return SUPERVISOR_STARTUP_RETRY_WITHOUT_VSYNC;
+    }]]
+        [[    // Android: CheckFps calibration skipped (see th095_engine.cmake).
+    th095_android_set_launch_stage("added-checkfps-skipped");]]
+        "SupervisorAddedCallback.inl skip CheckFps"
+    )
     th095_patch_replace(_text
         "    StartSoundLoadThread();"
         "    th095_android_set_launch_stage(\"added-after-checkfps\");\n    StartSoundLoadThread();"

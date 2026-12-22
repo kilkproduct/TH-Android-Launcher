@@ -491,6 +491,7 @@ class JniWiringTest(unittest.TestCase):
         self.assertIn("translated != 0", cmake)
         self.assertIn("cleanupWait++ < 500", cmake)
         self.assertIn("added-after-checkfps", cmake)
+        self.assertIn("added-checkfps-skipped", cmake)
         self.assertIn("startup-thread-started", cmake)
         self.assertIn("startup-text-preload", cmake)
         self.assertIn("startup-thread-idle", cmake)
