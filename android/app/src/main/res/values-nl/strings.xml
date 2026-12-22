@@ -69,9 +69,7 @@
     <string name="settings_version">Versie %1$s</string>
     <string name="settings_update_available">Update v%1$s is beschikbaar.</string>
                 <string name="settings_developer_unlocked">Ontwikkelaarsmodus ontgrendeld. Tik opnieuw op de versietekst om te sluiten, of tik op de repositorylink om GitHub te openen.</string>
-                        <string name="settings_side_left">links</string>
-    <string name="settings_side_right">rechts</string>
-    <string name="settings_edit_layout_changed">Indeling bewerken (%1$d gewijzigd)</string>
+                                <string name="settings_edit_layout_changed">Indeling bewerken (%1$d gewijzigd)</string>
     <string name="settings_install_patch_title">Installeer %1$s-patch</string>
     <string name="settings_translation_none_can_show">Geen geïmporteerde titel kan %1$s tonen. TH08 neemt alleen het ingebouwde Engelse pakket; kies Engels om het mee te nemen.</string>
     <string name="settings_developer_unlock_hint">Tik nog %1$d keer op de versietekst om de ontwikkelaarsmodus te ontgrendelen. Opent de %2$s-repository op GitHub.</string>

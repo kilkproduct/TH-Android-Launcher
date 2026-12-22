@@ -69,9 +69,7 @@
     <string name="settings_version">Wersja %1$s</string>
     <string name="settings_update_available">Dostępna jest aktualizacja v%1$s.</string>
                 <string name="settings_developer_unlocked">Tryb programisty odblokowany. Dotknij ponownie tekstu wersji, aby zamknąć, lub linku repozytorium, aby otworzyć GitHub.</string>
-                        <string name="settings_side_left">lewo</string>
-    <string name="settings_side_right">prawo</string>
-    <string name="settings_edit_layout_changed">Edytuj układ (zmieniono %1$d)</string>
+                                <string name="settings_edit_layout_changed">Edytuj układ (zmieniono %1$d)</string>
     <string name="settings_install_patch_title">Zainstaluj łatkę %1$s</string>
     <string name="settings_translation_none_can_show">Żadna zaimportowana gra nie pokaże %1$s. TH08 przyjmuje tylko wbudowany pakiet angielski; wybierz Angielski, aby go dołączyć.</string>
     <string name="settings_developer_unlock_hint">Dotknij tekstu wersji jeszcze %1$d raz(y), aby odblokować tryb programisty. Otwiera repozytorium %2$s na GitHubie.</string>

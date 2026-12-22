@@ -69,9 +69,7 @@
     <string name="settings_version">เวอร์ชัน %1$s</string>
     <string name="settings_update_available">มีอัปเดต v%1$s</string>
                 <string name="settings_developer_unlocked">โหมดนักพัฒนาปลดล็อกแล้ว แตะข้อความเวอร์ชันอีกครั้งเพื่อปิด หรือแตะลิงก์ที่เก็บเพื่อเปิด GitHub</string>
-                        <string name="settings_side_left">ซ้าย</string>
-    <string name="settings_side_right">ขวา</string>
-    <string name="settings_edit_layout_changed">แก้ไขเลย์เอาต์ (%1$d รายการที่เปลี่ยน)</string>
+                                <string name="settings_edit_layout_changed">แก้ไขเลย์เอาต์ (%1$d รายการที่เปลี่ยน)</string>
     <string name="settings_install_patch_title">ติดตั้งแพตช์ %1$s</string>
     <string name="settings_translation_none_can_show">ไม่มีเกมที่นำเข้าใดแสดง %1$s ได้ TH08 รับเฉพาะแพ็กภาษาอังกฤษในตัว เลือกภาษาอังกฤษเพื่อรวมเกมนี้</string>
     <string name="settings_developer_unlock_hint">แตะข้อความเวอร์ชันอีก %1$d ครั้งเพื่อปลดล็อกโหมดนักพัฒนา เปิดที่เก็บ %2$s บน GitHub</string>

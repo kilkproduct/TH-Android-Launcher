@@ -69,9 +69,7 @@
     <string name="settings_version">גרסה %1$s</string>
     <string name="settings_update_available">עדכון v%1$s זמין.</string>
                 <string name="settings_developer_unlocked">מצב מפתח נפתח. הקישו שוב על טקסט הגרסה כדי לסגור, או הקישו על קישור המאגר כדי לפתוח את GitHub.</string>
-                        <string name="settings_side_left">שמאל</string>
-    <string name="settings_side_right">ימין</string>
-    <string name="settings_edit_layout_changed">עריכת פריסה (%1$d שונו)</string>
+                                <string name="settings_edit_layout_changed">עריכת פריסה (%1$d שונו)</string>
     <string name="settings_install_patch_title">התקנת טלאי %1$s</string>
     <string name="settings_translation_none_can_show">אין כותר מיובא שיכול להציג %1$s. TH08 לוקח רק את חבילת האנגלית המובנית; בחרו אנגלית כדי לכלול אותה.</string>
     <string name="settings_developer_unlock_hint">הקישו על טקסט הגרסה עוד %1$d פעמים כדי לפתוח מצב מפתח. פותח את מאגר %2$s ב-GitHub.</string>

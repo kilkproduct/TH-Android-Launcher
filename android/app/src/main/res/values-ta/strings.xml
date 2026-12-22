@@ -69,9 +69,7 @@
     <string name="settings_version">பதிப்பு %1$s</string>
     <string name="settings_update_available">புதுப்பிப்பு v%1$s கிடைக்கிறது.</string>
                 <string name="settings_developer_unlocked">டெவலப்பர் முறை திறக்கப்பட்டது. மூட மீண்டும் பதிப்பு உரையைத் தட்டு, அல்லது GitHub-ஐத் திறக்க களஞ்சிய இணைப்பைத் தட்டு.</string>
-                        <string name="settings_side_left">இடது</string>
-    <string name="settings_side_right">வலது</string>
-    <string name="settings_edit_layout_changed">அமைப்பைத் திருத்து (%1$d மாற்றப்பட்டது)</string>
+                                <string name="settings_edit_layout_changed">அமைப்பைத் திருத்து (%1$d மாற்றப்பட்டது)</string>
     <string name="settings_install_patch_title">%1$s பேட்சை நிறுவு</string>
     <string name="settings_translation_none_can_show">இறக்குமதி செய்யப்பட்ட எந்தத் தலைப்பும் %1$s-ஐக் காட்ட முடியாது. TH08 உள்ளமைந்த ஆங்கிலத் தொகுப்பை மட்டுமே எடுக்கும்; அதைச் சேர்க்க ஆங்கிலத்தைத் தேர்ந்தெடு.</string>
     <string name="settings_developer_unlock_hint">டெவலப்பர் முறையைத் திறக்க பதிப்பு உரையை மேலும் %1$d முறை தட்டு. GitHub-இல் %2$s களஞ்சியத்தைத் திறக்கிறது.</string>

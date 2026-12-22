@@ -69,9 +69,7 @@
     <string name="settings_version">Versi %1$s</string>
     <string name="settings_update_available">Kemas kini v%1$s tersedia.</string>
                 <string name="settings_developer_unlocked">Mod pembangun dibuka kunci. Ketik teks versi sekali lagi untuk menolak, atau ketik pautan repositori untuk membuka GitHub.</string>
-                        <string name="settings_side_left">kiri</string>
-    <string name="settings_side_right">kanan</string>
-    <string name="settings_edit_layout_changed">Edit susunan (%1$d diubah)</string>
+                                <string name="settings_edit_layout_changed">Edit susunan (%1$d diubah)</string>
     <string name="settings_install_patch_title">Pasang patch %1$s</string>
     <string name="settings_translation_none_can_show">Tiada tajuk yang diimport boleh menunjukkan %1$s. TH08 hanya menerima pek English terbina dalam; pilih English untuk menyertakannya.</string>
     <string name="settings_developer_unlock_hint">Ketik teks versi %1$d kali lagi untuk membuka kunci mod pembangun. Membuka repositori %2$s di GitHub.</string>

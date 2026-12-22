@@ -69,9 +69,7 @@
     <string name="settings_version">الإصدار %1$s</string>
     <string name="settings_update_available">التحديث v%1$s متاح.</string>
                 <string name="settings_developer_unlocked">أُلغي قفل وضع المطور. انقر نص الإصدار مرة أخرى للإغلاق، أو انقر رابط المستودع لفتح GitHub.</string>
-                        <string name="settings_side_left">اليسار</string>
-    <string name="settings_side_right">اليمين</string>
-    <string name="settings_edit_layout_changed">تعديل التخطيط (%1$d تغيّر)</string>
+                                <string name="settings_edit_layout_changed">تعديل التخطيط (%1$d تغيّر)</string>
     <string name="settings_install_patch_title">تثبيت تصحيح %1$s</string>
     <string name="settings_translation_none_can_show">لا توجد لعبة مستوردة يمكنها عرض %1$s. يقبل TH08 فقط الحزمة الإنجليزية المدمجة؛ اختر الإنجليزية لتضمينها.</string>
     <string name="settings_developer_unlock_hint">انقر نص الإصدار %1$d مرة أخرى لإلغاء قفل وضع المطور. يفتح مستودع %2$s على GitHub.</string>

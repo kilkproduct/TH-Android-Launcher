@@ -69,9 +69,7 @@
     <string name="settings_version">Phiên bản %1$s</string>
     <string name="settings_update_available">Đã có bản cập nhật v%1$s.</string>
                 <string name="settings_developer_unlocked">Đã mở chế độ nhà phát triển. Chạm lại vào chữ phiên bản để tắt, hoặc vào liên kết kho để mở GitHub.</string>
-                        <string name="settings_side_left">trái</string>
-    <string name="settings_side_right">phải</string>
-    <string name="settings_edit_layout_changed">Sửa bố cục (đã đổi %1$d)</string>
+                                <string name="settings_edit_layout_changed">Sửa bố cục (đã đổi %1$d)</string>
     <string name="settings_install_patch_title">Cài bản vá %1$s</string>
     <string name="settings_translation_none_can_show">Không tựa game nào đã nhập hiển thị được %1$s. TH08 chỉ nhận gói tiếng Anh có sẵn; hãy chọn Tiếng Anh để gồm nó.</string>
     <string name="settings_developer_unlock_hint">Chạm vào chữ phiên bản thêm %1$d lần để mở chế độ nhà phát triển. Mở kho %2$s trên GitHub.</string>

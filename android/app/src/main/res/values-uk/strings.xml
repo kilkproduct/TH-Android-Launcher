@@ -69,9 +69,7 @@
     <string name="settings_version">Версія %1$s</string>
     <string name="settings_update_available">Доступне оновлення v%1$s.</string>
                 <string name="settings_developer_unlocked">Режим розробника розблоковано. Торкніться тексту версії ще раз, щоб закрити, або посилання на репозиторій, щоб відкрити GitHub.</string>
-                        <string name="settings_side_left">ліворуч</string>
-    <string name="settings_side_right">праворуч</string>
-    <string name="settings_edit_layout_changed">Редагувати макет (%1$d змінено)</string>
+                                <string name="settings_edit_layout_changed">Редагувати макет (%1$d змінено)</string>
     <string name="settings_install_patch_title">Установити патч %1$s</string>
     <string name="settings_translation_none_can_show">Жодна імпортована гра не може показати %1$s. TH08 приймає лише вбудований англійський пак; виберіть англійську, щоб її включити.</string>
     <string name="settings_developer_unlock_hint">Торкніться тексту версії ще %1$d раз(и), щоб розблокувати режим розробника. Відкриває репозиторій %2$s на GitHub.</string>

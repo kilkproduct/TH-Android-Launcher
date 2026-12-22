@@ -69,9 +69,7 @@
     <string name="settings_version">버전 %1$s</string>
     <string name="settings_update_available">업데이트 v%1$s을(를) 사용할 수 있습니다.</string>
                 <string name="settings_developer_unlocked">개발자 모드가 열렸습니다. 버전 텍스트를 다시 누르면 닫히고, 저장소 링크를 누르면 GitHub가 열립니다.</string>
-                        <string name="settings_side_left">왼쪽</string>
-    <string name="settings_side_right">오른쪽</string>
-    <string name="settings_edit_layout_changed">배치 편집 (%1$d개 변경)</string>
+                                <string name="settings_edit_layout_changed">배치 편집 (%1$d개 변경)</string>
     <string name="settings_install_patch_title">%1$s 패치 설치</string>
     <string name="settings_translation_none_can_show">가져온 게임 중 %1$s을(를) 표시할 수 있는 것이 없습니다. TH08은 내장 영어 팩만 받으므로 영어를 선택해야 포함됩니다.</string>
     <string name="settings_developer_unlock_hint">버전 텍스트를 %1$d번 더 누르면 개발자 모드가 열립니다. GitHub에서 %2$s 저장소를 엽니다.</string>

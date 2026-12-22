@@ -69,9 +69,7 @@
     <string name="settings_version">Versio %1$s</string>
     <string name="settings_update_available">Päivitys v%1$s on saatavilla.</string>
                 <string name="settings_developer_unlocked">Kehittäjätila avattu. Sulje napauttamalla versiotekstiä uudelleen, tai avaa GitHub napauttamalla repo-linkkiä.</string>
-                        <string name="settings_side_left">vasen</string>
-    <string name="settings_side_right">oikea</string>
-    <string name="settings_edit_layout_changed">Muokkaa asettelua (%1$d muutettu)</string>
+                                <string name="settings_edit_layout_changed">Muokkaa asettelua (%1$d muutettu)</string>
     <string name="settings_install_patch_title">Asenna %1$s-korjaustiedosto</string>
     <string name="settings_translation_none_can_show">Mikään tuotu peli ei voi näyttää %1$s:ää. TH08 ottaa vain sisäänrakennetun englanninkielisen paketin; valitse englanti sisällyttääksesi sen.</string>
     <string name="settings_developer_unlock_hint">Napauta versiotekstiä vielä %1$d kertaa avataksesi kehittäjätilan. Avaa %2$s-repon GitHubissa.</string>

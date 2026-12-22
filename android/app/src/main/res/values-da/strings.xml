@@ -69,9 +69,7 @@
     <string name="settings_version">Version %1$s</string>
     <string name="settings_update_available">Opdatering v%1$s er tilgængelig.</string>
                 <string name="settings_developer_unlocked">Udviklertilstand låst op. Tryk på versionsteksten igen for at lukke, eller tryk på repo-linket for at åbne GitHub.</string>
-                        <string name="settings_side_left">venstre</string>
-    <string name="settings_side_right">højre</string>
-    <string name="settings_edit_layout_changed">Rediger layout (%1$d ændret)</string>
+                                <string name="settings_edit_layout_changed">Rediger layout (%1$d ændret)</string>
     <string name="settings_install_patch_title">Installer %1$s-rettelse</string>
     <string name="settings_translation_none_can_show">Ingen importeret titel kan vise %1$s. TH08 tager kun den indbyggede engelske pakke; vælg Engelsk for at inkludere den.</string>
     <string name="settings_developer_unlock_hint">Tryk på versionsteksten %1$d gang(e) mere for at låse op for udviklertilstand. Åbner %2$s-repoet på GitHub.</string>

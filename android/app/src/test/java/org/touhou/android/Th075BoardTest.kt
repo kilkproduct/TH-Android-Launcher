@@ -144,7 +144,7 @@ class Th075BoardTest {
         // Buttons right (the default): pad bottom-left, buttons bottom-right.
         val padDefault = TouchBoard.rect(th075("DPAD"), w, h, TouchBoard.Handedness.RIGHT)
         assertTrue("pad hugs left for right-side buttons", padDefault[0] < w * 0.05f)
-        val buttonsDefault = TouchBoard.rect(th075("Z"), w, h, TouchBoard.Handedness.RIGHT)
+        val buttonsDefault = TouchBoard.rect(th075("C"), w, h, TouchBoard.Handedness.RIGHT)
         assertTrue("buttons hug right", buttonsDefault[2] > w * 0.95f)
         // Buttons left: the whole board mirrors -- the setting taking effect,
         // which is what the editor preview and the game both draw.

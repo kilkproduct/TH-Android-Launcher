@@ -69,9 +69,7 @@
     <string name="settings_version">Versão %1$s</string>
     <string name="settings_update_available">A atualização v%1$s está disponível.</string>
                 <string name="settings_developer_unlocked">Modo desenvolvedor desbloqueado. Toque no texto da versão de novo para dispensar, ou no link do repositório para abrir o GitHub.</string>
-                        <string name="settings_side_left">esquerda</string>
-    <string name="settings_side_right">direita</string>
-    <string name="settings_edit_layout_changed">Editar layout (%1$d alterados)</string>
+                                <string name="settings_edit_layout_changed">Editar layout (%1$d alterados)</string>
     <string name="settings_install_patch_title">Instalar patch %1$s</string>
     <string name="settings_translation_none_can_show">Nenhum título importado pode mostrar %1$s. TH08 só aceita o pacote em inglês embutido; escolha Inglês para incluí-lo.</string>
     <string name="settings_developer_unlock_hint">Toque no texto da versão mais %1$d vez(es) para desbloquear o modo desenvolvedor. Abre o repositório %2$s no GitHub.</string>

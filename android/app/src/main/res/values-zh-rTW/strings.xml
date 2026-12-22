@@ -69,9 +69,7 @@
     <string name="settings_version">版本 %1$s</string>
     <string name="settings_update_available">有更新 v%1$s 可用。</string>
                 <string name="settings_developer_unlocked">已解鎖開發人員模式。再按一次版本文字可關閉，按儲存庫連結可開啟 GitHub。</string>
-                        <string name="settings_side_left">左</string>
-    <string name="settings_side_right">右</string>
-    <string name="settings_edit_layout_changed">編輯配置（已改 %1$d 項）</string>
+                                <string name="settings_edit_layout_changed">編輯配置（已改 %1$d 項）</string>
     <string name="settings_install_patch_title">安裝 %1$s 補丁</string>
     <string name="settings_translation_none_can_show">已匯入的作品都無法顯示 %1$s。TH08 只接受內建的英文包，請選擇英文以納入。</string>
     <string name="settings_developer_unlock_hint">再按版本文字 %1$d 次即可解鎖開發人員模式。會開啟 GitHub 上的 %2$s 儲存庫。</string>

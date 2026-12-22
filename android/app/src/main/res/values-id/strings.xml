@@ -69,9 +69,7 @@
     <string name="settings_version">Versi %1$s</string>
     <string name="settings_update_available">Pembaruan v%1$s tersedia.</string>
                 <string name="settings_developer_unlocked">Mode pengembang terbuka. Ketuk lagi teks versi untuk menutup, atau tautan repositori untuk membuka GitHub.</string>
-                        <string name="settings_side_left">kiri</string>
-    <string name="settings_side_right">kanan</string>
-    <string name="settings_edit_layout_changed">Ubah tata letak (%1$d diubah)</string>
+                                <string name="settings_edit_layout_changed">Ubah tata letak (%1$d diubah)</string>
     <string name="settings_install_patch_title">Pasang patch %1$s</string>
     <string name="settings_translation_none_can_show">Tak ada judul terimpor yang bisa menampilkan %1$s. TH08 hanya menerima paket Inggris bawaan; pilih Inggris untuk menyertakannya.</string>
     <string name="settings_developer_unlock_hint">Ketuk teks versi %1$d kali lagi untuk membuka mode pengembang. Membuka repositori %2$s di GitHub.</string>

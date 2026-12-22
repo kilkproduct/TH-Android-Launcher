@@ -69,9 +69,7 @@
     <string name="settings_version">Verze %1$s</string>
     <string name="settings_update_available">Je dostupná aktualizace v%1$s.</string>
                 <string name="settings_developer_unlocked">Režim vývojáře odemčen. Klepnutím na text verze jej opět zavřete, nebo klepnutím na odkaz úložiště otevřete GitHub.</string>
-                        <string name="settings_side_left">vlevo</string>
-    <string name="settings_side_right">vpravo</string>
-    <string name="settings_edit_layout_changed">Upravit rozložení (%1$d změněno)</string>
+                                <string name="settings_edit_layout_changed">Upravit rozložení (%1$d změněno)</string>
     <string name="settings_install_patch_title">Nainstalovat patch %1$s</string>
     <string name="settings_translation_none_can_show">Žádný importovaný titul nemůže zobrazit %1$s. TH08 přijímá pouze vestavěný anglický balíček; vyberte angličtinu pro jeho zahrnutí.</string>
     <string name="settings_developer_unlock_hint">Klepněte na text verze ještě %1$d krát pro odemčení režimu vývojáře. Otevře úložiště %2$s na GitHubu.</string>

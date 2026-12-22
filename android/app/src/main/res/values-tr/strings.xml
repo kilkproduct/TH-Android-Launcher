@@ -69,9 +69,7 @@
     <string name="settings_version">Sürüm %1$s</string>
     <string name="settings_update_available">v%1$s güncellemesi var.</string>
                 <string name="settings_developer_unlocked">Geliştirici modu açıldı. Kapatmak için sürüm metnine yeniden dokunun, GitHub açmak için depo bağlantısına dokunun.</string>
-                        <string name="settings_side_left">sol</string>
-    <string name="settings_side_right">sağ</string>
-    <string name="settings_edit_layout_changed">Yerleşimi düzenle (%1$d değişti)</string>
+                                <string name="settings_edit_layout_changed">Yerleşimi düzenle (%1$d değişti)</string>
     <string name="settings_install_patch_title">%1$s yamasını kur</string>
     <string name="settings_translation_none_can_show">İçe aktarılan hiçbir oyun %1$s gösteremez. TH08 yalnızca yerleşik İngilizce paketi alır; dahil etmek için İngilizce seçin.</string>
     <string name="settings_developer_unlock_hint">Geliştirici modunu açmak için sürüm metnine %1$d kez daha dokunun. GitHub’da %2$s deposunu açar.</string>

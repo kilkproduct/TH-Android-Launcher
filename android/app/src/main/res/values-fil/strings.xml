@@ -69,9 +69,7 @@
     <string name="settings_version">Bersyon %1$s</string>
     <string name="settings_update_available">May available na update v%1$s.</string>
                 <string name="settings_developer_unlocked">Naka-unlock ang developer mode. I-tap muli ang text ng bersyon upang i-dismiss, o i-tap ang link ng repository upang buksan ang GitHub.</string>
-                        <string name="settings_side_left">kaliwa</string>
-    <string name="settings_side_right">kanan</string>
-    <string name="settings_edit_layout_changed">I-edit ang layout (%1$d ang nagbago)</string>
+                                <string name="settings_edit_layout_changed">I-edit ang layout (%1$d ang nagbago)</string>
     <string name="settings_install_patch_title">I-install ang %1$s patch</string>
     <string name="settings_translation_none_can_show">Walang na-import na titulo ang makakapagpakita ng %1$s. Ang TH08 ay tumatanggap lamang ng built-in na English pack; piliin ang English upang isama ito.</string>
     <string name="settings_developer_unlock_hint">I-tap ang text ng bersyon ng %1$d pang beses pa upang i-unlock ang developer mode. Binubuksan ang repository ng %2$s sa GitHub.</string>

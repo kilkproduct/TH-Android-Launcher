@@ -69,9 +69,7 @@
     <string name="settings_version">संस्करण %1$s</string>
     <string name="settings_update_available">अपडेट v%1$s उपलब्ध है।</string>
                 <string name="settings_developer_unlocked">डेवलपर मोड अनलॉक हुआ। बंद करने के लिए संस्करण टेक्स्ट फिर टैप करें, या GitHub खोलने के लिए रिपॉज़िटरी लिंक टैप करें।</string>
-                        <string name="settings_side_left">बाएँ</string>
-    <string name="settings_side_right">दाएँ</string>
-    <string name="settings_edit_layout_changed">लेआउट संपादित करें (%1$d बदले गए)</string>
+                                <string name="settings_edit_layout_changed">लेआउट संपादित करें (%1$d बदले गए)</string>
     <string name="settings_install_patch_title">%1$s पैच स्थापित करें</string>
     <string name="settings_translation_none_can_show">कोई आयातित शीर्षक %1$s नहीं दिखा सकता। TH08 केवल अंतर्निहित अंग्रेज़ी पैक लेता है; उसे शामिल करने के लिए अंग्रेज़ी चुनें।</string>
     <string name="settings_developer_unlock_hint">डेवलपर मोड अनलॉक करने के लिए संस्करण टेक्स्ट %1$d बार और टैप करें। GitHub पर %2$s रिपॉज़िटरी खोलता है।</string>

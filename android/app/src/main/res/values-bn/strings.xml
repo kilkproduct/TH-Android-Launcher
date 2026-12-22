@@ -69,9 +69,7 @@
     <string name="settings_version">সংস্করণ %1$s</string>
     <string name="settings_update_available">আপডেট v%1$s পাওয়া যাচ্ছে।</string>
                 <string name="settings_developer_unlocked">ডেভেলপার মোড আনলক হয়েছে। বন্ধ করতে সংস্করণ টেক্সট আবার ট্যাপ করুন, বা GitHub খুলতে রিপোজিটরি লিঙ্ক ট্যাপ করুন।</string>
-                        <string name="settings_side_left">বাম</string>
-    <string name="settings_side_right">ডান</string>
-    <string name="settings_edit_layout_changed">লেআউট সম্পাদনা (%1$d পরিবর্তিত)</string>
+                                <string name="settings_edit_layout_changed">লেআউট সম্পাদনা (%1$d পরিবর্তিত)</string>
     <string name="settings_install_patch_title">%1$s প্যাচ ইনস্টল করুন</string>
     <string name="settings_translation_none_can_show">কোনো আমদানিকৃত শিরোনাম %1$s দেখাতে পারে না। TH08 শুধু অন্তর্নির্মিত ইংরেজি প্যাক নেয়; এটিকে অন্তর্ভুক্ত করতে ইংরেজি বেছে নিন।</string>
     <string name="settings_developer_unlock_hint">ডেভেলপার মোড আনলক করতে সংস্করণ টেক্সট আরও %1$d বার ট্যাপ করুন। GitHub-এ %2$s রিপোজিটরি খোলে।</string>

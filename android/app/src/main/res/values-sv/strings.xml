@@ -69,9 +69,7 @@
     <string name="settings_version">Version %1$s</string>
     <string name="settings_update_available">Uppdatering v%1$s är tillgänglig.</string>
                 <string name="settings_developer_unlocked">Utvecklarläget upplåst. Tryck på versionstexten igen för att avfärda, eller tryck på repo-länken för att öppna GitHub.</string>
-                        <string name="settings_side_left">vänster</string>
-    <string name="settings_side_right">höger</string>
-    <string name="settings_edit_layout_changed">Redigera layout (%1$d ändrad)</string>
+                                <string name="settings_edit_layout_changed">Redigera layout (%1$d ändrad)</string>
     <string name="settings_install_patch_title">Installera %1$s-patch</string>
     <string name="settings_translation_none_can_show">Inget importerat spel kan visa %1$s. TH08 tar bara det inbyggda engelska paketet; välj Engelska för att inkludera det.</string>
     <string name="settings_developer_unlock_hint">Tryck på versionstexten %1$d gång(er) till för att låsa upp utvecklarläget. Öppnar %2$s-repot på GitHub.</string>
