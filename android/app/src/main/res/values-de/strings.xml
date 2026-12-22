@@ -74,9 +74,6 @@
     <string name="settings_credits_libraries">Danksagungen: Bibliotheken, Schriften und Übersetzungen</string>
     <string name="settings_version">Version %1$s</string>
     <string name="settings_update_available">Update v%1$s ist verfügbar.</string>
-    <string name="settings_drag_help">Ziehe überall außerhalb der Tasten, um in 360 Grad zu lenken. In Pausenmenüs und bei Namenseingaben für Highscores oder Replays wische nach oben, unten, links oder rechts.</string>
-    <string name="settings_control_method_detail">Analogstick: überall ziehen, um in 360 Grad zu lenken. Richtungstasten: vier Tasten für vorwärts, links, rechts und rückwärts.</string>
-    <string name="settings_touch_options_detail">Größere Tasten sind leichter zu treffen. Eine kleinere Totzone lässt den Stick auf kleinere Bewegungen reagieren. Gilt ab dem nächsten Spielstart.</string>
     <string name="settings_storage_note">Importierte Spieldateien, Spielstände, Replays und Einstellungen bleiben im privaten App-Speicher. Es sind keine urheberrechtlich geschützten Touhou-Dateien enthalten.</string>
     <string name="settings_data_folder_note">Öffne einen Ordner auf diesem Gerät, um Spielstände und Replays zu exportieren oder Übersetzungs- und Mod-Dateien in deine Spiele zu importieren.</string>
     <string name="settings_saves_note">Exportieren schreibt Punkte, Profile und Replays jedes Titels in ein Zip, das du selbst platzierst. Importieren liest dieses Zip; gleichnamige Spielstände werden ersetzt.</string>
@@ -95,18 +92,11 @@
 
     <!-- Manage sheet, Developer section, diagnostics, Game Languages: added with the diagnostics release. -->
     <string name="manage_game_files_title">Spieldateien</string>
-    <string name="manage_game_files_imported">Spieldateien wurden in den privaten App-Speicher importiert. </string>
-    <string name="manage_import_to_play">Importiere die Spieldateien für %1$s, um zu spielen. </string>
-    <string name="manage_optional_files">Hintergrundmusik, eigene japanische Schriften und vorhandene Spielstände werden automatisch mitimportiert, wenn sie vorhanden sind.</string>
-    <string name="manage_optional_files_generic">Hintergrundmusik, Schriften und Spielstände werden automatisch mitimportiert, wenn sie vorhanden sind.</string>
     <string name="manage_reimport">Erneut importieren</string>
     <string name="manage_import_game_files">Spieldateien importieren</string>
     <string name="manage_translation_title">Übersetzungssprachen</string>
-    <string name="manage_translation_detail">Wähle eine Sprache und installiere sie dann für einen importierten Titel. Downloads kommen vom Touhou Patch Center.</string>
     <string name="manage_open_settings">Einstellungen öffnen</string>
     <string name="manage_touch_title">Touch &amp; Gamepad</string>
-    <string name="manage_touch_detail_left">On-Screen-Tasten für Linkshänder, 360-Grad-Touch-Steuerung und Wischgesten in 4 Richtungen in Menüs und bei der Namen Eingabe.</string>
-    <string name="manage_touch_detail_right">On-Screen-Tasten für Rechtshänder, 360-Grad-Touch-Steuerung und Wischgesten in 4 Richtungen in Menüs und bei der Namen Eingabe.</string>
     <string name="manage_configure">Konfigurieren</string>
     <string name="settings_library_title">Bibliothek (%1$d von %2$d bereit)</string>
     <string name="settings_library_patched">Bereit · %1$s Patch</string>

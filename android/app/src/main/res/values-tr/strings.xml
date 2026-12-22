@@ -74,9 +74,6 @@
     <string name="settings_credits_libraries">Katkılar: kütüphaneler, yazı tipleri ve çeviriler</string>
     <string name="settings_version">Sürüm %1$s</string>
     <string name="settings_update_available">v%1$s güncellemesi var.</string>
-    <string name="settings_drag_help">Düğmelerin dışında herhangi bir yerde sürükleyerek 360 derece yön verin. Duraklatma menülerinde ve rekor ya da replay adı girme ekranlarında gezinmek için yukarı, aşağı, sola veya sağa kaydırın.</string>
-    <string name="settings_control_method_detail">Analog çubuk: 360 derece yön vermek için her yerde sürükleyin. Yön tuşları: ileri, sol, sağ ve geri için dört düğme.</string>
-    <string name="settings_touch_options_detail">Büyük düğmelere basmak daha kolaydır. Küçük ölü bölge, çubuğun küçük hareketlere tepki vermesini sağlar. Bir sonraki oyun başlangıcında geçerli olur.</string>
     <string name="settings_storage_note">İçe aktarılan oyun dosyaları, kayıtlar, replayler ve ayarlar uygulamanın özel depolamasında kalır. Bu başlatıcıyla telifli Touhou dosyası gelmez.</string>
     <string name="settings_data_folder_note">Kayıtları ve replayleri dışa aktarmak ya da çeviri ve mod dosyalarını oyunlarınıza aktarmak için bu cihazda bir klasör açın.</string>
     <string name="settings_saves_note">Dışa aktarma her oyunun puanlarını, profillerini ve replaylerini, yerini sizin seçtiğiniz tek bir zip dosyasına yazar. İçe aktarma o zipi okur; aynı adlı kayıtlar değiştirilir.</string>
@@ -95,18 +92,11 @@
 
     <!-- Manage sheet, Developer section, diagnostics, Game Languages: added with the diagnostics release. -->
     <string name="manage_game_files_title">Oyun dosyaları</string>
-    <string name="manage_game_files_imported">Oyun dosyaları uygulamanın özel deposuna aktarıldı. </string>
-    <string name="manage_import_to_play">Oynamak için %1$s oyun dosyalarını aktarın. </string>
-    <string name="manage_optional_files">Arka plan müziği, özel Japonca yazı tipleri ve mevcut kayıtlar varsa otomatik olarak aktarılır.</string>
-    <string name="manage_optional_files_generic">Arka plan müziği, yazı tipleri ve kayıtlar varsa otomatik olarak aktarılır.</string>
     <string name="manage_reimport">Yeniden aktar</string>
     <string name="manage_import_game_files">Oyun dosyalarını aktar</string>
     <string name="manage_translation_title">Çeviri dilleri</string>
-    <string name="manage_translation_detail">Bir dil seçin ve içe aktarılmış bir başlık için kurun. İndirmeler Touhou Patch Center\'dan gelir.</string>
     <string name="manage_open_settings">Ayarları aç</string>
     <string name="manage_touch_title">Dokunmatik ve oyun kolu</string>
-    <string name="manage_touch_detail_left">Sol el için ekran düğmeleri, 360 derece dokunmatik yönlendirme ve menülerde ve ad girişinde 4 yönde kaydırma.</string>
-    <string name="manage_touch_detail_right">Sağ el için ekran düğmeleri, 360 derece dokunmatik yönlendirme ve menülerde ve ad girişinde 4 yönde kaydırma.</string>
     <string name="manage_configure">Yapılandır</string>
     <string name="settings_library_title">Kütüphane (%2$d oyundan %1$d hazır)</string>
     <string name="settings_library_patched">Hazır · %1$s yaması</string>

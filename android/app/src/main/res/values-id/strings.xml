@@ -74,9 +74,6 @@
     <string name="settings_credits_libraries">Kredit: pustaka, font, dan terjemahan</string>
     <string name="settings_version">Versi %1$s</string>
     <string name="settings_update_available">Pembaruan v%1$s tersedia.</string>
-    <string name="settings_drag_help">Geser di mana saja di luar tombol untuk berbelok 360 derajat. Di menu jeda dan layar pengisian nama skor tinggi atau replay, usap atas, bawah, kiri, atau kanan untuk menavigasi.</string>
-    <string name="settings_control_method_detail">Tuas analog: geser di mana saja untuk berbelok 360 derajat. Tombol panah: empat tombol untuk maju, kiri, kanan, dan mundur.</string>
-    <string name="settings_touch_options_detail">Tombol lebih besar lebih mudah ditekan. Zona mati lebih kecil membuat tuas bereaksi pada gerakan kecil. Berlaku saat game berikutnya dimulai.</string>
     <string name="settings_storage_note">Berkas game terimpor, simpanan, replay, dan setelan tetap di penyimpanan privat aplikasi. Tidak ada berkas Touhou berhak cipta yang disertakan.</string>
     <string name="settings_data_folder_note">Buka folder di perangkat ini untuk mengekspor simpanan dan replay, atau mengimpor berkas terjemahan dan mod ke game Anda.</string>
     <string name="settings_saves_note">Ekspor menulis skor, profil, dan replay tiap judul ke satu zip yang Anda tempatkan sendiri. Impor membaca zip itu; simpanan dengan nama sama diganti.</string>
@@ -95,18 +92,11 @@
 
     <!-- Manage sheet, Developer section, diagnostics, Game Languages: added with the diagnostics release. -->
     <string name="manage_game_files_title">File game</string>
-    <string name="manage_game_files_imported">File game telah diimpor ke penyimpanan pribadi aplikasi. </string>
-    <string name="manage_import_to_play">Impor file game %1$s untuk bermain. </string>
-    <string name="manage_optional_files">Musik latar, fon Jepang khusus, dan simpanan yang sudah ada diimpor otomatis bila tersedia.</string>
-    <string name="manage_optional_files_generic">Musik latar, fon, dan simpanan diimpor otomatis bila tersedia.</string>
     <string name="manage_reimport">Impor ulang</string>
     <string name="manage_import_game_files">Impor file game</string>
     <string name="manage_translation_title">Bahasa terjemahan</string>
-    <string name="manage_translation_detail">Pilih bahasa, lalu instal untuk judul yang telah diimpor. Unduhan berasal dari Touhou Patch Center.</string>
     <string name="manage_open_settings">Buka pengaturan</string>
     <string name="manage_touch_title">Sentuh &amp; gamepad</string>
-    <string name="manage_touch_detail_left">Tombol di layar untuk tangan kiri, kemudi sentuh 360 derajat, dan usapan 4 arah di menu &amp; memasukkan nama.</string>
-    <string name="manage_touch_detail_right">Tombol di layar untuk tangan kanan, kemudi sentuh 360 derajat, dan usapan 4 arah di menu &amp; memasukkan nama.</string>
     <string name="manage_configure">Konfigurasi</string>
     <string name="settings_library_title">Perpustakaan (%1$d dari %2$d siap)</string>
     <string name="settings_library_patched">Siap · patch %1$s</string>

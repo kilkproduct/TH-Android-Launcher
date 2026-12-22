@@ -74,9 +74,6 @@
     <string name="settings_credits_libraries">Créditos: librerías, fuentes y traducciones</string>
     <string name="settings_version">Versión %1$s</string>
     <string name="settings_update_available">La actualización v%1$s está disponible.</string>
-    <string name="settings_drag_help">Arrastra en cualquier punto fuera de los botones para dirigir 360 grados. En los menús de pausa y en las pantallas de nombre de récords o repeticiones, desliza arriba, abajo, izquierda o derecha para navegar.</string>
-    <string name="settings_control_method_detail">Stick analógico: arrastra en cualquier punto para dirigir 360 grados. Teclas de dirección: cuatro botones para avanzar, izquierda, derecha y retroceder.</string>
-    <string name="settings_touch_options_detail">Los botones grandes son más fáciles de pulsar. Una zona muerta menor hace que el stick reaccione a movimientos más pequeños. Se aplican la próxima vez que empiece un juego.</string>
     <string name="settings_storage_note">Los archivos de juego importados, las partidas, las repeticiones y los ajustes se quedan en el almacenamiento privado de la app. Este launcher no incluye archivos de Touhou con derechos de autor.</string>
     <string name="settings_data_folder_note">Abre una carpeta de este dispositivo para exportar partidas y repeticiones, o importar archivos de traducción y de mods a tus juegos.</string>
     <string name="settings_saves_note">Exportar escribe las puntuaciones, perfiles y repeticiones de cada título en un zip que tú colocas donde quieras. Importar lee ese zip; las partidas con el mismo nombre se reemplazan.</string>
@@ -95,18 +92,11 @@
 
     <!-- Manage sheet, Developer section, diagnostics, Game Languages: added with the diagnostics release. -->
     <string name="manage_game_files_title">Archivos del juego</string>
-    <string name="manage_game_files_imported">Archivos del juego importados en el almacenamiento privado de la app. </string>
-    <string name="manage_import_to_play">Importa los archivos del juego de %1$s para jugar. </string>
-    <string name="manage_optional_files">La música de fondo, las fuentes japonesas personalizadas y las partidas guardadas existentes se importan automáticamente si están presentes.</string>
-    <string name="manage_optional_files_generic">La música de fondo, las fuentes y las partidas guardadas se importan automáticamente si están presentes.</string>
     <string name="manage_reimport">Volver a importar</string>
     <string name="manage_import_game_files">Importar archivos del juego</string>
     <string name="manage_translation_title">Idiomas de traducción</string>
-    <string name="manage_translation_detail">Elige un idioma e instálalo para un título importado. Las descargas vienen de Touhou Patch Center.</string>
     <string name="manage_open_settings">Abrir ajustes</string>
     <string name="manage_touch_title">Táctil y mando</string>
-    <string name="manage_touch_detail_left">Botones en pantalla para zurdos, dirección táctil de 360 grados y deslizamientos en 4 direcciones en menús y al introducir nombres.</string>
-    <string name="manage_touch_detail_right">Botones en pantalla para diestros, dirección táctil de 360 grados y deslizamientos en 4 direcciones en menús y al introducir nombres.</string>
     <string name="manage_configure">Configurar</string>
     <string name="settings_library_title">Biblioteca (%1$d de %2$d listos)</string>
     <string name="settings_library_patched">Listo · parche %1$s</string>

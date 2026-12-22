@@ -81,9 +81,6 @@
     <string name="settings_update_available">更新 v%1$s が利用可能です。</string>
 
     <!-- Settings screen: explanatory text and the arrow pad. -->
-    <string name="settings_drag_help">ボタンの外側をドラッグすると360度に操作できます。ポーズメニューやスコア・リプレイの名前入力では、上下左右にスワイプして移動します。</string>
-    <string name="settings_control_method_detail">アナログスティック: どこでもドラッグして360度に操作。方向キー: 前・左・右・後ろの4つの方向ボタン。</string>
-    <string name="settings_touch_options_detail">ボタンが大きいほど押しやすくなります。遊びを小さくするとスティックが小さな動きにも反応します。設定は次にゲームを起動したときから反映されます。</string>
     <string name="settings_storage_note">取り込んだゲームファイル・セーブ・リプレイ・設定はアプリ専用の保存領域に置かれます。著作権のある東方のゲームファイルはこのランチャーに同梱されていません。</string>
     <string name="settings_data_folder_note">端末上のフォルダを開いて、セーブとリプレイを書き出したり、翻訳や MOD のデータをゲームに取り込んだりできます。</string>
     <string name="settings_saves_note">書き出しでは、各タイトルのスコア・プロファイル・リプレイを1つの zip にまとめ、保存先を選べます。読み込みではその zip を戻し、同じ名前のセーブは置き換わります。</string>
@@ -102,18 +99,11 @@
 
     <!-- Manage sheet, Developer section, diagnostics, Game Languages: added with the diagnostics release. -->
     <string name="manage_game_files_title">ゲームファイル</string>
-    <string name="manage_game_files_imported">ゲームファイルはアプリのプライベートストレージにインポートされました。 </string>
-    <string name="manage_import_to_play">プレイするには %1$s のゲームファイルをインポートしてください。 </string>
-    <string name="manage_optional_files">背景音楽、カスタム日本語フォント、既存のセーブデータは、存在すれば自動的にインポートされます。</string>
-    <string name="manage_optional_files_generic">背景音楽、フォント、セーブデータは、存在すれば自動的にインポートされます。</string>
     <string name="manage_reimport">再インポート</string>
     <string name="manage_import_game_files">ゲームファイルをインポート</string>
     <string name="manage_translation_title">翻訳言語</string>
-    <string name="manage_translation_detail">言語を選んで、インポート済みタイトルにインストールします。ダウンロード元は Touhou Patch Center です。</string>
     <string name="manage_open_settings">設定を開く</string>
     <string name="manage_touch_title">タッチとゲームパッド</string>
-    <string name="manage_touch_detail_left">左利き用画面ボタン、360度タッチ操作、メニューと名前入力での4方向スワイプ。</string>
-    <string name="manage_touch_detail_right">右利き用画面ボタン、360度タッチ操作、メニューと名前入力での4方向スワイプ。</string>
     <string name="manage_configure">設定</string>
     <string name="settings_library_title">ライブラリ（%2$d 件中 %1$d 件が準備完了）</string>
     <string name="settings_library_patched">準備完了 · %1$s パッチ</string>

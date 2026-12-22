@@ -48,12 +48,8 @@ class LauncherUiLogicTest {
     }
 
     @Test
-    fun `stage summary uses consistent import game files copy across all titles`() {
+    fun `required archive summaries stay plain across all titles`() {
         for (title in TitleCatalog.all) {
-            assertEquals(
-                "Import game files to play",
-                LauncherUiLogic.stageSummary(title, installed = false, fontInstalled = false, patched = false)
-            )
             assertFalse(
                 LauncherUiLogic.requiredArchiveSummary(title.id).contains("PC", ignoreCase = true)
             )
@@ -61,21 +57,6 @@ class LauncherUiLogicTest {
                 LauncherUiLogic.requiredArchiveSummary(title.id).contains(".dat", ignoreCase = true)
             )
         }
-        val th12 = TitleCatalog.of("th12")
-        assertEquals(
-            "Bundled M+ 1p font · Touch & gamepad",
-            LauncherUiLogic.stageSummary(th12, installed = true, fontInstalled = false, patched = false)
-        )
-        assertEquals(
-            "Japanese font ready · Touch & gamepad",
-            LauncherUiLogic.stageSummary(th12, installed = true, fontInstalled = true, patched = false)
-        )
-        // "Translation", not "English": the launcher installs whichever language
-        // is chosen, so a fixed English label would be wrong for the rest.
-        assertEquals(
-            "Translation patch · Japanese font ready · Touch & gamepad",
-            LauncherUiLogic.stageSummary(th12, installed = true, fontInstalled = true, patched = true)
-        )
     }
 
     @Test

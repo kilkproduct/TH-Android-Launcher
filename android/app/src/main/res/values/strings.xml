@@ -87,9 +87,6 @@
     <string name="settings_update_available">Update v%1$s is available.</string>
 
     <!-- Settings screen: explanatory text and the arrow pad. -->
-    <string name="settings_drag_help">Drag anywhere outside the buttons to steer in 360 degrees. In pause menus and high-score or replay name-entry screens, swipe up, down, left, or right to navigate.</string>
-    <string name="settings_control_method_detail">Analog stick: drag anywhere to steer in 360 degrees. Arrow keys: four direction buttons for forward, left, right and backward. D-pad: one pad your thumb stays on, reporting eight directions.</string>
-    <string name="settings_touch_options_detail">Bigger buttons are easier to hit. A smaller dead zone makes the stick react to smaller movements. These apply the next time a game starts.</string>
     <string name="settings_storage_note">Imported game files, saves, replays, and settings stay inside private app storage. No copyrighted Touhou game files are bundled with this launcher.</string>
     <string name="settings_data_folder_note">Open a folder on this device to export save files and replays, or import translation and mod data files into your games.</string>
     <string name="settings_saves_note">Export writes every title\'s scores, profiles and replays into one zip you pick the place for. Import reads such a zip back; saves with the same names are replaced.</string>
@@ -109,18 +106,11 @@
     <!-- Manage sheet (the stage's per-title setup sheet). These were literals in
          the composable, which is why the sheet stayed English in every language. -->
     <string name="manage_game_files_title">Game files</string>
-    <string name="manage_game_files_imported">Game files imported into private app storage. </string>
-    <string name="manage_import_to_play">Import the %1$s game files to play. </string>
-    <string name="manage_optional_files">Background music, custom Japanese fonts, and existing saves are imported automatically when present.</string>
-    <string name="manage_optional_files_generic">Background music, fonts, and saves are imported automatically when present.</string>
     <string name="manage_reimport">Re-import</string>
     <string name="manage_import_game_files">Import game files</string>
     <string name="manage_translation_title">Translation languages</string>
-    <string name="manage_translation_detail">Pick a language, then install it for an imported title. Downloads come from Touhou Patch Center.</string>
     <string name="manage_open_settings">Open settings</string>
     <string name="manage_touch_title">Touch &amp; gamepad</string>
-    <string name="manage_touch_detail_left">Left-handed on-screen buttons, 360-degree touch steering, and 4-way menu &amp; name-entry swiping.</string>
-    <string name="manage_touch_detail_right">Right-handed on-screen buttons, 360-degree touch steering, and 4-way menu &amp; name-entry swiping.</string>
     <string name="manage_configure">Configure</string>
 
     <!-- Settings: Library section heading and per-title status. -->

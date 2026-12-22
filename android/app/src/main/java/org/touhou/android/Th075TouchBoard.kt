@@ -6,9 +6,11 @@ import org.libsdl.app.sdl2.SDLActivity
 /**
  * The on-screen board for TH07.5 (Issue #22).
  *
- * TH07.5 is built against SDL2, so its keys go through SDL2's Java glue and the
- * movement vector goes to [Th075Native]. Buttons for shoot / bomb / focus /
- * spellcard map to SDL scancodes the engine reads on its own event pump.
+ * TH07.5 is built against SDL2, so its keys go through SDL2's Java glue. It does not
+ * use the shared board's controls: Shoot/Focus/Bomb/Auto mean nothing in a fighter,
+ * so this board always runs the TH075 method -- its own buttons and pad, laid out in
+ * [TouchBoard.th075BaseRect] -- whatever the shared movement setting says. Movement
+ * is the pad's eight directions as keys; the analog vector is never sent.
  */
 internal class Th075TouchBoard(
     context: Context,
@@ -36,10 +38,17 @@ internal class Th075TouchBoard(
         runCatching { Th075Native.setTouchVector(0.0f, 0.0f) }
     }
 
+    override fun hasAutoShootButton(): Boolean = false
+
     override fun onStick(x: Float, y: Float) {
-        // In arrow-keys mode there is no analog stick; the directional buttons send
-        // DPAD keys via syncKeys instead. Ignore stick vectors in that mode.
-        if (controlMethod == TouchBoard.CONTROL_METHOD_ARROW_KEYS) return
+        // Keyed schemes have no analog stick: the pad and the arrow buttons send
+        // DPAD keys via syncKeys instead. Ignore stick vectors in those modes --
+        // TH07.5's board is always keyed, so the vector stays at rest there.
+        if (controlMethod == TouchBoard.CONTROL_METHOD_ARROW_KEYS ||
+            controlMethod == TouchBoard.CONTROL_METHOD_TH075
+        ) {
+            return
+        }
         runCatching { Th075Native.setTouchVector(x, y) }
     }
 

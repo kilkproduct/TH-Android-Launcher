@@ -160,6 +160,9 @@ internal object TouchBoard {
         fun opposite(): Handedness = if (this == RIGHT) LEFT else RIGHT
     }
 
+    /** Which board a control belongs to; selects its geometry in [baseRect]. */
+    internal enum class Board { STANDARD, TH075 }
+
     /** Control method values, mirroring TouchPreferences. */
     internal const val CONTROL_METHOD_REGULAR = "regular"
     internal const val CONTROL_METHOD_ARROW_KEYS = "arrow_keys"
@@ -184,6 +187,14 @@ internal object TouchBoard {
      * would otherwise report whichever direction it happened to lean.
      */
     internal const val DPAD_DEAD_ZONE_DP = 14f
+
+    /**
+     * TH07.5's own board: an integrated pad plus six action buttons, always. A
+     * fighter's controls are not a danmaku's movement schemes, so the TH07.5 activity
+     * passes this method whatever the shared movement setting says -- see
+     * [th075Controls].
+     */
+    internal const val CONTROL_METHOD_TH075 = "th075"
 
     /** A direction the joystick can report. Diagonals are their two component bits. */
     internal enum class Direction(val keys: List<SdlKey>) {
@@ -216,17 +227,21 @@ internal object TouchBoard {
         /**
          * Diameter as a fraction of the biggest circle in the cluster.
          *
-         * The screenshots in `screenshots/` size the buttons by how much they are used:
-         * Shoot is held for a whole stage and is the biggest, Bomb is thumb-sized, and
-         * Focus and Auto are tapped rather than held so they are smaller.
-         *
-         * Making all four equal was tried and reverted: the cluster's cells already hold
-         * the gap between two circles, so equal diameters at a full cell overlap at the
-         * larger button-size settings (`no two buttons overlap` in TouchBoardTest). Equal
-         * sizes need the diameters derived from the same cells that place the circles,
-         * which is a layout change, not a constant.
+         * Every button ships at 1.0 -- the same size by default, as players asked for:
+         * the four cluster buttons read as one set of equals, and a player who wants
+         * Shoot bigger can make it so in the layout editor. The diameter is taken from
+         * the button's own cell (see [baseRect]), and the cells carry the gap between
+         * neighbours, so equal circles cannot overlap at any button-size setting.
          */
         val sizeFactor: Float = 1f,
+        /** Which board this control belongs to; selects its geometry in [baseRect]. */
+        val board: Board = Board.STANDARD,
+        /**
+         * True for TH07.5's integrated pad. The pad is placed and sized like a button
+         * -- so the layout editor can move and resize it -- but it is never pressed as
+         * a key-holding button: the view reads the direction a thumb sits in instead.
+         */
+        val isDpad: Boolean = false,
     )
 
     /**
@@ -234,8 +249,8 @@ internal object TouchBoard {
      *
      * Sized from the height because that is the smaller dimension in landscape: a
      * layout derived from the width would put buttons the size of a fist on a tall
-     * screen and a pea on a wide one. At 0.19 of a 393 dp-tall phone Shoot is 74 dp
-     * across and Auto, the smallest, is 49 dp -- the platform's minimum touch target.
+     * screen and a pea on a wide one. At 0.19 of a 393 dp-tall phone every button in
+     * the cluster is 74 dp across, comfortably clear of the 48 dp minimum touch target.
      *
      * The cluster is then a square of four circles, 1.95 big diameters on a side, which
      * is a thumb-sized pad in the corner (0.37 of the height) rather than the band
@@ -289,25 +304,39 @@ internal object TouchBoard {
     private const val PAUSE_SIZE_FRACTION = 0.11f
     private const val PAUSE_MARGIN_FRACTION = 0.02f
 
+    /**
+     * TH07.5's action buttons: one diameter for all six, as a fraction of the shorter
+     * side. At 0.135 of a 393 dp-tall phone that is 53 dp -- over the 48 dp minimum
+     * touch target, with room for the grid and the pad beside it.
+     */
+    private const val TH075_BUTTON_FRACTION = 0.135f
+
+    /** Gap between two TH07.5 buttons, as a fraction of their diameter. */
+    private const val TH075_GAP_FRACTION = 0.12f
+
+    /** TH07.5's ESC/Q corner buttons, sized like the shared board's pause button. */
+    private const val TH075_CORNER_FRACTION = 0.11f
+    private const val TH075_CORNER_GAP_FRACTION = 0.35f
+
     internal val controls: List<Control> = listOf(
         // Four circles, two columns and two rows, laid out for the left hand: the big
         // Shoot and the small Auto against the outer edge where the thumb rests, Focus
         // and Bomb inboard. Mirroring for the right hand flips the columns, so the pair
         // under the thumb is always Shoot/Auto.
         Control("SHOOT", "Shoot", listOf(SdlKey.KEYCODE_Z, SdlKey.KEYCODE_S),
-            column = 0, row = 0, sizeFactor = 1f),
+            column = 0, row = 0),
         Control("FOCUS", "Focus", listOf(SdlKey.KEYCODE_SHIFT_LEFT),
-            column = 1, row = 0, sizeFactor = 0.72f),
+            column = 1, row = 0),
         // X only. This also pressed the Android gamepad button B, which looks right
         // and does nothing: both SDL2's and SDL3's Android key tables map
         // AKEYCODE_BUTTON_B to SDL_SCANCODE_UNKNOWN, so the key never reached the
         // engine. X is TH_BUTTON_BOMB by itself.
         Control("BOMB", "Bomb", listOf(SdlKey.KEYCODE_X),
-            column = 1, row = 1, sizeFactor = 0.86f),
+            column = 1, row = 1),
         // Z and S again: AUTO repeats shoot and nothing else -- see wantedKeys. It only
         // reads the latch, so the button itself never holds a key.
         Control("AUTO", "Auto", listOf(SdlKey.KEYCODE_Z, SdlKey.KEYCODE_S),
-            column = 0, row = 1, sizeFactor = 0.66f),
+            column = 0, row = 1),
         // Sits in the top corner, out of both thumbs' way.
         Control("PAUSE", "II", listOf(SdlKey.KEYCODE_ESCAPE),
             column = 0, row = 0, isCornerButton = true),
@@ -323,6 +352,53 @@ internal object TouchBoard {
             column = 0, row = 0, edge = Edge.RIGHT),
     )
 
+    /**
+     * TH07.5's own board: a fighter's controls, not a danmaku's.
+     *
+     * The shared board's Shoot/Focus/Bomb/Auto mean nothing in Immaterial and Missing
+     * Power, whose engine reads four attack buttons, a pause key and a start key --
+     * upstream's `BattleSystemInput`: buttons[0] weak attack (also menu confirm),
+     * buttons[1] strong attack (also menu cancel), buttons[2] spell card, buttons[3]
+     * dash, plus Escape to pause and Return as the start edge. This board presses
+     * exactly those keys, laid out as the reference touch overlays draw it: six equal
+     * buttons in two rows of three, ESC and Q small in the top corner, and the
+     * integrated pad (the DPAD control) in the bottom-left corner.
+     *
+     * Z, X, C and S are the keys a desktop player presses (upstream's own keyboard
+     * map, with S for dash as the shim has always read it). A and D are IaMP's own
+     * names for the weak-attack and dash actions, so the two extra buttons are not
+     * decoration: they press the same keys as Z and S, the way an arcade stick carries
+     * duplicate buttons for the actions a thumb lives on.
+     */
+    internal val th075Controls: List<Control> = listOf(
+        Control("D", "D", listOf(SdlKey.KEYCODE_S),
+            column = 0, row = 0, board = Board.TH075),
+        Control("A", "A", listOf(SdlKey.KEYCODE_Z),
+            column = 1, row = 0, board = Board.TH075),
+        Control("S", "S", listOf(SdlKey.KEYCODE_S),
+            column = 2, row = 0, board = Board.TH075),
+        Control("Z", "Z", listOf(SdlKey.KEYCODE_Z),
+            column = 0, row = 1, board = Board.TH075),
+        Control("X", "X", listOf(SdlKey.KEYCODE_X),
+            column = 1, row = 1, board = Board.TH075),
+        Control("C", "C", listOf(SdlKey.KEYCODE_C),
+            column = 2, row = 1, board = Board.TH075),
+        // The pause key, and the start edge character select and name entry read.
+        Control("ESC", "ESC", listOf(SdlKey.KEYCODE_ESCAPE),
+            column = 0, row = 0, isCornerButton = true, board = Board.TH075),
+        Control("Q", "Q", listOf(SdlKey.KEYCODE_ENTER),
+            column = 1, row = 0, isCornerButton = true, board = Board.TH075),
+        // The pad: placed and sized like a button (so the editor can move it), but it
+        // reports eight directions instead of holding a key -- see the view.
+        Control("DPAD", "DPAD", emptyList(),
+            column = 0, row = 0, board = Board.TH075, isDpad = true),
+    )
+
+    /** Every control on either board, shared first: the names a stored layout may carry. */
+    internal val allControls: List<Control> = controls + th075Controls
+
+    internal fun th075Control(name: String): Control = th075Controls.first { it.name == name }
+
     internal fun control(name: String): Control = controls.first { it.name == name }
 
     /** Controls shown and hit-tested on a board. In arrow_keys mode the directional
@@ -332,6 +408,12 @@ internal object TouchBoard {
         controlMethod: String = CONTROL_METHOD_REGULAR,
         layout: TouchLayout = TouchLayout.DEFAULT,
     ): List<Control> {
+        // TH07.5's board has no auto-shoot to include or exclude and no movement
+        // scheme to switch: the pad is always there, and only the layout can hide a
+        // button from it.
+        if (controlMethod == CONTROL_METHOD_TH075) {
+            return th075Controls.filter { layout.isVisible(it.name) }
+        }
         val base = if (includeAutoShoot) controls else controls.filter { it.name != "AUTO" }
         val shown = when (controlMethod) {
             // The four arrow buttons and the integrated pad are the same corner of the
@@ -533,6 +615,62 @@ internal object TouchBoard {
     )
 
     /**
+     * Where TH07.5's controls sit before the player's adjustments: the pad in the
+     * bottom-left corner, six equal buttons in two rows of three in the bottom-right,
+     * ESC and Q small in the top-right -- the layout the reference overlays use, fixed
+     * for this board rather than mirrored by handedness, because a fighter's pad hand
+     * is not a preference the danmaku setting speaks for. The editor can still move
+     * any of it. Everything shrinks together on a narrow board so the pad and the
+     * grid never meet.
+     */
+    private fun th075BaseRect(
+        control: Control,
+        width: Float,
+        height: Float,
+        buttonScale: Float,
+    ): FloatArray {
+        val short = minOf(width, height)
+        val margin = short * CLUSTER_MARGIN_FRACTION
+        val scale = buttonScale.coerceIn(MIN_BUTTON_SCALE, MAX_BUTTON_SCALE)
+
+        if (control.isCornerButton) {
+            // ESC and Q in the top-right corner, Q outermost: the two system keys sit
+            // together, clear of both thumbs' resting places.
+            val size = minOf(height * TH075_CORNER_FRACTION, width * 0.18f)
+            val gap = size * TH075_CORNER_GAP_FRACTION
+            val right = width - margin
+            val left = if (control.name == "Q") right - size else right - size - gap - size
+            return floatArrayOf(left, margin, left + size, margin + size)
+        }
+
+        // One diameter for the grid and the pad's height, shrunk until grid, pad and
+        // margins fit the width: pad (2d+g) + margin + margin + grid (3d+2g) <= width.
+        var diameter = short * TH075_BUTTON_FRACTION * scale
+        val fitAcross = (width - 2f * margin) / (5f + 3f * TH075_GAP_FRACTION)
+        if (fitAcross > 0f) diameter = minOf(diameter, fitAcross)
+        val byHeight = (height * 0.62f) / (2f + TH075_GAP_FRACTION)
+        if (byHeight > 0f) diameter = minOf(diameter, byHeight)
+        diameter = diameter.coerceAtLeast(1f)
+        val gap = diameter * TH075_GAP_FRACTION
+        val gridWidth = 3f * diameter + 2f * gap
+        val gridHeight = 2f * diameter + gap
+
+        if (control.isDpad) {
+            // The pad is as tall as the grid is, so the two controls read as one row
+            // of furniture along the bottom of the screen.
+            val top = height - margin - gridHeight
+            return floatArrayOf(margin, top, margin + gridHeight, height - margin)
+        }
+
+        val gridLeft = width - margin - gridWidth
+        val gridTop = height - margin - gridHeight
+        val cell = diameter + gap
+        val left = gridLeft + control.column * cell
+        val top = gridTop + control.row * cell
+        return floatArrayOf(left, top, left + diameter, top + diameter)
+    }
+
+    /**
      * The rectangle a control occupies before the player's own adjustments.
      *
      * [rect] moves, resizes and clamps this; nothing else should call it, because a
@@ -547,6 +685,10 @@ internal object TouchBoard {
         buttonScale: Float = 1f,
         arrowPad: Handedness? = null,
     ): FloatArray {
+        // TH07.5's board has its own geometry entirely; see th075BaseRect.
+        if (control.board == Board.TH075) {
+            return th075BaseRect(control, width, height, buttonScale)
+        }
         if (control.isCornerButton) {
             // The pause button takes a top corner, on the side the arrow pad is *not*
             // on: two round controls competing for one corner is how the pause button
@@ -697,8 +839,10 @@ internal object TouchBoard {
         arrowPad: Handedness? = null,
         layout: TouchLayout = TouchLayout.DEFAULT,
     ): Control? =
+        // The TH07.5 pad is a control only so the editor can move it; a thumb on it
+        // steers, and is never a button press.
         activeControls(includeAutoShoot, controlMethod, layout).firstOrNull {
-            hitTest(it, x, y, width, height, handedness, buttonScale, arrowPad, layout)
+            !it.isDpad && hitTest(it, x, y, width, height, handedness, buttonScale, arrowPad, layout)
         }
 
     /**
@@ -728,6 +872,9 @@ internal object TouchBoard {
         // move the player twice.
         if (controlMethod == CONTROL_METHOD_ARROW_KEYS) return false
         if (controlMethod == CONTROL_METHOD_DPAD) return false
+        // TH07.5 steers from its pad alone: an off-pad touch is a button or nothing,
+        // and an analog vector under a fighter's directions would walk the wrong way.
+        if (controlMethod == CONTROL_METHOD_TH075) return false
         if (alreadySteering) return true
         if (buttonAt(x, y, width, height, handedness, controlMethod, includeAutoShoot, buttonScale, arrowPad, layout) != null) {
             return false
@@ -1158,7 +1305,7 @@ internal object TouchBoard {
                 emptyList()
             } else {
                 activeControls(includeAutoShoot, controlMethod, layout).filter {
-                    hitTest(it, x, y, width, height, handedness, buttonScale, arrowPad, layout)
+                    !it.isDpad && hitTest(it, x, y, width, height, handedness, buttonScale, arrowPad, layout)
                 }
             }
             if (hits.isEmpty()) {
@@ -1188,7 +1335,7 @@ internal object TouchBoard {
             layout: TouchLayout = TouchLayout.DEFAULT,
         ): List<Control> {
             val hits = activeControls(includeAutoShoot, controlMethod, layout).filter {
-                hitTest(it, x, y, width, height, handedness, buttonScale, arrowPad, layout)
+                !it.isDpad && hitTest(it, x, y, width, height, handedness, buttonScale, arrowPad, layout)
             }
             if (hits.isEmpty()) {
                 byPointer.remove(pointerId)

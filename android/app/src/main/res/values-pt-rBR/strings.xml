@@ -74,9 +74,6 @@
     <string name="settings_credits_libraries">Créditos: bibliotecas, fontes e traduções</string>
     <string name="settings_version">Versão %1$s</string>
     <string name="settings_update_available">A atualização v%1$s está disponível.</string>
-    <string name="settings_drag_help">Arraste em qualquer ponto fora dos botões para dirigir em 360 graus. Nos menus de pausa e nas telas de nome de recorde ou replay, deslize para cima, baixo, esquerda ou direita para navegar.</string>
-    <string name="settings_control_method_detail">Analógico: arraste em qualquer ponto para dirigir em 360 graus. Setas: quatro botões para frente, esquerda, direita e trás.</string>
-    <string name="settings_touch_options_detail">Botões maiores são mais fáceis de acertar. Uma zona morta menor faz o analógico reagir a movimentos menores. Valem na próxima vez que um jogo iniciar.</string>
     <string name="settings_storage_note">Arquivos de jogo importados, saves, replays e ajustes ficam no armazenamento privado do app. Nenhum arquivo de Touhou com direitos autorais vem com este launcher.</string>
     <string name="settings_data_folder_note">Abra uma pasta neste dispositivo para exportar saves e replays, ou importar arquivos de tradução e de mods para os seus jogos.</string>
     <string name="settings_saves_note">Exportar grava pontuações, perfis e replays de cada título em um zip que você coloca onde quiser. Importar lê esse zip; saves com o mesmo nome são substituídos.</string>
@@ -95,18 +92,11 @@
 
     <!-- Manage sheet, Developer section, diagnostics, Game Languages: added with the diagnostics release. -->
     <string name="manage_game_files_title">Arquivos do jogo</string>
-    <string name="manage_game_files_imported">Arquivos do jogo importados para o armazenamento privado do app. </string>
-    <string name="manage_import_to_play">Importe os arquivos do jogo de %1$s para jogar. </string>
-    <string name="manage_optional_files">A música de fundo, fontes japonesas personalizadas e saves existentes são importados automaticamente quando presentes.</string>
-    <string name="manage_optional_files_generic">A música de fundo, as fontes e os saves são importados automaticamente quando presentes.</string>
     <string name="manage_reimport">Reimportar</string>
     <string name="manage_import_game_files">Importar arquivos do jogo</string>
     <string name="manage_translation_title">Idiomas de tradução</string>
-    <string name="manage_translation_detail">Escolha um idioma e instale-o em um título importado. Os downloads vêm do Touhou Patch Center.</string>
     <string name="manage_open_settings">Abrir configurações</string>
     <string name="manage_touch_title">Toque e gamepad</string>
-    <string name="manage_touch_detail_left">Botões na tela para canhotos, direção por toque em 360 graus e deslizes em 4 direções nos menus e na entrada de nomes.</string>
-    <string name="manage_touch_detail_right">Botões na tela para destros, direção por toque em 360 graus e deslizes em 4 direções nos menus e na entrada de nomes.</string>
     <string name="manage_configure">Configurar</string>
     <string name="settings_library_title">Biblioteca (%1$d de %2$d prontos)</string>
     <string name="settings_library_patched">Pronto · patch %1$s</string>

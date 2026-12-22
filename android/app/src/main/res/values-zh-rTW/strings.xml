@@ -74,9 +74,6 @@
     <string name="settings_credits_libraries">致謝：函式庫、字型與翻譯</string>
     <string name="settings_version">版本 %1$s</string>
     <string name="settings_update_available">有更新 v%1$s 可用。</string>
-    <string name="settings_drag_help">在按鍵以外的任何位置拖曳即可 360 度轉向。在暫停選單與最高分、重播命名畫面，向上、下、左、右滑動來移動游標。</string>
-    <string name="settings_control_method_detail">類比搖桿：在任何位置拖曳以 360 度轉向。方向鍵：前進、左、右、後退四個按鈕。</string>
-    <string name="settings_touch_options_detail">按鍵越大越好按。死區越小，搖桿對細微動作越敏感。這些設定會在下次開始遊戲時套用。</string>
     <string name="settings_storage_note">匯入的遊戲檔案、存檔、重播與設定都留在應用程式私有儲存空間。本啟動器不附帶任何受著作權保護的 Touhou 遊戲檔案。</string>
     <string name="settings_data_folder_note">開啟此裝置上的資料夾以匯出存檔與重播，或把翻譯與模組檔案匯入你的遊戲。</string>
     <string name="settings_saves_note">匯出會把各作品的分数、設定檔與重播寫成一個 zip，位置由你決定。匯入會讀回該 zip，同名存檔會被取代。</string>
@@ -95,18 +92,11 @@
 
     <!-- Manage sheet, Developer section, diagnostics, Game Languages: added with the diagnostics release. -->
     <string name="manage_game_files_title">遊戲檔案</string>
-    <string name="manage_game_files_imported">遊戲檔案已匯入應用程式私有儲存空間。 </string>
-    <string name="manage_import_to_play">匯入 %1$s 的遊戲檔案即可遊玩。 </string>
-    <string name="manage_optional_files">背景音樂、自訂日文形體與現有存檔若存在將自動匯入。</string>
-    <string name="manage_optional_files_generic">背景音樂、形體與存檔若存在將自動匯入。</string>
     <string name="manage_reimport">重新匯入</string>
     <string name="manage_import_game_files">匯入遊戲檔案</string>
     <string name="manage_translation_title">翻譯語言</string>
-    <string name="manage_translation_detail">選擇一種語言，然後為已匯入的遊戲安裝。下載來自 Touhou Patch Center。</string>
     <string name="manage_open_settings">開啟設定</string>
     <string name="manage_touch_title">觸控與手把</string>
-    <string name="manage_touch_detail_left">左手螢幕按鈕、360 度觸控操控，以及選單與姓名輸入中的四向滑動。</string>
-    <string name="manage_touch_detail_right">右手螢幕按鈕、360 度觸控操控，以及選單與姓名輸入中的四向滑動。</string>
     <string name="manage_configure">設定</string>
     <string name="settings_library_title">遊戲庫（%2$d 個中已就緒 %1$d 個）</string>
     <string name="settings_library_patched">就緒 · %1$s 修補程式</string>

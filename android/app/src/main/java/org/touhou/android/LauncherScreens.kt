@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -41,7 +40,6 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
@@ -129,7 +127,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -172,21 +169,6 @@ internal object LauncherUiLogic {
     /** Count of titles currently imported and ready to play. */
     fun installedCount(titles: List<TitleMeta>, installed: Map<String, Boolean>): Int =
         titles.count { installed[it.id] == true }
-
-    /** Concise single-line readiness subtitle shown on the Stage dossier. */
-    fun stageSummary(
-        title: TitleMeta,
-        installed: Boolean,
-        fontInstalled: Boolean,
-        patched: Boolean,
-    ): String {
-        if (!installed) return "Import game files to play"
-        val parts = mutableListOf<String>()
-        if (patched) parts += "Translation patch"
-        parts += if (fontInstalled) "Japanese font ready" else "Bundled M+ 1p font"
-        parts += "Touch & gamepad"
-        return parts.joinToString(" · ")
-    }
 
     /** Required game files summary used in setup and diagnostics for each title. */
     fun requiredArchiveSummary(gameId: String): String = when (gameId) {
@@ -809,8 +791,6 @@ private fun CoverArtStageScreen(
                 StageActionDeck(
                     title = activeTitle,
                     installed = activeInstalled,
-                    fontInstalled = activeFont,
-                    patched = activePatched,
                     busyImporting = activeImporting,
                     busyTranslating = activeTranslating,
                     anyBusy = anyBusy,
@@ -914,8 +894,6 @@ private fun StageTopBar(
 private fun StageActionDeck(
     title: TitleMeta,
     installed: Boolean,
-    fontInstalled: Boolean,
-    patched: Boolean,
     busyImporting: Boolean,
     busyTranslating: Boolean,
     anyBusy: Boolean,
@@ -959,19 +937,6 @@ private fun StageActionDeck(
             style = MaterialTheme.typography.displaySmall,
             color = DeckInkPrimary,
             maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
-
-        Text(
-            text = LauncherUiLogic.stageSummary(
-                title = title,
-                installed = installed,
-                fontInstalled = fontInstalled,
-                patched = patched,
-            ),
-            style = MaterialTheme.typography.bodySmall,
-            color = DeckInkSecondary,
-            maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
 
@@ -1332,17 +1297,6 @@ private fun TitleSetupSheetContent(
         SetupActionRow(
             icon = Icons.Rounded.FolderOpen,
             title = stringResource(R.string.manage_game_files_title),
-            detail = (if (installed) {
-                stringResource(R.string.manage_game_files_imported)
-            } else {
-                stringResource(R.string.manage_import_to_play, title.code)
-            }) + stringResource(
-                if (PatchInstallPlan.supportedFor(title.id)) {
-                    R.string.manage_optional_files
-                } else {
-                    R.string.manage_optional_files_generic
-                }
-            ),
             actionLabel = stringResource(
                 if (installed) R.string.manage_reimport else R.string.manage_import_game_files
             ),
@@ -1365,7 +1319,6 @@ private fun TitleSetupSheetContent(
             SetupActionRow(
                 icon = Icons.Rounded.Language,
                 title = stringResource(R.string.manage_translation_title),
-                detail = stringResource(R.string.manage_translation_detail),
                 actionLabel = stringResource(R.string.manage_open_settings),
                 busy = false,
                 enabled = true,
@@ -1378,9 +1331,6 @@ private fun TitleSetupSheetContent(
         SetupActionRow(
             icon = Icons.Rounded.SportsEsports,
             title = stringResource(R.string.manage_touch_title),
-            detail = stringResource(
-                if (leftHanded) R.string.manage_touch_detail_left else R.string.manage_touch_detail_right
-            ),
             actionLabel = stringResource(R.string.manage_configure),
             busy = false,
             enabled = true,
@@ -1393,7 +1343,7 @@ private fun TitleSetupSheetContent(
 private fun SetupActionRow(
     icon: ImageVector,
     title: String,
-    detail: String,
+    detail: String = "",
     actionLabel: String,
     busy: Boolean,
     enabled: Boolean,
@@ -1419,11 +1369,15 @@ private fun SetupActionRow(
                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                 color = MaterialTheme.colorScheme.onSurface,
             )
-            Text(
-                text = detail,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            // A row with no subtitle is just its name: no blank line reserving
+            // space for text that is not there.
+            if (detail.isNotEmpty()) {
+                Text(
+                    text = detail,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
         FilledTonalButton(
             onClick = onAction,
@@ -1771,23 +1725,7 @@ private fun SettingsScreen(
                             label = { Text(stringResource(R.string.settings_buttons_left)) },
                         )
                     }
-                    // The sketch describes the shipped layout. Once a player has moved
-                    // a button it would be a drawing that no longer matches the board,
-                    // so it steps aside for a line pointing at the editor instead.
-                    if (touchLayout.isDefault) {
-                        ControlsDiagram(
-                            leftHanded = leftHanded,
-                            arrowKeys = touchControlMethod == TouchPreferences.CONTROL_METHOD_ARROW_KEYS,
-                            dpad = touchControlMethod == TouchPreferences.CONTROL_METHOD_DPAD,
-                            // The same rule the board uses: no explicit side means the side the
-                            // buttons are not on, so the sketch and the board cannot disagree.
-                            arrowPadLeft = (arrowPadSide ?: if (leftHanded) {
-                                TouchBoard.Handedness.RIGHT
-                            } else {
-                                TouchBoard.Handedness.LEFT
-                            }) == TouchBoard.Handedness.LEFT,
-                        )
-                    } else {
+                    if (!touchLayout.isDefault) {
                         Text(
                             text = stringResource(
                                 R.string.settings_custom_layout_note,
@@ -1819,11 +1757,6 @@ private fun SettingsScreen(
                             }
                         )
                     }
-                    Text(
-                        text = stringResource(R.string.settings_drag_help),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
                 }
             }
 
@@ -1856,11 +1789,6 @@ private fun SettingsScreen(
                             label = { Text(stringResource(R.string.settings_control_dpad), maxLines = 1) },
                         )
                     }
-                    Text(
-                        text = stringResource(R.string.settings_control_method_detail),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
                     if (touchControlMethod == TouchPreferences.CONTROL_METHOD_ARROW_KEYS ||
                         touchControlMethod == TouchPreferences.CONTROL_METHOD_DPAD
                     ) {
@@ -1971,11 +1899,6 @@ private fun SettingsScreen(
                         onValueChange = onTouchJoystickDeadZoneChanged,
                         valueRange = 0.02f..0.15f,
                         steps = 7,
-                    )
-                    Text(
-                        text = stringResource(R.string.settings_touch_options_detail),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
@@ -2974,253 +2897,6 @@ private fun SettingsSection(
             modifier = Modifier.semantics { heading() },
         )
         content()
-    }
-}
-
-/** Tactile landscape schematic illustrating left- vs right-handed button placement. */
-/**
- * A sketch of the board the player is about to get.
- *
- * It shows what the settings above it do: which side the buttons are on, and -- for the
- * arrow-key scheme -- the pad, on the side that was chosen. When the pad is asked for on
- * the buttons' own side the board stacks it above them, so the sketch does too, and it
- * gets the extra height that needs rather than pretending the two can share a row.
- */
-@Composable
-private fun ControlsDiagram(
-    leftHanded: Boolean,
-    arrowKeys: Boolean = false,
-    dpad: Boolean = false,
-    arrowPadLeft: Boolean = !leftHanded,
-) {
-    val palette = LocalTouhouPalette.current
-    // Both keyed schemes draw a movement pad in the arrow pad's corner, so the
-    // sketch lays them out the same way and only the art differs.
-    val showsPad = arrowKeys || dpad
-    val padAboveButtons = showsPad && arrowPadLeft == leftHanded
-    val padBesidePlayfield = showsPad && !padAboveButtons
-    Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = palette.cardElevated,
-        border = BorderStroke(1.dp, palette.hairline),
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(if (padAboveButtons) 150.dp else 104.dp)
-            .semantics {
-                contentDescription = diagramDescription(leftHanded, arrowKeys, dpad, arrowPadLeft)
-            },
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(12.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (leftHanded) {
-                ButtonsColumn(leftHanded = true, padAbove = padAboveButtons, dpad = dpad)
-                PlayfieldPreview(modifier = Modifier.weight(1f), arrowKeys = arrowKeys, dpad = dpad)
-                if (padBesidePlayfield) MovementPadPreview(dpad = dpad)
-            } else {
-                if (padBesidePlayfield) MovementPadPreview(dpad = dpad)
-                PlayfieldPreview(modifier = Modifier.weight(1f), arrowKeys = arrowKeys, dpad = dpad)
-                ButtonsColumn(leftHanded = false, padAbove = padAboveButtons, dpad = dpad)
-            }
-        }
-    }
-}
-
-/** What the sketch says to a screen reader, in the same terms as the settings. */
-private fun diagramDescription(
-    leftHanded: Boolean,
-    arrowKeys: Boolean,
-    dpad: Boolean,
-    arrowPadLeft: Boolean,
-): String {
-    val buttons = if (leftHanded) "left" else "right"
-    if (!arrowKeys && !dpad) {
-        return "Action buttons on the $buttons side, movement zone across the rest of the screen"
-    }
-    val pad = if (arrowPadLeft) "left" else "right"
-    val where = if (arrowPadLeft == leftHanded) "above the buttons" else "on the opposite side"
-    val scheme = if (dpad) "D-pad" else "Arrow keys"
-    return "$scheme on the $pad, $where. Action buttons on the $buttons side"
-}
-
-@Composable
-private fun ButtonsColumn(leftHanded: Boolean, padAbove: Boolean, dpad: Boolean = false) {
-    Column(
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        if (padAbove) MovementPadPreview(dpad = dpad)
-        ButtonClusterPreview(leftHanded = leftHanded)
-    }
-}
-
-/** The movement pad the sketch draws: the four-arrow plus, or the integrated d-pad. */
-@Composable
-private fun MovementPadPreview(dpad: Boolean) {
-    if (dpad) DpadPreview() else ArrowPadPreview()
-}
-
-/** The integrated d-pad: one square the thumb stays on, with its knob at rest. */
-@Composable
-private fun DpadPreview() {
-    val palette = LocalTouhouPalette.current
-    Box(
-        modifier = Modifier
-            .size(54.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f))
-            .border(1.dp, palette.hairline, RoundedCornerShape(12.dp)),
-        contentAlignment = Alignment.Center,
-    ) {
-        Box(
-            modifier = Modifier
-                .size(20.dp)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f))
-                .border(1.dp, palette.hairline, CircleShape),
-        )
-    }
-}
-
-/** The arrow-key plus: one dot per direction, in the shape a thumb expects. */
-@Composable
-private fun ArrowPadPreview() {
-    Column(
-        verticalArrangement = Arrangement.spacedBy(2.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        MiniArrowDot("↑")
-        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-            MiniArrowDot("←")
-            MiniArrowDot("↓")
-            MiniArrowDot("→")
-        }
-    }
-}
-
-@Composable
-private fun MiniArrowDot(label: String) {
-    val palette = LocalTouhouPalette.current
-    Box(
-        modifier = Modifier
-            .size(18.dp)
-            .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f))
-            .border(1.dp, palette.hairline, CircleShape),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-            color = MaterialTheme.colorScheme.onSecondaryContainer,
-            maxLines = 1,
-        )
-    }
-}
-
-@Composable
-private fun PlayfieldPreview(
-    modifier: Modifier = Modifier,
-    arrowKeys: Boolean = false,
-    dpad: Boolean = false,
-) {
-    val palette = LocalTouhouPalette.current
-    Box(
-        modifier = modifier
-            .fillMaxHeight()
-            .clip(RoundedCornerShape(10.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
-            .border(1.dp, palette.hairline, RoundedCornerShape(10.dp)),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            // All three schemes steer by touch; only one of them has a stick, and
-            // saying "drag to steer" over a keyed board was a promise the board
-            // did not keep.
-            text = when {
-                dpad -> "4:3 Game · D-pad"
-                arrowKeys -> "4:3 Game · Arrow keys"
-                else -> "4:3 Game · Drag to steer"
-            },
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-        )
-    }
-}
-
-@Composable
-private fun ButtonClusterPreview(leftHanded: Boolean = false) {
-    // Three columns and two rows, the same grid the board is built from: Focus and Auto
-    // are one cell, Shoot and Bomb span two. The old sketch was a plain 2x2 square, which
-    // showed two buttons per row where the board has a circle and a pill.
-    Column(
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            if (leftHanded) {
-                MiniControlPill("SHT")
-                MiniControlDot("FOC")
-            } else {
-                MiniControlDot("FOC")
-                MiniControlPill("SHT")
-            }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            if (leftHanded) {
-                MiniControlDot("AUTO")
-                MiniControlPill("BOM")
-            } else {
-                MiniControlPill("BOM")
-                MiniControlDot("AUTO")
-            }
-        }
-    }
-}
-
-@Composable
-private fun MiniControlPill(label: String) {
-    val palette = LocalTouhouPalette.current
-    Box(
-        modifier = Modifier
-            .width(74.dp)
-            .height(34.dp)
-            .clip(RoundedCornerShape(17.dp))
-            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f))
-            .border(1.dp, palette.hairline, RoundedCornerShape(17.dp)),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp, fontWeight = FontWeight.Bold),
-            color = MaterialTheme.colorScheme.onPrimaryContainer,
-            maxLines = 1,
-        )
-    }
-}
-
-@Composable
-private fun MiniControlDot(label: String) {
-    val palette = LocalTouhouPalette.current
-    Box(
-        modifier = Modifier
-            .size(34.dp)
-            .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f))
-            .border(1.dp, palette.hairline, CircleShape),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp, fontWeight = FontWeight.Bold),
-            color = MaterialTheme.colorScheme.onPrimaryContainer,
-            maxLines = 1,
-        )
     }
 }
 

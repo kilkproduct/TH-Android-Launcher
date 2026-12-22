@@ -429,12 +429,13 @@ class TouchBoardTest {
     }
 
     @Test
-    fun `the cluster is four circles sized by importance, packed in a corner`() {
-        // Four circles, not pills. Shoot is the biggest because it is held for a whole
-        // stage, Bomb next, Focus and Auto smaller as they are tapped. They are packed
-        // two by two with the big ones outermost, so the thumb finds Shoot without
-        // looking, and the whole cluster is a thumb-sized square in the corner of the
-        // letterbox bar instead of a band across half the board.
+    fun `the cluster is four equal circles packed in a corner`() {
+        // Four circles, not pills, and one size by default: Shoot, Bomb, Focus and
+        // Auto ship as equals, and only the layout editor can make one of them
+        // bigger. They are packed two by two with Shoot and Auto outermost, so the
+        // thumb finds the held button without looking, and the whole cluster is a
+        // thumb-sized square in the corner of the letterbox bar instead of a band
+        // across half the board.
         val shapes = listOf(2412f to 1080f, 1920f to 1080f, 1200f to 900f, 1080f to 1080f)
         for ((w, h) in shapes) {
             for (hand in TouchBoard.Handedness.values()) {
@@ -445,18 +446,13 @@ class TouchBoardTest {
                     assertEquals("$name must be a circle on ${w}x$h", r[2] - r[0], r[3] - r[1], 0.01f)
                 }
                 val diameter = boxes.associate { (name, r) -> name to r[2] - r[0] }
-                assertTrue(
-                    "shoot $diameter must be the biggest on ${w}x$h",
-                    diameter.getValue("SHOOT") > diameter.getValue("BOMB")
-                )
-                assertTrue(
-                    "bomb must beat focus on ${w}x$h ($diameter)",
-                    diameter.getValue("BOMB") > diameter.getValue("FOCUS")
-                )
-                assertTrue(
-                    "focus must beat auto on ${w}x$h ($diameter)",
-                    diameter.getValue("FOCUS") > diameter.getValue("AUTO")
-                )
+                val first = diameter.getValue("SHOOT")
+                for ((name, d) in diameter) {
+                    assertEquals(
+                        "$name must be Shoot-sized on ${w}x$h ($diameter)",
+                        first.toDouble(), d.toDouble(), 0.01
+                    )
+                }
                 for (i in boxes.indices) {
                     for (j in i + 1 until boxes.size) {
                         val (nameA, a) = boxes[i]
@@ -465,8 +461,8 @@ class TouchBoardTest {
                         assertFalse("$nameA overlaps $nameB on ${w}x$h ($hand)", overlaps)
                     }
                 }
-                // Compact: a thumb square, not a band. 0.46 of the height is the
-                // reference layout's 1.95 big diameters.
+                // Compact: a thumb square, not a band. 0.46 of the height clears
+                // two equal diameters and the gap between them.
                 val left = boxes.minOf { it.second[0] }
                 val right = boxes.maxOf { it.second[2] }
                 val top = boxes.minOf { it.second[1] }

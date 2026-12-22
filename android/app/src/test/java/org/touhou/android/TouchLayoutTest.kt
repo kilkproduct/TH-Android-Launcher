@@ -152,6 +152,23 @@ class TouchLayoutTest {
     }
 
     @Test
+    fun `the TH075 board's names store and read back like any other button`() {
+        // The pad and the six fighter buttons are layout controls too: the editor
+        // moves them, the settings file carries them, and the shared board's names
+        // keep their order ahead of them.
+        val layout = TouchLayout.DEFAULT
+            .with("DPAD", TouchLayout.Placement(dx = 0.05f, dy = -0.02f, scale = 1.2f))
+            .with("Z", TouchLayout.Placement(visible = false))
+            .with("SHOOT", TouchLayout.Placement(dx = 0.01f))
+        val stored = layout.serialize()
+        assertTrue("stored: $stored", stored.contains("DPAD,0.05,-0.02,1.2,1,1"))
+        assertTrue("stored: $stored", stored.contains("Z,0,0,1,1,0"))
+        val parsed = TouchLayout.parse(stored)
+        assertEquals(layout, parsed)
+        assertEquals(listOf("SHOOT", "Z", "DPAD"), parsed.changedNames())
+    }
+
+    @Test
     fun `resetting a button removes it from the stored layout`() {
         val moved = TouchLayout.DEFAULT.with("BOMB", TouchLayout.Placement(dx = 0.1f))
         assertFalse(moved.isDefault)

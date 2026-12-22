@@ -74,9 +74,6 @@
     <string name="settings_credits_libraries">Ghi công: thư viện, phông và bản dịch</string>
     <string name="settings_version">Phiên bản %1$s</string>
     <string name="settings_update_available">Đã có bản cập nhật v%1$s.</string>
-    <string name="settings_drag_help">Kéo ở bất cứ đâu ngoài các nút để lái 360 độ. Trong menu tạm dừng và màn hình nhập tên điểm cao hay replay, vuốt lên, xuống, trái hoặc phải để di chuyển.</string>
-    <string name="settings_control_method_detail">Cần analog: kéo ở bất cứ đâu để lái 360 độ. Phím mũi tên: bốn nút tiến, trái, phải và lùi.</string>
-    <string name="settings_touch_options_detail">Nút lớn hơn dễ bấm hơn. Vùng chết nhỏ hơn làm cần phản ứng với chuyển động nhỏ hơn. Áp dụng từ lần khởi động game tiếp theo.</string>
     <string name="settings_storage_note">Tệp game đã nhập, bản lưu, replay và cài đặt nằm trong bộ nhớ riêng của ứng dụng. Không có tệp Touhou có bản quyền nào đi kèm trình khởi chạy này.</string>
     <string name="settings_data_folder_note">Mở một thư mục trên thiết bị này để xuất bản lưu và replay, hoặc nhập tệp bản dịch và mod vào game của bạn.</string>
     <string name="settings_saves_note">Xuất sẽ ghi điểm, hồ sơ và replay của từng tựa game vào một tệp zip do bạn chọn nơi lưu. Nhập sẽ đọc lại zip đó; bản lưu cùng tên bị thay thế.</string>
@@ -95,18 +92,11 @@
 
     <!-- Manage sheet, Developer section, diagnostics, Game Languages: added with the diagnostics release. -->
     <string name="manage_game_files_title">Tệp trò chơi</string>
-    <string name="manage_game_files_imported">Tệp trò chơi đã được nhập vào bộ nhớ riêng của ứng dụng. </string>
-    <string name="manage_import_to_play">Nhập tệp trò chơi %1$s để chơi. </string>
-    <string name="manage_optional_files">Nhạc nền, phông chữ tiếng Nhật tùy chỉnh và bản lưu hiện có được nhập tự động khi có mặt.</string>
-    <string name="manage_optional_files_generic">Nhạc nền, phông chữ và bản lưu được nhập tự động khi có mặt.</string>
     <string name="manage_reimport">Nhập lại</string>
     <string name="manage_import_game_files">Nhập tệp trò chơi</string>
     <string name="manage_translation_title">Ngôn ngữ bản dịch</string>
-    <string name="manage_translation_detail">Chọn một ngôn ngữ, rồi cài đặt cho một tựa game đã nhập. Tải xuống từ Touhou Patch Center.</string>
     <string name="manage_open_settings">Mở cài đặt</string>
     <string name="manage_touch_title">Cảm ứng &amp; tay cầm</string>
-    <string name="manage_touch_detail_left">Nút trên màn hình cho người thuận tay trái, lái cảm ứng 360 độ và vuốt 4 hướng trong menu &amp; nhập tên.</string>
-    <string name="manage_touch_detail_right">Nút trên màn hình cho người thuận tay phải, lái cảm ứng 360 độ và vuốt 4 hướng trong menu &amp; nhập tên.</string>
     <string name="manage_configure">Cấu hình</string>
     <string name="settings_library_title">Thư viện (%1$d trong %2$d đã sẵn sàng)</string>
     <string name="settings_library_patched">Sẵn sàng · bản vá %1$s</string>

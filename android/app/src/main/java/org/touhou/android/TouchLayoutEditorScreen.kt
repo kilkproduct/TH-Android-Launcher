@@ -31,6 +31,9 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -82,17 +85,27 @@ internal fun TouchLayoutEditorScreen(
     showAutoShoot: Boolean = true,
 ) {
     var selected by remember { mutableStateOf<String?>(null) }
+    // Two boards share this editor: the danmaku board every other game uses, and
+    // TH07.5's fighter board, whose buttons exist only there. One stored layout
+    // carries both sets, so editing one never disturbs the other.
+    var th075Board by remember { mutableStateOf(false) }
     // The drag detector lives across recompositions, so it must read the *latest*
     // layout rather than the one it was created with: a stale copy would make every
     // new drag start from where the button used to be.
     val latestLayout by rememberUpdatedState(layout)
     val latestChange by rememberUpdatedState(onLayoutChanged)
     val palette = LocalTouhouPalette.current
-    val controls = remember(controlMethod, showAutoShoot) {
-        TouchBoard.activeControls(
-            includeAutoShoot = showAutoShoot,
-            controlMethod = controlMethod,
-        )
+    val controls = remember(controlMethod, showAutoShoot, th075Board) {
+        if (th075Board) {
+            // No auto-shoot to include and no handedness to mirror: TH07.5's board
+            // is fixed as drawn, and the pad is one more draggable control.
+            TouchBoard.activeControls(controlMethod = TouchBoard.CONTROL_METHOD_TH075)
+        } else {
+            TouchBoard.activeControls(
+                includeAutoShoot = showAutoShoot,
+                controlMethod = controlMethod,
+            )
+        }
     }
 
     Scaffold(
@@ -138,6 +151,23 @@ internal fun TouchLayoutEditorScreen(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+
+            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                SegmentedButton(
+                    selected = !th075Board,
+                    onClick = { th075Board = false; selected = null },
+                    shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+                    modifier = Modifier.weight(1f),
+                    label = { Text("Standard board") },
+                )
+                SegmentedButton(
+                    selected = th075Board,
+                    onClick = { th075Board = true; selected = null },
+                    shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+                    modifier = Modifier.weight(1f),
+                    label = { Text("TH07.5 board") },
+                )
+            }
 
             // The board itself.
             BoxWithConstraints(
@@ -235,7 +265,7 @@ internal fun TouchLayoutEditorScreen(
                         )
                         Spacer(modifier = Modifier.width(12.dp))
                         Text(
-                            text = if (chosen.edge != TouchBoard.Edge.NONE) "movement" else "action",
+                            text = if (chosen.isDpad || chosen.edge != TouchBoard.Edge.NONE) "movement" else "action",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )

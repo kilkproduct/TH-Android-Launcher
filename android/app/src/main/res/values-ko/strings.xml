@@ -74,9 +74,6 @@
     <string name="settings_credits_libraries">크레딧: 라이브러리, 글꼴 및 번역</string>
     <string name="settings_version">버전 %1$s</string>
     <string name="settings_update_available">업데이트 v%1$s을(를) 사용할 수 있습니다.</string>
-    <string name="settings_drag_help">버튼 바깥 아무 곳이나 끌어 360도로 조향하세요. 일시정지 메뉴와 최고 기록·리플레이 이름 입력 화면에서는 위, 아래, 왼쪽, 오른쪽으로 밀어 이동합니다.</string>
-    <string name="settings_control_method_detail">아날로그 스틱: 아무 곳이나 끌어 360도로 조향합니다. 방향키: 전진, 왼쪽, 오른쪽, 후진 네 개의 버튼입니다.</string>
-    <string name="settings_touch_options_detail">버튼이 클수록 누르기 쉽습니다. 데드 존이 작을수록 스틱이 작은 움직임에도 반응합니다. 다음 게임 시작부터 적용됩니다.</string>
     <string name="settings_storage_note">가져온 게임 파일, 세이브, 리플레이, 설정은 앱 전용 저장 공간에 남습니다. 저작권이 있는 Touhou 게임 파일은 포함되지 않습니다.</string>
     <string name="settings_data_folder_note">이 기기의 폴더를 열어 세이브와 리플레이를 내보내거나 번역·모드 파일을 게임으로 가져오세요.</string>
     <string name="settings_saves_note">내보내기는 각 타이틀의 점수, 프로필, 리플레이를 하나의 zip으로 쓰며 위치는 직접 고릅니다. 가져오기는 그 zip을 읽고 같은 이름의 세이브는 교체됩니다.</string>
@@ -95,18 +92,11 @@
 
     <!-- Manage sheet, Developer section, diagnostics, Game Languages: added with the diagnostics release. -->
     <string name="manage_game_files_title">게임 파일</string>
-    <string name="manage_game_files_imported">게임 파일이 앱 전용 스토리지에 가져와졌습니다. </string>
-    <string name="manage_import_to_play">플레이하려면 %1$s 게임 파일을 가져오세요. </string>
-    <string name="manage_optional_files">배경음악, 사용자 지정 일본어 글꼴, 기존 저장 데이터는 있으면 자동으로 가져옵니다.</string>
-    <string name="manage_optional_files_generic">배경음악, 글꼴, 저장 데이터는 있으면 자동으로 가져옵니다.</string>
     <string name="manage_reimport">다시 가져오기</string>
     <string name="manage_import_game_files">게임 파일 가져오기</string>
     <string name="manage_translation_title">번역 언어</string>
-    <string name="manage_translation_detail">언어를 선택한 뒤 가져온 타이틀에 설치하세요. 다운로드 출처는 Touhou Patch Center입니다.</string>
     <string name="manage_open_settings">설정 열기</string>
     <string name="manage_touch_title">터치 및 게임패드</string>
-    <string name="manage_touch_detail_left">왼손용 화면 버튼, 360도 터치 조종, 메뉴와 이름 입력에서의 4방향 스와이프.</string>
-    <string name="manage_touch_detail_right">오른손용 화면 버튼, 360도 터치 조종, 메뉴와 이름 입력에서의 4방향 스와이프.</string>
     <string name="manage_configure">구성</string>
     <string name="settings_library_title">라이브러리 (%2$d개 중 %1$d개 준비됨)</string>
     <string name="settings_library_patched">준비됨 · %1$s 패치</string>
