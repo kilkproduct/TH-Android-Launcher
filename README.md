@@ -56,7 +56,7 @@ Instead of requiring a separate application for every game, TH Android Launcher 
 | Touhou 5 | ❌ |
 | Touhou 6 | ✅ |
 | Touhou 7 | ✅ |
-| Touhou 7.5 | ❌ |
+| Touhou 7.5 | 🚧 |
 | Touhou 8 | ✅ |
 | Touhou 9 | ✅ |
 | Touhou 9.5 | ❌ |
