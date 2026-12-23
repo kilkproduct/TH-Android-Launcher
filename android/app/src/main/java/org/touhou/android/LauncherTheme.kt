@@ -66,6 +66,11 @@ internal data class TitleMeta(
 }
 
 internal object TitleCatalog {
+    // TH09.5 is pulled from the selection screen for now: its engine still
+    // freezes during startup on device, and a broken title must not ship.
+    // The catalog entry stays so re-enabling is just removing the id here.
+    private val hiddenIds = setOf("th095")
+
     val all: List<TitleMeta> = listOf(
         TitleMeta(
             id = "th06",
@@ -211,7 +216,7 @@ internal object TitleCatalog {
             accentDark = Color(0xFFE8C97E),
             accentLight = Color(0xFF7D560A),
         ),
-    )
+    ).filterNot { it.id in hiddenIds }
 
     fun of(gameId: String): TitleMeta =
         all.firstOrNull { it.id == gameId } ?: all.first()

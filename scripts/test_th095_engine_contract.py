@@ -241,11 +241,17 @@ class EngineCMakeTest(unittest.TestCase):
         catalog = read(JAVA / "LauncherTheme.kt")
         entries = len(re.findall(r'^\s+id = "th', catalog, flags=re.M))
         self.assertGreaterEqual(entries, 16, "the th095 entry must stay catalogued")
+        # TH09.5 is hidden from the selection screen for now (its engine
+        # freezes on device): the entry stays catalogued but hiddenIds
+        # filters it out of TitleCatalog.all, so the unit test asserts the
+        # visible count, not the raw entry count.
+        hidden = re.search(r"private val hiddenIds = setOf\(([^)]*)\)", catalog)
+        hidden_count = hidden.group(1).count('"th') if hidden else 0
         logic_test = read(ROOT / "android/app/src/test/java/org/touhou/android"
                                 "/LauncherUiLogicTest.kt")
         m = re.search(r"assertEquals\((\d+), TitleCatalog\.all\.size\)", logic_test)
         self.assertIsNotNone(m, "LauncherUiLogicTest must assert the catalog size")
-        self.assertEqual(entries, int(m.group(1)),
+        self.assertEqual(entries - hidden_count, int(m.group(1)),
                          "TitleCatalog grew/shrank without the unit test following")
 
     def test_global_hpp_gets_stdlib(self) -> None:
