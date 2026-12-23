@@ -783,6 +783,36 @@ void ReportFatalSignal(int signalNumber, siginfo_t *signalInfo, void *signalCont
         "    g_Supervisor.startupThreadState = SUPERVISOR_STARTUP_PHASE_RUNNING;\n    th095_android_set_launch_stage(\"startup-thread-started\");"
         "SupervisorAddedCallback.inl startup-started stage"
     )
+    # --- Patch: fine stage markers through AddedCallback's load steps -------
+    # The 85cfbbf export still froze at register-chain-begin, which is before
+    # the CheckFps markers: the trap sits inside AddedCallback's own steps
+    # (viewports, archive load, logo surface). Name every step so a single
+    # export bisects the window.
+    th095_patch_replace(_text
+        "    g_AnmGameSpeed = 1.0f;"
+        "    th095_android_set_launch_stage(\"added-callback-enter\");\n    g_AnmGameSpeed = 1.0f;"
+        "SupervisorAddedCallback.inl entered stage"
+    )
+    th095_patch_replace(_text
+        "    if (Supervisor::LoadDat() != 0)"
+        "    th095_android_set_launch_stage(\"added-before-loaddat\");\n    if (Supervisor::LoadDat() != 0)"
+        "SupervisorAddedCallback.inl before-loaddat stage"
+    )
+    th095_patch_replace(_text
+        "    g_Supervisor.backbufferClearColor = 0xff000000;"
+        "    th095_android_set_launch_stage(\"added-after-loaddat\");\n    g_Supervisor.backbufferClearColor = 0xff000000;"
+        "SupervisorAddedCallback.inl after-loaddat stage"
+    )
+    th095_patch_replace(_text
+        "    g_AnmManager->LoadSurface(SUPERVISOR_STARTUP_BACKGROUND_SURFACE, \"title/th08logo.jpg\");"
+        "    th095_android_set_launch_stage(\"added-before-loadsurface\");\n    g_AnmManager->LoadSurface(SUPERVISOR_STARTUP_BACKGROUND_SURFACE, \"title/th08logo.jpg\");"
+        "SupervisorAddedCallback.inl before-loadsurface stage"
+    )
+    th095_patch_replace(_text
+        "    g_Supervisor.suppressFpsDisplay = 1;"
+        "    th095_android_set_launch_stage(\"added-after-loadsurface\");\n    g_Supervisor.suppressFpsDisplay = 1;"
+        "SupervisorAddedCallback.inl after-loadsurface stage"
+    )
     file(WRITE "${TH095_STAGE_DIR}/src/SupervisorAddedCallback.inl" "${_text}")
 
     file(READ "${TH095_STAGE_DIR}/src/SupervisorStartup.inl" _text)
@@ -801,6 +831,22 @@ void ReportFatalSignal(int signalNumber, siginfo_t *signalInfo, void *signalCont
         "    g_Supervisor.startupThreadState = SUPERVISOR_STARTUP_PHASE_FAILED;\n    th095_android_set_launch_stage(\"startup-thread-failed\");"
         "SupervisorStartup.inl startup-failed stage"
     )
+    # --- Patch: archive-load stage markers in LoadDat -----------------------
+    th095_patch_replace(_text
+        "    if (g_PbgArchive.Load(\"th095.dat\"))"
+        "    th095_android_set_launch_stage(\"archive-load-begin\");\n    if (g_PbgArchive.Load(\"th095.dat\"))"
+        "SupervisorStartup.inl archive-load stage"
+    )
+    th095_patch_replace(_text
+        "        g_Supervisor.versionDataSize = fileSize;"
+        "        th095_android_set_launch_stage(\"archive-version-read\");\n        g_Supervisor.versionDataSize = fileSize;"
+        "SupervisorStartup.inl archive-version stage"
+    )
+    th095_patch_replace(_text
+        "    return 0;\n}\n#undef fileSize"
+        "    th095_android_set_launch_stage(\"archive-load-done\");\n    return 0;\n}\n#undef fileSize"
+        "SupervisorStartup.inl archive-load-done stage"
+    )
     file(WRITE "${TH095_STAGE_DIR}/src/SupervisorStartup.inl" "${_text}")
 
     file(READ "${TH095_STAGE_DIR}/src/SupervisorOnUpdate.inl" _text)
@@ -810,6 +856,116 @@ void ReportFatalSignal(int signalNumber, siginfo_t *signalInfo, void *signalCont
         "SupervisorOnUpdate.inl scene-state stage"
     )
     file(WRITE "${TH095_STAGE_DIR}/src/SupervisorOnUpdate.inl" "${_text}")
+    # --- Patch: bounded archive header parse (PbgArchive.cpp) ----------------
+    # ParseHeader trusted the decrypted THA1 sizes: an oversized compressed
+    # table size wrapped the i32 fileTableOffset negative, the compat Seek
+    # failed (see the PbgFile.cpp patch below), and the ignored result fed
+    # EOF garbage into the LZSS decoder. Validate the sizes against the
+    # archive length, require the seek, and require an exact-size table
+    # read so a bad archive fails the parse instead of spinning the first
+    # launch inside RegisterChain. Stage markers name each parse step.
+    file(READ "${TH095_STAGE_DIR}/src/pbg/PbgArchive.cpp" _text)
+    th095_patch_replace(_text
+        "    locals.fileTableBuffer = NULL;"
+        "    th095_android_set_launch_stage(\"archive-parse-begin\");\n    locals.fileTableBuffer = NULL;"
+        "PbgArchive.cpp parse-begin stage"
+    )
+    th095_patch_replace(_text
+        "    locals.header.encodedFileTableDecompressedSize -= THA1_FILE_TABLE_DECOMPRESSED_SIZE_BIAS;"
+        "    th095_android_set_launch_stage(\"archive-parse-header-ok\");\n    locals.header.encodedFileTableDecompressedSize -= THA1_FILE_TABLE_DECOMPRESSED_SIZE_BIAS;"
+        "PbgArchive.cpp parse-header stage"
+    )
+    th095_patch_replace(_text
+        [[    locals.size = m_FileAbstraction->GetSize();
+    locals.fileTableOffset =
+        locals.size - locals.header.encodedFileTableCompressedSize;
+    m_FileAbstraction->Seek(locals.fileTableOffset, g_PbgFileSeekModes[0]);]]
+        [[    locals.size = m_FileAbstraction->GetSize();
+    // Android audit: the decrypted table sizes are untrusted until
+    // validated. A compressed size larger than the archive wrapped the
+    // i32 offset negative, the seek then failed unchecked, and the LZSS
+    // decoder consumed EOF garbage with unbounded output writes.
+    if (locals.header.encodedFileTableCompressedSize == 0 ||
+        locals.header.encodedFileTableCompressedSize > locals.size)
+        goto parse_error;
+    locals.fileTableOffset =
+        locals.size - locals.header.encodedFileTableCompressedSize;
+    if (!m_FileAbstraction->Seek(locals.fileTableOffset, g_PbgFileSeekModes[0]))
+        goto parse_error;]]
+        "PbgArchive.cpp bounded file-table seek"
+    )
+    th095_patch_replace(_text
+        "    if (m_FileAbstraction->Read(locals.fileTableBuffer, locals.size) == 0)"
+        "    if (m_FileAbstraction->Read(locals.fileTableBuffer, locals.size) != locals.size)"
+        "PbgArchive.cpp exact file-table read"
+    )
+    th095_patch_replace(_text
+        "    FileSystem::Decrypt(locals.fileTableBuffer, locals.size,"
+        "    th095_android_set_launch_stage(\"archive-parse-table-read\");\n    FileSystem::Decrypt(locals.fileTableBuffer, locals.size,"
+        "PbgArchive.cpp parse-table stage"
+    )
+    th095_patch_replace(_text
+        [[    free(locals.fileTableBuffer);
+    free(locals.decompressedFileTable);
+    return true;]]
+        [[    free(locals.fileTableBuffer);
+    free(locals.decompressedFileTable);
+    th095_android_set_launch_stage("archive-parse-done");
+    return true;]]
+        "PbgArchive.cpp parse-done stage"
+    )
+    file(WRITE "${TH095_STAGE_DIR}/src/pbg/PbgArchive.cpp" "${_text}")
+
+    # --- Patch: propagate CPbgFile::Seek failures (PbgFile.cpp) --------------
+    # CPbgFile::Seek discarded SetFilePointer's (DWORD)-1 failure result and
+    # always returned true, so callers could not tell a failed seek (bad
+    # offset, lseek error) from a successful one and kept reading at the
+    # wrong position. The compat layer already reports the failure; pass it
+    # through.
+    file(READ "${TH095_STAGE_DIR}/src/pbg/PbgFile.cpp" _text)
+    th095_patch_replace(_text
+        [[    SetFilePointer(m_hFile, offset, NULL, seekFrom);
+    return true;]]
+        [[    // Compat SetFilePointer returns (DWORD)-1 on failure (negative
+    // offset, lseek error); propagate it instead of reporting success
+    // so archive parses stop reading at the wrong offset.
+    return SetFilePointer(m_hFile, offset, NULL, seekFrom) != (DWORD)-1;]]
+        "PbgFile.cpp propagate Seek failure"
+    )
+    file(WRITE "${TH095_STAGE_DIR}/src/pbg/PbgFile.cpp" "${_text}")
+
+    # --- Patch: bound LZSS decoder output (Decompress.cpp) -------------------
+    # DecompressData trusted the caller's declared decompressed size: the
+    # decoder looped until an offset-0 sentinel with no output bound, so
+    # garbage input wrote past the destination buffer instead of failing.
+    # Cap writes at the declared size and fail cleanly past it; well-formed
+    # streams end exactly at the bound and are unaffected.
+    file(READ "${TH095_STAGE_DIR}/src/Decompress.cpp" _text)
+    th095_patch_replace(_text
+        "    u8 *inCursor, *outCursor;"
+        "    u8 *inCursor, *outCursor;\n    u8 *outEnd;"
+        "Decompress.cpp output-end declaration"
+    )
+    th095_patch_replace(_text
+        "    inCursor = in;\n    outCursor = out;\n    dictHead = 1;"
+        "    inCursor = in;\n    outCursor = out;\n    outEnd = out + outSize;\n    dictHead = 1;"
+        "Decompress.cpp output-end init"
+    )
+    th095_patch_replace(_text
+        [[#define DECODE_WRITE_BYTE(data)                                                                                        \
+    *outCursor++ = (u8)(data);                                                                                         \
+    g_LzssDictionary[dictHead] = (u8)(data);                                                                        \
+    dictHead = LZSS_DICTPOS_MOD(dictHead, 1);]]
+        [[#define DECODE_WRITE_BYTE(data)                                                                                        \
+    if (outCursor >= outEnd)                                                                                           \
+        return NULL;                                                                                                   \
+    *outCursor++ = (u8)(data);                                                                                         \
+    g_LzssDictionary[dictHead] = (u8)(data);                                                                           \
+    dictHead = LZSS_DICTPOS_MOD(dictHead, 1);]]
+        "Decompress.cpp bounded output write"
+    )
+    file(WRITE "${TH095_STAGE_DIR}/src/Decompress.cpp" "${_text}")
+
 
 
     # --- Patch: Z:\ module paths resolve to the imported game directory ------
