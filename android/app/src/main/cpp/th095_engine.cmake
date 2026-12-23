@@ -450,10 +450,14 @@ extern "C" Uint32 th095_android_audio_device(void) { return g_audioDevice; }]]
     )
     # Android frame dump: unwind with the runtime unwinder and name each
     # frame with dladdr, plus the faulting pc/lr from the signal context.
+    # The reporter runs on every Android ABI: bionic's armv7a headers
+    # declare no backtrace(), so release run 51326645557 failed compiling
+    # the old aarch64-only dispatch's #else branch (dry runs stage arm64
+    # only, so nothing exercised it). Host keeps the glibc backtrace().
     th095_patch_replace(_text
         [[#include <unistd.h>]]
         [[#include <unistd.h>
-#if defined(__aarch64__)
+#if defined(__ANDROID__)
 #include <dlfcn.h>
 #include <ucontext.h>
 #include <unwind.h>
@@ -462,7 +466,7 @@ extern "C" Uint32 th095_android_audio_device(void) { return g_audioDevice; }]]
     )
     th095_patch_replace(_text
         [[void ReportFatalSignal(int signalNumber, siginfo_t *signalInfo, void *)]]
-        [[#if defined(__aarch64__)
+        [[#if defined(__ANDROID__)
 struct UnwindCapture
 {
     void *frames[48];
@@ -506,8 +510,19 @@ void WriteUnwindFrames(int file, void *signalContext)
         // chain from the interrupted context is walkable even when DWARF
         // unwinding yields nothing (stripped .eh_frame, signal context).
         mode = "fpwalk";
+#if defined(__aarch64__)
         const ucontext_t *context = static_cast<const ucontext_t *>(signalContext);
         uintptr_t fp = static_cast<uintptr_t>(context->uc_mcontext.regs[29]);
+#elif defined(__arm__)
+        // No bionic arm ucontext member is named here on purpose: seed the
+        // walk from this frame instead. _Unwind_Backtrace above is the
+        // primary frame source on armeabi-v7a; this only fires when it
+        // yields nothing.
+        uintptr_t fp = reinterpret_cast<uintptr_t>(__builtin_frame_address(0));
+#else
+        uintptr_t fp = 0;
+        (void)signalContext;
+#endif
         while (fp != 0 && capture.count < 48)
         {
             if ((fp & 7) != 0) break;
@@ -557,7 +572,7 @@ void ReportFatalSignal(int signalNumber, siginfo_t *signalInfo, void *signalCont
         backtrace_symbols_fd(frames, frameCount, file);
 #endif
         fsync(file);]]
-        [[#if defined(__aarch64__)
+        [[#if defined(__ANDROID__)
         WriteUnwindFrames(file, signalContext);
 #else
         void *frames[64];

@@ -479,12 +479,18 @@ class JniWiringTest(unittest.TestCase):
         self.assertIn("dladdr", cmake)
         # Frame-pointer fallback + self-describing trailer: the v1 reporter
         # gated everything on __ANDROID__ and wrote nothing on device, so
-        # a crash arrived with a bare signal line. v2 runs on __aarch64__,
+        # a crash arrived with a bare signal line. v2 runs on aarch64,
         # stamps a "reporter=..." line, and always ends with bt-end.
         self.assertIn("fpwalk", cmake)
         self.assertIn("bt-end frames=%d mode=%s", cmake)
         self.assertIn("reporter=unwind+fpwalk v2", cmake)
         self.assertIn("regs[29]", cmake)
+        # Every Android ABI takes the unwind reporter: bionic's armv7a
+        # headers declare no backtrace(), so the old aarch64-only dispatch
+        # failed the real release (run 51326645557) on its #else branch --
+        # dry runs stage arm64 only and never compiled it.
+        self.assertIn("#if defined(__ANDROID__)\n        WriteUnwindFrames(file, signalContext);", cmake)
+        self.assertIn("__builtin_frame_address(0)", cmake)
 
     def test_hang_guards_and_loading_stages(self) -> None:
         # A hang leaves no crash file, so the freeze paths are guarded in
