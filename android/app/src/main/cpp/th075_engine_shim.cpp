@@ -66,7 +66,9 @@ th075::BattleSystemInput sample() {
     if (keys[SDL_SCANCODE_DOWN]) held |= 8;
     if (keys[SDL_SCANCODE_Z]) held |= 16;   // A: weak attack
     if (keys[SDL_SCANCODE_X]) held |= 32;   // B: strong attack
-    if (keys[SDL_SCANCODE_LSHIFT]) held |= 64;  // C: spell card (FOCUS button)
+    // C: spell card. Upstream's desktop keyboard uses the C key itself; Shift stays
+    // so the shared board's FOCUS button keeps working where it is still drawn.
+    if (keys[SDL_SCANCODE_LSHIFT] || keys[SDL_SCANCODE_C]) held |= 64;
     if (keys[SDL_SCANCODE_S]) held |= 128;  // D: dash (SHOOT's second key)
     // Analog stick -> the same held bits the Switch port derives from its
     // pad (half-way radius, .38 per-axis gate); y is positive downward, as

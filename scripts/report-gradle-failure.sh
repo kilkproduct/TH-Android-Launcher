@@ -134,3 +134,81 @@ report_gradle_failure() {
     echo "::error title=${prefix} failed (exit ${rc}): diagnostics::${diagnostics:-no matching error line}"
     echo "::error title=${prefix} failed (exit ${rc}): log tail::${tail_lines:-empty log}"
 }
+
+# Sanitizer for compiler output: keeps long lines (a clang command line runs
+# to several KB) and up to eight of them, inside GitHub's annotation limit.
+_native_lines_annotate() {
+    sed -e 's/\r//g' -e 's/%/%25/g' \
+        | sed '/^[[:space:]]*$/d' \
+        | head -n 8 \
+        | cut -c1-6000 \
+        | paste -sd'|' - \
+        | cut -c1-60000
+}
+
+# Extra evidence for a failed *native* build, emitted after
+# report_gradle_failure. Gradle's exception carries only the head of ninja's
+# output, so the FAILED:/error: line sits past the cut — and a Gradle daemon
+# that dies mid-build reports "Could not receive a message from the daemon"
+# instead of any compiler output at all. Three channels:
+#   1. the runner's memory state and any OOM-kill (that daemon death has
+#      that shape),
+#   2. the JVM-side exception detail the cause block stops before
+#      (OutOfMemoryError vs a connection error),
+#   3. a direct incremental ninja re-run: it either reproduces the compiler
+#      error in full or proves there was none — a clean re-run is itself
+#      the answer ("the failure was Gradle-side").
+# Silent on success; never fails the step it reports on.
+diagnose_native_failure() {
+    local rc="${1:-1}"
+    local log="${2:-}"
+    if [[ "$rc" == "0" ]]; then
+        return 0
+    fi
+
+    local mem
+    mem="$({
+        free -h 2>/dev/null || true
+        if command -v sudo >/dev/null 2>&1; then
+            sudo -n dmesg -T 2>/dev/null \
+                | grep -iE 'out of memory|oom-kill|killed process' | tail -n 6 || true
+        fi
+    } | _gradle_annotate || true)"
+    echo "::error title=Native failure: memory state::${mem:-no memory data captured}"
+
+    if [[ -n "$log" && -f "$log" ]]; then
+        local jvm
+        jvm="$(grep -E 'Exception is:|OutOfMemoryError|Caused by:|DaemonConnectionException' \
+            "$log" 2>/dev/null | head -n 10 | _gradle_annotate || true)"
+        echo "::error title=Native failure: exception detail::${jvm:-no exception detail in the log}"
+    fi
+
+    # Leftover children of a dead Gradle daemon would race this re-run.
+    pkill -9 -x ninja 2>/dev/null || true
+    pkill -9 -f cc1plus 2>/dev/null || true
+
+    local found=0 cxx_dir out attempt_rc
+    while IFS= read -r cxx_dir; do
+        found=1
+        attempt_rc=0
+        out="$(ninja -C "$cxx_dir" 2>&1)" || attempt_rc=$?
+        if [[ "$attempt_rc" != "0" ]]; then
+            local errors context
+            errors="$(printf '%s\n' "$out" \
+                | grep -E 'FAILED:|error:|fatal error:' | _native_lines_annotate || true)"
+            context="$(printf '%s\n' "$out" \
+                | awk '/FAILED:/{f=1} f{print; c++} c>8{exit}' | _native_lines_annotate || true)"
+            echo "::error title=Native failure: ninja re-run errors::${errors:-no FAILED/error line matched}"
+            echo "::error title=Native failure: ninja re-run context::${context:-no FAILED block captured}"
+            return 0
+        fi
+    done < <(find "${GITHUB_WORKSPACE:-.}/android/app/.cxx/RelWithDebInfo" \
+        -mindepth 2 -maxdepth 2 -type d 2>/dev/null)
+
+    if [[ "$found" == "0" ]]; then
+        echo "::warning title=Native failure: no C++ build directory::nothing under app/.cxx/RelWithDebInfo to re-run"
+    else
+        echo "::warning title=Native failure: ninja re-run clean::every remaining object compiled; the failure was Gradle-side, not a compiler error"
+    fi
+    return 0
+}

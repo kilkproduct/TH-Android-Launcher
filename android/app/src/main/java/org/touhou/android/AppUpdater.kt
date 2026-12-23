@@ -319,6 +319,23 @@ class UpdateCheckPolicy(
         store.putString(KEY_CACHED_RELEASE_JSON, release?.toJson()?.toString())
     }
 
+    /**
+     * Records a check that completed successfully -- a release found, or a
+     * genuine "nothing newer". Failed checks never reach this: stamping the
+     * cache window on failure (and evicting a cached release with null) is
+     * what used to hide later releases for a full day after one flaky check.
+     */
+    fun recordSuccessfulCheck(release: UpdateRelease?) = recordCheckResult(release)
+
+    /** Applies a discovery outcome to the cache. [DiscoveryResult.Failed] touches nothing. */
+    fun applyDiscovery(result: DiscoveryResult) {
+        when (result) {
+            is DiscoveryResult.Found -> recordSuccessfulCheck(result.release)
+            DiscoveryResult.UpToDate -> recordSuccessfulCheck(null)
+            is DiscoveryResult.Failed -> Unit
+        }
+    }
+
     fun cachedRelease(): UpdateRelease? {
         val raw = store.getString(KEY_CACHED_RELEASE_JSON) ?: return null
         return runCatching { UpdateRelease.fromJson(JSONObject(raw)) }.getOrNull()
@@ -349,6 +366,80 @@ fun isValidSha256Hex(raw: String): Boolean {
     }
     return true
 }
+
+/** Why an update check could not complete. Kept distinct so the UI never
+ *  has to present a network failure as "you are up to date". */
+enum class UpdateFailureKind {
+    /** No route to the server: offline, DNS, refused, timed out mid-request. */
+    OFFLINE,
+    /** GitHub asked us to slow down (HTTP 429, or 403 with an exhausted quota). */
+    RATE_LIMITED,
+    /** GitHub answered with a 5xx. */
+    SERVER_ERROR,
+    /** GitHub answered with any other non-success status (404, other 4xx). */
+    CLIENT_ERROR,
+    /** The response arrived but was not usable (bad JSON, unusable metadata). */
+    INVALID_RESPONSE,
+    UNKNOWN,
+}
+
+/** An update-check failure with its kind attached. Still an [IOException], so
+ *  existing `catch (IOException)` paths (the APK downloader) keep working. */
+class UpdateHttpException(
+    val kind: UpdateFailureKind,
+    val httpCode: Int = -1,
+    val retryAfterMs: Long = -1L,
+    message: String,
+    cause: Throwable? = null,
+) : IOException(message, cause)
+
+/** Outcome of scanning the releases list: found, genuinely none newer, or a
+ *  named failure. The third case is the one the old pipeline collapsed into
+ *  "up to date" whenever a metadata fetch hiccuped. */
+sealed class DiscoveryResult {
+    data class Found(val release: UpdateRelease) : DiscoveryResult()
+    data object UpToDate : DiscoveryResult()
+    data class Failed(val kind: UpdateFailureKind, val httpCode: Int = -1) : DiscoveryResult()
+}
+
+/**
+ * Runs [fetch] with bounded retries for transient failures only: at most
+ * [MAX_ATTEMPTS] tries, exponential backoff (1s, 2s), honouring a server's
+ * Retry-After (capped). Permanent errors (4xx client failures, invalid
+ * responses) are never retried.
+ */
+internal fun fetchWithRetry(
+    fetch: () -> String,
+    sleeper: (Long) -> Unit = { Thread.sleep(it) },
+): String {
+    var attempt = 0
+    while (true) {
+        try {
+            return fetch()
+        } catch (e: UpdateHttpException) {
+            attempt++
+            val retryable = e.kind == UpdateFailureKind.OFFLINE ||
+                e.kind == UpdateFailureKind.RATE_LIMITED ||
+                e.kind == UpdateFailureKind.SERVER_ERROR
+            if (!retryable || attempt >= MAX_ATTEMPTS) throw e
+            val backoffMs = if (e.retryAfterMs > 0L) {
+                minOf(e.retryAfterMs, MAX_RETRY_AFTER_MS)
+            } else {
+                BASE_BACKOFF_MS shl (attempt - 1)
+            }
+            try {
+                sleeper(backoffMs)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                throw e
+            }
+        }
+    }
+}
+
+private const val MAX_ATTEMPTS = 3
+private const val BASE_BACKOFF_MS = 1_000L
+private const val MAX_RETRY_AFTER_MS = 30_000L
 
 /** Abstraction for fetching small UTF-8 metadata documents over HTTPS. */
 fun interface TextHttpFetcher {
@@ -436,18 +527,28 @@ object GitHubReleaseParser {
      * - Matches asset names across the space/dot spellings GitHub stores filenames
      *   under, and prefers the device's own ABI variant over the universal build.
      * - Rejects releases without a valid 64-hex SHA-256 checksum or trusted HTTPS APK URL.
-     * - Returns the highest stable release strictly newer than `(installedVersion, installedVersionCode)`,
-     *   or null if already up to date.
+     * - Reports the highest stable release strictly newer than
+     *   `(installedVersion, installedVersionCode)` as [DiscoveryResult.Found],
+     *   [DiscoveryResult.UpToDate] when every newer candidate is genuinely absent,
+     *   and [DiscoveryResult.Failed] when an otherwise-eligible release could not
+     *   be verified (a metadata fetch failed, or its metadata was unusable). A
+     *   found release always wins over recorded failures from other releases.
      */
-    fun findLatestStableUpdate(
+    fun discoverLatestStableUpdate(
         releasesArrayJson: String,
         installedVersion: SemVer,
         installedVersionCode: Long,
         installedAbi: String,
         fetcher: TextHttpFetcher,
-    ): UpdateRelease? {
-        val array = runCatching { JSONArray(releasesArrayJson) }.getOrNull() ?: return null
+    ): DiscoveryResult {
+        val array = runCatching { JSONArray(releasesArrayJson) }.getOrNull()
+            ?: return DiscoveryResult.Failed(UpdateFailureKind.INVALID_RESPONSE)
         var best: UpdateRelease? = null
+        var firstFailure: DiscoveryResult.Failed? = null
+
+        fun noteFailure(kind: UpdateFailureKind, httpCode: Int = -1) {
+            if (firstFailure == null) firstFailure = DiscoveryResult.Failed(kind, httpCode)
+        }
 
         for (i in 0 until array.length()) {
             val rel = array.optJSONObject(i) ?: continue
@@ -491,8 +592,17 @@ object GitHubReleaseParser {
             if (apkSize <= 0L || apkSize > AppUpdateConfig.MAX_APK_BYTES) continue
 
             var candidate: UpdateRelease? = null
+            var metadataUnusable = false
             if (manifestUrl != null) {
-                val manifestBody = runCatching { fetcher.fetchText(manifestUrl) }.getOrNull()
+                val manifestBody = try {
+                    fetcher.fetchText(manifestUrl)
+                } catch (e: UpdateHttpException) {
+                    noteFailure(e.kind, e.httpCode)
+                    null
+                } catch (_: IOException) {
+                    noteFailure(UpdateFailureKind.UNKNOWN)
+                    null
+                }
                 if (manifestBody != null) {
                     val parsed = parseManifestJson(manifestBody, installedAbi, releaseNotes, htmlUrl)
                     // Cross-check manifest version and APK name against the release tag and
@@ -503,12 +613,22 @@ object GitHubReleaseParser {
                         AppUpdateConfig.normalizeAssetName(apkName)
                     ) {
                         candidate = parsed
+                    } else {
+                        metadataUnusable = true
                     }
                 }
             }
 
             if (candidate == null && checksumsUrl != null) {
-                val sumsBody = runCatching { fetcher.fetchText(checksumsUrl) }.getOrNull()
+                val sumsBody = try {
+                    fetcher.fetchText(checksumsUrl)
+                } catch (e: UpdateHttpException) {
+                    noteFailure(e.kind, e.httpCode)
+                    null
+                } catch (_: IOException) {
+                    noteFailure(UpdateFailureKind.UNKNOWN)
+                    null
+                }
                 val expectedSha = sumsBody?.let { lookupChecksum(parseSha256Sums(it), apkName) }
                 if (expectedSha != null) {
                     candidate = UpdateRelease(
@@ -521,7 +641,18 @@ object GitHubReleaseParser {
                         releaseNotes = releaseNotes,
                         htmlUrl = htmlUrl,
                     )
+                } else if (sumsBody != null) {
+                    metadataUnusable = true
                 }
+            }
+
+            if (candidate == null && firstFailure == null &&
+                metadataUnusable && (manifestUrl != null || checksumsUrl != null)
+            ) {
+                // The release is newer and installable, and it carries metadata,
+                // but the metadata does not verify. That is a broken response,
+                // not evidence the user is up to date.
+                noteFailure(UpdateFailureKind.INVALID_RESPONSE)
             }
 
             if (candidate != null && candidate.isNewerThan(installedVersion, installedVersionCode)) {
@@ -530,8 +661,24 @@ object GitHubReleaseParser {
                 }
             }
         }
-        return best
+        val found = best
+        return when {
+            found != null -> DiscoveryResult.Found(found)
+            firstFailure != null -> firstFailure!!
+            else -> DiscoveryResult.UpToDate
+        }
     }
+
+    /** Backwards-compatible view of [discoverLatestStableUpdate]: the release, or null. */
+    fun findLatestStableUpdate(
+        releasesArrayJson: String,
+        installedVersion: SemVer,
+        installedVersionCode: Long,
+        installedAbi: String,
+        fetcher: TextHttpFetcher,
+    ): UpdateRelease? =
+        (discoverLatestStableUpdate(releasesArrayJson, installedVersion, installedVersionCode, installedAbi, fetcher)
+            as? DiscoveryResult.Found)?.release
 
     /** One `.apk` asset of a release, as the API describes it. */
     private class ApkAsset(val name: String, val url: String, val size: Long)
@@ -865,28 +1012,69 @@ object SecureGithubHttp {
                 conn.responseCode
             } catch (e: IOException) {
                 conn.disconnect()
-                throw e
+                throw UpdateHttpException(
+                    UpdateFailureKind.OFFLINE,
+                    message = "Could not reach the update server: ${e.message}",
+                    cause = e,
+                )
             }
             if (code in 301..308 && code != 304) {
                 val location = conn.getHeaderField("Location")
                 conn.disconnect()
                 if (location.isNullOrBlank() || redirects >= AppUpdateConfig.MAX_REDIRECTS) {
-                    throw IOException("Too many or invalid redirects ($code)")
+                    throw UpdateHttpException(
+                        UpdateFailureKind.SERVER_ERROR,
+                        httpCode = code,
+                        message = "Too many or invalid redirects ($code)",
+                    )
                 }
                 currentUrl = try {
                     URI(currentUrl).resolve(location).toString()
                 } catch (e: IllegalArgumentException) {
-                    throw IOException("Malformed redirect URL from update server", e)
+                    throw UpdateHttpException(
+                        UpdateFailureKind.SERVER_ERROR,
+                        httpCode = code,
+                        message = "Malformed redirect URL from update server",
+                        cause = e,
+                    )
                 }
                 redirects++
                 continue
             }
             if (code != HttpURLConnection.HTTP_OK) {
+                val retryAfterMs = parseRetryAfterMs(conn.getHeaderField("Retry-After"))
+                val quotaExhausted = conn.getHeaderField("X-RateLimit-Remaining") == "0"
                 conn.disconnect()
-                throw IOException("HTTP $code from update server")
+                val kind = when {
+                    code == 429 -> UpdateFailureKind.RATE_LIMITED
+                    code == 403 && (quotaExhausted || retryAfterMs > 0L) ->
+                        UpdateFailureKind.RATE_LIMITED
+                    code in 500..599 -> UpdateFailureKind.SERVER_ERROR
+                    else -> UpdateFailureKind.CLIENT_ERROR
+                }
+                throw UpdateHttpException(
+                    kind,
+                    httpCode = code,
+                    retryAfterMs = retryAfterMs,
+                    message = "HTTP $code from update server",
+                )
             }
             return conn
         }
+    }
+
+    /** Parses a Retry-After header (delta-seconds or HTTP-date) into milliseconds; -1 when absent/unparsable. */
+    private fun parseRetryAfterMs(header: String?): Long {
+        val value = header?.trim().orEmpty()
+        if (value.isEmpty()) return -1L
+        value.toLongOrNull()?.let { return it.coerceAtLeast(0L) * 1000L }
+        return runCatching {
+            val when_ = java.time.ZonedDateTime.parse(
+                value, java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME,
+            )
+            val delta = java.time.Instant.now().until(when_, java.time.temporal.ChronoUnit.MILLIS)
+            if (delta > 0L) delta else 0L
+        }.getOrDefault(-1L)
     }
 
     val textFetcher = TextHttpFetcher { url ->
@@ -894,18 +1082,31 @@ object SecureGithubHttp {
         try {
             val buf = ByteArray(8 * 1024)
             val out = java.io.ByteArrayOutputStream()
-            conn.inputStream.use { input ->
-                var total = 0
-                while (true) {
-                    val n = input.read(buf)
-                    if (n < 0) break
-                    if (n == 0) continue
-                    total += n
-                    if (total > AppUpdateConfig.MAX_METADATA_BYTES) {
-                        throw IOException("Update metadata response too large")
+            try {
+                conn.inputStream.use { input ->
+                    var total = 0
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n < 0) break
+                        if (n == 0) continue
+                        total += n
+                        if (total > AppUpdateConfig.MAX_METADATA_BYTES) {
+                            throw UpdateHttpException(
+                                UpdateFailureKind.INVALID_RESPONSE,
+                                message = "Update metadata response too large",
+                            )
+                        }
+                        out.write(buf, 0, n)
                     }
-                    out.write(buf, 0, n)
                 }
+            } catch (e: UpdateHttpException) {
+                throw e
+            } catch (e: IOException) {
+                throw UpdateHttpException(
+                    UpdateFailureKind.OFFLINE,
+                    message = "Reading the update response failed: ${e.message}",
+                    cause = e,
+                )
             }
             out.toString(Charsets.UTF_8.name())
         } finally {
@@ -920,7 +1121,11 @@ object SecureGithubHttp {
             conn.inputStream
         } catch (e: IOException) {
             conn.disconnect()
-            throw e
+            throw UpdateHttpException(
+                UpdateFailureKind.OFFLINE,
+                message = "Could not start the download: ${e.message}",
+                cause = e,
+            )
         }
         val wrapped = object : InputStream() {
             override fun read(): Int = delegate.read()
@@ -1005,6 +1210,9 @@ class AppUpdateCoordinator(
 ) {
     private val cancelled = AtomicBoolean(false)
     private val busy = AtomicBoolean(false)
+    // A manual check tapped while another check is in flight: the in-flight
+    // check then reports like a manual one instead of swallowing the tap.
+    private val manualRequested = AtomicBoolean(false)
 
     private fun updatesDir(): File = File(context.cacheDir, "updates").apply { mkdirs() }
 
@@ -1016,7 +1224,13 @@ class AppUpdateCoordinator(
      *   and surfaces clear status ("Up to date" or failure message).
      */
     fun checkForUpdates(manual: Boolean) {
-        if (!busy.compareAndSet(false, true)) return
+        if (!busy.compareAndSet(false, true)) {
+            if (manual) {
+                manualRequested.set(true)
+                onStateChanged(UpdateUiState.Checking)
+            }
+            return
+        }
         val installed = SemVer.parseInstalled(installedVersionName)
         if (installed == null) {
             busy.set(false)
@@ -1032,8 +1246,10 @@ class AppUpdateCoordinator(
 
         try {
             executor.execute {
+                var effectiveManual = manual
                 try {
-                    if (!manual && policy.shouldSkipNetworkCheck(force = false)) {
+                    effectiveManual = manual || manualRequested.getAndSet(false)
+                    if (!effectiveManual && policy.shouldSkipNetworkCheck(force = false)) {
                         val cached = policy.cachedRelease()
                         if (cached != null &&
                             cached.isNewerThan(installed, installedVersionCode) &&
@@ -1044,28 +1260,58 @@ class AppUpdateCoordinator(
                         return@execute
                     }
 
-                    val json = textFetcher.fetchText(AppUpdateConfig.RELEASES_API_URL)
+                    val json = fetchWithRetry(fetch = { textFetcher.fetchText(AppUpdateConfig.RELEASES_API_URL) })
                     // SUPPORTED_ABIS is available on API 21+; minSdk is 26, so it is always present.
                     val installedAbi = Build.SUPPORTED_ABIS.firstOrNull() ?: "armeabi-v7a"
-                    val latest = GitHubReleaseParser.findLatestStableUpdate(
+                    when (val result = GitHubReleaseParser.discoverLatestStableUpdate(
                         releasesArrayJson = json,
                         installedVersion = installed,
                         installedVersionCode = installedVersionCode,
                         installedAbi = installedAbi,
                         fetcher = textFetcher,
+                    )) {
+                        is DiscoveryResult.Found -> {
+                            policy.applyDiscovery(result)
+                            recordUpdateDiagnostic(
+                                "update-found",
+                                "v${result.release.version} (${result.release.apkName}) newer than $installedVersionName",
+                            )
+                            if (effectiveManual || !policy.isPostponed(result.release)) {
+                                onStateChanged(UpdateUiState.Available(result.release))
+                            }
+                        }
+                        DiscoveryResult.UpToDate -> {
+                            policy.applyDiscovery(result)
+                            if (effectiveManual) {
+                                onStateChanged(UpdateUiState.UpToDate(checkedManually = true))
+                            }
+                        }
+                        is DiscoveryResult.Failed -> {
+                            // Not "up to date": nothing was stamped or evicted, so
+                            // the next check retries for real.
+                            recordUpdateDiagnostic(
+                                "update-check-failed",
+                                "${result.kind.name} http=${result.httpCode}",
+                            )
+                            if (effectiveManual) {
+                                onStateChanged(UpdateUiState.Failed(messageFor(result.kind)))
+                            }
+                        }
+                    }
+                } catch (e: UpdateHttpException) {
+                    recordUpdateDiagnostic(
+                        "update-check-failed",
+                        "${e.kind.name} http=${e.httpCode}: ${e.message}",
                     )
-                    policy.recordCheckResult(latest)
-
-                    if (latest != null && (manual || !policy.isPostponed(latest))) {
-                        onStateChanged(UpdateUiState.Available(latest))
-                    } else if (manual) {
-                        onStateChanged(UpdateUiState.UpToDate(checkedManually = true))
+                    if (effectiveManual) {
+                        onStateChanged(UpdateUiState.Failed(messageFor(e.kind)))
                     }
                 } catch (e: Exception) {
+                    recordUpdateDiagnostic("update-check-failed", "UNKNOWN: ${e.message}")
                     // Silent failure on automatic background check; informative on manual check.
-                    if (manual) {
+                    if (effectiveManual) {
                         onStateChanged(
-                            UpdateUiState.Failed("Could not check for updates. Check your internet connection and try again."),
+                            UpdateUiState.Failed(context.getString(R.string.settings_update_check_failed)),
                         )
                     }
                 } finally {
@@ -1074,6 +1320,42 @@ class AppUpdateCoordinator(
             }
         } catch (_: RejectedExecutionException) {
             busy.set(false)
+        }
+    }
+
+    private fun messageFor(kind: UpdateFailureKind): String = context.getString(
+        when (kind) {
+            UpdateFailureKind.OFFLINE -> R.string.settings_update_offline
+            UpdateFailureKind.RATE_LIMITED -> R.string.settings_update_rate_limited
+            UpdateFailureKind.SERVER_ERROR -> R.string.settings_update_server_error
+            UpdateFailureKind.INVALID_RESPONSE -> R.string.settings_update_invalid_response
+            UpdateFailureKind.CLIENT_ERROR, UpdateFailureKind.UNKNOWN ->
+                R.string.settings_update_check_failed
+        },
+    )
+
+    /**
+     * Developer-Mode diagnostics for the updater (Task E): failures and found
+     * updates, local store only, same retention as every other incident.
+     * Never throws; a diagnostics failure must not mask the update result.
+     */
+    private fun recordUpdateDiagnostic(stage: String, detail: String) {
+        runCatching {
+            val prefs = context.getSharedPreferences(TouchPreferences.FILE, Context.MODE_PRIVATE)
+            if (!TouchPreferences.isDeveloperMode(prefs)) return
+            DiagnosticStore(File(context.filesDir, "diagnostics")).record(
+                DiagnosticIncident(
+                    id = DiagnosticIncident.newId(),
+                    timestampMs = System.currentTimeMillis(),
+                    category = IncidentCategory.UPDATE_CHECK_FAILURE,
+                    confidence = "high",
+                    summary = stage,
+                    message = detail.take(300),
+                    launchStage = stage,
+                    appVersion = installedVersionName,
+                    versionCode = installedVersionCode,
+                ),
+            )
         }
     }
 

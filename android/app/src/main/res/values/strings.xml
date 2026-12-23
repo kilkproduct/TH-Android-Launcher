@@ -9,8 +9,7 @@
 
     <!-- Settings: the launcher's own language. -->
     <string name="settings_language">Language</string>
-    <string name="settings_language_description">What this launcher is drawn in. Game text is translated separately, with the patches under Translation language.</string>
-    <string name="settings_language_system">Same as the device</string>
+        <string name="settings_language_system">Same as the device</string>
 
     <!-- Stage (library) screen: top bar, action deck and cover strip. -->
     <string name="stage_settings">Settings</string>
@@ -38,12 +37,9 @@
     <string name="settings_light">Light</string>
     <string name="settings_gpu_section">GPU / power mode</string>
     <string name="settings_gpu_performance">Performance</string>
-    <string name="settings_gpu_performance_detail">No limits: highest frame rate, most heat.</string>
-    <string name="settings_gpu_balanced">Balanced</string>
-    <string name="settings_gpu_balanced_detail">Modest frame-rate and resolution limits to reduce heat.</string>
-    <string name="settings_gpu_saver">Power saver</string>
-    <string name="settings_gpu_saver_detail">Aggressive limits against overheating and battery drain.</string>
-    <string name="settings_controls_section">On-screen controls</string>
+        <string name="settings_gpu_balanced">Balanced</string>
+        <string name="settings_gpu_saver">Power saver</string>
+        <string name="settings_controls_section">On-screen controls</string>
     <string name="settings_buttons_right">Buttons on right</string>
     <string name="settings_buttons_left">Buttons on left</string>
     <string name="settings_edit_layout">Edit layout</string>
@@ -51,16 +47,13 @@
     <string name="settings_control_analog">Analog stick</string>
     <string name="settings_control_arrows">Arrow keys</string>
     <string name="settings_control_dpad">D-pad</string>
-    <string name="settings_arrows_on">Arrow keys on</string>
-    <string name="settings_dpad_on">D-pad on</string>
-    <string name="settings_arrows_auto">Auto</string>
+            <string name="settings_arrows_auto">Auto</string>
     <string name="settings_arrows_left">Left</string>
     <string name="settings_arrows_right">Right</string>
     <string name="settings_touch_section">Touch control options</string>
     <string name="settings_button_size">Button size</string>
     <string name="settings_button_opacity">Button opacity</string>
     <string name="settings_joystick_dead_zone">Joystick dead zone</string>
-    <string name="settings_translation_section">Translation language</string>
     <string name="settings_translation_discovering">Asking Touhou Patch Center which languages exist…</string>
     <string name="settings_translation_refresh">Refresh the list from Touhou Patch Center</string>
     <string name="settings_translation_no_titles">No imported title can take a language patch yet. Import a game first.</string>
@@ -69,41 +62,76 @@
     <string name="settings_action_installing">Installing…</string>
     <string name="settings_action_update">Update</string>
     <string name="settings_action_install">Install</string>
-    <string name="settings_ready_japanese_font">Ready · Japanese font</string>
-    <string name="settings_ready_bundled_font">Ready · Bundled font</string>
-    <string name="settings_updates_section">App updates</string>
+            <string name="settings_updates_section">App updates</string>
     <string name="settings_update_checking_releases">Checking GitHub Releases…</string>
     <string name="settings_update_latest">You are on the latest stable release.</string>
-    <string name="settings_update_note">Stable updates are verified with SHA-256 and signing certificate checks.</string>
-    <string name="settings_update_checking">Checking…</string>
+        <string name="settings_update_checking">Checking…</string>
     <string name="settings_update_check">Check</string>
     <string name="settings_storage_section">Storage &amp; game files</string>
     <string name="settings_browse_data_folder">Browse data folder</string>
     <string name="settings_export_saves">Export saves</string>
     <string name="settings_import_saves">Import saves</string>
+    <string name="settings_credits_open">Credits</string>
     <string name="settings_credits_app">Credits: this app</string>
     <string name="settings_credits_engines">Credits: game engines (TH06-TH20)</string>
     <string name="settings_credits_libraries">Credits: libraries, fonts &amp; translations</string>
     <string name="settings_version">Version %1$s</string>
+    <string name="settings_update_offline">No internet connection. Check your connection and try again.</string>
+    <string name="settings_update_rate_limited">GitHub is rate-limiting update checks right now. Try again in a few minutes.</string>
+    <string name="settings_update_server_error">GitHub returned a server error. Please try again later.</string>
+    <string name="settings_update_invalid_response">The update information from GitHub was invalid. Please try again later.</string>
+    <string name="settings_update_check_failed">Could not check for updates. Check your internet connection and try again.</string>
     <string name="settings_update_available">Update v%1$s is available.</string>
 
     <!-- Settings screen: explanatory text and the arrow pad. -->
-    <string name="settings_drag_help">Drag anywhere outside the buttons to steer in 360 degrees. In pause menus and high-score or replay name-entry screens, swipe up, down, left, or right to navigate.</string>
-    <string name="settings_control_method_detail">Analog stick: drag anywhere to steer in 360 degrees. Arrow keys: four direction buttons for forward, left, right and backward. D-pad: one pad your thumb stays on, reporting eight directions.</string>
-    <string name="settings_touch_options_detail">Bigger buttons are easier to hit. A smaller dead zone makes the stick react to smaller movements. These apply the next time a game starts.</string>
-    <string name="settings_storage_note">Imported game files, saves, replays, and settings stay inside private app storage. No copyrighted Touhou game files are bundled with this launcher.</string>
-    <string name="settings_data_folder_note">Open a folder on this device to export save files and replays, or import translation and mod data files into your games.</string>
-    <string name="settings_saves_note">Export writes every title\'s scores, profiles and replays into one zip you pick the place for. Import reads such a zip back; saves with the same names are replaced.</string>
-    <string name="settings_developer_unlocked">Developer mode unlocked. Tap version text again to dismiss, or tap repository link to open GitHub.</string>
-    <string name="settings_custom_layout_note">Your own layout is in use: %1$s. Open Edit layout to move, resize or hide a button.</string>
-    <string name="settings_arrows_auto_detail">Auto: the arrow keys take the side the buttons are not on -- currently the %1$s, with the buttons on the %2$s. Pin a side to give the arrows to the other thumb.</string>
-    <string name="settings_arrows_pinned_detail">The arrow keys stay on the %1$s, whichever hand the buttons are set for. Auto puts them back on the side the buttons are not on.</string>
-    <string name="settings_dpad_auto_detail">Auto: the d-pad takes the side the buttons are not on -- currently the %1$s, with the buttons on the %2$s. Pin a side to give the pad to the other thumb.</string>
-    <string name="settings_dpad_pinned_detail">The d-pad stays on the %1$s, whichever hand the buttons are set for. Auto puts it back on the side the buttons are not on.</string>
-    <string name="settings_side_left">left</string>
-    <string name="settings_side_right">right</string>
-    <string name="settings_edit_layout_changed">Edit layout (%1$d changed)</string>
+                <string name="settings_developer_unlocked">Developer mode unlocked. Tap version text again to dismiss, or tap repository link to open GitHub.</string>
+                                <string name="settings_edit_layout_changed">Edit layout (%1$d changed)</string>
     <string name="settings_install_patch_title">Install %1$s patch</string>
     <string name="settings_translation_none_can_show">No imported title can show %1$s. TH08 only takes the built-in English pack; pick English to include it.</string>
     <string name="settings_developer_unlock_hint">Tap version text %1$d more time(s) to unlock developer mode. Opens %2$s repository on GitHub.</string>
+
+    <!-- Manage sheet (the stage's per-title setup sheet). These were literals in
+         the composable, which is why the sheet stayed English in every language. -->
+    <string name="manage_game_files_title">Game files</string>
+    <string name="manage_reimport">Re-import</string>
+    <string name="manage_import_game_files">Import game files</string>
+    <string name="manage_translation_title">Translation languages</string>
+    <string name="manage_open_settings">Open settings</string>
+    <string name="manage_touch_title">Touch &amp; gamepad</string>
+    <string name="manage_configure">Configure</string>
+
+    <!-- Settings: Library section heading and per-title status. -->
+    <string name="settings_library_title">Library (%1$d of %2$d ready)</string>
+    
+    <!-- Settings: Developer section. -->
+    <string name="dev_title">Developer</string>
+    <string name="dev_monitor_title">Floating system monitor</string>
+    <string name="dev_monitor_detail">Overlay showing CPU, RAM, GPU, temperature and FPS.</string>
+    <string name="dev_monitor_active_title">System monitor overlay is active.</string>
+    <string name="dev_monitor_active_detail">Grant \'Display over other apps\' permission if prompted. Drag the window to move it, pinch it with two fingers to resize it, and it reopens where you left it.</string>
+
+    <!-- Settings: crash diagnostics, shown only inside Developer mode. -->
+    <string name="diag_title">Crash diagnostics</string>
+    <string name="diag_status_on">Diagnostic collection is on. Incidents are stored only on this device, never uploaded.</string>
+    <string name="diag_status_none">No incidents recorded yet.</string>
+    <string name="diag_export">Export diagnostics (.json)</string>
+    <string name="diag_clear">Clear diagnostic history</string>
+    <string name="diag_cleared">Diagnostic history cleared.</string>
+        <string name="diag_export_cancelled">Export cancelled. Nothing was written.</string>
+    <string name="diag_no_game">Launcher</string>
+    <string name="diag_line_game_engine">Game %1$s · Engine %2$s</string>
+    <string name="diag_details">Details</string>
+
+    <!-- Settings: Game Languages collapsible entry. The launcher's own language
+         (Settings → Language) and a game's thcrap language are separate systems. -->
+    <string name="settings_game_languages_title">Game Languages</string>
+    <string name="settings_game_languages_summary">Manage translations and language settings</string>
+        <string name="settings_translation_downloading">Downloading the %1$s patch…</string>
+    <string name="settings_translation_not_for_game">The %1$s patch does not cover %2$s, so it cannot be installed for it.</string>
+    <string name="settings_translation_no_metadata">Touhou Patch Center did not answer with patch details yet. Showing the languages this build knows; reachability is checked when you install.</string>
+    <string name="diag_field_exception">Exception</string>
+    <string name="diag_field_stage">Launch stage</string>
+    <string name="diag_field_operation">Last operation</string>
+    <string name="diag_field_signal">Native signal</string>
+    <string name="diag_field_confidence">Confidence</string>
 </resources>

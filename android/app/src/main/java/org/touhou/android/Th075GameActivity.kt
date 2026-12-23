@@ -48,10 +48,9 @@ class Th075GameActivity : SDLActivity() {
             buttonSize = TouchPreferences.buttonSize(prefs),
             buttonOpacity = TouchPreferences.buttonOpacity(prefs),
             joystickDeadZone = TouchPreferences.joystickDeadZone(prefs),
-            controlMethod = TouchPreferences.controlMethod(prefs),
-            // The pad is a movement control, so it follows its own setting rather than
-            // the buttons: "arrow keys on the left or right" is the choice, and unset
-            // means the side the buttons are not on.
+            // TH07.5 always runs its own board (see Th075TouchBoard): the shared
+            // movement-scheme setting picks schemes this game does not have.
+            controlMethod = TouchBoard.CONTROL_METHOD_TH075,
             arrowPadSide = TouchPreferences.arrowPadSide(prefs),
         )
         board.id = View.generateViewId()

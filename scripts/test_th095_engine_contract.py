@@ -86,12 +86,12 @@ class FetchPipelineTest(unittest.TestCase):
         self.assertIn('fetch_sparse_repo "th095-upstream" "${TH095_URL}" "${PINNED_TH095_SHA}"', text)
         self.assertIn('fetch_sparse_repo "th08-upstream" "${TH08_URL}" "${PINNED_TH08_SHA}"', text)
 
-    def test_both_workflows_cache_the_upstreams(self) -> None:
+    def test_the_release_workflow_caches_the_upstreams(self) -> None:
         # A cache hit that skips the fetch must still have the trees: without
         # the cache paths the hit restores nothing and the build would fall
         # back to the stub (the TH07.5 bug class). The multi-abi workflow is
-        # retired; the debug triage workflow caches the same paths.
-        for name in ("android-release.yml", "debug-native-build.yml"):
+        # retired; the release workflow is the only build path.
+        for name in ("android-release.yml",):
             text = read(ROOT / ".github" / "workflows" / name)
             for path in ("android/app/src/main/cpp/th095-upstream",
                          "android/app/src/main/cpp/th08-upstream"):
@@ -170,6 +170,89 @@ class EngineCMakeTest(unittest.TestCase):
         self.assertIn('"AnmManager.cpp FromAngleMagnitude"', self.text)
         # The C fallback needs libm's cos/sin; AnmManager.cpp includes no math.h.
         self.assertIn("math.h", self.text)
+
+    def test_force_includes_survive_cmake_dedup(self) -> None:
+        # CMake collapses repeated identical compile-option items: three bare
+        # "-include" tokens became one, and the two orphaned header paths were
+        # parsed as input files (CI debug run #3). SHELL:-include items are
+        # distinct strings and pass through verbatim.
+        self.assertEqual(3, self.text.count('"SHELL:-include '),
+                         "all three force-includes must use SHELL:-include")
+        self.assertNotIn(
+            "        -include\n", self.text,
+            "a bare -include item will be de-duplicated against its siblings",
+        )
+
+    def test_upload_patch_drops_ullong_max(self) -> None:
+        # NDK clang19/C++98: bionic <limits.h> does not expose ULLONG_MAX
+        # (CI debug run #4). The staged file must be rewritten to the
+        # portable all-ones form of the local Wide typedef.
+        self.assertIn(
+            "numerator <= ((Wide)-1-denominator/2)/max", self.text,
+            "upload.cpp ULLONG_MAX patch replacement missing",
+        )
+        self.assertIn(
+            '${TH095_STAGE_DIR}/platform/upload.cpp', self.text,
+            "upload.cpp patch target missing",
+        )
+
+    def test_iconv_replaced_by_cp932_converter(self) -> None:
+        # bionic ships no iconv at all (CI debug run #5: "use of undeclared
+        # identifier 'iconv_open'"). The staged backend must swap the
+        # include and the whole iconv body for the port's converter, and
+        # the converter itself must be staged and compiled.
+        self.assertIn(
+            '#include "cp932_utf8.hpp"', self.text,
+            "iconv include swap missing",
+        )
+        self.assertIn("return Cp932ToUtf8(text, length);", self.text,
+                      "iconv body swap missing")
+        self.assertIn("th095-port/cp932_utf8.cpp", self.text,
+                      "converter not staged from th095-port")
+        self.assertIn("${TH095_STAGE_DIR}/backend/cp932_utf8.cpp", self.text,
+                      "converter not part of the th095 target")
+        for name in ("cp932_utf8.hpp", "cp932_utf8.cpp", "cp932_table.inc"):
+            self.assertTrue(
+                (Path(__file__).resolve().parent.parent
+                 / "android/app/src/main/cpp/th095-port" / name).is_file(),
+                f"th095-port/{name} missing from the repo",
+            )
+
+    def test_glob_replaced_for_api26(self) -> None:
+        # bionic declares glob()/globfree() only for API 28
+        # (__BIONIC_AVAILABILITY_GUARD(28)); the app targets API 26, so the
+        # FindFirstFileA walk must go through opendir/readdir/fnmatch
+        # (dry run 50836549459: "use of undeclared identifier 'glob'").
+        self.assertIn("#include <fnmatch.h>", self.text,
+                      "fnmatch include swap missing")
+        self.assertIn("CollectFindMatches", self.text,
+                      "FindFirstFileA glob replacement missing")
+        # The old call survives only as the patch anchor (th095_patch_replace
+        # FATALs at configure if it is absent); that the staged file ends up
+        # with no glob() at all is enforced by the CI compile itself.
+
+    def test_catalog_size_assertion_tracks_the_catalog(self) -> None:
+        # The Android unit tests only run in the release job, so when th095
+        # became the 17th TitleCatalog entry the LauncherUiLogicTest size
+        # assertion stayed at 16 and survived until a dry run finally reached
+        # testReleaseUnitTest (run 50850363178). Pin the two together so the
+        # drift is visible from the local suite. TH18's removal brought the
+        # catalog back to 16 (see docs/maintenance/TH18_REMOVAL.md).
+        catalog = read(JAVA / "LauncherTheme.kt")
+        entries = len(re.findall(r'^\s+id = "th', catalog, flags=re.M))
+        self.assertGreaterEqual(entries, 16, "the th095 entry must stay catalogued")
+        # TH09.5 is hidden from the selection screen for now (its engine
+        # freezes on device): the entry stays catalogued but hiddenIds
+        # filters it out of TitleCatalog.all, so the unit test asserts the
+        # visible count, not the raw entry count.
+        hidden = re.search(r"private val hiddenIds = setOf\(([^)]*)\)", catalog)
+        hidden_count = hidden.group(1).count('"th') if hidden else 0
+        logic_test = read(ROOT / "android/app/src/test/java/org/touhou/android"
+                                "/LauncherUiLogicTest.kt")
+        m = re.search(r"assertEquals\((\d+), TitleCatalog\.all\.size\)", logic_test)
+        self.assertIsNotNone(m, "LauncherUiLogicTest must assert the catalog size")
+        self.assertEqual(entries - hidden_count, int(m.group(1)),
+                         "TitleCatalog grew/shrank without the unit test following")
 
     def test_global_hpp_gets_stdlib(self) -> None:
         # Global.hpp calls malloc/free with no include; libstdc++ hides that,
@@ -301,9 +384,143 @@ class JniWiringTest(unittest.TestCase):
         self.assertIn("TH08_FONT", self.engine)
         self.assertIn("chdir", self.engine)
 
+    def test_activity_installs_the_font_before_the_engine_starts(self) -> None:
+        # Regression guard (launch-crash investigation): every other title's
+        # activity installs its font in onCreate; TH09.5's did not, so the
+        # backend found no TH08_FONT target and drew no text. The activity
+        # must install into games/th095 before SDL starts the engine.
+        activity = read(ACTIVITY)
+        self.assertIn('FontStore.installInto("th095"', activity)
+        self.assertIn("BundledFont.TH095_NAME", activity)
+
+    def test_native_crash_reporter_is_armed(self) -> None:
+        # The staged backend's signal handler writes modern-crash.txt, but
+        # nothing called InstallCrashReporter in the Android build, so a
+        # fatal signal in the engine left no trace. SDL_main must arm it,
+        # and the launch stage must be readable from Kotlin for diagnostics.
+        self.assertIn("InstallCrashReporter", self.engine)
+        self.assertIn("lastLaunchStage", self.engine)
+        self.assertIn("lastLaunchStage", read(ACTIVITY))
+        self.assertIn("lastLaunchStage", read(CPP / "th095_stub.cpp"))
+
+    def test_launch_stage_trail_survives_process_death(self) -> None:
+        # A signal death cannot run Kotlin: the launch stage must already
+        # be on disk. The host mirrors stages into modern-stage.txt
+        # (deduped, flushed once the data dir lands), WinMain's startup
+        # steps are patched to report theirs, and prepare() marks its
+        # checkpoints before SDL starts. The watchdog reads the trail
+        # (CrashDiagnostics) instead of the marker's frozen stage.
+        self.assertIn("modern-stage.txt", self.engine)
+        self.assertIn("th095_android_set_launch_stage", self.engine)
+        self.assertIn("th095_android_set_launch_stage", read(PORT_H))
+        self.assertIn(
+            "Java_org_touhou_android_Th095Native_setLaunchStage", self.engine
+        )
+        self.assertIn(
+            "Java_org_touhou_android_Th095Native_setLaunchStage", read(STUB)
+        )
+        self.assertIn("setLaunchStage", read(NATIVE_KT))
+        cmake = read(CMAKE)
+        for stage in (
+            "config-loaded",
+            "d3d-interface-ready",
+            "sound-init-begin",
+            "sound-ready",
+            "rendering-ready",
+            "anm-manager-begin",
+            "anm-manager-ready",
+            "register-chain-begin",
+            "frame-loop-begin",
+            "first-render",
+            "single-instance-checked",
+            "config-load-begin",
+            "d3d-interface-begin",
+            "rendering-init-begin",
+        ):
+            self.assertIn(stage, cmake)
+        activity = read(ACTIVITY)
+        self.assertIn("crash-reporter-armed", self.engine)
+        for stage in (
+            "prepare-entered",
+            "engine-loaded",
+            "storage-ready",
+            "session-begun",
+            "activity-created",
+            "activity-resumed",
+        ):
+            self.assertIn(stage, activity)
+
     def test_audio_suspend_is_wired(self) -> None:
         self.assertIn("th095_android_audio_device", self.engine)
         self.assertIn("setAudioSuspended", read(ACTIVITY))
+
+    def test_startupinfo_memset_does_not_overrun_on_lp64(self) -> None:
+        # Upstream zero-fills STARTUPINFOA from lpReserved for
+        # sizeof(cb)-less bytes; on LP64 the padding after cb makes that
+        # write overrun the struct into the stack canary (SIGABRT at the
+        # single-instance-checked stage), and the shortcut half of the
+        # body is dead here (compat GetStartupInfoA zeroes lpTitle). The
+        # staged patch replaces the WHOLE body with the exact else-branch
+        # semantics: create the mutex, set dummyMidiTimerEnabled, return.
+        cmake = read(CMAKE)
+        self.assertIn("ci-body-entered", cmake)
+        self.assertIn("ci-mutex-created", cmake)
+        self.assertIn("ci-body-done", cmake)
+        self.assertIn("ci-returned-minus1", cmake)
+        self.assertIn("dummyMidiTimerEnabled = true;", cmake)
+
+    def test_android_crash_reporter_writes_unwind_frames(self) -> None:
+        # The staged reporter unwinds on Android and names frames with
+        # dladdr, so a crash log carries the aborting call chain -- the
+        # signal line plus stage word alone could not say which call died.
+        cmake = read(CMAKE)
+        self.assertIn("_Unwind_Backtrace", cmake)
+        self.assertIn("WriteUnwindFrames", cmake)
+        self.assertIn("dladdr", cmake)
+        # Frame-pointer fallback + self-describing trailer: the v1 reporter
+        # gated everything on __ANDROID__ and wrote nothing on device, so
+        # a crash arrived with a bare signal line. v2 runs on __aarch64__,
+        # stamps a "reporter=..." line, and always ends with bt-end.
+        self.assertIn("fpwalk", cmake)
+        self.assertIn("bt-end frames=%d mode=%s", cmake)
+        self.assertIn("reporter=unwind+fpwalk v2", cmake)
+        self.assertIn("regs[29]", cmake)
+
+    def test_hang_guards_and_loading_stages(self) -> None:
+        # A hang leaves no crash file, so the freeze paths are guarded in
+        # code: PumpSdlEvents must not report empty messages (that starved
+        # Render at the first presented frame), the sound cleanup spin is
+        # bounded, and the loading/title path carries stage markers the
+        # diagnostics export reads back live.
+        cmake = read(CMAKE)
+        self.assertIn("guard++ < 64", cmake)
+        self.assertIn("translated != 0", cmake)
+        self.assertIn("cleanupWait++ < 500", cmake)
+        self.assertIn("added-after-checkfps", cmake)
+        self.assertIn("added-checkfps-skipped", cmake)
+        self.assertIn("startup-thread-started", cmake)
+        self.assertIn("startup-text-preload", cmake)
+        self.assertIn("startup-thread-idle", cmake)
+        self.assertIn("startup-thread-failed", cmake)
+        self.assertIn("update-scene-state", cmake)
+        self.assertIn("added-callback-enter", cmake)
+        self.assertIn("added-before-loaddat", cmake)
+        self.assertIn("added-after-loaddat", cmake)
+        self.assertIn("added-before-loadsurface", cmake)
+        self.assertIn("added-after-loadsurface", cmake)
+        self.assertIn("archive-load-begin", cmake)
+        self.assertIn("archive-version-read", cmake)
+        self.assertIn("archive-load-done", cmake)
+        self.assertIn("archive-parse-begin", cmake)
+        self.assertIn("archive-parse-header-ok", cmake)
+        self.assertIn("archive-parse-table-read", cmake)
+        self.assertIn("archive-parse-done", cmake)
+        self.assertIn("encodedFileTableCompressedSize > locals.size", cmake)
+        self.assertIn("!= locals.size", cmake)
+        self.assertIn("Seek(locals.fileTableOffset, g_PbgFileSeekModes[0])", cmake)
+        self.assertIn("SetFilePointer(m_hFile, offset, NULL, seekFrom) != (DWORD)-1", cmake)
+        self.assertIn("outCursor >= outEnd", cmake)
+        self.assertIn("outEnd = out + outSize", cmake)
 
     def test_activity_load_order_matches_cmake_links(self) -> None:
         self.assertIn('arrayOf("SDL2", "SDL2_image", "SDL2_ttf", "th095")', read(ACTIVITY))
@@ -377,7 +594,8 @@ class InputContractTest(unittest.TestCase):
         self.assertIn('"SHOOT" -> "Photo"', text)
         self.assertIn('"FOCUS" -> "Aim"', text)
         view = read(JAVA / "TouchBoardView.kt")
-        self.assertEqual(view.count("labelFor(control.label)"), 3)
+        # Measure (cluster + corner fit) plus two draw sites.
+        self.assertEqual(view.count("labelFor(control.label)"), 4)
 
     def test_board_reads_the_shared_settings(self) -> None:
         activity = read(ACTIVITY)
@@ -402,7 +620,13 @@ class CatalogAndLicenseTest(unittest.TestCase):
         self.assertIn("R.drawable.th095_poster", text)
 
     def test_poster_exists(self) -> None:
-        self.assertTrue((RES / "drawable-nodpi" / "th095_poster.png").is_file())
+        # Format follows whatever art was contributed (png/jpg/webp are all
+        # valid aapt2 drawables and BitmapFactory sniffs content, not the
+        # extension) - require exactly one file under the shared base name.
+        matches = sorted((RES / "drawable-nodpi").glob("th095_poster.*"))
+        self.assertEqual(1, len(matches),
+                         f"expected exactly one th095_poster drawable, got {matches}")
+        self.assertGreater(matches[0].stat().st_size, 0)
 
     def test_credits_name_both_upstreams(self) -> None:
         text = read(JAVA / "CreditsCatalog.kt")
@@ -424,7 +648,7 @@ class CatalogAndLicenseTest(unittest.TestCase):
 
     def test_bundled_font_map_covers_th095(self) -> None:
         text = read(JAVA / "BundledFont.kt")
-        self.assertIn('"th095" to TH09_NAME', text)
+        self.assertIn('"th095" to TH095_NAME', text)
 
 
 class NoGameDataTest(unittest.TestCase):

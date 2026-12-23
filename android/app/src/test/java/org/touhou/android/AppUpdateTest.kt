@@ -47,7 +47,7 @@ class AppUpdateTest {
         apkUrl = "https://github.com/kilkproduct/TH-Android-Launcher/releases/download/v$version/TH.Android.Launcher.apk",
         sha256 = sha256,
         sizeBytes = sizeBytes,
-        releaseNotes = "Bug fixes and TH18 engine.",
+        releaseNotes = "Bug fixes and engine fixes.",
         htmlUrl = "https://github.com/kilkproduct/TH-Android-Launcher/releases/tag/v$version",
     )
 
@@ -209,7 +209,7 @@ class AppUpdateTest {
                   "sizeBytes": 31457280
                 }
               },
-              "releaseNotes": "Added TH18 native engine & fixed movement bugs."
+              "releaseNotes": "Added native engine fixes & fixed movement bugs."
             }
         """.trimIndent()
 
@@ -228,7 +228,7 @@ class AppUpdateTest {
         assertEquals(10300L, result.versionCode)
         assertEquals(sha, result.sha256)
         assertEquals(31457280L, result.sizeBytes)
-        assertTrue(result.releaseNotes.contains("TH18"))
+        assertTrue(result.releaseNotes.contains("native engine"))
     }
 
     @Test
@@ -422,6 +422,57 @@ class AppUpdateTest {
         assertFalse(File(dest.parentFile, "${dest.name}.part").exists())
     }
 
+    @Test
+    fun downloaderCleansUpWhenStreamDiesMidDownload() {
+        val dest = File(tempFolder.root, "updates/interrupted.apk")
+        val dyingStream = object : InputStream() {
+            private var emitted = 0
+            override fun read(): Int = throw IOException("Connection reset")
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                if (emitted >= 8192) throw IOException("Connection reset by peer")
+                val chunk = minOf(len, 4096, 8192 - emitted)
+                for (i in 0 until chunk) b[off + i] = 0x41
+                emitted += chunk
+                return chunk
+            }
+        }
+        var threw = false
+        try {
+            ApkDownloader.download(
+                url = "https://github.com/kilkproduct/TH-Android-Launcher/releases/download/v1.1.0/app.apk",
+                destinationFile = dest,
+                expectedSizeBytes = 1_000_000L,
+                cancelled = AtomicBoolean(false),
+                opener = { DownloadStream(dyingStream, 1_000_000L) },
+            ) { _, _ -> }
+        } catch (_: IOException) {
+            threw = true
+        }
+        assertTrue("an interrupted download must fail, not complete", threw)
+        assertFalse("no partial APK at the destination", dest.exists())
+        assertFalse("no .part file left behind", File(dest.parentFile, "${dest.name}.part").exists())
+    }
+
+    @Test
+    fun downloaderLeavesNoFileWhenOpenFailsForSpace() {
+        val dest = File(tempFolder.root, "updates/nospace.apk")
+        var threw = false
+        try {
+            ApkDownloader.download(
+                url = "https://github.com/kilkproduct/TH-Android-Launcher/releases/download/v1.1.0/app.apk",
+                destinationFile = dest,
+                expectedSizeBytes = 24_000_000L,
+                cancelled = AtomicBoolean(false),
+                opener = { throw IOException("No space left on device") },
+            ) { _, _ -> }
+        } catch (_: IOException) {
+            threw = true
+        }
+        assertTrue(threw)
+        assertFalse(dest.exists())
+        assertFalse(File(dest.parentFile, "${dest.name}.part").exists())
+    }
+
     @Test(expected = IOException::class)
     fun downloaderRejectsUntrustedUrlBeforeOpeningStream() {
         val dest = File(tempFolder.root, "updates/bad.apk")
@@ -543,7 +594,7 @@ class AppUpdateTest {
                 "tag_name": "v1.3.0",
                 "draft": false,
                 "prerelease": false,
-                "body": "Native TH18 engine.",
+                "body": "Native engine.",
                 "html_url": "https://github.com/kilkproduct/TH-Android-Launcher/releases/tag/v1.3.0",
                 "assets": [
                   { "name": "THAL.ARM64-v8a.apk", "browser_download_url": "$base/THAL.ARM64-v8a.apk", "size": 72401151 },
@@ -715,7 +766,7 @@ class AppUpdateTest {
                   "sizeBytes": 72401151
                 }
               },
-              "releaseNotes": "Native TH18 engine."
+              "releaseNotes": "Native engine."
             }
         """.trimIndent()
         val releasesJson = """
@@ -750,5 +801,188 @@ class AppUpdateTest {
         assertEquals("10 KB", formatBytesHuman(10 * 1024L))
         assertEquals("24.5 MB", formatBytesHuman((24.5 * 1024 * 1024).toLong()))
         assertEquals("Unknown size", formatBytesHuman(-1L))
+    }
+
+    // --- 6. Discovery result kinds: a failed fetch is not "up to date" ---
+
+    private fun singleReleaseJson(tag: String, withManifest: Boolean, withSums: Boolean): String {
+        val base = "https://github.com/kilkproduct/TH-Android-Launcher/releases/download/$tag"
+        val manifest = if (withManifest) {
+            """, { "name": "update-manifest.json", "browser_download_url": "$base/update-manifest.json", "size": 566 }"""
+        } else ""
+        val sums = if (withSums) {
+            """, { "name": "SHA256SUMS.txt", "browser_download_url": "$base/SHA256SUMS.txt", "size": 251 }"""
+        } else ""
+        return """
+            [
+              {
+                "tag_name": "$tag",
+                "draft": false,
+                "prerelease": false,
+                "body": "notes",
+                "html_url": "https://github.com/kilkproduct/TH-Android-Launcher/releases/tag/$tag",
+                "assets": [
+                  { "name": "THAL.ARM64-v8a.apk", "browser_download_url": "$base/THAL.ARM64-v8a.apk", "size": 72401151 }$manifest$sums
+                ]
+              }
+            ]
+        """.trimIndent()
+    }
+
+    @Test
+    fun discoverReportsFailureWhenMetadataFetchFailsForEligibleRelease() {
+        // Regression: the newest eligible release's manifest and checksum fetches
+        // both fail (server error). The old pipeline swallowed this and reported
+        // "up to date". Discovery must say Failed(SERVER_ERROR) instead.
+        val result = GitHubReleaseParser.discoverLatestStableUpdate(
+            releasesArrayJson = singleReleaseJson("v1.3.0", withManifest = true, withSums = true),
+            installedVersion = SemVer(1, 2, 0),
+            installedVersionCode = 10200L,
+            installedAbi = "arm64-v8a",
+            fetcher = { throw UpdateHttpException(UpdateFailureKind.SERVER_ERROR, httpCode = 500, message = "HTTP 500") },
+        )
+        assertTrue(result is DiscoveryResult.Failed)
+        assertEquals(UpdateFailureKind.SERVER_ERROR, (result as DiscoveryResult.Failed).kind)
+        assertEquals(500, result.httpCode)
+    }
+
+    @Test
+    fun discoverReportsInvalidResponseForMalformedJson() {
+        val result = GitHubReleaseParser.discoverLatestStableUpdate(
+            releasesArrayJson = "this is not json",
+            installedVersion = SemVer(1, 0, 0),
+            installedVersionCode = 10000L,
+            installedAbi = "arm64-v8a",
+            fetcher = { "" },
+        )
+        assertTrue(result is DiscoveryResult.Failed)
+        assertEquals(UpdateFailureKind.INVALID_RESPONSE, (result as DiscoveryResult.Failed).kind)
+    }
+
+    @Test
+    fun discoverReportsUpToDateOnlyWhenEveryNewerCandidateIsGenuinelyAbsent() {
+        val result = GitHubReleaseParser.discoverLatestStableUpdate(
+            releasesArrayJson = singleReleaseJson("v1.2.0", withManifest = false, withSums = false),
+            installedVersion = SemVer(1, 2, 0),
+            installedVersionCode = 10200L,
+            installedAbi = "arm64-v8a",
+            fetcher = { "" },
+        )
+        assertTrue(result is DiscoveryResult.UpToDate)
+    }
+
+    @Test
+    fun discoverStillFindsReleaseViaChecksumsWhenManifestFetchFails() {
+        val sha = "f6".repeat(32)
+        val result = GitHubReleaseParser.discoverLatestStableUpdate(
+            releasesArrayJson = singleReleaseJson("v1.3.0", withManifest = true, withSums = true),
+            installedVersion = SemVer(1, 2, 0),
+            installedVersionCode = 10200L,
+            installedAbi = "arm64-v8a",
+            fetcher = { url ->
+                if (url.endsWith("update-manifest.json")) {
+                    throw UpdateHttpException(UpdateFailureKind.OFFLINE, message = "offline")
+                }
+                "$sha  THAL.ARM64-v8a.apk\n"
+            },
+        )
+        assertTrue(result is DiscoveryResult.Found)
+        assertEquals(sha, (result as DiscoveryResult.Found).release.sha256)
+    }
+
+    @Test
+    fun failedDiscoveryLeavesCacheStampAndCachedReleaseUntouched() {
+        var now = 1_700_000_000_000L
+        val store = InMemoryStore()
+        val policy = UpdateCheckPolicy(store, UpdateClock { now })
+        val release = sampleRelease(SemVer(1, 3, 0))
+        policy.applyDiscovery(DiscoveryResult.Found(release))
+
+        // A later failed check (a day on) must neither stamp the cache window
+        // nor evict the previously cached release.
+        now += AppUpdateConfig.CACHE_WINDOW_MS + 60_000L
+        val stampBefore = store.getLong(UpdateCheckPolicy.KEY_LAST_CHECK_MS, 0L)
+        policy.applyDiscovery(DiscoveryResult.Failed(UpdateFailureKind.RATE_LIMITED, httpCode = 429))
+        assertEquals(stampBefore, store.getLong(UpdateCheckPolicy.KEY_LAST_CHECK_MS, 0L))
+        assertEquals(release, policy.cachedRelease())
+
+        // A successful no-update check does stamp and clear, which is correct.
+        policy.applyDiscovery(DiscoveryResult.UpToDate)
+        assertNull(policy.cachedRelease())
+        assertTrue(policy.shouldSkipNetworkCheck(force = false))
+    }
+
+    // --- 7. Bounded retry with backoff for transient failures ---
+
+    @Test
+    fun fetchWithRetryRetriesTransientFailuresWithBackoff() {
+        var attempts = 0
+        val sleeps = mutableListOf<Long>()
+        val body = fetchWithRetry({
+            attempts++
+            if (attempts < 3) {
+                throw UpdateHttpException(UpdateFailureKind.SERVER_ERROR, httpCode = 503, message = "HTTP 503")
+            }
+            "{}"
+        }, sleeper = { sleeps += it })
+        assertEquals("{}", body)
+        assertEquals(3, attempts)
+        assertEquals(listOf(1_000L, 2_000L), sleeps)
+    }
+
+    @Test
+    fun fetchWithRetryHonoursRetryAfterAndNeverRetriesPermanentErrors() {
+        val sleeps = mutableListOf<Long>()
+        var attempts = 0
+        val body = fetchWithRetry({
+            attempts++
+            if (attempts == 1) {
+                throw UpdateHttpException(
+                    UpdateFailureKind.RATE_LIMITED, httpCode = 429, retryAfterMs = 5_000L, message = "HTTP 429",
+                )
+            }
+            "ok"
+        }, sleeper = { sleeps += it })
+        assertEquals("ok", body)
+        assertEquals(listOf(5_000L), sleeps)
+
+        var clientAttempts = 0
+        try {
+            fetchWithRetry({
+                clientAttempts++
+                throw UpdateHttpException(UpdateFailureKind.CLIENT_ERROR, httpCode = 404, message = "HTTP 404")
+            }, sleeper = { sleeps += it })
+            org.junit.Assert.fail("expected UpdateHttpException")
+        } catch (e: UpdateHttpException) {
+            assertEquals(UpdateFailureKind.CLIENT_ERROR, e.kind)
+        }
+        assertEquals(1, clientAttempts)
+    }
+
+    @Test
+    fun fetchWithRetryGivesUpAfterBoundedAttempts() {
+        var attempts = 0
+        try {
+            fetchWithRetry({
+                attempts++
+                throw UpdateHttpException(UpdateFailureKind.OFFLINE, message = "offline")
+            }, sleeper = {})
+            org.junit.Assert.fail("expected UpdateHttpException")
+        } catch (e: UpdateHttpException) {
+            assertEquals(UpdateFailureKind.OFFLINE, e.kind)
+        }
+        assertEquals(3, attempts)
+    }
+
+    // --- 8. Version comparison edges ---
+
+    @Test
+    fun versionComparisonIsNumericNotLexicographic() {
+        assertTrue(SemVer(1, 10, 0) > SemVer(1, 9, 0))
+        assertEquals(SemVer(1, 4, 0), SemVer.parseStable("v1.4.0"))
+        assertEquals(SemVer(1, 4, 0), SemVer.parseStable("1.4.0"))
+        assertNull(SemVer.parseInstalled(null))
+        assertNull(SemVer.parseInstalled("  "))
+        assertNull(SemVer.parseInstalled("nightly"))
     }
 }

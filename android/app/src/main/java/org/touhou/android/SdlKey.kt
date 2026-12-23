@@ -49,6 +49,13 @@ internal enum class SdlKey(val androidKeyCode: Int) {
     /** `SDL_SCANCODE_ESCAPE`, TH_BUTTON_MENU: "open the pause menu". */
     KEYCODE_ESCAPE(111),
 
+    /**
+     * `SDL_SCANCODE_RETURN`: TH07.5's start edge, which character select and name
+     * entry read as an advance separate from the confirm button. The TH07.5 board's
+     * Q button presses it.
+     */
+    KEYCODE_ENTER(66),
+
     // Gamepad equivalents the engine also reads. Not pressed by the board today; kept
     // because they are pinned by test and a controller path would need them.
     KEYCODE_BUTTON_A(96),

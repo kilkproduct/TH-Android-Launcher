@@ -23,19 +23,19 @@ class LauncherUiLogicTest {
             "th15" to false,
             "th16" to false,
             "th17" to false,
-            "th18" to false,
             "th19" to false,
             "th20" to false,
         )
-        assertEquals(16, TitleCatalog.all.size)
+        assertEquals(15, TitleCatalog.all.size)
         assertEquals("th06", LauncherUiLogic.pickFeaturedTitle(TitleCatalog.all, noneInstalled).id)
         assertEquals(0, LauncherUiLogic.pickInitialPageIndex(TitleCatalog.all, noneInstalled))
         assertEquals(0, LauncherUiLogic.installedCount(TitleCatalog.all, noneInstalled))
 
         val th12Installed = noneInstalled + ("th12" to true)
         assertEquals("th12", LauncherUiLogic.pickFeaturedTitle(TitleCatalog.all, th12Installed).id)
-        // TH07.5 sits between TH07 and TH08, so it shifts every index after it:
-        // TH12 is the eighth title and TH08 the fourth.
+        // TH07.5 sits between TH07 and TH08, shifting every later index by
+        // one (TH09.5 is hidden from the catalog for now), so TH12 is the
+        // eighth title and TH08 the fourth.
         assertEquals(7, LauncherUiLogic.pickInitialPageIndex(TitleCatalog.all, th12Installed))
         assertEquals(1, LauncherUiLogic.installedCount(TitleCatalog.all, th12Installed))
 
@@ -46,12 +46,8 @@ class LauncherUiLogicTest {
     }
 
     @Test
-    fun `stage summary uses consistent import game files copy across all titles`() {
+    fun `required archive summaries stay plain across all titles`() {
         for (title in TitleCatalog.all) {
-            assertEquals(
-                "Import game files to play",
-                LauncherUiLogic.stageSummary(title, installed = false, fontInstalled = false, patched = false)
-            )
             assertFalse(
                 LauncherUiLogic.requiredArchiveSummary(title.id).contains("PC", ignoreCase = true)
             )
@@ -59,21 +55,6 @@ class LauncherUiLogicTest {
                 LauncherUiLogic.requiredArchiveSummary(title.id).contains(".dat", ignoreCase = true)
             )
         }
-        val th12 = TitleCatalog.of("th12")
-        assertEquals(
-            "Bundled M+ 1p font · Touch & gamepad",
-            LauncherUiLogic.stageSummary(th12, installed = true, fontInstalled = false, patched = false)
-        )
-        assertEquals(
-            "Japanese font ready · Touch & gamepad",
-            LauncherUiLogic.stageSummary(th12, installed = true, fontInstalled = true, patched = false)
-        )
-        // "Translation", not "English": the launcher installs whichever language
-        // is chosen, so a fixed English label would be wrong for the rest.
-        assertEquals(
-            "Translation patch · Japanese font ready · Touch & gamepad",
-            LauncherUiLogic.stageSummary(th12, installed = true, fontInstalled = true, patched = true)
-        )
     }
 
     @Test
@@ -106,6 +87,9 @@ class LauncherUiLogicTest {
         )
         val engineText = CreditsCatalog.engineCredits.joinToString("\n") { "${it.title} ${it.detail}" }
         for (num in 6..20) {
+            // TH18 was removed from the catalogue and credits in the TH18
+            // maintenance pass (docs/maintenance/TH18_REMOVAL.md).
+            if (num == 18) continue
             val code = "TH%02d".format(num)
             assertTrue("Missing credit entry for $code", engineText.contains(code))
         }

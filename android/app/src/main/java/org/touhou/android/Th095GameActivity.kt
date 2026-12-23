@@ -24,8 +24,10 @@ class Th095GameActivity : SDLActivity() {
     override fun onCreate(savedInstanceState: android.os.Bundle?) {
         val failure = prepare()
         super.onCreate(savedInstanceState)
+        markStage("activity-created")
         if (failure != null) {
             SDLActivity.mBrokenLibraries = true
+            recordDiagnostic(failure, stage = "prepare")
             reportLaunchFailure(failure)
             return
         }
@@ -73,6 +75,18 @@ class Th095GameActivity : SDLActivity() {
     }
 
     private fun prepare(): String? {
+        markStage("prepare-entered")
+        // The font, before anything native starts. Every other title's activity
+        // does this (TH06/TH07/TH09-TH20 install into their game directory in
+        // onCreate); TH09.5 was the exception, so unless the first-launch font
+        // setup happened to run after the TH09.5 folder already existed, the
+        // backend's ResolveJapaneseFont found no TH08_FONT and no fontconfig
+        // fallback on Android, and the engine drew no text at all. Installing
+        // here is idempotent and never overwrites a player's own font.
+        runCatching {
+            FontStore.installInto("th095", filesDir)
+            BundledFont.installInto("th095", BundledFont.TH095_NAME, assets, filesDir)
+        }
         val loadFailure = runCatching { Th095Native.loadEngine() }.exceptionOrNull()
         if (loadFailure != null) {
             return describe("Its native libraries could not be loaded", loadFailure)
@@ -88,6 +102,7 @@ class Th095GameActivity : SDLActivity() {
                 "files are kept; playing TH09.5 needs a build with the engine in it."
         }
 
+        markStage("engine-loaded")
         // The storage root must be known before the engine opens any file: the
         // launcher sets TH095_DATA_DIR to the same path in SDL_main.
         val storageFailure = runCatching {
@@ -99,8 +114,55 @@ class Th095GameActivity : SDLActivity() {
             return describe("The engine's storage could not be prepared", storageFailure)
         }
 
+        markStage("storage-ready")
         runCatching { Th095Native.beginSession() }
+        markStage("session-begun")
         return null
+    }
+
+    /**
+     * Developer-Mode diagnostics from inside the game process: when the
+     * engine refuses or dies, leave an incident in the shared store (the
+     * launcher process reads it on return). Writes nothing unless the user
+     * explicitly unlocked Developer Mode, and never throws: a diagnostics
+     * failure must not mask the launch failure itself.
+     */
+    private fun recordDiagnostic(reason: String, stage: String) {
+        runCatching {
+            val prefs = getSharedPreferences(TouchPreferences.FILE, MODE_PRIVATE)
+            if (!TouchPreferences.isDeveloperMode(prefs)) return
+            val (category, confidence) = IncidentClassifier.fromLaunchFailure(reason)
+            DiagnosticStore(File(filesDir, "diagnostics")).record(
+                DiagnosticIncident(
+                    id = DiagnosticIncident.newId(),
+                    timestampMs = System.currentTimeMillis(),
+                    category = category,
+                    confidence = confidence,
+                    summary = reason.take(300),
+                    message = reason,
+                    launchStage = stage,
+                    gameId = "th095",
+                    gameTitle = "TH09.5",
+                    engineId = "th095-sdl2",
+                    gameLanguage = TouchPreferences.translationLanguage(prefs),
+                )
+            )
+        }
+    }
+
+    /**
+     * Launch checkpoint for the watchdog: persists the stage into the
+     * pending marker (shared store, same process) and mirrors it into the
+     * native stage trail. Developer-Mode gated like [recordDiagnostic];
+     * never throws.
+     */
+    private fun markStage(stage: String) {
+        runCatching {
+            val prefs = getSharedPreferences(TouchPreferences.FILE, MODE_PRIVATE)
+            if (!TouchPreferences.isDeveloperMode(prefs)) return
+            DiagnosticStore(File(filesDir, "diagnostics")).updatePendingStage(stage)
+            Th095Native.setLaunchStage(stage)
+        }
     }
 
     private fun describe(what: String, failure: Throwable): String =
@@ -132,6 +194,7 @@ class Th095GameActivity : SDLActivity() {
 
     override fun onResume() {
         super.onResume()
+        markStage("activity-resumed")
         runCatching { Th095Native.setAudioSuspended(false) }
     }
 
@@ -147,16 +210,21 @@ class Th095GameActivity : SDLActivity() {
             super.onDestroy()
             return
         }
-        runCatching { Th095Native.endSession() }
-        super.onDestroy()
+        // The stage first, before the session ends: it is the evidence for a
+        // silent early exit, and once the session is over the trail belongs to
+        // the next launch.
+        val stage = runCatching { Th095Native.lastLaunchStage() }.getOrDefault("")
         val missing = runCatching { Th095Native.lastLaunchFailure() }.getOrDefault("")
         val fatal = runCatching { Th095Native.lastFatalMessage() }.getOrDefault("")
+        runCatching { Th095Native.endSession() }
+        super.onDestroy()
         if (missing.isEmpty() && fatal.isEmpty()) return
         failureReported = true
         val reason = when {
             missing.isNotEmpty() -> "The engine needed $missing but could not open it. Re-import that file."
             else -> "The engine could not start. It reported: $fatal"
         }
+        recordDiagnostic(reason, stage.ifBlank { "engine-exit" })
         startActivity(
             Intent(this, MainActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)

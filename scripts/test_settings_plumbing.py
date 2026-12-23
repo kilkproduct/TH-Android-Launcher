@@ -83,9 +83,23 @@ class SettingsPlumbingTest(unittest.TestCase):
             block = board_construction(path)
             self.assertTrue(block, f"{path.name}: no attachTouchBoard() to inspect")
             for read_call in SETTINGS_READS:
+                # TH07.5 runs its own board whatever the shared movement setting
+                # says: a fighter's pad is not one of the danmaku schemes, and the
+                # setting chooses between schemes this game does not have. Every
+                # other game still owes the setting its read.
+                if path.name == "Th075GameActivity.kt" and "controlMethod" in read_call:
+                    continue
                 if read_call not in block:
                     missing.append(f"{path.name} -> {read_call}")
         self.assertEqual([], missing, "these boards ignore a stored setting:\n" + "\n".join(missing))
+
+    def test_th075_activity_always_builds_its_own_board(self) -> None:
+        # TH07.5's controls are a fighter's, not the shared board's movement schemes,
+        # so its activity pins the TH075 method instead of forwarding the stored one.
+        # If this fires, someone reattached the shared board to the game.
+        path = MAIN / "Th075GameActivity.kt"
+        self.assertIn("TouchBoard.CONTROL_METHOD_TH075", board_construction(path))
+        self.assertNotIn("TouchPreferences.controlMethod(prefs)", read(path))
 
     def test_every_board_forwards_the_control_method(self) -> None:
         # The property is that the argument reaches the shared view, not that the call
@@ -173,8 +187,14 @@ class SettingsPlumbingTest(unittest.TestCase):
         self.assertIn("onInstallTranslation(title.id, translationLanguage)", text)
 
     def test_the_install_targets_are_the_imported_patchable_titles(self) -> None:
+        # Game Languages now lists every imported patch-supported title and
+        # gates each row on the discovered patch metadata, instead of hiding
+        # titles the selected language cannot cover. The targets are still
+        # exactly the imported, patchable titles; availability is per row.
         text = read(SCREENS)
-        self.assertIn("TranslationLanguages.installableGames(titles, installedMap)", text)
+        self.assertIn("installedMap[title.id] == true && PatchInstallPlan.supportedFor(title.id)", text)
+        self.assertIn("TranslationLanguages.availability(", text)
+        self.assertIn("TranslationLanguages.Availability.AVAILABLE", text)
 
     def test_the_monitor_is_draggable_and_pinchable(self) -> None:
         view = read(MAIN / "SystemMonitorView.kt")

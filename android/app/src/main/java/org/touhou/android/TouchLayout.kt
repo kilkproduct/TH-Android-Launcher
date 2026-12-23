@@ -92,7 +92,7 @@ internal class TouchLayout private constructor(
                 val fields = entry.split(',').map { it.trim() }
                 if (fields.size != 6) continue
                 val name = fields[0].uppercase()
-                if (TouchBoard.controls.none { it.name == name }) continue
+                if (TouchBoard.allControls.none { it.name == name }) continue
                 val placement = Placement(
                     dx = fields[1].toFloatOrNull() ?: continue,
                     dy = fields[2].toFloatOrNull() ?: continue,
@@ -165,14 +165,14 @@ internal class TouchLayout private constructor(
     /** True when nothing has been changed, which is what the settings screen shows. */
     val isDefault: Boolean get() = placements.isEmpty()
 
-    /** Every button the player changed, in board order. */
+    /** Every button the player changed, in board order (shared board, then TH07.5's). */
     fun changedNames(): List<String> =
-        TouchBoard.controls.map { it.name }.filter { placements.containsKey(it) }
+        TouchBoard.allControls.map { it.name }.filter { placements.containsKey(it) }
 
     /** The stored form; empty for the default layout. */
     fun serialize(): String {
         if (placements.isEmpty()) return ""
-        return TouchBoard.controls
+        return TouchBoard.allControls
             .mapNotNull { control -> placements[control.name]?.let { control.name to it } }
             .joinToString(";") { (name, placement) ->
                 listOf(

@@ -68,7 +68,7 @@ internal class FolderGameImporter(private val resolver: ContentResolver) {
                 gameId == "th09" || gameId == "th10" || gameId == "th11" ||
                 gameId == "th12" || gameId == "th13" || gameId == "th14" ||
                 gameId == "th15" || gameId == "th16" || gameId == "th17" ||
-                gameId == "th18" || gameId == "th19" || gameId == "th20" ||
+                gameId == "th19" || gameId == "th20" ||
                 gameId == "th075" || gameId == "th095"
         ) {
             "Unsupported title $gameId"
@@ -141,10 +141,6 @@ internal class FolderGameImporter(private val resolver: ContentResolver) {
                     already != null &&
                     Th17ImportRules.isContentName(step.targetName) &&
                     !Th17InstallValidation.isValidContentFile(already)
-                val needsTh18Repair = gameId == "th18" &&
-                    already != null &&
-                    Th18ImportRules.isContentName(step.targetName) &&
-                    !Th18InstallValidation.isValidContentFile(already)
                 val needsTh19Repair = gameId == "th19" &&
                     already != null &&
                     Th19ImportRules.isContentName(step.targetName) &&
@@ -155,7 +151,7 @@ internal class FolderGameImporter(private val resolver: ContentResolver) {
                     !Th20InstallValidation.isValidContentFile(already)
                 if (already != null && !needsTh10Repair && !needsTh11Repair && !needsTh12Repair &&
                     !needsTh13Repair && !needsTh14Repair && !needsTh15Repair && !needsTh16Repair &&
-                    !needsTh17Repair && !needsTh18Repair && !needsTh19Repair && !needsTh20Repair &&
+                    !needsTh17Repair && !needsTh19Repair && !needsTh20Repair &&
                     already.length() > 0L && already.length() == offeredSize
                 ) {
                     // Same name and same size: the installed copy is already this
@@ -587,41 +583,6 @@ internal class FolderGameImporter(private val resolver: ContentResolver) {
             }
         }
 
-        if (gameId == "th18") {
-            for (pair in staged) {
-                val (temp, destination) = pair
-                when {
-                    Th18ImportRules.isContentName(destination.name) -> {
-                        if (!Th18InstallValidation.isValidContentFile(temp)) {
-                            discard(staged)
-                            return Outcome.Rejected(
-                                "${destination.name} is not a valid Touhou 18 archive. " +
-                                    "Pick the folder containing your Touhou 18 game files."
-                            )
-                        }
-                    }
-                    Th18ImportRules.isBgmName(destination.name) -> {
-                        // Music is installed as found. The engine, not the importer, is the
-                        // authority on what it can play: the container differs by title and
-                        // build (ZWAV for most, Ogg for TH13, raw PCM beside a .fmt for TH16).
-                        // A header this build does not recognise is reported at the end of the
-                        // import and never deleted -- deleting it is what let an import that
-                        // had just copied thbgm.dat say the folder held no music.
-                        if (!Th18InstallValidation.isValidBgmFile(temp)) {
-                            unverifiedMusic += destination.name
-                        }
-                    }
-                    Th18ImportRules.isFontName(destination.name) -> {
-                        if (!Th18InstallValidation.isValidFontFile(temp)) {
-                            discard(staged)
-                            return Outcome.Rejected(
-                                "${destination.name} is not a valid TrueType/OpenType font file."
-                            )
-                        }
-                    }
-                }
-            }
-        }
 
         if (gameId == "th19") {
             for (pair in staged) {
@@ -691,7 +652,6 @@ internal class FolderGameImporter(private val resolver: ContentResolver) {
                 "th15" -> installed.any { Th15ImportRules.isBgmName(it) }
                 "th16" -> installed.any { Th16ImportRules.isBgmName(it) }
                 "th17" -> installed.any { Th17ImportRules.isBgmName(it) }
-                "th18" -> installed.any { Th18ImportRules.isBgmName(it) }
                 "th19" -> installed.any { Th19ImportRules.isBgmName(it) }
                 "th20" -> installed.any { Th20ImportRules.isBgmName(it) }
                 "th075" -> installed.any { it.endsWith(".dat", ignoreCase = true) }

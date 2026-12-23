@@ -6,6 +6,7 @@ import android.os.Looper
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
@@ -21,7 +22,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -40,7 +40,6 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
@@ -64,7 +63,6 @@ import androidx.compose.material.icons.rounded.RestorePage
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Badge
@@ -128,7 +126,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -172,21 +169,6 @@ internal object LauncherUiLogic {
     fun installedCount(titles: List<TitleMeta>, installed: Map<String, Boolean>): Int =
         titles.count { installed[it.id] == true }
 
-    /** Concise single-line readiness subtitle shown on the Stage dossier. */
-    fun stageSummary(
-        title: TitleMeta,
-        installed: Boolean,
-        fontInstalled: Boolean,
-        patched: Boolean,
-    ): String {
-        if (!installed) return "Import game files to play"
-        val parts = mutableListOf<String>()
-        if (patched) parts += "Translation patch"
-        parts += if (fontInstalled) "Japanese font ready" else "Bundled M+ 1p font"
-        parts += "Touch & gamepad"
-        return parts.joinToString(" · ")
-    }
-
     /** Required game files summary used in setup and diagnostics for each title. */
     fun requiredArchiveSummary(gameId: String): String = when (gameId) {
         "th06" -> "TH06 game files"
@@ -203,7 +185,6 @@ internal object LauncherUiLogic {
         "th15" -> "TH15 game files (v1.00b)"
         "th16" -> "TH16 game files (v1.00a)"
         "th17" -> "TH17 game files (v1.00b)"
-        "th18" -> "TH18 game files"
         "th19" -> "TH19 game files"
         "th20" -> "TH20 game files (v1.00a)"
         else -> "game files"
@@ -211,7 +192,7 @@ internal object LauncherUiLogic {
 
     /** Optional files automatically picked up from the chosen game files folder. */
     fun optionalFilesSummary(gameId: String): String = when (gameId) {
-        "th06", "th07", "th075", "th08", "th09", "th095", "th10", "th11", "th12", "th13", "th14", "th15", "th16", "th17", "th18", "th19", "th20" ->
+        "th06", "th07", "th075", "th08", "th09", "th095", "th10", "th11", "th12", "th13", "th14", "th15", "th16", "th17", "th19", "th20" ->
             "Background music, custom Japanese fonts, and existing saves are imported automatically when present."
         else -> "Background music, fonts, and saves are imported automatically when present."
     }
@@ -245,7 +226,7 @@ private val TopBarShadow = Shadow(
     blurRadius = 6f,
 )
 
-private enum class LauncherRoute { Stage, Settings, TouchLayout }
+private enum class LauncherRoute { Stage, Settings, TouchLayout, Credits }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -264,7 +245,6 @@ internal fun TouhouApp(
     th15Installed: Boolean = false,
     th16Installed: Boolean = false,
     th17Installed: Boolean = false,
-    th18Installed: Boolean = false,
     th19Installed: Boolean = false,
     th20Installed: Boolean = false,
     th06FontInstalled: Boolean,
@@ -281,7 +261,6 @@ internal fun TouhouApp(
     th15FontInstalled: Boolean = false,
     th16FontInstalled: Boolean = false,
     th17FontInstalled: Boolean = false,
-    th18FontInstalled: Boolean = false,
     th19FontInstalled: Boolean = false,
     th20FontInstalled: Boolean = false,
     th06Patched: Boolean,
@@ -298,7 +277,6 @@ internal fun TouhouApp(
     th15Patched: Boolean = false,
     th16Patched: Boolean = false,
     th17Patched: Boolean = false,
-    th18Patched: Boolean = false,
     th19Patched: Boolean = false,
     th20Patched: Boolean = false,
     importingGame: String?,
@@ -375,6 +353,10 @@ internal fun TouhouApp(
     developerMonitorShown: Boolean = false,
     onVersionTap: () -> Unit = {},
     onToggleDeveloperMonitor: () -> Unit = {},
+    diagnosticIncidents: List<DiagnosticIncident> = emptyList(),
+    onExportDiagnostics: () -> Unit = {},
+    onClearDiagnostics: () -> Unit = {},
+    discoveredPatches: Map<String, ThcrapPatch> = emptyMap(),
 ) {
     if (fontSetup?.visible == true) {
         FontSetupScreen(
@@ -390,7 +372,7 @@ internal fun TouhouApp(
 
     val titles = TitleCatalog.all
     val installedMap = remember(
-        th06Installed, th07Installed, th075Installed, th08Installed, th09Installed, th095Installed, th10Installed, th11Installed, th12Installed, th13Installed, th14Installed, th15Installed, th16Installed, th17Installed, th18Installed, th19Installed, th20Installed,
+        th06Installed, th07Installed, th075Installed, th08Installed, th09Installed, th095Installed, th10Installed, th11Installed, th12Installed, th13Installed, th14Installed, th15Installed, th16Installed, th17Installed, th19Installed, th20Installed,
     ) {
         mapOf(
             "th06" to th06Installed,
@@ -407,14 +389,13 @@ internal fun TouhouApp(
             "th15" to th15Installed,
             "th16" to th16Installed,
             "th17" to th17Installed,
-            "th18" to th18Installed,
             "th19" to th19Installed,
             "th20" to th20Installed,
         )
     }
     val fontMap = remember(
         th06FontInstalled, th07FontInstalled, th075FontInstalled, th08FontInstalled,
-        th09FontInstalled, th095FontInstalled, th10FontInstalled, th11FontInstalled, th12FontInstalled, th13FontInstalled, th14FontInstalled, th15FontInstalled, th16FontInstalled, th17FontInstalled, th18FontInstalled, th19FontInstalled, th20FontInstalled,
+        th09FontInstalled, th095FontInstalled, th10FontInstalled, th11FontInstalled, th12FontInstalled, th13FontInstalled, th14FontInstalled, th15FontInstalled, th16FontInstalled, th17FontInstalled, th19FontInstalled, th20FontInstalled,
     ) {
         mapOf(
             "th06" to th06FontInstalled,
@@ -431,13 +412,12 @@ internal fun TouhouApp(
             "th15" to th15FontInstalled,
             "th16" to th16FontInstalled,
             "th17" to th17FontInstalled,
-            "th18" to th18FontInstalled,
             "th19" to th19FontInstalled,
             "th20" to th20FontInstalled,
         )
     }
     val patchedMap = remember(
-        th06Patched, th07Patched, th075Patched, th08Patched, th09Patched, th095Patched, th10Patched, th11Patched, th12Patched, th13Patched, th14Patched, th15Patched, th16Patched, th17Patched, th18Patched, th19Patched, th20Patched,
+        th06Patched, th07Patched, th075Patched, th08Patched, th09Patched, th095Patched, th10Patched, th11Patched, th12Patched, th13Patched, th14Patched, th15Patched, th16Patched, th17Patched, th19Patched, th20Patched,
     ) {
         mapOf(
             "th06" to th06Patched,
@@ -454,7 +434,6 @@ internal fun TouhouApp(
             "th15" to th15Patched,
             "th16" to th16Patched,
             "th17" to th17Patched,
-            "th18" to th18Patched,
             "th19" to th19Patched,
             "th20" to th20Patched,
         )
@@ -482,7 +461,8 @@ internal fun TouhouApp(
     }
 
     BackHandler(enabled = route != LauncherRoute.Stage) {
-        route = if (route == LauncherRoute.TouchLayout) LauncherRoute.Settings else LauncherRoute.Stage
+        // Settings is the parent of both its sub-screens.
+        route = LauncherRoute.Settings
     }
 
     AnimatedContent(
@@ -560,6 +540,7 @@ internal fun TouhouApp(
                     onBrowseDataFolder = onBrowseDataFolder,
                     touchLayout = touchLayout,
                     onEditTouchLayout = { route = LauncherRoute.TouchLayout },
+                    onOpenCredits = { route = LauncherRoute.Credits },
                     saveNotice = announcement,
                     onExportSaves = onExportSaves,
                     onImportSaves = onImportSaves,
@@ -568,7 +549,14 @@ internal fun TouhouApp(
                     developerMonitorShown = developerMonitorShown,
                     onVersionTap = onVersionTap,
                     onToggleDeveloperMonitor = onToggleDeveloperMonitor,
+                    diagnosticIncidents = diagnosticIncidents,
+                    onExportDiagnostics = onExportDiagnostics,
+                    onClearDiagnostics = onClearDiagnostics,
+                    discoveredPatches = discoveredPatches,
                 )
+            }
+            LauncherRoute.Credits -> {
+                CreditsScreen(onBack = { route = LauncherRoute.Settings })
             }
             LauncherRoute.TouchLayout -> {
                 TouchLayoutEditorScreen(
@@ -800,8 +788,6 @@ private fun CoverArtStageScreen(
                 StageActionDeck(
                     title = activeTitle,
                     installed = activeInstalled,
-                    fontInstalled = activeFont,
-                    patched = activePatched,
                     busyImporting = activeImporting,
                     busyTranslating = activeTranslating,
                     anyBusy = anyBusy,
@@ -905,8 +891,6 @@ private fun StageTopBar(
 private fun StageActionDeck(
     title: TitleMeta,
     installed: Boolean,
-    fontInstalled: Boolean,
-    patched: Boolean,
     busyImporting: Boolean,
     busyTranslating: Boolean,
     anyBusy: Boolean,
@@ -950,19 +934,6 @@ private fun StageActionDeck(
             style = MaterialTheme.typography.displaySmall,
             color = DeckInkPrimary,
             maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
-
-        Text(
-            text = LauncherUiLogic.stageSummary(
-                title = title,
-                installed = installed,
-                fontInstalled = fontInstalled,
-                patched = patched,
-            ),
-            style = MaterialTheme.typography.bodySmall,
-            color = DeckInkSecondary,
-            maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
 
@@ -1322,18 +1293,10 @@ private fun TitleSetupSheetContent(
         // 1. Game Files Row
         SetupActionRow(
             icon = Icons.Rounded.FolderOpen,
-            title = "Game files",
-            detail = buildString {
-                append(
-                    if (installed) {
-                        "Game files imported into private app storage. "
-                    } else {
-                        "Import ${LauncherUiLogic.requiredArchiveSummary(title.id)} to play. "
-                    },
-                )
-                append(LauncherUiLogic.optionalFilesSummary(title.id))
-            },
-            actionLabel = if (installed) "Re-import" else "Import game files",
+            title = stringResource(R.string.manage_game_files_title),
+            actionLabel = stringResource(
+                if (installed) R.string.manage_reimport else R.string.manage_import_game_files
+            ),
             busy = busyImporting,
             enabled = !anyBusy,
             onAction = onImport,
@@ -1352,9 +1315,8 @@ private fun TitleSetupSheetContent(
         if (supportsPatch) {
             SetupActionRow(
                 icon = Icons.Rounded.Language,
-                title = "Translation languages",
-                detail = "Pick a language, then install it for an imported title. Downloads come from Touhou Patch Center.",
-                actionLabel = "Open settings",
+                title = stringResource(R.string.manage_translation_title),
+                actionLabel = stringResource(R.string.manage_open_settings),
                 busy = false,
                 enabled = true,
                 onAction = onOpenSettings,
@@ -1365,9 +1327,8 @@ private fun TitleSetupSheetContent(
         // 4. Touch & Gamepad Row
         SetupActionRow(
             icon = Icons.Rounded.SportsEsports,
-            title = "Touch & gamepad",
-            detail = "${if (leftHanded) "Left-handed" else "Right-handed"} on-screen buttons, 360-degree touch steering, and 4-way menu & name-entry swiping.",
-            actionLabel = "Configure",
+            title = stringResource(R.string.manage_touch_title),
+            actionLabel = stringResource(R.string.manage_configure),
             busy = false,
             enabled = true,
             onAction = onOpenSettings,
@@ -1379,7 +1340,7 @@ private fun TitleSetupSheetContent(
 private fun SetupActionRow(
     icon: ImageVector,
     title: String,
-    detail: String,
+    detail: String = "",
     actionLabel: String,
     busy: Boolean,
     enabled: Boolean,
@@ -1405,11 +1366,15 @@ private fun SetupActionRow(
                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                 color = MaterialTheme.colorScheme.onSurface,
             )
-            Text(
-                text = detail,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            // A row with no subtitle is just its name: no blank line reserving
+            // space for text that is not there.
+            if (detail.isNotEmpty()) {
+                Text(
+                    text = detail,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
         FilledTonalButton(
             onClick = onAction,
@@ -1491,6 +1456,7 @@ private fun SettingsScreen(
     // Per-button adjustments from the layout editor.
     touchLayout: TouchLayout = TouchLayout.DEFAULT,
     onEditTouchLayout: () -> Unit = {},
+    onOpenCredits: () -> Unit = {},
     // Save backup: one zip the player owns, restored from the same screen.
     // The outcome of the last backup action, shown beside the buttons: export and
     // import report through it, and without it the buttons answered nothing --
@@ -1504,10 +1470,15 @@ private fun SettingsScreen(
     developerMonitorShown: Boolean = false,
     onVersionTap: () -> Unit = {},
     onToggleDeveloperMonitor: () -> Unit = {},
+    diagnosticIncidents: List<DiagnosticIncident> = emptyList(),
+    onExportDiagnostics: () -> Unit = {},
+    onClearDiagnostics: () -> Unit = {},
+    discoveredPatches: Map<String, ThcrapPatch> = emptyMap(),
 ) {
     val palette = LocalTouhouPalette.current
     val uriHandler = LocalUriHandler.current
     var copiedFeedback by remember { mutableStateOf(false) }
+    var gameLanguagesExpanded by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(copiedFeedback) {
         if (copiedFeedback) {
@@ -1681,7 +1652,7 @@ private fun SettingsScreen(
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         SettingsChoiceRow(
                             label = stringResource(R.string.settings_language_system),
-                            description = stringResource(R.string.settings_language_description),
+                            description = "",
                             selected = AppLanguage.isSystem(appLanguage),
                             onSelect = {
                                 onAppLanguageChanged(AppLanguage.SYSTEM)
@@ -1714,19 +1685,19 @@ private fun SettingsScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     SettingsChoiceRow(
                         label = stringResource(R.string.settings_gpu_performance),
-                        description = stringResource(R.string.settings_gpu_performance_detail),
+                        description = "",
                         selected = gpuMode == TouchPreferences.GPU_MODE_PERFORMANCE,
                         onSelect = { onGpuModeChanged(TouchPreferences.GPU_MODE_PERFORMANCE) },
                     )
                     SettingsChoiceRow(
                         label = stringResource(R.string.settings_gpu_balanced),
-                        description = stringResource(R.string.settings_gpu_balanced_detail),
+                        description = "",
                         selected = gpuMode == TouchPreferences.GPU_MODE_BALANCED,
                         onSelect = { onGpuModeChanged(TouchPreferences.GPU_MODE_BALANCED) },
                     )
                     SettingsChoiceRow(
                         label = stringResource(R.string.settings_gpu_saver),
-                        description = stringResource(R.string.settings_gpu_saver_detail),
+                        description = "",
                         selected = gpuMode == TouchPreferences.GPU_MODE_POWER_SAVER,
                         onSelect = { onGpuModeChanged(TouchPreferences.GPU_MODE_POWER_SAVER) },
                     )
@@ -1752,31 +1723,35 @@ private fun SettingsScreen(
                             label = { Text(stringResource(R.string.settings_buttons_left)) },
                         )
                     }
-                    // The sketch describes the shipped layout. Once a player has moved
-                    // a button it would be a drawing that no longer matches the board,
-                    // so it steps aside for a line pointing at the editor instead.
-                    if (touchLayout.isDefault) {
-                        ControlsDiagram(
-                            leftHanded = leftHanded,
-                            arrowKeys = touchControlMethod == TouchPreferences.CONTROL_METHOD_ARROW_KEYS,
-                            dpad = touchControlMethod == TouchPreferences.CONTROL_METHOD_DPAD,
-                            // The same rule the board uses: no explicit side means the side the
-                            // buttons are not on, so the sketch and the board cannot disagree.
-                            arrowPadLeft = (arrowPadSide ?: if (leftHanded) {
-                                TouchBoard.Handedness.RIGHT
-                            } else {
-                                TouchBoard.Handedness.LEFT
-                            }) == TouchBoard.Handedness.LEFT,
-                        )
-                    } else {
-                        Text(
-                            text = stringResource(
-                                R.string.settings_custom_layout_note,
-                                touchLayout.changedNames().joinToString(", "),
-                            ),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                    if (touchControlMethod == TouchPreferences.CONTROL_METHOD_ARROW_KEYS ||
+                        touchControlMethod == TouchPreferences.CONTROL_METHOD_DPAD
+                    ) {
+                        // The pad's side is set with the buttons' side, in the one
+                        // place both thumbs are configured: Auto follows the
+                        // buttons setting, Left and Right pin the pad.
+                        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                            SegmentedButton(
+                                selected = arrowPadSide == null,
+                                onClick = { onArrowPadSideChanged(null) },
+                                shape = SegmentedButtonDefaults.itemShape(index = 0, count = 3),
+                                modifier = Modifier.weight(1f),
+                                label = { Text(stringResource(R.string.settings_arrows_auto), maxLines = 1) },
+                            )
+                            SegmentedButton(
+                                selected = arrowPadSide == TouchBoard.Handedness.LEFT,
+                                onClick = { onArrowPadSideChanged(TouchBoard.Handedness.LEFT) },
+                                shape = SegmentedButtonDefaults.itemShape(index = 1, count = 3),
+                                modifier = Modifier.weight(1f),
+                                label = { Text(stringResource(R.string.settings_arrows_left), maxLines = 1) },
+                            )
+                            SegmentedButton(
+                                selected = arrowPadSide == TouchBoard.Handedness.RIGHT,
+                                onClick = { onArrowPadSideChanged(TouchBoard.Handedness.RIGHT) },
+                                shape = SegmentedButtonDefaults.itemShape(index = 2, count = 3),
+                                modifier = Modifier.weight(1f),
+                                label = { Text(stringResource(R.string.settings_arrows_right), maxLines = 1) },
+                            )
+                        }
                     }
                     OutlinedButton(
                         onClick = onEditTouchLayout,
@@ -1800,11 +1775,6 @@ private fun SettingsScreen(
                             }
                         )
                     }
-                    Text(
-                        text = stringResource(R.string.settings_drag_help),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
                 }
             }
 
@@ -1835,90 +1805,6 @@ private fun SettingsScreen(
                             shape = SegmentedButtonDefaults.itemShape(index = 2, count = 3),
                             modifier = Modifier.weight(1f),
                             label = { Text(stringResource(R.string.settings_control_dpad), maxLines = 1) },
-                        )
-                    }
-                    Text(
-                        text = stringResource(R.string.settings_control_method_detail),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    if (touchControlMethod == TouchPreferences.CONTROL_METHOD_ARROW_KEYS ||
-                        touchControlMethod == TouchPreferences.CONTROL_METHOD_DPAD
-                    ) {
-                        // The pad has a side of its own: one thumb moves, the other
-                        // shoots, and which is which is the player's call. Only shown
-                        // for the schemes that draw it, so the setting cannot look
-                        // broken on a board with no pad on screen.
-                        Text(
-                            text = stringResource(
-                                if (touchControlMethod == TouchPreferences.CONTROL_METHOD_DPAD) {
-                                    R.string.settings_dpad_on
-                                } else {
-                                    R.string.settings_arrows_on
-                                },
-                            ),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                            // Three states, because "follow the buttons" is a real choice
-                            // and not the absence of one: a two-button row with nothing
-                            // selected when the default applies reads as broken.
-                            SegmentedButton(
-                                selected = arrowPadSide == null,
-                                onClick = { onArrowPadSideChanged(null) },
-                                shape = SegmentedButtonDefaults.itemShape(index = 0, count = 3),
-                                modifier = Modifier.weight(1f),
-                                label = { Text(stringResource(R.string.settings_arrows_auto), maxLines = 1) },
-                            )
-                            SegmentedButton(
-                                selected = arrowPadSide == TouchBoard.Handedness.LEFT,
-                                onClick = { onArrowPadSideChanged(TouchBoard.Handedness.LEFT) },
-                                shape = SegmentedButtonDefaults.itemShape(index = 1, count = 3),
-                                modifier = Modifier.weight(1f),
-                                label = { Text(stringResource(R.string.settings_arrows_left), maxLines = 1) },
-                            )
-                            SegmentedButton(
-                                selected = arrowPadSide == TouchBoard.Handedness.RIGHT,
-                                onClick = { onArrowPadSideChanged(TouchBoard.Handedness.RIGHT) },
-                                shape = SegmentedButtonDefaults.itemShape(index = 2, count = 3),
-                                modifier = Modifier.weight(1f),
-                                label = { Text(stringResource(R.string.settings_arrows_right), maxLines = 1) },
-                            )
-                        }
-                        Text(
-                            text = if (arrowPadSide == null) {
-                                stringResource(
-                                    if (touchControlMethod == TouchPreferences.CONTROL_METHOD_DPAD) {
-                                        R.string.settings_dpad_auto_detail
-                                    } else {
-                                        R.string.settings_arrows_auto_detail
-                                    },
-                                    stringResource(
-                                        if (leftHanded) R.string.settings_side_right else R.string.settings_side_left,
-                                    ),
-                                    stringResource(
-                                        if (leftHanded) R.string.settings_side_left else R.string.settings_side_right,
-                                    ),
-                                )
-                            } else {
-                                stringResource(
-                                    if (touchControlMethod == TouchPreferences.CONTROL_METHOD_DPAD) {
-                                        R.string.settings_dpad_pinned_detail
-                                    } else {
-                                        R.string.settings_arrows_pinned_detail
-                                    },
-                                    stringResource(
-                                        if (arrowPadSide == TouchBoard.Handedness.LEFT) {
-                                            R.string.settings_side_left
-                                        } else {
-                                            R.string.settings_side_right
-                                        },
-                                    ),
-                                )
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
@@ -1953,11 +1839,6 @@ private fun SettingsScreen(
                         valueRange = 0.02f..0.15f,
                         steps = 7,
                     )
-                    Text(
-                        text = stringResource(R.string.settings_touch_options_detail),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
                 }
             }
 
@@ -1965,7 +1846,14 @@ private fun SettingsScreen(
             // The built-in names come first so the list is usable before the server
             // answers; discovery only adds languages this build has not heard of.
             val languages = (availableLanguages + TranslationLanguages.catalogue).distinct()
-            SettingsSection(title = stringResource(R.string.settings_translation_section)) {
+            SettingsSection(title = stringResource(R.string.settings_game_languages_title)) {
+                SettingsExpandRow(
+                    label = stringResource(R.string.settings_game_languages_title),
+                    current = stringResource(R.string.settings_game_languages_summary),
+                    expanded = gameLanguagesExpanded,
+                    onToggle = { gameLanguagesExpanded = !gameLanguagesExpanded },
+                )
+                AnimatedVisibility(visible = gameLanguagesExpanded) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     when {
                         isTranslationDiscoveryInProgress -> {
@@ -2041,11 +1929,13 @@ private fun SettingsScreen(
                                     }
                                 }
                             }
-                            Text(
-                                text = TranslationLanguages.description(translationLanguage),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                            if (discoveredPatches.isEmpty()) {
+                                Text(
+                                    text = stringResource(R.string.settings_translation_no_metadata),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                             TextButton(
                                 onClick = onDiscoverLanguages,
                                 enabled = !isTranslationDiscoveryInProgress,
@@ -2062,11 +1952,15 @@ private fun SettingsScreen(
                         )
                         Text(
                             text = translationProgressMessage.takeIf { it.isNotEmpty() }
-                                ?: "Downloading the ${TranslationLanguages.displayName(translationLanguage)} patch…",
+                                ?: stringResource(
+                                    R.string.settings_translation_downloading,
+                                    TranslationLanguages.displayName(translationLanguage),
+                                ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
+                }
                 }
             }
 
@@ -2075,16 +1969,23 @@ private fun SettingsScreen(
             // A patch overlays one game, so installing needs a game: the old single
             // button passed the language code to the install path where a game id
             // belonged, and every press was refused as an unsupported title.
-            val patchableTitles = TranslationLanguages.installableGames(titles, installedMap, translationLanguage)
+            val patchableTitles = titles.filter { title ->
+                installedMap[title.id] == true && PatchInstallPlan.supportedFor(title.id)
+            }
+            if (gameLanguagesExpanded) {
             SettingsSection(
                 title = stringResource(
                     R.string.settings_install_patch_title,
                     TranslationLanguages.displayName(translationLanguage),
                 ),
             ) {
-                if (patchableTitles.isEmpty()) {
+                val anyAvailable = patchableTitles.any { candidate ->
+                    TranslationLanguages.availability(candidate.id, translationLanguage, discoveredPatches) ==
+                        TranslationLanguages.Availability.AVAILABLE
+                }
+                if (patchableTitles.isEmpty() || !anyAvailable) {
                     Text(
-                        text = if (TranslationLanguages.installableGames(titles, installedMap).isEmpty()) {
+                        text = if (patchableTitles.isEmpty()) {
                             stringResource(R.string.settings_translation_no_titles)
                         } else {
                             stringResource(
@@ -2105,6 +2006,9 @@ private fun SettingsScreen(
                             patchableTitles.forEachIndexed { index, title ->
                                 val patched = patchedMap[title.id] == true
                                 val busy = translatingGame == title.id
+                                val availability = TranslationLanguages.availability(
+                                    title.id, translationLanguage, discoveredPatches
+                                )
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -2126,7 +2030,17 @@ private fun SettingsScreen(
                                             overflow = TextOverflow.Ellipsis,
                                         )
                                         Text(
-                                            text = if (patched) stringResource(R.string.settings_patch_installed) else stringResource(R.string.settings_no_patch),
+                                            text = when {
+                                                availability == TranslationLanguages.Availability.PATCH_DOES_NOT_COVER_TITLE ||
+                                                    availability == TranslationLanguages.Availability.ENGLISH_ONLY_TITLE ->
+                                                    stringResource(
+                                                        R.string.settings_translation_not_for_game,
+                                                        TranslationLanguages.displayName(translationLanguage),
+                                                        title.code,
+                                                    )
+                                                patched -> stringResource(R.string.settings_patch_installed)
+                                                else -> stringResource(R.string.settings_no_patch)
+                                            },
                                             style = MaterialTheme.typography.bodySmall,
                                             color = if (patched) {
                                                 palette.readyContent
@@ -2137,7 +2051,7 @@ private fun SettingsScreen(
                                     }
                                     FilledTonalButton(
                                         onClick = { onInstallTranslation(title.id, translationLanguage) },
-                                        enabled = !isTranslating,
+                                        enabled = availability == TranslationLanguages.Availability.AVAILABLE && !isTranslating,
                                         shape = RoundedCornerShape(10.dp),
                                     ) {
                                         Text(
@@ -2160,9 +2074,16 @@ private fun SettingsScreen(
                     }
                 }
             }
+            }
 
             // 6. Library
-            SettingsSection(title = "Library (${LauncherUiLogic.installedCount(titles, installedMap)} of ${titles.size} ready)") {
+            SettingsSection(
+                title = stringResource(
+                    R.string.settings_library_title,
+                    LauncherUiLogic.installedCount(titles, installedMap),
+                    titles.size,
+                )
+            ) {
                 Surface(
                     shape = RoundedCornerShape(14.dp),
                     color = palette.cardElevated,
@@ -2171,8 +2092,6 @@ private fun SettingsScreen(
                     Column(modifier = Modifier.fillMaxWidth()) {
                         titles.forEachIndexed { index, title ->
                             val ready = installedMap[title.id] == true
-                            val patched = patchedMap[title.id] == true
-                            val hasFont = fontMap[title.id] == true
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -2197,16 +2116,6 @@ private fun SettingsScreen(
                                         color = MaterialTheme.colorScheme.onSurface,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
-                                    )
-                                    Text(
-                                        text = when {
-                                            !ready -> stringResource(R.string.stage_not_imported)
-                                            patched -> "Ready · ${TranslationLanguages.displayName(translationLanguage)} patch"
-                                            hasFont -> stringResource(R.string.settings_ready_japanese_font)
-                                            else -> stringResource(R.string.settings_ready_bundled_font)
-                                        },
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = if (ready) palette.readyContent else MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
                                 Icon(
@@ -2258,13 +2167,17 @@ private fun SettingsScreen(
                                         R.string.settings_update_available,
                                         updateState.release.version,
                                     )
-                                else -> stringResource(R.string.settings_update_note)
+                                is UpdateUiState.Failed ->
+                                    updateState.message
+                                else -> ""
                             }
-                            Text(
-                                text = statusText,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                            if (statusText.isNotEmpty()) {
+                                Text(
+                                    text = statusText,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                         }
                         Spacer(modifier = Modifier.width(12.dp))
                         FilledTonalButton(
@@ -2284,22 +2197,6 @@ private fun SettingsScreen(
             SettingsSection(title = stringResource(R.string.settings_storage_section)) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.Top,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Shield,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp),
-                        )
-                        Text(
-                            text = stringResource(R.string.settings_storage_note),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Row(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         OutlinedButton(
@@ -2316,11 +2213,6 @@ private fun SettingsScreen(
                             Text(stringResource(R.string.settings_browse_data_folder))
                         }
                     }
-                    Text(
-                        text = stringResource(R.string.settings_data_folder_note),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
@@ -2375,39 +2267,19 @@ private fun SettingsScreen(
                             )
                         }
                     }
-                    Text(
-                        text = stringResource(R.string.settings_saves_note),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
                 }
             }
 
-            // 9. Credits: this app
-            SettingsSection(title = stringResource(R.string.settings_credits_app)) {
-                CreditListCard(
-                    entries = CreditsCatalog.appCredits,
-                    onOpenUrl = { url -> runCatching { uriHandler.openUri(url) } },
-                )
+            // 9. Credits, on their own screen
+            OutlinedButton(
+                onClick = onOpenCredits,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(stringResource(R.string.settings_credits_open))
             }
 
-            // 10. Credits: game engines
-            SettingsSection(title = stringResource(R.string.settings_credits_engines)) {
-                CreditListCard(
-                    entries = CreditsCatalog.engineCredits,
-                    onOpenUrl = { url -> runCatching { uriHandler.openUri(url) } },
-                )
-            }
-
-            // 11. Credits: libraries, fonts & translations
-            SettingsSection(title = stringResource(R.string.settings_credits_libraries)) {
-                CreditListCard(
-                    entries = CreditsCatalog.libraryCredits,
-                    onOpenUrl = { url -> runCatching { uriHandler.openUri(url) } },
-                )
-            }
-
-            // 12. Version and repository
+            // 10. Version and repository
             HorizontalDivider(color = palette.hairline)
             Column(
                 modifier = Modifier
@@ -2474,8 +2346,76 @@ private fun SettingsScreen(
                     DeveloperSection(
                         monitorShown = developerMonitorShown,
                         onToggleMonitor = onToggleDeveloperMonitor,
+                        incidents = diagnosticIncidents,
+                        onExportDiagnostics = onExportDiagnostics,
+                        onClearDiagnostics = onClearDiagnostics,
                     )
                 }
+            }
+        }
+    }
+}
+
+/**
+ * Credits, on their own screen: who this launcher is and what it is built on.
+ * Reached by the Credits button in Settings; kept out of the settings list
+ * itself, which is for choices, not attributions.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CreditsScreen(onBack: () -> Unit) {
+    val uriHandler = LocalUriHandler.current
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = {
+                    Text(
+                        text = stringResource(R.string.settings_credits_open),
+                        style = MaterialTheme.typography.titleLarge,
+                    )
+                },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = stringResource(R.string.settings_back_to_library),
+                        )
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background,
+                    titleContentColor = MaterialTheme.colorScheme.onBackground,
+                ),
+            )
+        },
+        containerColor = MaterialTheme.colorScheme.background,
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 12.dp)
+                .widthIn(max = 720.dp),
+            verticalArrangement = Arrangement.spacedBy(24.dp),
+        ) {
+            SettingsSection(title = stringResource(R.string.settings_credits_app)) {
+                CreditListCard(
+                    entries = CreditsCatalog.appCredits,
+                    onOpenUrl = { url -> runCatching { uriHandler.openUri(url) } },
+                )
+            }
+            SettingsSection(title = stringResource(R.string.settings_credits_engines)) {
+                CreditListCard(
+                    entries = CreditsCatalog.engineCredits,
+                    onOpenUrl = { url -> runCatching { uriHandler.openUri(url) } },
+                )
+            }
+            SettingsSection(title = stringResource(R.string.settings_credits_libraries)) {
+                CreditListCard(
+                    entries = CreditsCatalog.libraryCredits,
+                    onOpenUrl = { url -> runCatching { uriHandler.openUri(url) } },
+                )
             }
         }
     }
@@ -2489,9 +2429,12 @@ private fun SettingsScreen(
 private fun DeveloperSection(
     monitorShown: Boolean,
     onToggleMonitor: () -> Unit,
+    incidents: List<DiagnosticIncident> = emptyList(),
+    onExportDiagnostics: () -> Unit = {},
+    onClearDiagnostics: () -> Unit = {},
 ) {
     val palette = LocalTouhouPalette.current
-    SettingsSection(title = "Developer") {
+    SettingsSection(title = stringResource(R.string.dev_title)) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -2503,12 +2446,12 @@ private fun DeveloperSection(
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Text(
-                        text = "Floating system monitor",
+                        text = stringResource(R.string.dev_monitor_title),
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                     Text(
-                        text = "Overlay showing CPU, RAM, GPU, temperature and FPS.",
+                        text = stringResource(R.string.dev_monitor_detail),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -2529,20 +2472,192 @@ private fun DeveloperSection(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Text(
-                            text = "System monitor overlay is active.",
+                            text = stringResource(R.string.dev_monitor_active_title),
                             style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
                             color = MaterialTheme.colorScheme.onSecondaryContainer,
                         )
                         Text(
-                            text = "Grant 'Display over other apps' permission if prompted. Drag the window to move it, pinch it with two fingers to resize it, and it reopens where you left it.",
+                            text = stringResource(R.string.dev_monitor_active_detail),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
             }
+            HorizontalDivider(color = palette.hairline)
+            DiagnosticsBlock(
+                incidents = incidents,
+                onExportDiagnostics = onExportDiagnostics,
+                onClearDiagnostics = onClearDiagnostics,
+            )
         }
     }
+}
+
+/**
+ * Crash diagnostics, inside Developer Mode only: collection status, the
+ * recorded incidents (newest first), per-incident details, JSON export and
+ * history clearing. Hidden entirely while developer mode is off, because
+ * DeveloperSection itself is.
+ */
+@Composable
+private fun DiagnosticsBlock(
+    incidents: List<DiagnosticIncident>,
+    onExportDiagnostics: () -> Unit,
+    onClearDiagnostics: () -> Unit,
+) {
+    val palette = LocalTouhouPalette.current
+    var expandedId by remember { mutableStateOf<String?>(null) }
+    val timestampFormat = remember {
+        java.text.DateFormat.getDateTimeInstance(
+            java.text.DateFormat.SHORT,
+            java.text.DateFormat.SHORT,
+        )
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(
+            text = stringResource(R.string.diag_title),
+            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Text(
+            text = stringResource(R.string.diag_status_on),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (incidents.isEmpty()) {
+            Text(
+                text = stringResource(R.string.diag_status_none),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else {
+            incidents.take(20).forEach { incident ->
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = palette.cardElevated,
+                    border = BorderStroke(1.dp, palette.hairline),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = incident.category.name,
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = timestampFormat.format(java.util.Date(incident.timestampMs)),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Text(
+                            text = incident.summary,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = stringResource(
+                                R.string.diag_line_game_engine,
+                                incident.gameTitle ?: stringResource(R.string.diag_no_game),
+                                incident.engineId ?: "-",
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        TextButton(onClick = {
+                            expandedId = if (expandedId == incident.id) null else incident.id
+                        }) {
+                            Text(stringResource(R.string.diag_details))
+                        }
+                        if (expandedId == incident.id) {
+                            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                DetailLine(stringResource(R.string.diag_field_confidence), incident.confidence)
+                                incident.exceptionType?.let {
+                                    DetailLine(stringResource(R.string.diag_field_exception), it)
+                                }
+                                incident.nativeSignal?.let {
+                                    DetailLine(stringResource(R.string.diag_field_signal), it)
+                                }
+                                incident.launchStage?.let {
+                                    DetailLine(stringResource(R.string.diag_field_stage), it)
+                                }
+                                incident.lastOperation?.let {
+                                    DetailLine(stringResource(R.string.diag_field_operation), it)
+                                }
+                                incident.message?.takeIf { it.isNotBlank() }?.let { message ->
+                                    Text(
+                                        text = message,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                }
+                                if (incident.stackTrace.isNotEmpty()) {
+                                    Text(
+                                        text = incident.stackTrace.take(10).joinToString("\n"),
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFamily = FontFamily.Monospace
+                                        ),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                if (incident.nativeBacktrace.isNotEmpty()) {
+                                    Text(
+                                        text = incident.nativeBacktrace.take(10).joinToString("\n"),
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFamily = FontFamily.Monospace
+                                        ),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                incident.causeChain.forEach { cause ->
+                                    Text(
+                                        text = cause,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilledTonalButton(
+                onClick = onExportDiagnostics,
+                enabled = incidents.isNotEmpty(),
+                shape = RoundedCornerShape(10.dp),
+            ) {
+                Text(stringResource(R.string.diag_export))
+            }
+            TextButton(
+                onClick = onClearDiagnostics,
+                enabled = incidents.isNotEmpty(),
+            ) {
+                Text(stringResource(R.string.diag_clear))
+            }
+        }
+    }
+}
+
+@Composable
+private fun DetailLine(label: String, value: String) {
+    Text(
+        text = "$label: $value",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 }
 
 @Composable
@@ -2727,253 +2842,6 @@ private fun SettingsSection(
             modifier = Modifier.semantics { heading() },
         )
         content()
-    }
-}
-
-/** Tactile landscape schematic illustrating left- vs right-handed button placement. */
-/**
- * A sketch of the board the player is about to get.
- *
- * It shows what the settings above it do: which side the buttons are on, and -- for the
- * arrow-key scheme -- the pad, on the side that was chosen. When the pad is asked for on
- * the buttons' own side the board stacks it above them, so the sketch does too, and it
- * gets the extra height that needs rather than pretending the two can share a row.
- */
-@Composable
-private fun ControlsDiagram(
-    leftHanded: Boolean,
-    arrowKeys: Boolean = false,
-    dpad: Boolean = false,
-    arrowPadLeft: Boolean = !leftHanded,
-) {
-    val palette = LocalTouhouPalette.current
-    // Both keyed schemes draw a movement pad in the arrow pad's corner, so the
-    // sketch lays them out the same way and only the art differs.
-    val showsPad = arrowKeys || dpad
-    val padAboveButtons = showsPad && arrowPadLeft == leftHanded
-    val padBesidePlayfield = showsPad && !padAboveButtons
-    Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = palette.cardElevated,
-        border = BorderStroke(1.dp, palette.hairline),
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(if (padAboveButtons) 150.dp else 104.dp)
-            .semantics {
-                contentDescription = diagramDescription(leftHanded, arrowKeys, dpad, arrowPadLeft)
-            },
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(12.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (leftHanded) {
-                ButtonsColumn(leftHanded = true, padAbove = padAboveButtons, dpad = dpad)
-                PlayfieldPreview(modifier = Modifier.weight(1f), arrowKeys = arrowKeys, dpad = dpad)
-                if (padBesidePlayfield) MovementPadPreview(dpad = dpad)
-            } else {
-                if (padBesidePlayfield) MovementPadPreview(dpad = dpad)
-                PlayfieldPreview(modifier = Modifier.weight(1f), arrowKeys = arrowKeys, dpad = dpad)
-                ButtonsColumn(leftHanded = false, padAbove = padAboveButtons, dpad = dpad)
-            }
-        }
-    }
-}
-
-/** What the sketch says to a screen reader, in the same terms as the settings. */
-private fun diagramDescription(
-    leftHanded: Boolean,
-    arrowKeys: Boolean,
-    dpad: Boolean,
-    arrowPadLeft: Boolean,
-): String {
-    val buttons = if (leftHanded) "left" else "right"
-    if (!arrowKeys && !dpad) {
-        return "Action buttons on the $buttons side, movement zone across the rest of the screen"
-    }
-    val pad = if (arrowPadLeft) "left" else "right"
-    val where = if (arrowPadLeft == leftHanded) "above the buttons" else "on the opposite side"
-    val scheme = if (dpad) "D-pad" else "Arrow keys"
-    return "$scheme on the $pad, $where. Action buttons on the $buttons side"
-}
-
-@Composable
-private fun ButtonsColumn(leftHanded: Boolean, padAbove: Boolean, dpad: Boolean = false) {
-    Column(
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        if (padAbove) MovementPadPreview(dpad = dpad)
-        ButtonClusterPreview(leftHanded = leftHanded)
-    }
-}
-
-/** The movement pad the sketch draws: the four-arrow plus, or the integrated d-pad. */
-@Composable
-private fun MovementPadPreview(dpad: Boolean) {
-    if (dpad) DpadPreview() else ArrowPadPreview()
-}
-
-/** The integrated d-pad: one square the thumb stays on, with its knob at rest. */
-@Composable
-private fun DpadPreview() {
-    val palette = LocalTouhouPalette.current
-    Box(
-        modifier = Modifier
-            .size(54.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f))
-            .border(1.dp, palette.hairline, RoundedCornerShape(12.dp)),
-        contentAlignment = Alignment.Center,
-    ) {
-        Box(
-            modifier = Modifier
-                .size(20.dp)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f))
-                .border(1.dp, palette.hairline, CircleShape),
-        )
-    }
-}
-
-/** The arrow-key plus: one dot per direction, in the shape a thumb expects. */
-@Composable
-private fun ArrowPadPreview() {
-    Column(
-        verticalArrangement = Arrangement.spacedBy(2.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        MiniArrowDot("↑")
-        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-            MiniArrowDot("←")
-            MiniArrowDot("↓")
-            MiniArrowDot("→")
-        }
-    }
-}
-
-@Composable
-private fun MiniArrowDot(label: String) {
-    val palette = LocalTouhouPalette.current
-    Box(
-        modifier = Modifier
-            .size(18.dp)
-            .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f))
-            .border(1.dp, palette.hairline, CircleShape),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-            color = MaterialTheme.colorScheme.onSecondaryContainer,
-            maxLines = 1,
-        )
-    }
-}
-
-@Composable
-private fun PlayfieldPreview(
-    modifier: Modifier = Modifier,
-    arrowKeys: Boolean = false,
-    dpad: Boolean = false,
-) {
-    val palette = LocalTouhouPalette.current
-    Box(
-        modifier = modifier
-            .fillMaxHeight()
-            .clip(RoundedCornerShape(10.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
-            .border(1.dp, palette.hairline, RoundedCornerShape(10.dp)),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            // All three schemes steer by touch; only one of them has a stick, and
-            // saying "drag to steer" over a keyed board was a promise the board
-            // did not keep.
-            text = when {
-                dpad -> "4:3 Game · D-pad"
-                arrowKeys -> "4:3 Game · Arrow keys"
-                else -> "4:3 Game · Drag to steer"
-            },
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-        )
-    }
-}
-
-@Composable
-private fun ButtonClusterPreview(leftHanded: Boolean = false) {
-    // Three columns and two rows, the same grid the board is built from: Focus and Auto
-    // are one cell, Shoot and Bomb span two. The old sketch was a plain 2x2 square, which
-    // showed two buttons per row where the board has a circle and a pill.
-    Column(
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            if (leftHanded) {
-                MiniControlPill("SHT")
-                MiniControlDot("FOC")
-            } else {
-                MiniControlDot("FOC")
-                MiniControlPill("SHT")
-            }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            if (leftHanded) {
-                MiniControlDot("AUTO")
-                MiniControlPill("BOM")
-            } else {
-                MiniControlPill("BOM")
-                MiniControlDot("AUTO")
-            }
-        }
-    }
-}
-
-@Composable
-private fun MiniControlPill(label: String) {
-    val palette = LocalTouhouPalette.current
-    Box(
-        modifier = Modifier
-            .width(74.dp)
-            .height(34.dp)
-            .clip(RoundedCornerShape(17.dp))
-            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f))
-            .border(1.dp, palette.hairline, RoundedCornerShape(17.dp)),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp, fontWeight = FontWeight.Bold),
-            color = MaterialTheme.colorScheme.onPrimaryContainer,
-            maxLines = 1,
-        )
-    }
-}
-
-@Composable
-private fun MiniControlDot(label: String) {
-    val palette = LocalTouhouPalette.current
-    Box(
-        modifier = Modifier
-            .size(34.dp)
-            .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f))
-            .border(1.dp, palette.hairline, CircleShape),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp, fontWeight = FontWeight.Bold),
-            color = MaterialTheme.colorScheme.onPrimaryContainer,
-            maxLines = 1,
-        )
     }
 }
 

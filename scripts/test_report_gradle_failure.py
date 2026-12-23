@@ -293,3 +293,57 @@ class GradleFailureReporterTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DiagnoseNativeFailureTest(unittest.TestCase):
+    """The native-failure diagnostics: evidence the Gradle exception hides.
+
+    A Gradle daemon that dies mid-ninja reports only "Could not receive a
+    message from the daemon" and the *head* of ninja's output, so the real
+    FAILED: line is unreachable from the log. diagnose_native_failure adds
+    three annotation channels: memory state (OOM shape), the JVM-side
+    exception detail, and a direct incremental ninja re-run.
+    """
+
+    def run_diagnose(self, rc: int, log_text: str | None) -> tuple[int, str]:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            workspace = tmp_path / "ws"
+            workspace.mkdir()
+            args = f"diagnose_native_failure {rc}"
+            if log_text is not None:
+                log = tmp_path / "gradle.log"
+                log.write_text(log_text, encoding="utf-8")
+                args += f' "{log}"'
+            completed = subprocess.run(
+                ["bash", "-c", f'source "{SCRIPT}"\n{args}'],
+                capture_output=True, text=True, cwd=workspace, timeout=60,
+            )
+            return completed.returncode, completed.stdout + completed.stderr
+
+    def test_success_is_silent(self) -> None:
+        code, out = self.run_diagnose(0, None)
+        self.assertEqual(0, code)
+        self.assertEqual("", out, "a passing step must add no annotations")
+
+    def test_a_daemon_death_reports_memory_exception_and_no_build_dir(self) -> None:
+        log = (
+            "* What went wrong:\n"
+            "Could not receive a message from the daemon.\n"
+            "* Exception is:\n"
+            "org.gradle.launcher.daemon.client.DaemonConnectionException\n"
+        )
+        code, out = self.run_diagnose(1, log)
+        self.assertEqual(0, code, "diagnostics must never fail the step")
+        self.assertIn("Native failure: memory state", out)
+        self.assertIn("Native failure: exception detail", out)
+        self.assertIn("DaemonConnectionException", out)
+        # This test workspace has no .cxx tree, so the ninja channel says so
+        # instead of claiming a clean re-run.
+        self.assertIn("no C++ build directory", out)
+
+    def test_a_missing_log_still_reports_memory_and_build_dir(self) -> None:
+        code, out = self.run_diagnose(1, None)
+        self.assertEqual(0, code)
+        self.assertIn("Native failure: memory state", out)
+        self.assertIn("no C++ build directory", out)

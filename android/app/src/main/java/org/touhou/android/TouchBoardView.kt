@@ -5,6 +5,7 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.os.SystemClock
@@ -147,7 +148,8 @@ internal abstract class TouchBoardView(
         // Switching to a keyed scheme stops the analog stick; without this the last
         // vector sent would keep the player walking until the finger moves again.
         if (method == TouchBoard.CONTROL_METHOD_ARROW_KEYS ||
-            method == TouchBoard.CONTROL_METHOD_DPAD
+            method == TouchBoard.CONTROL_METHOD_DPAD ||
+            method == TouchBoard.CONTROL_METHOD_TH075
         ) {
             onStick(0f, 0f)
         }
@@ -250,15 +252,97 @@ internal abstract class TouchBoardView(
     private var dpadDirection: TouchBoard.Direction = TouchBoard.Direction.NONE
 
     /** The integrated d-pad's square: [left], [top], [side], [centre X], [centre Y]. */
-    private fun dpadBox(boardWidth: Float, boardHeight: Float): FloatArray =
-        TouchBoard.dpadGeometry(boardWidth, boardHeight, handedness, buttonSize, arrowPadSide)
+    private fun dpadBox(boardWidth: Float, boardHeight: Float): FloatArray {
+        // Both boards' pads are layout controls, so their squares are the pad
+        // button's rectangle with the player's move and resize applied -- the same
+        // square the editor drags. At the default layout this is exactly the
+        // geometry dpadGeometry computes.
+        val control = if (controlMethod == TouchBoard.CONTROL_METHOD_TH075) {
+            TouchBoard.th075Control("DPAD")
+        } else {
+            TouchBoard.control("ARROWPAD")
+        }
+        val r = TouchBoard.rect(
+            control, boardWidth, boardHeight,
+            handedness, buttonSize, arrowPadSide, currentLayout(),
+        )
+        return floatArrayOf(r[0], r[1], r[2] - r[0], (r[0] + r[2]) / 2f, (r[1] + r[3]) / 2f)
+    }
+
+    /** Reusable scratch path for the pads' plus, rebuilt each frame it draws. */
+    private val padScratchPath = Path()
+
+    /**
+     * The plus both pads are drawn as, upright: four arms pointing the way the
+     * directions report -- up, down, left, right -- so the shape on screen is the
+     * shape a thumb expects from a d-pad. The held direction is lit on the arm
+     * itself (see [drawHeldArms]); nothing on this pad leans or tilts toward the
+     * thumb, which is what made the last version read as a joystick.
+     */
+    private fun buildPadPath(box: FloatArray) {
+        val halfArm = 0.32f
+        val verts = floatArrayOf(
+            -halfArm, -1f, halfArm, -1f, halfArm, -halfArm, 1f, -halfArm,
+            1f, halfArm, halfArm, halfArm, halfArm, 1f, -halfArm, 1f,
+            -halfArm, halfArm, -1f, halfArm, -1f, -halfArm, -halfArm, -halfArm,
+        )
+        val scale = box[2] / 2f * 0.98f
+        padScratchPath.reset()
+        for (i in verts.indices step 2) {
+            val px = box[3] + verts[i] * scale
+            val py = box[4] + verts[i + 1] * scale
+            if (i == 0) padScratchPath.moveTo(px, py) else padScratchPath.lineTo(px, py)
+        }
+        padScratchPath.close()
+    }
+
+    /**
+     * Lights the arm of the held direction on the upright plus (both arms of
+     * a diagonal). The release path resets [dpadDirection] to NONE, which is what
+     * un-lights it: the highlight lasts exactly as long as the thumb is down, and
+     * the pad itself never moves.
+     */
+    private fun drawHeldArms(canvas: Canvas, box: FloatArray, paint: Paint) {
+        val direction = dpadDirection
+        if (direction == TouchBoard.Direction.NONE) return
+        val scale = box[2] / 2f * 0.98f
+        val arm = 0.32f * scale
+        val cx = box[3]
+        val cy = box[4]
+        if (direction == TouchBoard.Direction.UP ||
+            direction == TouchBoard.Direction.UP_LEFT ||
+            direction == TouchBoard.Direction.UP_RIGHT
+        ) {
+            canvas.drawRect(cx - arm, cy - scale, cx + arm, cy, paint)
+        }
+        if (direction == TouchBoard.Direction.DOWN ||
+            direction == TouchBoard.Direction.DOWN_LEFT ||
+            direction == TouchBoard.Direction.DOWN_RIGHT
+        ) {
+            canvas.drawRect(cx - arm, cy, cx + arm, cy + scale, paint)
+        }
+        if (direction == TouchBoard.Direction.LEFT ||
+            direction == TouchBoard.Direction.UP_LEFT ||
+            direction == TouchBoard.Direction.DOWN_LEFT
+        ) {
+            canvas.drawRect(cx - scale, cy - arm, cx, cy + arm, paint)
+        }
+        if (direction == TouchBoard.Direction.RIGHT ||
+            direction == TouchBoard.Direction.UP_RIGHT ||
+            direction == TouchBoard.Direction.DOWN_RIGHT
+        ) {
+            canvas.drawRect(cx, cy - arm, cx + scale, cy + arm, paint)
+        }
+    }
 
     /** Computes [left, top, right, bottom] for the optional special (`C`) button above the cluster. */
     private fun specialButtonRect(boardWidth: Float, boardHeight: Float): FloatArray? {
         if (specialActionLabel() == null) return null
         val box = TouchBoard.cluster(boardWidth, boardHeight, handedness, buttonSize)
         val margin = boardHeight * 0.02f
-        val diameter = (boardHeight * 0.17f * buttonSize).coerceIn(48f, box[2] * 0.48f)
+        // The same diameter as the cluster's buttons: the special button is one of
+        // the set by default, and the size setting moves all of them together.
+        val diameter = box[4].coerceIn(48f, box[2] * 0.48f)
         val left = if (handedness == TouchBoard.Handedness.RIGHT) {
             box[0] + box[2] - diameter
         } else {
@@ -359,7 +443,18 @@ internal abstract class TouchBoardView(
             val textSize: Float
             val baselineOffset: Float
             if (control.isCornerButton) {
-                textSize = (rw * 0.4f).coerceIn(14f, 48f)
+                // Same fit shrink as the cluster buttons: a word like Start must
+                // stay inside its small corner circle instead of spilling over.
+                val baseSize = (rw * 0.4f).coerceIn(14f, 48f)
+                label.textSize = baseSize
+                val maxTextWidth = rw * 0.92f
+                val measured = label.measureText(labelFor(control.label))
+                textSize = if (measured > maxTextWidth && measured > 0f) {
+                    (baseSize * (maxTextWidth / measured)).coerceAtLeast(10f)
+                } else {
+                    baseSize
+                }
+                label.textSize = textSize
                 baselineOffset = textSize * 0.36f
             } else {
                 val baseSize = (radius * 0.55f).coerceIn(14f, 44f)
@@ -412,6 +507,10 @@ internal abstract class TouchBoardView(
         if (focusLatch.engaged) mask = mask or (1L shl 40)
         if (autoShoot.engaged) mask = mask or (1L shl 41)
         if (specialPointers.isNotEmpty()) mask = mask or (1L shl 42)
+        // The pad's held direction is visual state too: releasing a pad thumb
+        // changes nothing above, and without this the lit arm stayed lit
+        // after let-go until something else happened to redraw.
+        mask = mask or (dpadDirection.ordinal.toLong() shl 44)
         return mask
     }
 
@@ -505,6 +604,9 @@ internal abstract class TouchBoardView(
                 canvas.drawText(labelFor(control.label), item.cx, item.cy + item.baselineOffset, labelOpaque)
                 continue
             }
+            // TH07.5's pad is drawn with the integrated pad below, as an X, not as a
+            // button: it reports a direction, it does not hold a key.
+            if (control.isDpad) continue
             val paint = when {
                 control.name == "FOCUS" -> if (focusLatch.engaged) latchedFillOpaque else fillOpaque
                 control in held -> heldFillOpaque
@@ -524,35 +626,37 @@ internal abstract class TouchBoardView(
             canvas.drawText(labelFor(control.label), item.cx, item.cy + item.baselineOffset, labelOpaque)
         }
 
-        // The integrated d-pad: one square where the arrows would be, with a knob that
-        // sits at rest in the centre and leans the way the thumb is holding. The pad
-        // is not a layout control, so it takes the board's own opacity undiluted,
-        // like the special button below.
-        if (controlMethod == TouchBoard.CONTROL_METHOD_DPAD) {
+        // The integrated d-pad: one square where the arrows would be. Nothing on
+        // it leans toward the thumb -- the held direction lights up on the pad
+        // itself and goes dark again on release, and the hub stays dead centre.
+        // Both boards' pads are layout controls, so each takes its own fade.
+        if (controlMethod == TouchBoard.CONTROL_METHOD_DPAD ||
+            controlMethod == TouchBoard.CONTROL_METHOD_TH075
+        ) {
             val box = dpadBox(width.toFloat(), height.toFloat())
-            fillOpaque.color = cachedFillColor
-            strokeOpaque.color = cachedStrokeColor
-            roundRect.set(box[0], box[1], box[0] + box[2], box[1] + box[2])
-            val padCorner = box[2] * 0.22f
-            canvas.drawRoundRect(roundRect, padCorner, padCorner, fillOpaque)
-            canvas.drawRoundRect(roundRect, padCorner, padCorner, strokeOpaque)
-            val (kdx, kdy) = when (dpadDirection) {
-                TouchBoard.Direction.UP -> 0f to -1f
-                TouchBoard.Direction.DOWN -> 0f to 1f
-                TouchBoard.Direction.LEFT -> -1f to 0f
-                TouchBoard.Direction.RIGHT -> 1f to 0f
-                TouchBoard.Direction.UP_LEFT -> -0.7071f to -0.7071f
-                TouchBoard.Direction.UP_RIGHT -> 0.7071f to -0.7071f
-                TouchBoard.Direction.DOWN_LEFT -> -0.7071f to 0.7071f
-                TouchBoard.Direction.DOWN_RIGHT -> 0.7071f to 0.7071f
-                // NONE, and any direction added later: the knob rests in the centre.
-                else -> 0f to 0f
+            val padFade = placements.placementOf(
+                if (controlMethod == TouchBoard.CONTROL_METHOD_TH075) "DPAD" else "ARROWPAD",
+            ).opacity
+            fillOpaque.color = faded(cachedFillColor, padFade)
+            strokeOpaque.color = faded(cachedStrokeColor, padFade)
+            heldFillOpaque.color = faded(cachedHeldFillColor, padFade)
+            if (controlMethod == TouchBoard.CONTROL_METHOD_TH075) {
+                buildPadPath(box)
+                canvas.drawPath(padScratchPath, fillOpaque)
+                drawHeldArms(canvas, box, heldFillOpaque)
+                canvas.drawPath(padScratchPath, strokeOpaque)
+            } else {
+                // The same upright plus TH07.5 draws, diagonals lighting both arms
+                // they sit between: one pad shape on every board, never a joystick.
+                buildPadPath(box)
+                canvas.drawPath(padScratchPath, fillOpaque)
+                drawHeldArms(canvas, box, heldFillOpaque)
+                canvas.drawPath(padScratchPath, strokeOpaque)
             }
-            val reach = box[2] * 0.24f
-            val knobRadius = box[2] * 0.16f
-            val knobPaint = if (dpadDirection == TouchBoard.Direction.NONE) fillOpaque else heldFillOpaque
-            canvas.drawCircle(box[3] + kdx * reach, box[4] + kdy * reach, knobRadius, knobPaint)
-            canvas.drawCircle(box[3] + kdx * reach, box[4] + kdy * reach, knobRadius, strokeOpaque)
+            // The hub: fixed dead centre, whatever is held.
+            val hubRadius = box[2] * 0.11f
+            canvas.drawCircle(box[3], box[4], hubRadius, fillOpaque)
+            canvas.drawCircle(box[3], box[4], hubRadius, strokeOpaque)
         }
 
         val specialLabel = specialActionLabel()
@@ -642,6 +746,9 @@ internal abstract class TouchBoardView(
      * that ran for every pointer would flip once per finger on the screen.
      */
     private fun latchToggleButtons(event: MotionEvent) {
+        // TH07.5's board has no latching buttons: spell and dash are held actions,
+        // and the shared AUTO/FOCUS rectangles do not exist on it.
+        if (controlMethod == TouchBoard.CONTROL_METHOD_TH075) return
         val index = event.actionIndex.coerceIn(0, event.pointerCount - 1)
         val x = event.getX(index)
         val y = event.getY(index)
@@ -691,7 +798,10 @@ internal abstract class TouchBoardView(
             // or the stick. In a pause menu it is not claimed at all -- the swipe
             // scroller owns navigation there, so a resting pad thumb scrolls like
             // any other off-button touch instead of walking the cursor.
-            if (!inPauseMenu && controlMethod == TouchBoard.CONTROL_METHOD_DPAD) {
+            if (!inPauseMenu &&
+                (controlMethod == TouchBoard.CONTROL_METHOD_DPAD ||
+                    controlMethod == TouchBoard.CONTROL_METHOD_TH075)
+            ) {
                 val box = dpadBox(boardWidth, boardHeight)
                 val inside = x >= box[0] && x <= box[0] + box[2] &&
                     y >= box[1] && y <= box[1] + box[2]
@@ -840,7 +950,10 @@ internal abstract class TouchBoardView(
         // buttons press, so every engine reads it through a path it already has.
         // Menus are excluded above: there the swipe scroller steps the cursor, and a
         // held pad direction would fight it for the same keys.
-        if (!inPauseMenu && controlMethod == TouchBoard.CONTROL_METHOD_DPAD) {
+        if (!inPauseMenu &&
+            (controlMethod == TouchBoard.CONTROL_METHOD_DPAD ||
+                controlMethod == TouchBoard.CONTROL_METHOD_TH075)
+        ) {
             wanted.addAll(dpadDirection.keys)
         }
 

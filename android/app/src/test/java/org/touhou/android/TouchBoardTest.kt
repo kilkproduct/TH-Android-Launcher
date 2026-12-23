@@ -258,7 +258,11 @@ class TouchBoardTest {
     fun `every control is reachable and has a label`() {
         for (control in TouchBoard.controls) {
             assertTrue("${control.name} has no label", control.label.isNotBlank())
-            assertTrue("${control.name} presses no key", TouchBoard.keysFor(control).isNotEmpty())
+            // Pads press no held key: the view reads the direction a thumb sits in.
+            assertTrue(
+                "${control.name} presses no key",
+                control.isDpad || TouchBoard.keysFor(control).isNotEmpty(),
+            )
         }
         assertEquals("Shoot", TouchBoard.control("SHOOT").label)
         assertEquals("Focus", TouchBoard.control("FOCUS").label)
@@ -275,7 +279,8 @@ class TouchBoardTest {
         val w = 2412f
         val h = 1080f
         val mirrored = TouchBoard.activeControls()
-        assertEquals(TouchBoard.controls.size, mirrored.size + 4)
+        // Regular mode hides the four arrow buttons and the integrated pad.
+        assertEquals(TouchBoard.controls.size, mirrored.size + 5)
         for (control in mirrored) {
             val right = TouchBoard.rect(control, w, h, TouchBoard.Handedness.RIGHT)
             val left = TouchBoard.rect(control, w, h, TouchBoard.Handedness.LEFT)
@@ -429,12 +434,13 @@ class TouchBoardTest {
     }
 
     @Test
-    fun `the cluster is four circles sized by importance, packed in a corner`() {
-        // Four circles, not pills. Shoot is the biggest because it is held for a whole
-        // stage, Bomb next, Focus and Auto smaller as they are tapped. They are packed
-        // two by two with the big ones outermost, so the thumb finds Shoot without
-        // looking, and the whole cluster is a thumb-sized square in the corner of the
-        // letterbox bar instead of a band across half the board.
+    fun `the cluster is four equal circles packed in a corner`() {
+        // Four circles, not pills, and one size by default: Shoot, Bomb, Focus and
+        // Auto ship as equals, and only the layout editor can make one of them
+        // bigger. They are packed two by two with Shoot and Auto outermost, so the
+        // thumb finds the held button without looking, and the whole cluster is a
+        // thumb-sized square in the corner of the letterbox bar instead of a band
+        // across half the board.
         val shapes = listOf(2412f to 1080f, 1920f to 1080f, 1200f to 900f, 1080f to 1080f)
         for ((w, h) in shapes) {
             for (hand in TouchBoard.Handedness.values()) {
@@ -445,18 +451,13 @@ class TouchBoardTest {
                     assertEquals("$name must be a circle on ${w}x$h", r[2] - r[0], r[3] - r[1], 0.01f)
                 }
                 val diameter = boxes.associate { (name, r) -> name to r[2] - r[0] }
-                assertTrue(
-                    "shoot $diameter must be the biggest on ${w}x$h",
-                    diameter.getValue("SHOOT") > diameter.getValue("BOMB")
-                )
-                assertTrue(
-                    "bomb must beat focus on ${w}x$h ($diameter)",
-                    diameter.getValue("BOMB") > diameter.getValue("FOCUS")
-                )
-                assertTrue(
-                    "focus must beat auto on ${w}x$h ($diameter)",
-                    diameter.getValue("FOCUS") > diameter.getValue("AUTO")
-                )
+                val first = diameter.getValue("SHOOT")
+                for ((name, d) in diameter) {
+                    assertEquals(
+                        "$name must be Shoot-sized on ${w}x$h ($diameter)",
+                        first.toDouble(), d.toDouble(), 0.01
+                    )
+                }
                 for (i in boxes.indices) {
                     for (j in i + 1 until boxes.size) {
                         val (nameA, a) = boxes[i]
@@ -465,8 +466,8 @@ class TouchBoardTest {
                         assertFalse("$nameA overlaps $nameB on ${w}x$h ($hand)", overlaps)
                     }
                 }
-                // Compact: a thumb square, not a band. 0.46 of the height is the
-                // reference layout's 1.95 big diameters.
+                // Compact: a thumb square, not a band. 0.46 of the height clears
+                // two equal diameters and the gap between them.
                 val left = boxes.minOf { it.second[0] }
                 val right = boxes.maxOf { it.second[2] }
                 val top = boxes.minOf { it.second[1] }
@@ -1472,9 +1473,38 @@ class TouchBoardTest {
         val dpad = TouchBoard.activeControls(controlMethod = TouchBoard.CONTROL_METHOD_DPAD)
         val regular = TouchBoard.activeControls(controlMethod = TouchBoard.CONTROL_METHOD_REGULAR)
         val arrows = TouchBoard.activeControls(controlMethod = TouchBoard.CONTROL_METHOD_ARROW_KEYS)
-        assertEquals(regular.map { it.name }.toSet(), dpad.map { it.name }.toSet())
+        assertEquals(
+            regular.map { it.name }.toSet() + "ARROWPAD",
+            dpad.map { it.name }.toSet(),
+        )
         assertTrue("the d-pad hides the arrow keys", dpad.none { it.name.startsWith("DPAD_") })
         assertTrue("the arrow scheme shows them", arrows.any { it.name.startsWith("DPAD_") })
+        assertTrue("the d-pad scheme has its integrated pad", dpad.any { it.name == "ARROWPAD" && it.isDpad })
+        assertTrue("regular mode has no integrated pad", regular.none { it.name == "ARROWPAD" })
+        assertTrue("the arrow scheme has no integrated pad", arrows.none { it.name == "ARROWPAD" })
+    }
+
+    @Test
+    fun `the standard pad is a layout control`() {
+        // The pad must sit where dpadGeometry puts it at the default layout, and a
+        // placement from the layout editor must move it: before it was a control,
+        // the editor had nothing to drag and the view ignored the layout entirely.
+        val w = 800f
+        val h = 400f
+        val pad = TouchBoard.control("ARROWPAD")
+        val box = TouchBoard.dpadGeometry(w, h, TouchBoard.Handedness.RIGHT)
+        val base = TouchBoard.rect(pad, w, h, TouchBoard.Handedness.RIGHT)
+        assertEquals(box[0], base[0], 0.5f)
+        assertEquals(box[1], base[1], 0.5f)
+        assertEquals(box[2], base[2] - base[0], 0.5f)
+
+        val moved = TouchBoard.rect(
+            pad, w, h, TouchBoard.Handedness.RIGHT,
+            layout = TouchLayout.DEFAULT.with("ARROWPAD", TouchLayout.Placement(dx = 0.1f)),
+        )
+        assertEquals(base[0] + 0.1f * w, moved[0], 0.5f)
+        assertEquals(base[1], moved[1], 0.5f)
+        assertEquals(base[2] - base[0], moved[2] - moved[0], 0.5f)
     }
 
 }

@@ -54,11 +54,22 @@ object Th095Native {
     /** Writes the engine's own log to the report directory; safe to call twice. */
     external fun endSession()
 
-    /** The engine's launch-failure reason, or null when the start succeeded. */
-    external fun lastLaunchFailure(): String?
+    /** The engine's launch-failure reason, or "" when the start succeeded. */
+    external fun lastLaunchFailure(): String
 
-    /** The engine's fatal-error text, or null when none was recorded. */
-    external fun lastFatalMessage(): String?
+    /** The engine's fatal-error text, or "" when none was recorded. */
+    external fun lastFatalMessage(): String
+
+    /** The last launch stage the native host reached, or "" when it never started. */
+    external fun lastLaunchStage(): String
+
+    /**
+     * Records a launch checkpoint on the native side: mirrors it into the
+     * game's stage trail (modern-stage.txt) so a native death still reports
+     * how far the launch got. Safe before storage is set; the trail flushes
+     * once [setStoragePaths] lands.
+     */
+    external fun setLaunchStage(stage: String)
 
     /**
      * Pauses or resumes the backend's audio device when the activity loses or
