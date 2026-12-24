@@ -138,6 +138,36 @@ internal object PatchInstallPlan {
         ".ecl"
     )
 
+    /**
+     * How (or whether) this launcher can use one loose overlay file.
+     *
+     * The classic thcrap file set mixes three kinds of entry. Verbatim
+     * replacements (images, text, message files) load through the engines'
+     * `thpatch/` probes. `.jdiff` dialogue diffs and `.js` scripts are data
+     * for thcrap's hook engine — per-game patches that rewrite message
+     * files on the fly — which none of the launcher's engines implement, so
+     * installing them verbatim changes nothing on screen. They are
+     * classified UNSUPPORTED and skipped (counted for the install report)
+     * rather than written as dead files. `musiccmt.js` is the one script
+     * with a launcher-side consumer: the installer converts it to the
+     * `musiccmt.txt` TH06/TH07 read.
+     */
+    enum class OverlayKind {
+        VERBATIM,
+        UNSUPPORTED,
+    }
+
+    /** Whether [rel] (an [overlayRelativePath] result) installs verbatim. */
+    fun overlayKindOf(rel: String): OverlayKind {
+        val lower = rel.lowercase(Locale.ROOT)
+        return when {
+            lower.endsWith(".jdiff") -> OverlayKind.UNSUPPORTED
+            lower.endsWith(".js") && !rel.equals("musiccmt.js", ignoreCase = true) ->
+                OverlayKind.UNSUPPORTED
+            else -> OverlayKind.VERBATIM
+        }
+    }
+
     fun roleOfArchive(name: String): String? {
         val base = name.substringAfterLast('/')
         th06Roles.firstOrNull { base.endsWith("${it}.dat") }?.let { return it }
@@ -170,14 +200,31 @@ internal object PatchInstallPlan {
      * Patch file paths that should be installed for [gameId].
      *
      * Matches TH06 archive `.dat` roles as well as per-game loose overlay files under
-     * `<gameId>/...` and shared `stringdefs.js`.
+     * `<gameId>/...` that an engine can load verbatim. `.jdiff` diffs and thcrap
+     * scripts are excluded (see [unsupportedFiles]); `musiccmt.js` stays because
+     * the installer converts it to `musiccmt.txt`.
      */
     fun installableFiles(gameId: String, patch: ThcrapPatch): List<String> {
         val id = gameId.lowercase(Locale.ROOT)
         if (!supportedFor(id)) return emptyList()
         val files = patch.files ?: return emptyList()
         return files.filter { path ->
-            (id == "th06" && roleOfArchive(path) != null) || overlayRelativePath(id, path) != null
+            (id == "th06" && roleOfArchive(path) != null) ||
+                (overlayRelativePath(id, path)?.let { overlayKindOf(it) } == OverlayKind.VERBATIM)
+        }
+    }
+
+    /**
+     * Overlay entries this launcher cannot apply for [gameId] (`.jdiff` diffs
+     * and thcrap scripts). Installation skips them; the count is surfaced so
+     * the user is never told a partial patch was complete.
+     */
+    fun unsupportedFiles(gameId: String, patch: ThcrapPatch): List<String> {
+        val id = gameId.lowercase(Locale.ROOT)
+        if (!supportedFor(id)) return emptyList()
+        val files = patch.files ?: return emptyList()
+        return files.filter { path ->
+            overlayRelativePath(id, path)?.let { overlayKindOf(it) } == OverlayKind.UNSUPPORTED
         }
     }
 

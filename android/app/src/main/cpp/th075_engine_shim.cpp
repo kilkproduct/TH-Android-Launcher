@@ -53,6 +53,58 @@ void clear_inputs() {
     cancel_counts.fill(0);
 }
 
+// Physical gamepad (SDL_GameController): the launcher board sends synthetic
+// keys, but a Bluetooth/USB pad arrives as controller state, never as keys.
+// The first attached pad is merged into the same held bits the board
+// produces, sampled independently per button so simultaneous inputs work:
+//   D-pad / left stick  -> directions (same .38 gate as the touch stick)
+//   South (A)           -> Z weak attack + S dash (mirrors touch SHOOT)
+//   East  (B)           -> X strong attack
+//   West  (X)           -> S dash
+//   North (Y)           -> C spell card
+//   Start / Back        -> Escape (keys[1]: pause / menu cancel)
+bool merge_gamepad(u8& held, bool& pause) {
+    static SDL_GameController* pad = nullptr;
+    if (!pad) {
+        const int count = SDL_NumGameControllers();
+        for (int i = 0; i < count; ++i) {
+            pad = SDL_GameControllerOpen(i);
+            if (pad) break;
+        }
+        if (!pad) return false;
+    }
+    if (!SDL_GameControllerGetAttached(pad)) {
+        SDL_GameControllerClose(pad);
+        pad = nullptr;
+        return false;
+    }
+    const auto axis = [&](SDL_GameControllerAxis a) -> float {
+        const float v = static_cast<float>(SDL_GameControllerGetAxis(pad, a)) / 32767.0f;
+        return std::abs(v) < 0.15f ? 0.0f : v;
+    };
+    const auto btn = [&](SDL_GameControllerButton b) -> bool {
+        return SDL_GameControllerGetButton(pad, b) != 0;
+    };
+    const float x = axis(SDL_CONTROLLER_AXIS_LEFTX);
+    const float y = axis(SDL_CONTROLLER_AXIS_LEFTY);
+    if (x * x + y * y >= 0.25f) {
+        if (x < -0.38f) held |= 1;
+        if (x > 0.38f) held |= 2;
+        if (y < -0.38f) held |= 4;
+        if (y > 0.38f) held |= 8;
+    }
+    if (btn(SDL_CONTROLLER_BUTTON_DPAD_LEFT)) held |= 1;
+    if (btn(SDL_CONTROLLER_BUTTON_DPAD_RIGHT)) held |= 2;
+    if (btn(SDL_CONTROLLER_BUTTON_DPAD_UP)) held |= 4;
+    if (btn(SDL_CONTROLLER_BUTTON_DPAD_DOWN)) held |= 8;
+    if (btn(SDL_CONTROLLER_BUTTON_A)) held |= 16 | 128;  // weak attack + dash, like touch SHOOT
+    if (btn(SDL_CONTROLLER_BUTTON_B)) held |= 32;        // strong attack
+    if (btn(SDL_CONTROLLER_BUTTON_X)) held |= 128;       // dash
+    if (btn(SDL_CONTROLLER_BUTTON_Y)) held |= 64;        // spell card
+    pause = btn(SDL_CONTROLLER_BUTTON_START) || btn(SDL_CONTROLLER_BUTTON_BACK);
+    return true;
+}
+
 // One input sample, mirroring src/main.cpp's sample() with a single touch pad
 // (the launcher board) merged with the analog stick vector.
 th075::BattleSystemInput sample() {
@@ -80,10 +132,15 @@ th075::BattleSystemInput sample() {
         if (y < -0.38f) held |= 4;
         if (y > 0.38f) held |= 8;
     }
+    // Physical gamepad merges into the same held bits (see merge_gamepad).
+    bool pad_pause = false;
+    merge_gamepad(held, pad_pause);
+
     // The engine reads set-1 scan codes from keys[]: 1 = Escape (pause toggle
     // at three frames, menu cancel, title Exit). The board's PAUSE button
-    // sends Android ESCAPE -> SDL_SCANCODE_ESCAPE.
-    input.keys[1] = keys[SDL_SCANCODE_ESCAPE] ? 1 : 0;
+    // sends Android ESCAPE -> SDL_SCANCODE_ESCAPE; a pad's Start/Back merge
+    // into the same bit.
+    input.keys[1] = (keys[SDL_SCANCODE_ESCAPE] || pad_pause) ? 1 : 0;
 
     const bool cancel = keys[SDL_SCANCODE_RETURN] != 0;
     const u8 active = (app && app->selection.activePlayer < 2)

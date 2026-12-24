@@ -155,11 +155,10 @@ th10_patch_replace(TH10_ARCHIVE_CAT_CPP
     [=[u8* ArchiveCatalog::read(const char* name,u8* output){
     auto& env=environment;
     if(name){
-        const char* base=basename(name);
-        const u32 patch_len=th10_android_thpatch_size(base);
+        const u32 patch_len=th10_android_thpatch_size(name);
         if(patch_len>0&&(output||env.streams)){
             u8* buf=output?output:env.streams->allocate_bytes(patch_len);
-            if(buf&&th10_android_thpatch_read(base,buf,patch_len))return buf;
+            if(buf&&th10_android_thpatch_read(name,buf,patch_len))return buf;
             if(buf&&buf!=output)env.streams->release_bytes(buf);
         }
     }
@@ -168,7 +167,7 @@ th10_patch_replace(TH10_ARCHIVE_CAT_CPP
 )
 th10_patch_replace(TH10_ARCHIVE_CAT_CPP
     "u32 ArchiveCatalog::size(const char* name){auto& env=environment;if(auto* archive=find(name))return env.archive_size(*archive,basename(name));"
-    [=[u32 ArchiveCatalog::size(const char* name){auto& env=environment;if(name){if(const u32 patch_len=th10_android_thpatch_size(basename(name));patch_len>0)return patch_len;}if(auto* archive=find(name))return env.archive_size(*archive,basename(name));]=]
+    [=[u32 ArchiveCatalog::size(const char* name){auto& env=environment;if(name){if(const u32 patch_len=th10_android_thpatch_size(name);patch_len>0)return patch_len;}if(auto* archive=find(name))return env.archive_size(*archive,basename(name));]=]
     "ArchiveCatalog.cpp thpatch size"
 )
 file(WRITE "${TH10_STAGE_DIR}/game/ArchiveCatalog.cpp" "${TH10_ARCHIVE_CAT_CPP}")

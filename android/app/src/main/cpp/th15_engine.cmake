@@ -139,10 +139,26 @@ th15_patch_replace(TH15_FONTBAKER_CPP
 )
 file(WRITE "${TH15_PATCHED_DIR}/src/FontBaker.cpp" "${TH15_FONTBAKER_CPP}")
 
+# 2b. Stage `src/Application.cpp`: thpatch overlay ahead of the game archive.
+file(READ "${TH15_UPSTREAM_DIR}/src/Application.cpp" TH15_APP_CPP)
+th15_patch_replace(TH15_APP_CPP
+    "const auto found=resource_cache.find(base);if(found!=resource_cache.end()){bytes=found->second;return true;}\n if(!archive_bytes.empty()){const auto entry=archive_names.find(base);"
+    [=[const auto found=resource_cache.find(base);if(found!=resource_cache.end()){bytes=found->second;return true;}
+ { // Android thpatch overlay: loose English files under <data>/thpatch/ win over the archive.
+ const std::string overlay_dir=host::paths().data+"/thpatch/";
+ if(host::read_file(overlay_dir+name,bytes,64*1024*1024)){if(bytes.size()<=1024*1024)resource_cache.emplace(base,bytes);return true;}
+ if(base!=name&&host::read_file(overlay_dir+base,bytes,64*1024*1024)){if(bytes.size()<=1024*1024)resource_cache.emplace(base,bytes);return true;}
+ }
+ if(!archive_bytes.empty()){const auto entry=archive_names.find(base);]=]
+    "Application.cpp thpatch overlay read"
+)
+file(WRITE "${TH15_PATCHED_DIR}/src/Application.cpp" "${TH15_APP_CPP}")
+
 # 3. Collect TH15 sources (replacing main.cpp, FontBaker.cpp, and Renderer.cpp).
 file(GLOB TH15_GAME_SOURCES CONFIGURE_DEPENDS "${TH15_UPSTREAM_DIR}/game/*.cpp")
 file(GLOB TH15_HOST_SOURCES CONFIGURE_DEPENDS "${TH15_UPSTREAM_DIR}/src/*.cpp")
 list(REMOVE_ITEM TH15_HOST_SOURCES
+    "${TH15_UPSTREAM_DIR}/src/Application.cpp"
     "${TH15_UPSTREAM_DIR}/src/main.cpp"
     "${TH15_UPSTREAM_DIR}/src/FontBaker.cpp"
 )
@@ -151,6 +167,7 @@ add_library(th15 SHARED
     "${CMAKE_CURRENT_SOURCE_DIR}/th15_android_main.cpp"
     "${TH15_PATCHED_DIR}/portable/sdl/Renderer.cpp"
     "${TH15_PATCHED_DIR}/src/FontBaker.cpp"
+    "${TH15_PATCHED_DIR}/src/Application.cpp"
     "${TH15_CP932_INC}"
     ${TH15_GAME_SOURCES}
     ${TH15_HOST_SOURCES}

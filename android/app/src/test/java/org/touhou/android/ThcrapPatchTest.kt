@@ -183,17 +183,29 @@ class ThcrapPatchTest {
               ]
             }""".trimIndent()
         )!!
+        // stringdefs.js and the .jdiff are NOT installable: no engine here
+        // applies thcrap scripts/diffs (see unsupportedFiles below).
         assertEquals(
-            listOf("stringdefs.js", "th06/title02.png", "th06/msg1.dat.jdiff"),
+            listOf("th06/title02.png"),
             PatchInstallPlan.installableFiles("th06", patch)
+        )
+        assertEquals(
+            listOf("stringdefs.js", "th06/msg1.dat.jdiff"),
+            PatchInstallPlan.unsupportedFiles("th06", patch)
         )
         assertEquals(
             listOf("stringdefs.js", "th07/th07logo.jpg", "th07/musiccmt.js"),
             PatchInstallPlan.installableFiles("th07", patch)
         )
+        // TH08's own install path is the native pack; its loose scripts are
+        // unsupported entries here.
+        assertEquals(
+            emptyList<String>(),
+            PatchInstallPlan.installableFiles("th08", patch)
+        )
         assertEquals(
             listOf("stringdefs.js", "th08/spells.js"),
-            PatchInstallPlan.installableFiles("th08", patch)
+            PatchInstallPlan.unsupportedFiles("th08", patch)
         )
         assertEquals(
             listOf("stringdefs.js", "th10/msg01.msg"),
@@ -211,5 +223,26 @@ class ThcrapPatchTest {
         assertEquals("th07logo.jpg", PatchInstallPlan.overlayRelativePath("th07", "th07/th07logo.jpg"))
         assertEquals("st01a.msg", PatchInstallPlan.overlayRelativePath("th12", "th12/st01a.msg"))
         assertNull(PatchInstallPlan.overlayRelativePath("th07", "th07/../escape.png"))
+    }
+
+    @Test
+    fun `jdiff dialogue and scripts are unsupported but images still install`() {
+        // Modern games carry most dialogue as .jdiff (thcrap hook data) and
+        // the rest as verbatim images. The images must install; the diffs
+        // and scripts must be reported unsupported instead of landing as
+        // inert files under a success marker.
+        val patch = ThcrapPatch.parse(
+            "",
+            "lang_en",
+            """{"id":"lang_en","files":["th19/pl00st.msg.jdiff","th19/title/title_logo.png","th19/trophy.js","th19/end00.msg.jdiff"]}"""
+        )!!
+        assertEquals(
+            listOf("th19/title/title_logo.png"),
+            PatchInstallPlan.installableFiles("th19", patch)
+        )
+        assertEquals(
+            listOf("th19/pl00st.msg.jdiff", "th19/trophy.js", "th19/end00.msg.jdiff"),
+            PatchInstallPlan.unsupportedFiles("th19", patch)
+        )
     }
 }

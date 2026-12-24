@@ -152,16 +152,35 @@ double seconds() {
 
 } // namespace th10::host
 
-extern "C" std::uint32_t th10_android_thpatch_size(const char* name) {
-    if (name == nullptr || *name == '\0') return 0;
+namespace {
+// First existing thpatch overlay candidate for an engine-relative name: the
+// full path the installer writes (thpatch/data/...), then the basename
+// fallback older installs used.
+std::string th10_thpatch_candidate(const char* name) {
     const auto& data_dir = th10::host::paths().data;
-    if (data_dir.empty()) return 0;
+    if (data_dir.empty()) return {};
     const char* base = name;
     for (const char* p = name; *p; ++p) {
         if (*p == '/' || *p == '\\') base = p + 1;
     }
-    if (*base == '\0') return 0;
-    const std::string overlay = data_dir + "/thpatch/" + base;
+    const std::string candidates[2] = {
+        data_dir + "/thpatch/" + name,
+        data_dir + "/thpatch/" + base,
+    };
+    for (const std::string& candidate : candidates) {
+        struct stat st {};
+        if (stat(candidate.c_str(), &st) == 0 && S_ISREG(st.st_mode)) {
+            return candidate;
+        }
+    }
+    return {};
+}
+} // namespace
+
+extern "C" std::uint32_t th10_android_thpatch_size(const char* name) {
+    if (name == nullptr || *name == '\0') return 0;
+    const std::string overlay = th10_thpatch_candidate(name);
+    if (overlay.empty()) return 0;
     struct stat st {};
     if (stat(overlay.c_str(), &st) != 0 || !S_ISREG(st.st_mode) || st.st_size <= 0 ||
         static_cast<std::uint64_t>(st.st_size) > 64ULL * 1024ULL * 1024ULL) {
@@ -172,14 +191,8 @@ extern "C" std::uint32_t th10_android_thpatch_size(const char* name) {
 
 extern "C" bool th10_android_thpatch_read(const char* name, std::uint8_t* out, std::uint32_t capacity) {
     if (name == nullptr || *name == '\0' || out == nullptr || capacity == 0) return false;
-    const auto& data_dir = th10::host::paths().data;
-    if (data_dir.empty()) return false;
-    const char* base = name;
-    for (const char* p = name; *p; ++p) {
-        if (*p == '/' || *p == '\\') base = p + 1;
-    }
-    if (*base == '\0') return false;
-    const std::string overlay = data_dir + "/thpatch/" + base;
+    const std::string overlay = th10_thpatch_candidate(name);
+    if (overlay.empty()) return false;
     FILE* f = std::fopen(overlay.c_str(), "rb");
     if (!f) return false;
     const bool ok = std::fread(out, 1, capacity, f) == capacity;

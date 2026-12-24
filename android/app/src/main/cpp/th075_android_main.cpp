@@ -83,37 +83,19 @@ char g_last_error[4096]   = "";
 char g_last_fatal[4096]   = "";
 
 // ---------------------------------------------------------------------------
-// Frame pacing (Issue #17 / #24): debt-based 60 Hz cap.
-//
-// Replaces an unbounded SDL_Delay(1) max-speed spin. On Mali-G615 MC2 and other
-// mobile GPUs this keeps the render thread from burning power/heat and prevents
-// the overrun startup crashes seen on some long-play titles.
-constexpr double kTargetFrameMs = 1000.0 / 60.0;
-double g_frame_debt_ms = 0.0;
-double g_frame_previous_ms = 0.0;
-bool   g_frame_pacing_initialized = false;
+// Frame pacing (Issue #17 / #24): the SDL thread sleeps in
+// SDL_WaitEventTimeout until the next 60 Hz step is due (see the main loop).
+// The sleep wakes immediately for touch/lifecycle events, so input latency
+// does not grow while the thread stops busy-polling between ticks. The old
+// scheme ran a second debt accumulator in the host on top of the engine
+// cadence and stepped even when no tick was due, which on Mali-G615 MC2 and
+// other mobile GPUs burned power/heat in a ~1000 Hz poll/pump spin. The
+// engine's FrameCadence still bounds catch-up ticks after a real stall.
 
 inline double now_ms() {
     // SDL2 (this engine links SDL2::SDL2): SDL_GetTicks64 already returns
     // milliseconds - the SDL3 ns-returning SDL_GetTicksNS does not exist here.
     return static_cast<double>(SDL_GetTicks64());
-}
-
-void frame_pace() {
-    if (!g_frame_pacing_initialized) {
-        g_frame_previous_ms = now_ms();
-        g_frame_pacing_initialized = true;
-        return;
-    }
-    const double now = now_ms();
-    g_frame_debt_ms += now - g_frame_previous_ms;
-    g_frame_previous_ms = now;
-    if (g_frame_debt_ms < kTargetFrameMs * 0.5) {
-        SDL_Delay(1);
-        return;
-    }
-    g_frame_debt_ms = std::clamp(g_frame_debt_ms - kTargetFrameMs,
-                                 -kTargetFrameMs * 0.5, kTargetFrameMs * 2.0);
 }
 
 // GPU mode -> render density. Power Saver / Balanced = 1x; Performance = 2x.
@@ -244,29 +226,29 @@ extern "C" int SDL_main(int argc, char* argv[]) {
     }
 
     bool running = true;
-    while (running) {
-        // Pump SDL events (window focus, lifecycle, quit).
-        SDL_Event event;
-        while (SDL_PollEvent(&event)) {
-            switch (event.type) {
-                case SDL_QUIT:
-                    running = false;
-                    break;
-                // SDL2 lifecycle event names (SDL3 would call these
-                // SDL_EVENT_WILL_ENTER_BACKGROUND and friends).
-                case SDL_APP_WILLENTERBACKGROUND:
-                case SDL_APP_DIDENTERBACKGROUND:
-                    g_backgrounded.store(true, std::memory_order_relaxed);
-                    break;
-                case SDL_APP_WILLENTERFOREGROUND:
-                case SDL_APP_DIDENTERFOREGROUND:
-                    g_backgrounded.store(false, std::memory_order_relaxed);
-                    break;
-                default:
-                    break;
-            }
+    auto handle_event = [&](const SDL_Event& event) {
+        switch (event.type) {
+            case SDL_QUIT:
+                running = false;
+                break;
+            // SDL2 lifecycle event names (SDL3 would call these
+            // SDL_EVENT_WILL_ENTER_BACKGROUND and friends).
+            case SDL_APP_WILLENTERBACKGROUND:
+            case SDL_APP_DIDENTERBACKGROUND:
+                g_backgrounded.store(true, std::memory_order_relaxed);
+                break;
+            case SDL_APP_WILLENTERFOREGROUND:
+            case SDL_APP_DIDENTERFOREGROUND:
+                g_backgrounded.store(false, std::memory_order_relaxed);
+                break;
+            default:
+                break;
         }
+    };
 
+    constexpr double kStepIntervalMs = 1000.0 / 60.0;
+    double next_step_ms = now_ms() + kStepIntervalMs;
+    while (running) {
         // Audio suspension when backgrounded or audio focus lost.
         const bool want_suspend =
             g_backgrounded.load(std::memory_order_relaxed) ||
@@ -275,7 +257,31 @@ extern "C" int SDL_main(int argc, char* argv[]) {
 
         if (g_backgrounded.load(std::memory_order_relaxed)) {
             SDL_Delay(50);
+            // Drop the owed slots: a foreground return must not burst them.
+            next_step_ms = now_ms() + kStepIntervalMs;
             continue;
+        }
+
+        // Sleep until the next 60 Hz step is due. WaitEventTimeout wakes for
+        // touch/lifecycle events immediately, so arriving input is handled
+        // at the top of the next iteration without a polling spin.
+        const double now = now_ms();
+        if (now < next_step_ms) {
+            SDL_Event event;
+            const auto wait_ms =
+                static_cast<Uint32>(std::ceil(next_step_ms - now));
+            if (SDL_WaitEventTimeout(&event, wait_ms)) {
+                handle_event(event);
+            }
+            if (now_ms() < next_step_ms) {
+                continue;
+            }
+        }
+
+        // Pump SDL events (window focus, lifecycle, quit).
+        SDL_Event event;
+        while (SDL_PollEvent(&event)) {
+            handle_event(event);
         }
 
         // Deliver pending touch event to the engine (one per frame).
@@ -293,9 +299,6 @@ extern "C" int SDL_main(int argc, char* argv[]) {
             g_stick_x.load(std::memory_order_relaxed),
             g_stick_y.load(std::memory_order_relaxed));
 
-        // Frame pacing: sleep until the next 60 Hz frame is due.
-        frame_pace();
-
         // One engine step (input + logic + render).
         if (!th075_engine_step()) {
             // Distinguish a clean title-menu Exit from a failure: the report
@@ -307,6 +310,13 @@ extern "C" int SDL_main(int argc, char* argv[]) {
                 LOGE("th075_engine_step failed: %s", g_last_error);
             }
             running = false;
+        }
+        next_step_ms += kStepIntervalMs;
+        const double after_ms = now_ms();
+        if (next_step_ms < after_ms - kStepIntervalMs) {
+            // Long stall: drop missed slots instead of bursting catch-up
+            // steps; the engine cadence bounds its own catch-up to 4 ticks.
+            next_step_ms = after_ms + kStepIntervalMs;
         }
     }
 

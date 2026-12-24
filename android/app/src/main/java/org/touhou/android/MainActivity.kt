@@ -1774,17 +1774,22 @@ class MainActivity : ComponentActivity() {
                     val offer = installer.offersFor(gameId).firstOrNull()
                         ?: error("Touhou Patch Center lists no $languageName patch for ${titleName(gameId)}")
                     val patch = installer.patch(offer.repository, offer.patchId)
-                    val names = installer.install(gameId, patch) { message, transferred, total ->
+                    val outcome = installer.install(gameId, patch) { message, transferred, total ->
                         val pct = if (total > 0) transferred.toFloat() / total else 0f
                         publish {
                             translationProgress = pct
                             translationProgressMessage = "$message for ${titleName(gameId)}"
                         }
                     }
-                    if (names.isEmpty()) {
-                        "The translation changed no files."
+                    val skippedNote = if (outcome.skippedUnsupported > 0) {
+                        " ${outcome.skippedUnsupported} further entries use thcrap patch formats this launcher cannot apply yet and were skipped."
                     } else {
-                        "$languageName patch installed for ${titleName(gameId)} (${names.size} files from Touhou Patch Center)."
+                        ""
+                    }
+                    if (outcome.installed.isEmpty()) {
+                        "The translation changed no files.$skippedNote"
+                    } else {
+                        "$languageName patch installed for ${titleName(gameId)} (${outcome.installed.size} files from Touhou Patch Center).$skippedNote"
                     }
                 }
             }
@@ -1823,11 +1828,11 @@ class MainActivity : ComponentActivity() {
         isTranslationDiscoveryInProgress = true
         translationProgressMessage = "Discovering available languages…"
         val installer = TranslationInstaller(File(filesDir, "games"))
-        installer.discoverAvailableLanguages { found ->
+        installer.discoverAvailableLanguages { found, error ->
             publish {
                 availableLanguages = found
                 isTranslationDiscoveryInProgress = false
-                translationProgressMessage = if (found.isEmpty()) "No languages found." else "${found.size} language(s) available."
+                translationProgressMessage = error ?: if (found.isEmpty()) "No languages found." else "${found.size} language(s) available."
             }
         }
         // Same pass, richer answer: each published patch's own manifest says

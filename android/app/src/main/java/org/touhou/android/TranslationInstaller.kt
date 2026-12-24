@@ -21,8 +21,12 @@ import java.util.concurrent.Executors
  *
  * - Real Touhou Patch Center serves `lang_XX` directly at `https://srv.thpatch.net/lang_XX/`
  *   with `patch.js`, `files.js`, and per-game folders (`th06/`, `th07/`, `th08/`).
- * - For TH06 & TH07, loose patch files are installed atomically under
- *   `<games>/<gameId>/thpatch/`. `musiccmt.js` is converted to `thpatch/musiccmt.txt`.
+ * - Loose patch files download into `<games>/<gameId>/.lang-staging/` and
+ *   are committed only when every file (declared dependencies included)
+ *   arrived complete at its declared length; `musiccmt.js` is converted to
+ *   `thpatch/musiccmt.txt`.
+ * - `.jdiff` diffs and thcrap `.js` scripts are skipped and counted: they
+ *   need thcrap's hook engine, which no launcher engine implements.
  * - For TH08, [MainActivity] invokes `Th08PatchNative.installEnglish` so
  *   `libth08.so`'s built-in `th08-thcrap` engine builds the complete native pack.
  */
@@ -33,7 +37,10 @@ internal class TranslationInstaller(
     private val language: String = DEFAULT_LANGUAGE,
     /** Where patch content is fetched from. Overridden in tests. */
     private val baseUrl: String = DEFAULT_BASE_URL,
-    private val open: (String) -> InputStream = ::openUrl,
+    private val open: (String) -> Fetched = ::openUrl,
+
+    /** HTTP status probe for language discovery (HEAD). Overridden in tests. */
+    private val headProbe: (String) -> Int = ::headStatusCode,
     /** Main-thread handler for progress callbacks. Defaults to the UI looper. */
     private val mainHandler: Handler = Handler(Looper.getMainLooper()),
 ) {
@@ -48,6 +55,22 @@ internal class TranslationInstaller(
         val patchId: String,
         val title: String,
         val supported: Boolean
+    )
+
+    /** One fetched response body and its declared length (-1 when unknown). */
+    data class Fetched(
+        val stream: InputStream,
+        /** Content-Length as declared by the server, or -1 when absent. */
+        val contentLength: Long,
+    )
+
+    /** What one [install] did: files written, entries skipped, patches applied. */
+    data class InstallOutcome(
+        val installed: List<String>,
+        /** Entries skipped because no launcher engine can apply their format. */
+        val skippedUnsupported: Int,
+        /** Patch ids installed, root patch first, then its dependencies. */
+        val patchIds: List<String>,
     )
 
     /** Progress reports go to the UI thread via the caller. [bytesTransferred] and
@@ -74,32 +97,37 @@ internal class TranslationInstaller(
      * Runs on the background executor; the result is posted to [callback] on the
      * main thread. Returns immediately.
      */
-    fun discoverAvailableLanguages(callback: (List<String>) -> Unit) {
+    fun discoverAvailableLanguages(callback: (List<String>, String?) -> Unit) {
         backgroundExecutor.submit {
             val found = mutableListOf<String>()
+            var transportFailures = 0
+            var reachable = 0
             for (code in KNOWN_LANGUAGE_CODES) {
                 val probeUrl = "$baseUrl/$code/patch.js"
                 try {
-                    val conn = (URL(probeUrl).openConnection() as HttpURLConnection).apply {
-                        connectTimeout = 8_000
-                        readTimeout = 8_000
-                        instanceFollowRedirects = true
-                        setRequestProperty("User-Agent", "TH-Android-Launcher")
-                        requestMethod = "HEAD"
-                    }
-                    val code_ = conn.responseCode
-                    conn.disconnect()
-                    if (code_ in 200..299) {
+                    if (headProbe(probeUrl) in 200..299) {
                         found += code
                     }
+                    // Any HTTP answer (even 404) proves the server is reachable.
+                    reachable++
                 } catch (_: Exception) {
-                    // Probe failed — this language is not published. Move on.
+                    // Transport-level failure (offline, DNS, timeout): the
+                    // language may well exist — only the question failed.
+                    transportFailures++
                 }
+            }
+            // Distinguish "server answered with 404s" from "could not reach
+            // the server at all": offline used to look identical to a short
+            // catalogue, with English force-added either way.
+            val error = if (reachable == 0 && transportFailures > 0) {
+                "Could not reach Touhou Patch Center. Showing the languages this build knows."
+            } else {
+                null
             }
             // Always include English as a fallback even if the probe missed it.
             if (!found.contains(DEFAULT_LANGUAGE)) found.add(0, DEFAULT_LANGUAGE)
             found.sort()
-            mainHandler.post { callback(found) }
+            mainHandler.post { callback(found, error) }
         }
     }
 
@@ -143,12 +171,26 @@ internal class TranslationInstaller(
         if (!PatchInstallPlan.supportedFor(gameId)) return emptyList()
         val offers = mutableListOf<Offer>()
         val seenPatchIds = mutableSetOf<String>()
+        var firstFailure: Throwable? = null
         for ((repository, patchId) in catalogueFor(language)) {
             if (patchId in seenPatchIds) continue
-            val patch = runCatching { patch(repository, patchId) }.getOrNull() ?: continue
+            val patch = try {
+                patch(repository, patchId)
+            } catch (failure: Exception) {
+                if (firstFailure == null) firstFailure = failure
+                continue
+            }
             if (!patch.supports(gameId)) continue
             seenPatchIds += patch.id
             offers += Offer(repository, patch.id, patch.title, supported = true)
+        }
+        if (offers.isEmpty() && firstFailure != null) {
+            // Nothing at all could be read: offline (or a captive portal)
+            // must not masquerade as "this language has no patch for you".
+            throw IOException(
+                "Could not read any patch manifest from Touhou Patch Center (${firstFailure?.message ?: "network error"})",
+                firstFailure
+            )
         }
         return offers
     }
@@ -171,83 +213,229 @@ internal class TranslationInstaller(
     }
 
     /**
-     * Downloads [patch] and writes its files atomically into `<root>/<gameId>`.
+     * Downloads [patch] — and every patch it declares as a dependency —
+     * into `<root>/<gameId>` and commits the set atomically.
      *
-     * Progress is reported per file with byte counts when the server provides
-     * Content-Length. TH06 `.dat` archive replacements are written at the game
-     * directory root; loose `thpatch` files are written under
-     * `<root>/<gameId>/thpatch/`. Returns the installed file names.
+     * Everything lands in `<gameDir>/.lang-staging/` first (archives at its
+     * root, loose files under its `thpatch/`). Only when every file arrived
+     * complete at its declared length does the commit swap the staged tree
+     * into place and write the `.installed` marker. A failure at any point
+     * leaves the previously installed patch (or none) exactly as it was,
+     * and the marker is removed whenever the commit displaced it.
+     *
+     * Progress is reported per file; when the server declares a
+     * Content-Length it is passed through as the total.
      */
-    fun install(gameId: String, patch: ThcrapPatch, progress: Progress = Progress { _, _, _ -> }): List<String> {
+    fun install(gameId: String, patch: ThcrapPatch, progress: Progress = Progress { _, _, _ -> }): InstallOutcome {
         val gameDir = File(root, gameId)
         if (!gameDir.isDirectory) throw IOException("Import $gameId before installing a translation")
         val existing = gameDir.listFiles()?.map { it.name } ?: emptyList()
-        val installable = PatchInstallPlan.installableFiles(gameId, patch)
-        if (installable.isEmpty()) {
+
+        // Resolve the whole dependency tree before touching disk: a missing
+        // dependency (e.g. `nmlgc/base_tsa`, whose sprites the language pack
+        // diffs against) must abort the install, not silently ship it alone.
+        val tree = patchTree(patch)
+        val plans = tree.map { member ->
+            Triple(
+                member,
+                PatchInstallPlan.installableFiles(gameId, member),
+                PatchInstallPlan.unsupportedFiles(gameId, member)
+            )
+        }
+        val totalInstallable = plans.sumOf { it.second.size }
+        val totalSkipped = plans.sumOf { it.third.size }
+        if (totalInstallable == 0) {
             throw IOException(
                 if (!PatchInstallPlan.supportedFor(gameId)) {
                     "$gameId cannot be translated by replacing data files"
+                } else if (totalSkipped > 0) {
+                    "${patch.title} ships no files this game can load ($totalSkipped entries use thcrap patch formats this launcher cannot apply yet)"
                 } else {
                     "${patch.title} ships no files this game can load"
                 }
             )
         }
 
+        val stagingRoot = File(gameDir, STAGING_DIR_NAME)
+        stagingRoot.deleteRecursively()
+        val stagedOverlay = File(stagingRoot, OVERLAY_DIR_NAME)
         val installed = mutableListOf<String>()
-        val overlayRoot = File(gameDir, OVERLAY_DIR_NAME)
-        val total = installable.size
-        var overlayInstalled = false
+        val stagedArchives = mutableListOf<String>()
+        try {
+            var downloaded = 0
+            for ((member, files, _) in plans) {
+                for (path in files) {
+                    downloaded++
+                    val archiveName = PatchInstallPlan.installedNameFor(gameId, path, existing)
+                    if (archiveName != null) {
+                        progress.report("Downloading $archiveName ($downloaded/$totalInstallable)", -1L, -1L)
+                        val bytes = read("${member.pathPrefix}$path", requireNonEmpty = true) { transferred, total ->
+                            progress.report("Downloading $archiveName ($downloaded/$totalInstallable)", transferred, total)
+                        }
+                        writeAtomically(stagingRoot, File(stagingRoot, archiveName), bytes)
+                        installed += archiveName
+                        stagedArchives += archiveName
+                    } else {
+                        val rel = PatchInstallPlan.overlayRelativePath(gameId, path) ?: continue
+                        val shortName = rel.substringAfterLast('/')
+                        progress.report("Downloading $shortName ($downloaded/$totalInstallable)", -1L, -1L)
+                        val bytes = read("${member.pathPrefix}$path", requireNonEmpty = true) { transferred, total ->
+                            progress.report("Downloading $shortName ($downloaded/$totalInstallable)", transferred, total)
+                        }
+                        val target = File(stagedOverlay, rel)
+                        val parent = target.parentFile ?: stagedOverlay
+                        if (!parent.isDirectory && !parent.mkdirs()) {
+                            throw IOException("Could not create patch folder ${parent.name}")
+                        }
+                        writeAtomically(parent, target, bytes)
+                        installed += rel
 
-        installable.forEachIndexed { index, path ->
-            val archiveName = PatchInstallPlan.installedNameFor(gameId, path, existing)
-            if (archiveName != null) {
-                progress.report("Downloading $archiveName (${index + 1}/$total)", -1L, -1L)
-                val bytes = read("${patch.pathPrefix}$path") { transferred, total ->
-                    progress.report("Downloading $archiveName (${index + 1}/$total)", transferred, total)
-                }
-                writeAtomically(gameDir, File(gameDir, archiveName), bytes)
-                installed += archiveName
-            } else {
-                val rel = PatchInstallPlan.overlayRelativePath(gameId, path) ?: return@forEachIndexed
-                val shortName = rel.substringAfterLast('/')
-                progress.report("Downloading $shortName (${index + 1}/$total)", -1L, -1L)
-                val bytes = read("${patch.pathPrefix}$path") { transferred, total ->
-                    progress.report("Downloading $shortName (${index + 1}/$total)", transferred, total)
-                }
-                val target = File(overlayRoot, rel)
-                val parent = target.parentFile ?: overlayRoot
-                if (!parent.isDirectory && !parent.mkdirs()) {
-                    throw IOException("Could not create patch folder ${parent.name}")
-                }
-                writeAtomically(parent, target, bytes)
-                installed += rel
-                overlayInstalled = true
-
-                if (rel.equals("musiccmt.js", ignoreCase = true)) {
-                    convertMusicCmtJsonToTxt(bytes.toString(Charsets.UTF_8))?.let { txt ->
-                        writeAtomically(overlayRoot, File(overlayRoot, "musiccmt.txt"), txt.toByteArray(Charsets.UTF_8))
+                        if (rel.equals("musiccmt.js", ignoreCase = true)) {
+                            convertMusicCmtJsonToTxt(bytes.toString(Charsets.UTF_8))?.let { txt ->
+                                writeAtomically(stagedOverlay, File(stagedOverlay, "musiccmt.txt"), txt.toByteArray(Charsets.UTF_8))
+                            }
+                        }
                     }
                 }
             }
+            commitStaged(gameDir, stagingRoot, stagedOverlay, stagedArchives, tree, installed.size, totalSkipped, patch.id)
+        } catch (failure: Exception) {
+            stagingRoot.deleteRecursively()
+            throw failure
         }
+        stagingRoot.deleteRecursively()
+        return InstallOutcome(installed, totalSkipped, tree.map { it.id })
+    }
 
-        if (overlayInstalled || installed.isNotEmpty()) {
-            if (!overlayRoot.isDirectory) overlayRoot.mkdirs()
-            val markerContent = "patch=${patch.id}\nfiles=${installed.size}\n".toByteArray(Charsets.UTF_8)
-            writeAtomically(overlayRoot, File(overlayRoot, INSTALLED_MARKER), markerContent)
+    /**
+     * [patch] plus every patch it (transitively) depends on, in declared
+     * order, cycles cut. Dependency ids are `repository/patch`
+     * (`nmlgc/base_tsa`); a bare id inherits the parent's repository. Any
+     * fetch failure propagates before a byte is written to the game folder.
+     */
+    private fun patchTree(patch: ThcrapPatch): List<ThcrapPatch> {
+        val ordered = mutableListOf<ThcrapPatch>()
+        val seen = mutableSetOf<String>()
+        fun visit(member: ThcrapPatch) {
+            if (!seen.add("${member.repository}/${member.id}")) return
+            ordered += member
+            for (dependency in member.dependencies) {
+                val slash = dependency.indexOf('/')
+                val repository = if (slash >= 0) dependency.substring(0, slash) else member.repository
+                val dependencyId = if (slash >= 0) dependency.substring(slash + 1) else dependency
+                if (dependencyId.isBlank()) continue
+                visit(resolveDependency(repository, dependencyId))
+            }
         }
-        return installed
+        visit(patch)
+        return ordered
+    }
+
+    /**
+     * Fetch one declared dependency's manifest. Touhou Patch Center's layout
+     * is flat — `nmlgc/base_tsa` lives at `/base_tsa/` (its own manifest
+     * `servers` list says so) — so the bare id is tried first, then the
+     * repository-prefixed path mirrors use. A dependency whose manifest
+     * cannot be read at all aborts the install: its files are part of what
+     * the language patch diffs against. A readable manifest with no
+     * `files.js` listing (base_tsa today) simply contributes no files.
+     */
+    private fun resolveDependency(repository: String, dependencyId: String): ThcrapPatch {
+        val flatFailure = try {
+            return patch("", dependencyId)
+        } catch (failure: Exception) {
+            failure
+        }
+        if (repository.isEmpty()) throw flatFailure
+        return try {
+            patch(repository, dependencyId)
+        } catch (_: Exception) {
+            throw IOException(
+                "Could not fetch dependency $repository/$dependencyId: ${flatFailure.message}",
+                flatFailure
+            )
+        }
+    }
+
+    /**
+     * Swap staged downloads into place. The overlay directory is swapped
+     * whole (the previous tree rides along as backup until the new one is
+     * in) and archives rename over the game's own files; both finish before
+     * the marker is written. The
+     * `.installed` marker is written last; if anything fails after the old
+     * overlay was displaced, the backup goes back and the marker is dropped
+     * so the UI never claims an install that did not finish.
+     */
+    private fun commitStaged(
+        gameDir: File,
+        stagingRoot: File,
+        stagedOverlay: File,
+        stagedArchives: List<String>,
+        tree: List<ThcrapPatch>,
+        fileCount: Int,
+        skippedUnsupported: Int,
+        rootPatchId: String,
+    ) {
+        val overlayRoot = File(gameDir, OVERLAY_DIR_NAME)
+        val backup = File(gameDir, OVERLAY_BACKUP_NAME)
+        backup.deleteRecursively()
+        var overlaySwapped = false
+        try {
+            if (stagedOverlay.isDirectory) {
+                if (overlayRoot.exists() && !overlayRoot.renameTo(backup)) {
+                    throw IOException("Could not replace the previous patch folder")
+                }
+                if (!stagedOverlay.renameTo(overlayRoot)) {
+                    throw IOException("Could not install the patch folder")
+                }
+                overlaySwapped = true
+            }
+            for (archiveName in stagedArchives) {
+                val staged = File(stagingRoot, archiveName)
+                if (!staged.renameTo(File(gameDir, archiveName))) {
+                    throw IOException("Could not install $archiveName")
+                }
+            }
+            if (!overlayRoot.isDirectory && !overlayRoot.mkdirs()) {
+                throw IOException("Could not create patch folder ${overlayRoot.name}")
+            }
+            val marker = buildString {
+                append("patch=").append(rootPatchId).append('\n')
+                append("deps=").append(tree.drop(1).joinToString(",") { it.id }).append('\n')
+                append("files=").append(fileCount).append('\n')
+                append("skipped=").append(skippedUnsupported).append('\n')
+            }
+            writeAtomically(overlayRoot, File(overlayRoot, INSTALLED_MARKER), marker.toByteArray(Charsets.UTF_8))
+        } catch (failure: Exception) {
+            var restored = false
+            if (overlaySwapped) {
+                overlayRoot.deleteRecursively()
+            }
+            if (backup.isDirectory && !overlayRoot.exists()) {
+                restored = backup.renameTo(overlayRoot)
+            }
+            if (!restored) {
+                File(overlayRoot, INSTALLED_MARKER).delete()
+            }
+            throw failure
+        } finally {
+            backup.deleteRecursively()
+        }
     }
 
     private fun writeAtomically(parentDir: File, target: File, bytes: ByteArray) {
         val temp = File(parentDir, ".incoming-${target.name}")
         try {
             temp.writeBytes(bytes)
-            if (target.exists() && !target.delete()) {
-                throw IOException("Could not replace ${target.name}")
-            }
+            // Same-filesystem rename replaces the target atomically; the
+            // delete+rename fallback is only for filesystems that refuse it.
             if (!temp.renameTo(target)) {
-                throw IOException("Could not replace ${target.name}")
+                if (target.exists() && !target.delete()) {
+                    throw IOException("Could not replace ${target.name}")
+                }
+                if (!temp.renameTo(target)) {
+                    throw IOException("Could not replace ${target.name}")
+                }
             }
         } finally {
             if (temp.exists()) temp.delete()
@@ -261,26 +449,36 @@ internal class TranslationInstaller(
     private fun remotePrefix(repository: String, patchId: String): String =
         if (repository.isEmpty()) "$patchId/" else "$repository/$patchId/"
 
-    /**
-     * Reads [path], refusing anything longer than [maxBytes].
-     *
-     * The body is buffered because a patch file is written in one atomic step, so
-     * the cap has to be enforced while reading rather than from a header the
-     * server chooses. Without it a runaway or hostile stream would be buffered
-     * until the process ran out of memory.
-     */
     private fun read(
         path: String,
         maxBytes: Long = MAX_ASSET_BYTES,
+        requireNonEmpty: Boolean = false,
         onProgress: ((transferred: Long, total: Long) -> Unit)? = null
-    ): ByteArray = open("$baseUrl/$path").use { input ->
-        readBounded(input, maxBytes, onProgress)
+    ): ByteArray {
+        val fetched = open("$baseUrl/$path")
+        fetched.stream.use { input ->
+            readBounded(input, maxBytes, fetched.contentLength, requireNonEmpty, onProgress)
+        }
     }
 
-    /** Reads [input] in 8 KiB chunks, reporting progress, up to [maxBytes]. */
+    /**
+     * Reads [input] in 8 KiB chunks, reporting progress with the server's
+     * declared [expectedLength] as the total when known (-1 when absent).
+     * The body is buffered because a patch file is written in one atomic
+     * step on install, so the cap has to be enforced while reading rather
+     * than from a header the server chooses.
+     *
+     * A body shorter than its declared length is a truncated download, not
+     * a complete file: HTTP stacks report a clean EOF for a connection
+     * dropped mid-body, so without this check an interrupted transfer was
+     * written to disk as if complete. An empty body is likewise refused
+     * for assets when [requireNonEmpty] is set.
+     */
     internal fun readBounded(
         input: InputStream,
         maxBytes: Long,
+        expectedLength: Long = -1L,
+        requireNonEmpty: Boolean = false,
         onProgress: ((transferred: Long, total: Long) -> Unit)? = null
     ): ByteArray {
         val buffer = ByteArray(8192)
@@ -295,9 +493,15 @@ internal class TranslationInstaller(
                 throw IOException("Patch file is larger than the $maxBytes byte limit")
             }
             output.write(buffer, 0, count)
-            // Content-Length is not visible through the open lambda, so only the
-            // number of bytes transferred so far is reported; -1 means "unknown".
-            onProgress?.invoke(transferred, -1L)
+            onProgress?.invoke(transferred, expectedLength)
+        }
+        if (expectedLength >= 0 && transferred != expectedLength) {
+            throw IOException(
+                "Download truncated: expected $expectedLength bytes but received $transferred from the patch server"
+            )
+        }
+        if (requireNonEmpty && transferred == 0L) {
+            throw IOException("Patch server returned an empty file")
         }
         return output.toByteArray()
     }
@@ -310,11 +514,16 @@ internal class TranslationInstaller(
         const val DEFAULT_BASE_URL = "https://srv.thpatch.net"
         const val OVERLAY_DIR_NAME = "thpatch"
         const val INSTALLED_MARKER = ".installed"
+        /** Staging folder downloads land in before the atomic commit. */
+        const val STAGING_DIR_NAME = ".lang-staging"
+        /** Previous overlay parked here while a commit swaps trees. */
+        const val OVERLAY_BACKUP_NAME = ".thpatch-old"
         /** Default language code: English. */
         const val DEFAULT_LANGUAGE = "lang_en"
 
-        /** `patch.js` and `files.js` are small listings; 1 MiB is generous for them. */
-        const val MAX_METADATA_BYTES = 1024L * 1024L
+        /** `patch.js` and `files.js` are listings; `files.js` grows with the
+         *  catalogue, so the cap leaves generous room while staying bounded. */
+        const val MAX_METADATA_BYTES = 4L * 1024L * 1024L
 
         /**
          * One downloaded patch file. The largest legitimate file is a TH06 archive
@@ -354,7 +563,10 @@ internal class TranslationInstaller(
         private fun catalogueFor(language: String): List<Pair<String, String>> = listOf(
             "" to language,
             "thpatch" to language,
-            "nmlgc" to "base_tsa"
+            // Flat on the live server: /base_tsa/, not /nmlgc/base_tsa/ (the
+            // `nmlgc/` prefix in dependency declarations is a thcrap repo
+            // namespace, not a server path — see resolveDependency).
+            "" to "base_tsa"
         )
 
         /**
@@ -384,7 +596,7 @@ internal class TranslationInstaller(
          * Opens [url] for reading, following redirects and failing on HTTP errors
          * instead of storing an error page as if it were an archive.
          */
-        private fun openUrl(url: String): InputStream {
+        private fun openUrl(url: String): Fetched {
             if (!url.startsWith("https://", ignoreCase = true)) {
                 throw IOException("Refusing non-HTTPS translation URL: $url")
             }
@@ -410,7 +622,7 @@ internal class TranslationInstaller(
                 connection.disconnect()
                 throw e
             }
-            return object : InputStream() {
+            val stream = object : InputStream() {
                 override fun read(): Int = delegate.read()
                 override fun read(b: ByteArray, off: Int, len: Int): Int = delegate.read(b, off, len)
                 override fun close() {
@@ -420,6 +632,26 @@ internal class TranslationInstaller(
                         connection.disconnect()
                     }
                 }
+            }
+            return Fetched(stream, connection.contentLengthLong)
+        }
+
+        /**
+         * HEAD [url] and return the HTTP status. Throws [IOException] on any
+         * transport failure so discovery can tell "missing" from "offline".
+         */
+        private fun headStatusCode(url: String): Int {
+            val connection = (URL(url).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 8_000
+                readTimeout = 8_000
+                instanceFollowRedirects = true
+                setRequestProperty("User-Agent", "TH-Android-Launcher")
+                requestMethod = "HEAD"
+            }
+            try {
+                return connection.responseCode
+            } finally {
+                connection.disconnect()
             }
         }
     }

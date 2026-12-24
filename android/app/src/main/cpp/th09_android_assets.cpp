@@ -89,14 +89,21 @@ bool Assets::read(const char* name, std::vector<u8>& out) {
         return true;
     }
     // Check optional thpatch English translation overlay under `<dataDir>/thpatch/`.
+    // The installer writes nested paths (thpatch/data/...), so the full
+    // engine-relative name is probed before the basename fallback.
     {
-        const std::string overlay = th09::android::data_path((std::string("thpatch/") + short_name).c_str());
-        if (!overlay.empty() && read_file(overlay.c_str(), out)) {
-            if (out.size() <= 512 * 1024 && cached + out.size() <= 12 * 1024 * 1024) {
-                cached += u32(out.size());
-                cache.emplace(short_name, out);
+        const std::string candidates[2] = {
+            th09::android::data_path((std::string("thpatch/") + name).c_str()),
+            th09::android::data_path((std::string("thpatch/") + short_name).c_str()),
+        };
+        for (const std::string& overlay : candidates) {
+            if (!overlay.empty() && read_file(overlay.c_str(), out)) {
+                if (out.size() <= 512 * 1024 && cached + out.size() <= 12 * 1024 * 1024) {
+                    cached += u32(out.size());
+                    cache.emplace(short_name, out);
+                }
+                return true;
             }
-            return true;
         }
     }
     if (archive.read(short_name, out)) {

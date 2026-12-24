@@ -175,6 +175,14 @@ int main(int argc, char* argv[]) {
     sync_audio_suspension();
     th19_loop_start();
 
+    // Pace to 60 Hz BEFORE stepping (same debt scheme as the TH20 host). The
+    // old loop stepped first and then computed a frame debt it discarded, so
+    // on high-refresh panels the engine was called back-to-back and the SDL
+    // thread burned a core polling events between ticks.
+    constexpr double kFrameMs = 1000.0 / 60.0;
+    double debt_ms = 0.0;
+    double previous_ms = static_cast<double>(SDL_GetTicksNS()) / 1000000.0;
+
     while (!g_quit_requested.load(std::memory_order_acquire) && !th19_exit_requested()) {
         SDL_Event event;
         while (SDL_PollEvent(&event)) {
@@ -184,22 +192,21 @@ int main(int argc, char* argv[]) {
         }
         if (g_app_backgrounded.load(std::memory_order_acquire)) {
             SDL_Delay(25);
+            previous_ms = static_cast<double>(SDL_GetTicksNS()) / 1000000.0;
+            debt_ms = 0.0;
             continue;
         }
-        th19_android_step();
 
-        // Issue #17: Frame pacing — cap at 60 Hz to prevent Mali GPU overheating
-        // and battery drain on high-refresh displays.
-        constexpr double kTargetFrameMs = 1000.0 / 60.0;
-        static double previous_ms = 0.0;
         const double now_ms = static_cast<double>(SDL_GetTicksNS()) / 1000000.0;
-        double debt_ms = now_ms - previous_ms;
+        debt_ms += std::clamp(now_ms - previous_ms, 0.0, 50.0);
         previous_ms = now_ms;
-        if (debt_ms < kTargetFrameMs * 0.5) {
+        if (debt_ms < kFrameMs * 0.5) {
             SDL_Delay(1);
             continue;
         }
-        debt_ms = std::min(debt_ms - kTargetFrameMs, kTargetFrameMs);
+        debt_ms = std::min(debt_ms - kFrameMs, kFrameMs);
+
+        th19_android_step();
     }
 
     th19_game_close();

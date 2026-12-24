@@ -163,7 +163,17 @@ extern "C" bool th11_android_try_read_thpatch(const char* name, std::vector<std:
         if (*p == '/' || *p == '\\') base = p + 1;
     }
     if (*base == '\0') return false;
-    const std::string overlay = data_dir + "/thpatch/" + base;
-    if (!th11::host::exists(overlay)) return false;
-    return th11::host::read_file(overlay, out, 64ULL * 1024ULL * 1024ULL);
+    // The installer writes nested paths (thpatch/data/...): probe the full
+    // engine-relative name first, then the basename older installs used.
+    const std::string candidates[2] = {
+        data_dir + "/thpatch/" + name,
+        data_dir + "/thpatch/" + base,
+    };
+    for (const std::string& overlay : candidates) {
+        if (th11::host::exists(overlay) &&
+            th11::host::read_file(overlay, out, 64ULL * 1024ULL * 1024ULL)) {
+            return true;
+        }
+    }
+    return false;
 }

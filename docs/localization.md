@@ -53,6 +53,67 @@ new language appears there on the next build.
 They are independent on purpose: a Japanese player may want an English launcher and
 Japanese DDC text, or the reverse.
 
+## Game translation patches (thcrap)
+
+Separate from the launcher UI: **Settings → Game Languages** downloads a thcrap
+patch from Touhou Patch Center (`srv.thpatch.net`) and installs it under
+`<games>/<id>/thpatch/`. `TranslationInstaller` owns the pipeline:
+
+1. **Discovery** probes `patch.js` manifests (HEAD for the code list, GET for
+   metadata). A transport failure (offline) is reported as such, never as an
+   empty catalogue. `offersFor` reads the game's candidate patches; if no
+   manifest can be read at all it throws instead of claiming none exists.
+2. **Dependencies** declared in the root manifest (`dependencies`, e.g.
+   `nmlgc/base_tsa`) are resolved transitively before anything is written.
+   The live server layout is flat — `nmlgc/base_tsa` is served at
+   `/base_tsa/` — so the bare id is tried first. A dependency whose manifest
+   cannot be read aborts the install; one with no `files.js` listing (as
+   `base_tsa` is today) contributes no files.
+3. **Download** goes to `<games>/<id>/.lang-staging/`; every body is verified
+   against its declared `Content-Length` (a truncated or empty body is an
+   error, not a file) and capped at 64 MiB.
+4. **Commit** swaps the staged `thpatch/` tree over the old one (previous
+   tree kept as `.thpatch-old` backup until the swap lands), renames TH06
+   archive replacements over the game's files, and writes the `.installed`
+   marker (`patch=`, `deps=`, `files=`, `skipped=`) last. Any failure before
+   the marker leaves the previous install untouched.
+
+### What installs, and what cannot
+
+thcrap packs mix three entry kinds. Verbatim replacements (images, text,
+message/archive files) load through each engine's `thpatch/` probe and are
+installed. `.jdiff` dialogue diffs and `.js` scripts are data for thcrap's
+hook engine — per-game code that rewrites message files on the fly — which
+the launcher's engines do not implement; those entries are **skipped and
+counted** (marker `skipped=N`, and the install summary says so) instead of
+being written as inert files under a success marker. `musiccmt.js` is the
+one exception: it is converted to the `musiccmt.txt` TH06/TH07 read.
+
+Consequence per title: classic games (TH06–TH16) are verbatim-dominated and
+translate fully. TH17/TH19/TH20 dialogue is mostly `.jdiff`, so their
+installed packs currently localize images/UI text while dialogue stays in
+the original language until a jdiff applicator exists. TH08 is special: its
+engine carries a compiled-in English pack, so only English is offered there.
+
+Engine overlay coverage (`thpatch/` probes; full engine-relative path first,
+basename as fallback where the engine historically used one):
+
+| Title | Reader | Probe |
+| --- | --- | --- |
+| TH06 | `th06_android_storage.cpp` | `thpatch/<path>` (+ entry-name fallback) |
+| TH07 | `th07_android_filesystem.cpp` | `thpatch/<entry>` + basename |
+| TH09 | `th09_android_assets.cpp` | `thpatch/<name>` + basename |
+| TH10 | `th10_android_platform.cpp` via `th10_engine.cmake` | `thpatch/<name>` + basename |
+| TH11 | `th11_android_platform.cpp` | `thpatch/<name>` + basename |
+| TH12 | `th12_engine.cmake` (`Archive.cpp`) | `thpatch/<name>` + basename/lowercase |
+| TH13 | `th13_engine.cmake` | `thpatch/<key>` |
+| TH14 | `th14_engine.cmake` (`TH14_THPATCH_DIR`) | `thpatch/` root + engine name |
+| TH15 | `th15_engine.cmake` (`ApplicationState::read`) | `thpatch/<name>` + basename |
+| TH16 | `th16_engine.cmake` (`Archive.hpp`) | `thpatch/<name>` + lowercase |
+| TH17 | `th17_engine.cmake` (web `ApplicationState::read`) | `thpatch/<requested>` + basename |
+| TH19 | `th19_engine.cmake` (`read_asset`) | `thpatch/<rel>` |
+| TH20 | `th20_engine.cmake` (WASI `path_open`) | read-only data opens prefer `thpatch/<rel>` |
+
 ## Status
 
 Done: the mechanism, the picker, the system integration, and the tests that keep a

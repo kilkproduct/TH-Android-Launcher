@@ -116,7 +116,7 @@ th12_patch_replace(TH12_GAME_CPP
 )
 file(WRITE "${TH12_PATCHED_DIR}/src/Game.cpp" "${TH12_GAME_CPP}")
 
-# 3. Patch Archive.cpp: check `<data>/thpatch/<basename>` loose English overlay ahead of th12.dat.
+# 3. Patch Archive.cpp: check `<data>/thpatch/<name>` loose English overlay ahead of th12.dat.
 file(READ "${TH12_UPSTREAM_DIR}/src/Archive.cpp" TH12_ARCHIVE_CPP)
 th12_patch_replace(TH12_ARCHIVE_CPP
     "#include \"Archive.hpp\""
@@ -128,6 +128,8 @@ th12_patch_replace(TH12_ARCHIVE_CPP
     [=[bool Archive::read(const std::string& name,std::vector<u8>& output){
     output.clear();
     {
+        const std::string patch_full=host::paths().data_file(("thpatch/"+name).c_str());
+        if(host::read_file(patch_full,output,64*1024*1024)){return true;}
         std::string key=name;const auto slash=key.find_last_of("/\\");if(slash!=std::string::npos)key.erase(0,slash+1);
         const std::string patch_path=host::paths().data_file(("thpatch/"+key).c_str());
         if(host::read_file(patch_path,output,64*1024*1024)){return true;}

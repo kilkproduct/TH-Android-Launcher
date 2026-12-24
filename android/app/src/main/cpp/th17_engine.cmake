@@ -144,10 +144,27 @@ th17_patch_replace(TH17_RENDERER_CPP
 
 file(WRITE "${TH17_PATCHED_DIR}/portable/sdl/Renderer.cpp" "${TH17_RENDERER_CPP}")
 
+# 1b. Stage `web/cpp/sdl/Application.cpp`: thpatch overlay ahead of the archive.
+file(MAKE_DIRECTORY "${TH17_PATCHED_DIR}/web/cpp/sdl")
+file(READ "${TH17_PORT_DIR}/web/cpp/sdl/Application.cpp" TH17_APP_CPP)
+th17_patch_replace(TH17_APP_CPP
+    "const auto cached=resource_cache.find(name);if(cached!=resource_cache.end()){bytes=cached->second;return true;}\n if(has_language_pack&&"
+    [=[const auto cached=resource_cache.find(name);if(cached!=resource_cache.end()){bytes=cached->second;return true;}
+ { // Android thpatch overlay: loose English files under <data>/thpatch/ win over the archive.
+ const std::string overlay_dir=host::paths().data+"/thpatch/";
+ if(host::read_file(overlay_dir+requested,bytes,64*1024*1024)){resource_cache.emplace(name,bytes);return true;}
+ if(name!=requested&&host::read_file(overlay_dir+name,bytes,64*1024*1024)){resource_cache.emplace(name,bytes);return true;}
+ }
+ if(has_language_pack&&]=]
+    "Application.cpp thpatch overlay read"
+)
+file(WRITE "${TH17_PATCHED_DIR}/web/cpp/sdl/Application.cpp" "${TH17_APP_CPP}")
+
 # 2. Collect TH17 sources (matching th17-upstream/CMakeLists.txt, swapping main.cpp & Renderer.cpp).
 file(GLOB TH17_GAME_SOURCES CONFIGURE_DEPENDS "${TH17_PORT_DIR}/web/cpp/game/*.cpp")
 file(GLOB TH17_HOST_SOURCES CONFIGURE_DEPENDS "${TH17_PORT_DIR}/web/cpp/sdl/*.cpp")
 list(REMOVE_ITEM TH17_HOST_SOURCES
+    "${TH17_PORT_DIR}/web/cpp/sdl/Application.cpp"
     "${TH17_PORT_DIR}/web/cpp/sdl/BrowserRuntime.cpp"
     "${TH17_PORT_DIR}/web/cpp/sdl/ThpracUi.cpp"
 )
@@ -159,6 +176,7 @@ list(REMOVE_ITEM TH17_NATIVE_SOURCES
 add_library(th17 SHARED
     "${CMAKE_CURRENT_SOURCE_DIR}/th17_android_main.cpp"
     "${TH17_PATCHED_DIR}/portable/sdl/Renderer.cpp"
+    "${TH17_PATCHED_DIR}/web/cpp/sdl/Application.cpp"
     "${TH17_CP932_INC}"
     ${TH17_GAME_SOURCES}
     ${TH17_HOST_SOURCES}

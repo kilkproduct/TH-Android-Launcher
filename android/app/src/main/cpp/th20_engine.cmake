@@ -239,6 +239,39 @@ th20_patch_replace(TH20_SDL_CPP
 )
 file(WRITE "${TH20_PATCHED_DIR}/native/SdlImports.cpp" "${TH20_SDL_CPP}")
 
+# 6b. Patch Wasi.cpp: read-only opens of data files prefer the thpatch overlay.
+file(READ "${TH20_PATCHED_DIR}/native/Wasi.cpp" TH20_WASI_CPP)
+th20_patch_replace(TH20_WASI_CPP
+    "struct Entry { std::string name; std::uint8_t type; };"
+    [=[std::string overlay_candidate(const std::string& host) {
+    const std::string& data = paths().data;
+    if (data.empty() || host.size() <= data.size() + 1) return host;
+    if (host.compare(0, data.size(), data) != 0 || host[data.size()] != '/') return host;
+    const std::string cand = data + "/thpatch/" + host.substr(data.size() + 1);
+    struct stat st {};
+    if (::stat(cand.c_str(), &st) == 0 && S_ISREG(st.st_mode)) return cand;
+    return host;
+}
+struct Entry { std::string name; std::uint8_t type; };]=]
+    "Wasi.cpp thpatch overlay candidate"
+)
+th20_patch_replace(TH20_WASI_CPP
+    [=[    const std::string host = host_path(relative);
+    auto h = std::make_unique<Handle>(); h->path = relative;]=]
+    [=[    const bool want_write = (rights & (1ull << 6)) || (oflags & 1) || (oflags & 8);
+    const std::string host = want_write ? host_path(relative) : overlay_candidate(host_path(relative));
+    auto h = std::make_unique<Handle>(); h->path = relative;]=]
+    "Wasi.cpp path_open thpatch overlay"
+)
+th20_patch_replace(TH20_WASI_CPP
+    [=[    struct stat st {};
+    if (::stat(host_path(relative).c_str(), &st) != 0) return errno_to_wasi(errno);]=]
+    [=[    struct stat st {};
+    if (::stat(overlay_candidate(host_path(relative)).c_str(), &st) != 0) return errno_to_wasi(errno);]=]
+    "Wasi.cpp path_filestat_get thpatch overlay"
+)
+file(WRITE "${TH20_PATCHED_DIR}/native/Wasi.cpp" "${TH20_WASI_CPP}")
+
 # 7. Build wasm2c C module + runtime as an OBJECT library.
 file(GLOB TH20_WASM2C_SOURCES CONFIGURE_DEPENDS "${TH20_GEN_DIR}/th20_*.c")
 add_library(th20_module OBJECT

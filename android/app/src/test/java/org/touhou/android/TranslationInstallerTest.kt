@@ -29,13 +29,21 @@ class TranslationInstallerTest {
     """.trimIndent()
 
     /** Serves canned bodies per path and records what was asked for. */
-    private class StubServer(private val bodies: Map<String, String>) {
+    private class StubServer(
+        private val bodies: Map<String, String>,
+        /** Declared Content-Length overrides, to simulate truncated bodies. */
+        private val declaredLengths: Map<String, Long> = emptyMap(),
+    ) {
         val requested = mutableListOf<String>()
-        fun open(url: String): InputStream {
+        fun open(url: String): TranslationInstaller.Fetched {
             requested += url
             val path = url.substringAfter("https://srv.thpatch.net/")
             val body = bodies[path] ?: throw IOException("404 $path")
-            return body.toByteArray().inputStream()
+            val bytes = body.toByteArray()
+            return TranslationInstaller.Fetched(
+                bytes.inputStream(),
+                declaredLengths[path] ?: bytes.size.toLong()
+            )
         }
     }
 
@@ -62,11 +70,13 @@ class TranslationInstallerTest {
         val installer = TranslationInstaller(root, open = server::open)
 
         val patch = installer.patch("thpatch", "lang_en")
-        val installed = installer.install("th06", patch)
+        val outcome = installer.install("th06", patch)
 
         // The ED file keeps the spelling already on disk, so the engine finds one
         // archive per role rather than two candidates.
-        assertEquals(listOf("KOUMAKYO_TL.dat", "KOUMAKYO_ED.DAT"), installed)
+        assertEquals(listOf("KOUMAKYO_TL.dat", "KOUMAKYO_ED.DAT"), outcome.installed)
+        assertEquals(listOf("lang_en"), outcome.patchIds)
+        assertEquals(0, outcome.skippedUnsupported)
         assertEquals("translated-tl", File(root, "th06/KOUMAKYO_TL.dat").readText())
         assertEquals("translated-ed", File(root, "th06/KOUMAKYO_ED.DAT").readText())
         assertEquals("original", File(root, "th06/KOUMAKYO_CM.dat").readText())
@@ -75,6 +85,7 @@ class TranslationInstallerTest {
         // No temporary file survives a successful install.
         val leftovers = File(root, "th06").listFiles()?.count { it.name.startsWith(".incoming") } ?: 0
         assertEquals(0, leftovers)
+        assertFalse(File(root, "th06/.lang-staging").exists())
     }
 
     @Test
@@ -120,7 +131,7 @@ class TranslationInstallerTest {
         val server = StubServer(
             mapOf(
                 "thpatch/lang_en/patch.js" to manifest,
-                "nmlgc/base_tsa/patch.js" to "<html>not a manifest</html>"
+                "base_tsa/patch.js" to "<html>not a manifest</html>"
             )
         )
         val installer = TranslationInstaller(root, open = server::open)
@@ -148,10 +159,10 @@ class TranslationInstallerTest {
         assertEquals("lang_en", offers.first().patchId)
 
         val patch = installer.patch(offers.first().repository, offers.first().patchId)
-        val installed = installer.install("th07", patch)
+        val outcome = installer.install("th07", patch)
 
-        assertTrue("th07logo.jpg" in installed)
-        assertTrue("musiccmt.js" in installed)
+        assertTrue("th07logo.jpg" in outcome.installed)
+        assertTrue("musiccmt.js" in outcome.installed)
         assertEquals("translated-logo-bytes", File(root, "th07/thpatch/th07logo.jpg").readText())
         assertTrue(File(root, "th07/thpatch/.installed").isFile)
         // musiccmt.js is converted to musiccmt.txt when org.json is active (real runtime).
@@ -180,8 +191,8 @@ class TranslationInstallerTest {
         for (gameId in listOf("th10", "th11", "th12")) {
             val offer = installer.offersFor(gameId).first()
             val patch = installer.patch(offer.repository, offer.patchId)
-            val installed = installer.install(gameId, patch)
-            assertTrue("st01a.msg" in installed)
+            val outcome = installer.install(gameId, patch)
+            assertTrue("st01a.msg" in outcome.installed)
             assertEquals("$gameId-en-msg", File(root, "$gameId/thpatch/st01a.msg").readText())
             assertTrue(File(root, "$gameId/thpatch/.installed").isFile)
         }
@@ -236,4 +247,192 @@ class TranslationInstallerTest {
 
         assertEquals(16, bytes.size)
     }
+
+    @Test
+    fun `declared dependencies are installed with the patch that needs them`() {
+        // lang_en diffs against nmlgc/base_tsa's shared assets; installing
+        // only the language folder used to leave the game half-translated.
+        val root = gameWith("KOUMAKYO_TL.dat")
+        val server = StubServer(
+            mapOf(
+                "lang_en/patch.js" to """{"id":"lang_en","games":["th06"],"dependencies":["nmlgc/base_tsa"],"files":["KOUMAKYO_TL.dat"]}""",
+                "lang_en/KOUMAKYO_TL.dat" to "translated-tl",
+                // Flat server layout: nmlgc/base_tsa lives at /base_tsa/.
+                "base_tsa/patch.js" to """{"id":"base_tsa"}""",
+                "base_tsa/files.js" to """{"th06/title02.png":42}""",
+                "base_tsa/th06/title02.png" to "base-title"
+            )
+        )
+        val installer = TranslationInstaller(root, open = server::open)
+
+        val outcome = installer.install("th06", installer.patch("", "lang_en"))
+
+        assertEquals(listOf("KOUMAKYO_TL.dat", "title02.png"), outcome.installed)
+        assertEquals(listOf("lang_en", "base_tsa"), outcome.patchIds)
+        assertEquals("translated-tl", File(root, "th06/KOUMAKYO_TL.dat").readText())
+        assertEquals("base-title", File(root, "th06/thpatch/title02.png").readText())
+        val marker = File(root, "th06/thpatch/.installed").readText()
+        assertTrue("deps=base_tsa" in marker)
+        // Resolution went flat first; the namespaced path was never asked for.
+        assertTrue(server.requested.none { "/nmlgc/" in it })
+    }
+
+    @Test
+    fun `a missing dependency aborts the install without touching the game`() {
+        val root = gameWith("KOUMAKYO_TL.dat")
+        val server = StubServer(
+            mapOf(
+                "lang_en/patch.js" to """{"id":"lang_en","games":["th06"],"dependencies":["nmlgc/base_tsa"],"files":["KOUMAKYO_TL.dat"]}""",
+                "lang_en/KOUMAKYO_TL.dat" to "translated-tl"
+                // nmlgc/base_tsa/patch.js deliberately absent (404).
+            )
+        )
+        val installer = TranslationInstaller(root, open = server::open)
+
+        val failure = runCatching { installer.install("th06", installer.patch("", "lang_en")) }
+
+        assertTrue(failure.isFailure)
+        assertEquals("original", File(root, "th06/KOUMAKYO_TL.dat").readText())
+        assertFalse(File(root, "th06/thpatch/.installed").exists())
+        assertFalse(File(root, "th06/.lang-staging").exists())
+    }
+
+    @Test
+    fun `a truncated download is refused instead of stored as complete`() {
+        // The server declares 999 bytes but the connection ends after 5:
+        // HTTP reports a clean EOF, so only the Content-Length check can
+        // tell an interrupted transfer from a complete file.
+        val root = gameWith("KOUMAKYO_TL.dat")
+        val server = StubServer(
+            bodies = mapOf(
+                "lang_en/patch.js" to """{"id":"lang_en","games":["th06"],"files":["KOUMAKYO_TL.dat"]}""",
+                "lang_en/KOUMAKYO_TL.dat" to "short"
+            ),
+            declaredLengths = mapOf("lang_en/KOUMAKYO_TL.dat" to 999L)
+        )
+        val installer = TranslationInstaller(root, open = server::open)
+
+        val failure = runCatching { installer.install("th06", installer.patch("", "lang_en")) }
+
+        assertTrue(failure.isFailure)
+        assertTrue(failure.exceptionOrNull()!!.message!!.contains("truncated"))
+        assertEquals("original", File(root, "th06/KOUMAKYO_TL.dat").readText())
+        assertFalse(File(root, "th06/.lang-staging").exists())
+    }
+
+    @Test
+    fun `an empty download body is refused`() {
+        val root = gameWith("KOUMAKYO_TL.dat")
+        val server = StubServer(
+            mapOf(
+                "lang_en/patch.js" to """{"id":"lang_en","games":["th06"],"files":["KOUMAKYO_TL.dat"]}""",
+                "lang_en/KOUMAKYO_TL.dat" to ""
+            )
+        )
+        val installer = TranslationInstaller(root, open = server::open)
+
+        val failure = runCatching { installer.install("th06", installer.patch("", "lang_en")) }
+
+        assertTrue(failure.isFailure)
+        assertEquals("original", File(root, "th06/KOUMAKYO_TL.dat").readText())
+    }
+
+    @Test
+    fun `a failure halfway leaves the previous install exactly as it was`() {
+        // The old flow wrote file-by-file into the live overlay, so a
+        // failure on file 2 left file 1 (new language) mixed into the old
+        // patch under the old marker. Staging must keep both generations
+        // apart: previous overlay and marker untouched, staging gone.
+        val root = temporary.newFolder("games_th07_partial").also { File(it, "th07").mkdirs() }
+        val overlay = File(root, "th07/thpatch").also { it.mkdirs() }
+        File(overlay, "th07logo.jpg").writeText("previous-logo")
+        File(overlay, ".installed").writeText("patch=lang_en\nfiles=1\n")
+        val server = StubServer(
+            mapOf(
+                "lang_en/patch.js" to """{"id":"lang_en"}""",
+                "lang_en/files.js" to """{"th07/th07logo.jpg":1,"th07/missing.png":2}""",
+                "lang_en/th07/th07logo.jpg" to "new-logo"
+                // th07/missing.png deliberately absent (404 mid-install).
+            )
+        )
+        val installer = TranslationInstaller(root, open = server::open)
+
+        val failure = runCatching { installer.install("th07", installer.patch("", "lang_en")) }
+
+        assertTrue(failure.isFailure)
+        assertEquals("previous-logo", File(overlay, "th07logo.jpg").readText())
+        assertEquals("patch=lang_en\nfiles=1\n", File(overlay, ".installed").readText())
+        assertFalse(File(root, "th07/.lang-staging").exists())
+        assertFalse(File(root, "th07/.thpatch-old").exists())
+    }
+
+    @Test
+    fun `jdiff and script entries are skipped and counted not installed`() {
+        // .jdiff dialogue diffs and thcrap .js scripts need thcrap's hook
+        // engine; writing them verbatim changed nothing on screen while
+        // reporting a complete install. They are skipped and counted.
+        val root = temporary.newFolder("games_th07_kinds").also { File(it, "th07").mkdirs() }
+        val server = StubServer(
+            mapOf(
+                "lang_en/patch.js" to """{"id":"lang_en"}""",
+                "lang_en/files.js" to """{"th07/th07logo.jpg":1,"th07/st01.msg.jdiff":2,"th07/spells.js":3,"th07/musiccmt.js":4}""",
+                "lang_en/th07/th07logo.jpg" to "logo",
+                "lang_en/th07/st01.msg.jdiff" to "{}",
+                "lang_en/th07/spells.js" to "// script",
+                "lang_en/th07/musiccmt.js" to """{"1":["@","Title"]}"""
+            )
+        )
+        val installer = TranslationInstaller(root, open = server::open)
+
+        val outcome = installer.install("th07", installer.patch("", "lang_en"))
+
+        assertEquals(listOf("th07logo.jpg", "musiccmt.js"), outcome.installed)
+        assertEquals(2, outcome.skippedUnsupported)
+        assertFalse(File(root, "th07/thpatch/st01.msg.jdiff").exists())
+        assertFalse(File(root, "th07/thpatch/spells.js").exists())
+        // The skipped entries were never even downloaded.
+        assertTrue(server.requested.none { it.endsWith(".jdiff") || it.endsWith("spells.js") })
+        val marker = File(root, "th07/thpatch/.installed").readText()
+        assertTrue("skipped=2" in marker)
+    }
+
+    @Test
+    fun `progress totals come from the declared content length`() {
+        val root = temporary.newFolder("games_th07_progress").also { File(it, "th07").mkdirs() }
+        val server = StubServer(
+            mapOf(
+                "lang_en/patch.js" to """{"id":"lang_en"}""",
+                "lang_en/files.js" to """{"th07/th07logo.jpg":1}""",
+                "lang_en/th07/th07logo.jpg" to "logo-bytes"
+            )
+        )
+        val installer = TranslationInstaller(root, open = server::open)
+        val totals = mutableListOf<Long>()
+        val transferredSeen = mutableListOf<Long>()
+
+        installer.install("th07", installer.patch("", "lang_en")) { _, transferred, total ->
+            transferredSeen += transferred
+            totals += total
+        }
+
+        // Previously every total was -1 (unknown): the UI progress bar never moved.
+        assertTrue(totals.isNotEmpty())
+        assertEquals(10L, totals.last())
+        assertEquals(10L, transferredSeen.last())
+    }
+
+    @Test
+    fun `offers fail loudly when no manifest can be read at all`() {
+        // Offline used to look exactly like "no patch for this game".
+        val installer = TranslationInstaller(
+            temporary.newFolder("games_offline"),
+            open = { throw IOException("offline") }
+        )
+
+        val failure = runCatching { installer.offersFor("th06") }
+
+        assertTrue(failure.isFailure)
+        assertTrue(failure.exceptionOrNull()!!.message!!.contains("Could not read any patch manifest"))
+    }
+
 }
