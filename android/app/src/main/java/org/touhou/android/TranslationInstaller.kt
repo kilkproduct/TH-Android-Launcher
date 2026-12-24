@@ -456,7 +456,7 @@ internal class TranslationInstaller(
         onProgress: ((transferred: Long, total: Long) -> Unit)? = null
     ): ByteArray {
         val fetched = open("$baseUrl/$path")
-        fetched.stream.use { input ->
+        return fetched.stream.use { input ->
             readBounded(input, maxBytes, fetched.contentLength, requireNonEmpty, onProgress)
         }
     }
