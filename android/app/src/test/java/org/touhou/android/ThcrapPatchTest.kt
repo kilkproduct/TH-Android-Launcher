@@ -194,7 +194,7 @@ class ThcrapPatchTest {
             PatchInstallPlan.unsupportedFiles("th06", patch)
         )
         assertEquals(
-            listOf("stringdefs.js", "th07/th07logo.jpg", "th07/musiccmt.js"),
+            listOf("th07/th07logo.jpg", "th07/musiccmt.js"),
             PatchInstallPlan.installableFiles("th07", patch)
         )
         // TH08's own install path is the native pack; its loose scripts are
@@ -208,15 +208,15 @@ class ThcrapPatchTest {
             PatchInstallPlan.unsupportedFiles("th08", patch)
         )
         assertEquals(
-            listOf("stringdefs.js", "th10/msg01.msg"),
+            listOf("th10/msg01.msg"),
             PatchInstallPlan.installableFiles("th10", patch)
         )
         assertEquals(
-            listOf("stringdefs.js", "th11/st01.msg"),
+            listOf("th11/st01.msg"),
             PatchInstallPlan.installableFiles("th11", patch)
         )
         assertEquals(
-            listOf("stringdefs.js", "th12/st01a.msg", "th12/e00.end"),
+            listOf("th12/st01a.msg", "th12/e00.end"),
             PatchInstallPlan.installableFiles("th12", patch)
         )
         assertEquals("title02.png", PatchInstallPlan.overlayRelativePath("th06", "th06/title02.png"))

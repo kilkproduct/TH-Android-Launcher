@@ -258,7 +258,13 @@ internal class TranslationInstaller(
 
         val stagingRoot = File(gameDir, STAGING_DIR_NAME)
         stagingRoot.deleteRecursively()
+        if (!stagingRoot.mkdirs()) {
+            throw IOException("Could not create staging folder ${stagingRoot.name}")
+        }
         val stagedOverlay = File(stagingRoot, OVERLAY_DIR_NAME)
+        if (!stagedOverlay.mkdirs()) {
+            throw IOException("Could not create staging folder ${stagedOverlay.name}")
+        }
         val installed = mutableListOf<String>()
         val stagedArchives = mutableListOf<String>()
         try {
