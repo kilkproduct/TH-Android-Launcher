@@ -120,8 +120,16 @@ class Th075ShimGamepadContractTest(unittest.TestCase):
 
     def test_first_attached_gamepad_is_opened(self):
         self.assertIn("SDL_GameControllerOpen", self.text)
-        self.assertIn("SDL_NumGameControllers", self.text)
         self.assertIn("SDL_GameControllerGetAttached", self.text)
+        # Enumeration probes indices with SDL_GameControllerOpen instead of
+        # SDL_NumGameControllers: the vendored Android SDL2 headers do not
+        # declare the latter (dry-run 51654408139 failed to compile with it),
+        # while Open on an unoccupied index simply returns null.
+        self.assertIn("SDL_GameControllerOpen(i)", self.text)
+        # merge_gamepad's signature uses bare `u8` at file scope, where only
+        # the explicit using-declaration brings th075::u8 into scope (the
+        # same dry-run failed with "unknown type name 'u8'" without it).
+        self.assertIn("using th075::u8;", self.text)
 
     def test_pad_merges_into_the_board_held_bits(self):
         # Directions + the four fighting actions + Start-as-Escape, merged

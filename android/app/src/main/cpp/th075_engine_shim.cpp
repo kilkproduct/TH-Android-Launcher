@@ -40,6 +40,7 @@ namespace {
 std::unique_ptr<th075::sdl::Application> app;
 namespace host = th075::host;
 using th075::u32;
+using th075::u8;
 
 std::string last_error;
 float stick_x = 0.0f, stick_y = 0.0f;
@@ -66,10 +67,13 @@ void clear_inputs() {
 bool merge_gamepad(u8& held, bool& pause) {
     static SDL_GameController* pad = nullptr;
     if (!pad) {
-        const int count = SDL_NumGameControllers();
-        for (int i = 0; i < count; ++i) {
+        // Probe indices directly instead of counting controllers first: the
+        // vendored Android SDL2 headers do not declare
+        // SDL_NumGameControllers (dry-run 51654408139 failed to compile on
+        // it), and SDL_GameControllerOpen on an unoccupied index returns
+        // null, so probing 0..15 finds the first attached pad.
+        for (int i = 0; i < 16 && !pad; ++i) {
             pad = SDL_GameControllerOpen(i);
-            if (pad) break;
         }
         if (!pad) return false;
     }
