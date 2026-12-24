@@ -307,10 +307,14 @@ jobs:
           test "$(git -C "$eagler" rev-parse HEAD)" = 5f6f3381d3a003490c80ef0d7e0f62db8d57cc7a
 
       # ── 5. Java toolchain ──
+      # Corretto rather than Temurin: api.adoptium.net went offline during an
+      # Adoptium-side security incident (dry-run 51654061618 died in this step
+      # with their "temporarily offline" page), and Adoptium asked CI users to
+      # pause retries against it. Same JDK 17 LTS line, different vendor API.
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with:
-          distribution: temurin
-          java-version: '17.0.16+8'
+          distribution: corretto
+          java-version: '17'
 
       # ── 6. Signing keystore ──
       - name: Load signing keystore from GitHub Secrets
