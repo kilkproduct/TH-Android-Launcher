@@ -93,7 +93,8 @@ Java_org_touhou_android_Th19GameActivity_nativeSetPaths(
     JNIEnv* env,
     jclass,
     jstring jDataDir,
-    jstring jSaveDir
+    jstring jSaveDir,
+    jstring jOverlayDir
 ) {
     auto read_jstr = [&](jstring js) -> std::string {
         if (!js) return {};
@@ -117,6 +118,10 @@ Java_org_touhou_android_Th19GameActivity_nativeSetPaths(
     }
     if (!g_save_dir.empty()) {
         setenv("TH19_SAVE_DIR", g_save_dir.c_str(), 1);
+    }
+    const std::string overlay_dir = read_jstr(jOverlayDir);
+    if (!overlay_dir.empty()) {
+        setenv("TH19_OVERLAY_DIR", overlay_dir.c_str(), 1);
     }
 }
 

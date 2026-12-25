@@ -80,7 +80,7 @@ class Th08GameActivity : NativeActivity() {
     }
 
     private fun prepareLaunchEnvironment() {
-        val saveDir = File(filesDir, Th08LaunchConfig.SAVE_RELATIVE_DIR)
+        val saveDir = GameStorage.savesDir(this, "th08")
         runCatching {
             if (!saveDir.isDirectory) saveDir.mkdirs()
             FontStore.installInto("th08", filesDir)

@@ -48,7 +48,7 @@ new language appears there on the next build.
 | Setting | What it changes | Where it lives |
 | --- | --- | --- |
 | **Language** (this document) | what the launcher itself draws | Android resources, `AppLanguage` |
-| **Translation language** | a *game's* text, via a thcrap patch | `<games>/<id>/thpatch/`, `TranslationInstaller` |
+| **Translation language** | a *game's* text, via a thcrap patch | `<shared>/languages/<id>/`, `TranslationInstaller` |
 
 They are independent on purpose: a Japanese player may want an English launcher and
 Japanese DDC text, or the reverse.
@@ -56,8 +56,12 @@ Japanese DDC text, or the reverse.
 ## Game translation patches (thcrap)
 
 Separate from the launcher UI: **Settings → Game Languages** downloads a thcrap
-patch from Touhou Patch Center (`srv.thpatch.net`) and installs it under
-`<games>/<id>/thpatch/`. `TranslationInstaller` owns the pipeline:
+patch from Touhou Patch Center (`srv.thpatch.net`) and installs it under the
+shared storage root's `languages/<id>/` — resolved by `GameStorage` to the
+app's own `Android/media/org.touhou.android/` directory on API 29+
+(fallbacks: app-specific external files, then internal storage; the same
+root's `saves/<id>/` holds every game's saves). `TranslationInstaller` owns
+the pipeline:
 
 1. **Discovery** probes `patch.js` manifests (HEAD for the code list, GET for
    metadata). A transport failure (offline) is reported as such, never as an
@@ -69,14 +73,17 @@ patch from Touhou Patch Center (`srv.thpatch.net`) and installs it under
    `/base_tsa/` — so the bare id is tried first. A dependency whose manifest
    cannot be read aborts the install; one with no `files.js` listing (as
    `base_tsa` is today) contributes no files.
-3. **Download** goes to `<games>/<id>/.lang-staging/`; every body is verified
+3. **Download** goes to `<languages>/<id>/.lang-staging/`; every body is verified
    against its declared `Content-Length` (a truncated or empty body is an
    error, not a file) and capped at 64 MiB.
-4. **Commit** swaps the staged `thpatch/` tree over the old one (previous
-   tree kept as `.thpatch-old` backup until the swap lands), renames TH06
-   archive replacements over the game's files, and writes the `.installed`
-   marker (`patch=`, `deps=`, `files=`, `skipped=`) last. Any failure before
-   the marker leaves the previous install untouched.
+4. **Commit** moves the previous pack's entries aside (`.thpatch-old`
+   backup), moves the staged tree and TH06 archive replacements into the
+   languages folder, and writes the `.installed` marker (`patch=`, `deps=`,
+   `files=`, `skipped=`) last. Any failure before the marker leaves the
+   previous install untouched. Legacy installs under `<games>/<id>/thpatch/`
+   are copied into the languages folder on first launch (`GameStorage`
+   migration; TH06's translated archives follow only behind their marker)
+   and engines keep probing the legacy folder as a fallback.
 
 ### What installs, and what cannot
 
@@ -95,8 +102,10 @@ installed packs currently localize images/UI text while dialogue stays in
 the original language until a jdiff applicator exists. TH08 is special: its
 engine carries a compiled-in English pack, so only English is offered there.
 
-Engine overlay coverage (`thpatch/` probes; full engine-relative path first,
-basename as fallback where the engine historically used one):
+Engine overlay coverage (the shared languages dir is probed first, then the
+legacy `<data>/thpatch/`; within a root, full engine-relative path first,
+basename as fallback where the engine historically used one). Probe paths
+below are relative to whichever root is being checked:
 
 | Title | Reader | Probe |
 | --- | --- | --- |

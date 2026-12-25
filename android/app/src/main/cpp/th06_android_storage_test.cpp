@@ -19,7 +19,7 @@ GfxInterface *g_GfxBackend = nullptr;
 #include "pbg3/Pbg3Archive.hpp"
 #include "th06_android_storage_extra.hpp"
 
-extern "C" void th06_android_storage_set_paths(const char*, const char*);
+extern "C" void th06_android_storage_set_paths(const char*, const char*, const char*);
 extern "C" void th06_android_record_fatal(const char*);
 extern "C" const char* th06_android_fatal_message(void);
 extern Pbg3Archive **g_Pbg3Archives;
@@ -57,11 +57,14 @@ int main() {
     using namespace th06::testfixture;
     const auto dataRoot = std::string("/tmp/th06-adapter-test");
     const auto saveRoot = std::string("/tmp/th06-adapter-save");
+    const auto overlayRoot = std::string("/tmp/th06-adapter-overlay");
     std::filesystem::remove_all(dataRoot);
     std::filesystem::remove_all(saveRoot);
+    std::filesystem::remove_all(overlayRoot);
     std::filesystem::create_directories(dataRoot);
     std::filesystem::create_directories(saveRoot);
-    th06_android_storage_set_paths(dataRoot.c_str(), saveRoot.c_str());
+    std::filesystem::create_directories(overlayRoot);
+    th06_android_storage_set_paths(dataRoot.c_str(), saveRoot.c_str(), overlayRoot.c_str());
 
     // 3b. The font and the WAV header are opened directly, not through the file
     //     abstraction, so they need an absolute path. A bare relative name here
@@ -127,6 +130,41 @@ int main() {
                   "a real bgm/ directory still wins over the flat copy");
             std::filesystem::remove(dataRoot + "/bgm/th06_01.wav");
             std::filesystem::remove(dataRoot + "/TH06_01.WAV");
+        }
+    }
+
+    // Translated archives live in the languages dir now. The index must
+    // prefer the overlay copy of an archive role over the original beside
+    // it; otherwise ranking calls the pair ambiguous and the engine opens
+    // the untranslated archive. Loose overlay files likewise resolve under
+    // the languages dir ahead of a legacy <data>/thpatch/ install.
+    {
+        auto writeFile = [](const std::string& path, const char* bytes) {
+            std::FILE* handle = std::fopen(path.c_str(), "wb");
+            check(handle != nullptr, "overlay fixture created");
+            if (handle != nullptr) {
+                std::fputs(bytes, handle);
+                std::fclose(handle);
+            }
+        };
+        writeFile(dataRoot + "/KOUMAKYO_TL.dat", "original-archive");
+        writeFile(overlayRoot + "/KOUMAKYO_TL.dat", "translated-archive");
+        writeFile(overlayRoot + "/title02.png", "translated-title");
+        std::filesystem::create_directories(dataRoot + "/thpatch");
+        writeFile(dataRoot + "/thpatch/title02.png", "legacy-title");
+        // A relaunch re-sets the paths, which rescans the index.
+        th06_android_storage_set_paths(dataRoot.c_str(), saveRoot.c_str(), overlayRoot.c_str());
+
+        const std::string resolved = FileSystem::ResolveDataPath("KOUMAKYO_TL.dat");
+        check(resolved == overlayRoot + "/KOUMAKYO_TL.dat",
+              "translated archive in the languages dir shadows the original");
+
+        u8* loose = FileSystem::OpenPath("title02.png", 0);
+        check(loose != nullptr, "loose overlay file opens");
+        if (loose != nullptr) {
+            check(std::string(reinterpret_cast<const char*>(loose), g_LastFileSize) == "translated-title",
+                  "loose file comes from the languages dir, not the legacy folder");
+            std::free(loose);
         }
     }
 
@@ -245,13 +283,13 @@ int main() {
         // A missing music archive is not a startup failure: thbgm.dat is imported
         // separately and the engine falls back to silence. Start from a cleared
         // record, otherwise the earlier missing archive above is still blamed.
-        th06_android_storage_set_paths(dataRoot.c_str(), saveRoot.c_str());
+        th06_android_storage_set_paths(dataRoot.c_str(), saveRoot.c_str(), overlayRoot.c_str());
         check(FileSystem::OpenPath("thbgm.dat", 0) == nullptr, "missing music archive opens as absent");
         check(std::strlen(th06_android_storage_failure()) == 0,
               "missing thbgm.dat is not treated as a startup failure");
 
         // A missing sound effect or MIDI is not a startup failure.
-        th06_android_storage_set_paths(dataRoot.c_str(), saveRoot.c_str());
+        th06_android_storage_set_paths(dataRoot.c_str(), saveRoot.c_str(), overlayRoot.c_str());
         check(std::strlen(th06_android_storage_failure()) == 0, "reset clears an earlier failure");
         check(FileSystem::OpenPath("bgm/th06_01.mid", 0) == nullptr, "missing midi opens as absent");
         check(std::strlen(th06_android_storage_failure()) == 0,
@@ -262,7 +300,7 @@ int main() {
     //     The engine reports those through GameErrorContext::Fatal, which upstream
     //     only writes to log.txt before main() returns and the activity closes.
     {
-        th06_android_storage_set_paths(dataRoot.c_str(), saveRoot.c_str());
+        th06_android_storage_set_paths(dataRoot.c_str(), saveRoot.c_str(), overlayRoot.c_str());
         check(std::string(th06_android_fatal_message()).empty(), "no fatal message before a failure");
         th06_android_record_fatal("error : \u30c7\u30fc\u30bf\u30d5\u30a1\u30a4\u30eb\u304c\u5b58\u5728\u3057\u307e\u305b\u3093\r\nsecond line\n");
         const std::string first = th06_android_fatal_message();
@@ -272,7 +310,7 @@ int main() {
         th06_android_record_fatal("a later, less useful message");
         check(std::string(th06_android_fatal_message()) == first, "the first message wins");
         // A fresh launch must not inherit the previous launch's failure.
-        th06_android_storage_set_paths(dataRoot.c_str(), saveRoot.c_str());
+        th06_android_storage_set_paths(dataRoot.c_str(), saveRoot.c_str(), overlayRoot.c_str());
         check(std::string(th06_android_fatal_message()).empty(), "a new launch clears the message");
     }
 

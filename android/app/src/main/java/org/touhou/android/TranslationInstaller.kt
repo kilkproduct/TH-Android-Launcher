@@ -21,10 +21,12 @@ import java.util.concurrent.Executors
  *
  * - Real Touhou Patch Center serves `lang_XX` directly at `https://srv.thpatch.net/lang_XX/`
  *   with `patch.js`, `files.js`, and per-game folders (`th06/`, `th07/`, `th08/`).
- * - Loose patch files download into `<games>/<gameId>/.lang-staging/` and
- *   are committed only when every file (declared dependencies included)
+ * - Loose patch files download into `<languagesRoot>/<gameId>/.lang-staging/`
+ *   and are committed only when every file (declared dependencies included)
  *   arrived complete at its declared length; `musiccmt.js` is converted to
- *   `thpatch/musiccmt.txt`.
+ *   `musiccmt.txt` beside it. Committed packs — overlay files, TH06
+ *   translated archives, the `.installed` marker — live at the root of that
+ *   per-game languages folder, which the engines probe before the game data.
  * - `.jdiff` diffs and thcrap `.js` scripts are skipped and counted: they
  *   need thcrap's hook engine, which no launcher engine implements.
  * - For TH08, [MainActivity] invokes `Th08PatchNative.installEnglish` so
@@ -33,6 +35,8 @@ import java.util.concurrent.Executors
 internal class TranslationInstaller(
     /** Root of the private game installs, i.e. `filesDir/games`. */
     private val root: File,
+    /** Root of downloaded language packs, i.e. GameStorage's languages root. */
+    private val languagesRoot: File,
     /** Language code for the patch, e.g. "lang_en", "lang_es". Defaults to English. */
     private val language: String = DEFAULT_LANGUAGE,
     /** Where patch content is fetched from. Overridden in tests. */
@@ -214,9 +218,9 @@ internal class TranslationInstaller(
 
     /**
      * Downloads [patch] — and every patch it declares as a dependency —
-     * into `<root>/<gameId>` and commits the set atomically.
+     * into `<languagesRoot>/<gameId>` and commits the set atomically.
      *
-     * Everything lands in `<gameDir>/.lang-staging/` first (archives at its
+     * Everything lands in `<langDir>/.lang-staging/` first (archives at its
      * root, loose files under its `thpatch/`). Only when every file arrived
      * complete at its declared length does the commit swap the staged tree
      * into place and write the `.installed` marker. A failure at any point
@@ -229,7 +233,11 @@ internal class TranslationInstaller(
     fun install(gameId: String, patch: ThcrapPatch, progress: Progress = Progress { _, _, _ -> }): InstallOutcome {
         val gameDir = File(root, gameId)
         if (!gameDir.isDirectory) throw IOException("Import $gameId before installing a translation")
-        val existing = gameDir.listFiles()?.map { it.name } ?: emptyList()
+        val langDir = File(languagesRoot, gameId)
+        // Archive spellings already on disk win (the engine must find one
+        // archive per role), whether they sit in the game folder (a legacy
+        // install) or in the languages folder (a current one).
+        val existing = (gameDir.listFiles().orEmpty() + langDir.listFiles().orEmpty()).map { it.name }
 
         // Resolve the whole dependency tree before touching disk: a missing
         // dependency (e.g. `nmlgc/base_tsa`, whose sprites the language pack
@@ -256,7 +264,7 @@ internal class TranslationInstaller(
             )
         }
 
-        val stagingRoot = File(gameDir, STAGING_DIR_NAME)
+        val stagingRoot = File(langDir, STAGING_DIR_NAME)
         stagingRoot.deleteRecursively()
         if (!stagingRoot.mkdirs()) {
             throw IOException("Could not create staging folder ${stagingRoot.name}")
@@ -304,7 +312,7 @@ internal class TranslationInstaller(
                     }
                 }
             }
-            commitStaged(gameDir, stagingRoot, stagedOverlay, stagedArchives, tree, installed.size, totalSkipped, patch.id)
+            commitStaged(langDir, stagingRoot, stagedOverlay, stagedArchives, tree, installed.size, totalSkipped, patch.id)
         } catch (failure: Exception) {
             stagingRoot.deleteRecursively()
             throw failure
@@ -364,16 +372,16 @@ internal class TranslationInstaller(
     }
 
     /**
-     * Swap staged downloads into place. The overlay directory is swapped
-     * whole (the previous tree rides along as backup until the new one is
-     * in) and archives rename over the game's own files; both finish before
-     * the marker is written. The
-     * `.installed` marker is written last; if anything fails after the old
-     * overlay was displaced, the backup goes back and the marker is dropped
-     * so the UI never claims an install that did not finish.
+     * Swap staged downloads into the per-game languages folder [langDir].
+     * The folder root IS the pack root (loose overlay files and TH06
+     * archives sit beside the marker), so the previous pack's entries ride
+     * to a backup folder first and the new entries move in; the marker is
+     * dropped before anything moves and rewritten last, so a failure — or
+     * a process death mid-commit — reads as "not installed" rather than a
+     * half-swapped pack, and a caught failure puts the backup back.
      */
     private fun commitStaged(
-        gameDir: File,
+        langDir: File,
         stagingRoot: File,
         stagedOverlay: File,
         stagedArchives: List<String>,
@@ -382,28 +390,44 @@ internal class TranslationInstaller(
         skippedUnsupported: Int,
         rootPatchId: String,
     ) {
-        val overlayRoot = File(gameDir, OVERLAY_DIR_NAME)
-        val backup = File(gameDir, OVERLAY_BACKUP_NAME)
+        val overlayRoot = langDir
+        val backup = File(langDir, OVERLAY_BACKUP_NAME)
         backup.deleteRecursively()
-        var overlaySwapped = false
+        val installedEntries = mutableListOf<String>()
+        var displaced = false
         try {
-            if (stagedOverlay.isDirectory) {
-                if (overlayRoot.exists() && !overlayRoot.renameTo(backup)) {
+            if (!overlayRoot.isDirectory && !overlayRoot.mkdirs()) {
+                throw IOException("Could not create patch folder ${overlayRoot.name}")
+            }
+            displaced = true
+            File(overlayRoot, INSTALLED_MARKER).delete()
+            if (!backup.mkdirs()) {
+                throw IOException("Could not create patch backup folder ${backup.name}")
+            }
+            // Every current pack entry — loose files, their subfolders, and
+            // TH06 archives alike — moves to backup under its own name, so
+            // the new pack replaces the old set wholesale instead of
+            // merging into it. The staging folder itself stays put.
+            for (entry in overlayRoot.listFiles().orEmpty()) {
+                if (entry.name == stagingRoot.name || entry.name == backup.name) continue
+                if (!entry.renameTo(File(backup, entry.name))) {
                     throw IOException("Could not replace the previous patch folder")
                 }
-                if (!stagedOverlay.renameTo(overlayRoot)) {
-                    throw IOException("Could not install the patch folder")
+            }
+            if (stagedOverlay.isDirectory) {
+                for (entry in stagedOverlay.listFiles().orEmpty()) {
+                    if (!entry.renameTo(File(overlayRoot, entry.name))) {
+                        throw IOException("Could not install the patch folder")
+                    }
+                    installedEntries += entry.name
                 }
-                overlaySwapped = true
             }
             for (archiveName in stagedArchives) {
                 val staged = File(stagingRoot, archiveName)
-                if (!staged.renameTo(File(gameDir, archiveName))) {
+                if (!staged.renameTo(File(overlayRoot, archiveName))) {
                     throw IOException("Could not install $archiveName")
                 }
-            }
-            if (!overlayRoot.isDirectory && !overlayRoot.mkdirs()) {
-                throw IOException("Could not create patch folder ${overlayRoot.name}")
+                installedEntries += archiveName
             }
             val marker = buildString {
                 append("patch=").append(rootPatchId).append('\n')
@@ -414,11 +438,15 @@ internal class TranslationInstaller(
             writeAtomically(overlayRoot, File(overlayRoot, INSTALLED_MARKER), marker.toByteArray(Charsets.UTF_8))
         } catch (failure: Exception) {
             var restored = false
-            if (overlaySwapped) {
-                overlayRoot.deleteRecursively()
-            }
-            if (backup.isDirectory && !overlayRoot.exists()) {
-                restored = backup.renameTo(overlayRoot)
+            if (displaced) {
+                // Remove only what this commit moved in, then put the
+                // previous pack back; entries never displaced stay untouched.
+                for (name in installedEntries) {
+                    File(overlayRoot, name).deleteRecursively()
+                }
+                restored = backup.listFiles().orEmpty().all { it.renameTo(File(overlayRoot, it.name)) }
+            } else {
+                restored = true
             }
             if (!restored) {
                 File(overlayRoot, INSTALLED_MARKER).delete()

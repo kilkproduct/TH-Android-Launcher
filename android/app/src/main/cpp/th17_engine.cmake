@@ -144,13 +144,24 @@ th17_patch_replace(TH17_RENDERER_CPP
 
 file(WRITE "${TH17_PATCHED_DIR}/portable/sdl/Renderer.cpp" "${TH17_RENDERER_CPP}")
 
-# 1b. Stage `web/cpp/sdl/Application.cpp`: thpatch overlay ahead of the archive.
+# 1b. Stage `web/cpp/sdl/Application.cpp`: overlay ahead of the archive — the
+#     shared languages dir (TH17_OVERLAY_DIR) first, legacy <data>/thpatch/ second.
 file(MAKE_DIRECTORY "${TH17_PATCHED_DIR}/web/cpp/sdl")
 file(READ "${TH17_PORT_DIR}/web/cpp/sdl/Application.cpp" TH17_APP_CPP)
 th17_patch_replace(TH17_APP_CPP
+    "#include <ctime>"
+    "#include <cstdlib>\n#include <ctime>"
+    "Application.cpp cstdlib include"
+)
+th17_patch_replace(TH17_APP_CPP
     "const auto cached=resource_cache.find(name);if(cached!=resource_cache.end()){bytes=cached->second;return true;}\n if(has_language_pack&&"
     [=[const auto cached=resource_cache.find(name);if(cached!=resource_cache.end()){bytes=cached->second;return true;}
- { // Android thpatch overlay: loose English files under <data>/thpatch/ win over the archive.
+ { // Android overlay: loose English files win over the archive.
+ if(const char* ov=std::getenv("TH17_OVERLAY_DIR"); ov && *ov){
+ const std::string od=std::string(ov)+"/";
+ if(host::read_file(od+requested,bytes,64*1024*1024)){resource_cache.emplace(name,bytes);return true;}
+ if(name!=requested&&host::read_file(od+name,bytes,64*1024*1024)){resource_cache.emplace(name,bytes);return true;}
+ }
  const std::string overlay_dir=host::paths().data+"/thpatch/";
  if(host::read_file(overlay_dir+requested,bytes,64*1024*1024)){resource_cache.emplace(name,bytes);return true;}
  if(name!=requested&&host::read_file(overlay_dir+name,bytes,64*1024*1024)){resource_cache.emplace(name,bytes);return true;}

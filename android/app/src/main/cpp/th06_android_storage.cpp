@@ -39,6 +39,9 @@ namespace
 // Set by th06_android_storage_set_paths() from Kotlin before the engine starts.
 std::filesystem::path g_dataRoot;
 std::filesystem::path g_saveRoot;
+// Shared languages dir (Android/media/.../languages/th06): loose overlay
+// files and translated archives live here now; empty until set.
+std::filesystem::path g_overlayRoot;
 
 bool HasParentTraversal(const std::filesystem::path &path)
 {
@@ -65,6 +68,10 @@ struct DataIndexEntry
     std::string stemUpper; // filename without extension, upper case
     std::string extUpper;  // extension including the dot, upper case
     std::string stemKey;   // stem with a leading thNN / title prefix removed
+    // Directory the file was indexed from: the shared languages dir for a
+    // translated archive, the data root otherwise. Overlay entries are
+    // indexed first and shadow same-role data-root files.
+    std::filesystem::path root;
 };
 
 std::vector<DataIndexEntry> g_dataIndex;
@@ -122,32 +129,84 @@ void IndexDataRoot()
     {
         return;
     }
-    if (g_dataRoot.string() == g_indexedRoot)
+    const std::string cacheKey = g_dataRoot.string() + "|" + g_overlayRoot.string();
+    if (cacheKey == g_indexedRoot)
     {
         return;
     }
     g_dataIndex.clear();
-    g_indexedRoot = g_dataRoot.string();
+    g_indexedRoot = cacheKey;
 
-    std::error_code ignored;
-    std::filesystem::directory_iterator it(g_dataRoot, ignored);
-    for (const auto &entry : it)
+    // The languages dir is scanned first: a translated archive there must
+    // shadow the original archive of the same role in the data root, or the
+    // ranking below would call the pair ambiguous and the engine would open
+    // the untranslated file. Role keys already indexed from the overlay
+    // therefore suppress their data-root twins.
+    std::vector<std::string> overlayRoleKeys;
+    const std::filesystem::path scanRoots[] = {g_overlayRoot, g_dataRoot};
+    for (int r = 0; r < 2; ++r)
     {
-        if (!entry.is_regular_file(ignored))
+        const std::filesystem::path &scanRoot = scanRoots[r];
+        if (scanRoot.empty())
         {
             continue;
         }
-        const std::string name = entry.path().filename().string();
-        DataIndexEntry indexed;
-        indexed.filename = name;
-        const std::filesystem::path asPath(name);
-        indexed.stemUpper = UpperAscii(asPath.stem().string());
-        indexed.extUpper = UpperAscii(asPath.extension().string());
-        indexed.stemKey = StemKey(indexed.stemUpper);
-        g_dataIndex.push_back(std::move(indexed));
+        std::error_code ignored;
+        std::filesystem::directory_iterator it(scanRoot, ignored);
+        for (const auto &entry : it)
+        {
+            if (!entry.is_regular_file(ignored))
+            {
+                continue;
+            }
+            const std::string name = entry.path().filename().string();
+            DataIndexEntry indexed;
+            indexed.filename = name;
+            const std::filesystem::path asPath(name);
+            indexed.stemUpper = UpperAscii(asPath.stem().string());
+            indexed.extUpper = UpperAscii(asPath.extension().string());
+            indexed.stemKey = StemKey(indexed.stemUpper);
+            indexed.root = scanRoot;
+            if (r > 0)
+            {
+                const std::string roleKey = indexed.stemKey + "|" + indexed.extUpper;
+                bool shadowed = false;
+                for (const std::string &key : overlayRoleKeys)
+                {
+                    if (key == roleKey)
+                    {
+                        shadowed = true;
+                        break;
+                    }
+                }
+                if (shadowed)
+                {
+                    continue;
+                }
+            }
+            else
+            {
+                overlayRoleKeys.push_back(indexed.stemKey + "|" + indexed.extUpper);
+            }
+            g_dataIndex.push_back(std::move(indexed));
+        }
     }
     SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "TH06 data root '%s': %zu files indexed",
                 g_dataRoot.string().c_str(), g_dataIndex.size());
+}
+
+// On-disk path for an indexed filename: its own root (languages dir for a
+// translated archive) when indexed, the data root otherwise.
+std::filesystem::path IndexedPath(const std::string &filename)
+{
+    for (const auto &entry : g_dataIndex)
+    {
+        if (entry.filename == filename && !entry.root.empty())
+        {
+            return entry.root / filename;
+        }
+    }
+    return g_dataRoot / filename;
 }
 
 // Ranking: exact name first, then same extension + same "role" stem (whether or
@@ -356,7 +415,7 @@ std::string FileSystem::ResolveDataPath(const char *filepath)
         // may have been copied after the first lookup.
         InvalidateDataIndex();
         const std::string flat = ResolveDataFileName(filepath);
-        const std::filesystem::path resolved = (g_dataRoot / flat).lexically_normal();
+        const std::filesystem::path resolved = IndexedPath(flat).lexically_normal();
         if (std::filesystem::is_regular_file(resolved, ignored))
         {
             return resolved.string();
@@ -365,7 +424,7 @@ std::string FileSystem::ResolveDataPath(const char *filepath)
         // tried, which is the one a player would expect to exist.
         return direct.string();
     }
-    return (g_dataRoot / ResolveDataFileName(filepath)).lexically_normal().string();
+    return IndexedPath(ResolveDataFileName(filepath)).lexically_normal().string();
 }
 
 // Visibility default is required because the entry points below are called from
@@ -431,10 +490,11 @@ extern "C" TH06_EXPORT const char *th06_android_storage_failure(void)
     return g_requiredFailure;
 }
 
-extern "C" TH06_EXPORT void th06_android_storage_set_paths(const char *dataRoot, const char *saveRoot)
+extern "C" TH06_EXPORT void th06_android_storage_set_paths(const char *dataRoot, const char *saveRoot, const char *overlayRoot)
 {
     g_dataRoot = dataRoot != nullptr ? std::filesystem::path(dataRoot) : std::filesystem::path();
     g_saveRoot = saveRoot != nullptr ? std::filesystem::path(saveRoot) : std::filesystem::path();
+    g_overlayRoot = overlayRoot != nullptr ? std::filesystem::path(overlayRoot) : std::filesystem::path();
     g_dataIndex.clear();
     g_indexedRoot.clear();
     g_requiredFailure[0] = '\0';
@@ -455,7 +515,10 @@ FILE *FileSystem::FopenUTF8(const char *filepath, const char *mode)
     // Reads resolve through the index so an archive spelled th06c_IN.DAT still
     // answers a request for 紅魔郷IN.DAT. Writes are never remapped.
     const std::string dataName = writing ? std::string() : ResolveDataFileName(filepath);
-    const std::filesystem::path resolved = writing ? Resolve(g_saveRoot, filepath) : Resolve(g_dataRoot, dataName.c_str());
+    // dataName is an indexed basename (or the request's own filename), never
+    // a traversable path, so joining it under its indexed root is safe.
+    const std::filesystem::path resolved =
+        writing ? Resolve(g_saveRoot, filepath) : IndexedPath(dataName).lexically_normal();
     // Kept for the failure message, which must name the path actually tried.
     std::filesystem::path resolvedForReport = resolved;
     if (resolved.empty())
@@ -476,7 +539,7 @@ FILE *FileSystem::FopenUTF8(const char *filepath, const char *mode)
         // once and retry, so a stale index cannot masquerade as a missing archive.
         InvalidateDataIndex();
         const std::filesystem::path retried =
-            Resolve(g_dataRoot, ResolveDataFileName(filepath).c_str());
+            IndexedPath(ResolveDataFileName(filepath)).lexically_normal();
         if (!retried.empty())
         {
             handle = std::fopen(retried.string().c_str(), mode);
@@ -527,19 +590,28 @@ u8 *FileSystem::OpenPath(const char *filepath, int isExternalResource)
         entryname = std::strrchr(entryname, '/');
         entryname = entryname == nullptr ? filepath : entryname + 1;
 
-        // Check installed thpatch loose-file overlay (<dataRoot>/thpatch/) before
-        // falling back to the user's unmodified PBG3 archives.
+        // Check installed loose-file overlays before falling back to the
+        // user's unmodified PBG3 archives: the shared languages dir first,
+        // then a legacy install under <dataRoot>/thpatch/.
         if (!g_dataRoot.empty())
         {
-            const std::filesystem::path patchRoot = g_dataRoot / "thpatch";
-            std::filesystem::path patchPath = Resolve(patchRoot, filepath);
+            const std::filesystem::path roots[] = {g_overlayRoot, g_dataRoot / "thpatch"};
             std::error_code ec;
-            if (patchPath.empty() || !std::filesystem::is_regular_file(patchPath, ec))
+            for (const std::filesystem::path &patchRoot : roots)
             {
-                patchPath = Resolve(patchRoot, entryname);
-            }
-            if (!patchPath.empty() && std::filesystem::is_regular_file(patchPath, ec))
-            {
+                if (patchRoot.empty())
+                {
+                    continue;
+                }
+                std::filesystem::path patchPath = Resolve(patchRoot, filepath);
+                if (patchPath.empty() || !std::filesystem::is_regular_file(patchPath, ec))
+                {
+                    patchPath = Resolve(patchRoot, entryname);
+                }
+                if (patchPath.empty() || !std::filesystem::is_regular_file(patchPath, ec))
+                {
+                    continue;
+                }
                 FILE *patchFile = std::fopen(patchPath.string().c_str(), "rb");
                 if (patchFile != nullptr)
                 {

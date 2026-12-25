@@ -288,13 +288,14 @@ Java_org_touhou_android_Th11Native_isValidBgmArchive(JNIEnv* env, jobject, jstri
 
 // Points the TH06 engine's storage adapter at the imported data root and the
 // private save root. Declared in org.touhou.android.Th06Native.
-extern "C" void th06_android_storage_set_paths(const char* dataRoot, const char* saveRoot);
+extern "C" void th06_android_storage_set_paths(const char* dataRoot, const char* saveRoot, const char* overlayRoot);
 extern "C" const char* th06_android_storage_failure(void);
 
 extern "C" JNIEXPORT void JNICALL
-Java_org_touhou_android_Th06Native_setStoragePaths(JNIEnv* env, jobject, jstring dataRoot, jstring saveRoot) {
+Java_org_touhou_android_Th06Native_setStoragePaths(JNIEnv* env, jobject, jstring dataRoot, jstring saveRoot, jstring overlayRoot) {
     std::string data;
     std::string save;
+    std::string overlay;
     if (dataRoot != nullptr) {
         const char* utf = env->GetStringUTFChars(dataRoot, nullptr);
         if (utf != nullptr) {
@@ -309,7 +310,14 @@ Java_org_touhou_android_Th06Native_setStoragePaths(JNIEnv* env, jobject, jstring
             env->ReleaseStringUTFChars(saveRoot, utf);
         }
     }
-    th06_android_storage_set_paths(data.c_str(), save.c_str());
+    if (overlayRoot != nullptr) {
+        const char* utf = env->GetStringUTFChars(overlayRoot, nullptr);
+        if (utf != nullptr) {
+            overlay = utf;
+            env->ReleaseStringUTFChars(overlayRoot, utf);
+        }
+    }
+    th06_android_storage_set_paths(data.c_str(), save.c_str(), overlay.c_str());
     // A crash is only explainable if the handler was installed before the engine
     // started, so this is the first thing the launch does with the save root.
     th06_android_crash_install(save.c_str());

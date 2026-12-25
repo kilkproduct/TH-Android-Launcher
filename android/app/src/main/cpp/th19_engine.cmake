@@ -339,6 +339,11 @@ th19_patch_replace(TH19_APP_CPP
         const char* font_env = std::getenv("TH_FONT_PATH");
         if (font_env && *font_env && read_file(font_env, out)) return true;
     }
+    const char* overlay_dir = std::getenv("TH19_OVERLAY_DIR");
+    if (overlay_dir && *overlay_dir) {
+        std::string overlay_path = std::string(overlay_dir) + "/" + rel;
+        if (read_file(overlay_path.c_str(), out)) return true;
+    }
     const char* data_dir = std::getenv("TH19_DATA_DIR");
     if (data_dir && *data_dir) {
         std::string patch_path = std::string(data_dir) + "/thpatch/" + rel;

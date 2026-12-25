@@ -157,7 +157,12 @@ void run_game() {
             continue;
         }
 
-        // Pace to 60 Hz across high-refresh Android displays without catch-up burst stalls.
+        // Pace to at most 60 Hz across high-refresh Android displays, but
+        // hand the frame the real accumulated dt (bounded). A fixed 1/60
+        // step makes the game run in slow motion whenever a wasm frame
+        // costs more than 16.7 ms, and the audio it mixes per frame then
+        // drains faster than it is produced — the choppy/glitchy audio and
+        // stuttering motion TH19 (variable real dt) does not show.
         const double now = now_ms();
         debt_ms += std::clamp(now - previous_ms, 0.0, 50.0);
         previous_ms = now;
@@ -165,7 +170,8 @@ void run_game() {
             SDL_Delay(1);
             continue;
         }
-        debt_ms = std::min(debt_ms - frame_ms, frame_ms);
+        const double step_s = std::min(debt_ms, frame_ms * 3.0) / 1000.0;
+        debt_ms = 0.0;
 
         // Feed continuous analog stick axes from Th20TouchBoard into virtual gamepad.
         auto& p = pad();
@@ -190,7 +196,7 @@ void run_game() {
         }
 
         std::uint32_t status = 0;
-        if (!guarded("frame", [&] { status = w2c_th20_th20n_frame(&module, 1.0 / 60.0); })) break;
+        if (!guarded("frame", [&] { status = w2c_th20_th20n_frame(&module, step_s); })) break;
         if (std::int32_t(status) > 0) {
             TH20_LOGI("TH20 finished normally (status %d)", std::int32_t(status));
             running = false;
@@ -222,7 +228,8 @@ Java_org_touhou_android_Th20GameActivity_nativeSetPaths(
     JNIEnv* env_jni,
     jclass,
     jstring jDataDir,
-    jstring jSaveDir
+    jstring jSaveDir,
+    jstring jOverlayDir
 ) {
     auto read = [&](jstring s) -> std::string {
         if (!s) return {};
@@ -231,9 +238,17 @@ Java_org_touhou_android_Th20GameActivity_nativeSetPaths(
         if (p) env_jni->ReleaseStringUTFChars(s, p);
         return out;
     };
-    std::lock_guard<std::mutex> lock(g_path_mutex);
-    g_data_dir = read(jDataDir);
-    g_save_dir = read(jSaveDir);
+    std::string overlay = read(jOverlayDir);
+    {
+        std::lock_guard<std::mutex> lock(g_path_mutex);
+        g_data_dir = read(jDataDir);
+        g_save_dir = read(jSaveDir);
+    }
+    // The patched Wasi.cpp probe runs in an upstream TU; the shared
+    // languages dir reaches it through the environment.
+    if (!overlay.empty()) {
+        ::setenv("TH20_OVERLAY_DIR", overlay.c_str(), 1);
+    }
 }
 
 JNIEXPORT void JNICALL

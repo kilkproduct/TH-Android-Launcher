@@ -8,6 +8,7 @@ import android.os.Bundle;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.RelativeLayout;
+import java.io.File;
 import org.libsdl.app.SDLActivity;
 
 /** SDL3 activity delegates the render/event loop to native code and brokers Android audio focus. */
@@ -31,6 +32,16 @@ public final class Th07GameActivity extends SDLActivity {
         FontStore.INSTANCE.installInto("th07", getFilesDir());
         BundledFont.INSTANCE.installInto("th07", BundledFont.TH07_NAME, getAssets(), getFilesDir());
         super.onCreate(state);
+        // SDLActivity has now loaded the engine library. Point it at the
+        // shared saves/languages layout before SDL_main starts using paths.
+        try {
+            nativeSetPaths(
+                    new File(getFilesDir(), "games/th07").getAbsolutePath(),
+                    GameStorage.saveDirPath(this, "th07").getAbsolutePath(),
+                    GameStorage.languageDirPath(this, "th07").getAbsolutePath());
+        } catch (UnsatisfiedLinkError ignored) {
+            // SDLActivity reports the library failure cleanly.
+        }
         goFullscreen();
         attachTouchBoard();
         audioManager = (AudioManager) getSystemService(AUDIO_SERVICE);
@@ -179,6 +190,9 @@ public final class Th07GameActivity extends SDLActivity {
 
     /** Implemented in libmain.so; see th07_android_failure.cpp. */
     private static native String nativeLastLaunchFailure();
+
+    /** Implemented in libmain.so; see th07_android_filesystem.cpp. */
+    private static native void nativeSetPaths(String dataDir, String saveDir, String overlayDir);
 
     /**
      * The direction the on-screen stick is asking the player to walk in.

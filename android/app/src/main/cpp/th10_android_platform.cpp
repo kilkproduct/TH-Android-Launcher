@@ -38,10 +38,22 @@ Paths& paths() {
     return instance;
 }
 
-void set_android_paths(const std::string& data_dir, const std::string& save_dir) {
+namespace {
+std::string g_overlay_dir;
+}
+
+void set_android_paths(const std::string& data_dir, const std::string& save_dir,
+                       const std::string& overlay_dir) {
     auto& p = paths();
     p.data = data_dir;
     p.save = save_dir;
+    g_overlay_dir = overlay_dir;
+}
+
+// Shared languages dir holding installed translation packs. Kept beside
+// Paths (an upstream struct) rather than inside it.
+const std::string& overlay_dir() {
+    return g_overlay_dir;
 }
 
 void locate_data(int, char**) {
@@ -153,21 +165,29 @@ double seconds() {
 } // namespace th10::host
 
 namespace {
-// First existing thpatch overlay candidate for an engine-relative name: the
-// full path the installer writes (thpatch/data/...), then the basename
-// fallback older installs used.
+// First existing overlay candidate for an engine-relative name: the shared
+// languages dir first (full path, then basename), then the legacy
+// <data>/thpatch/ install the same way.
 std::string th10_thpatch_candidate(const char* name) {
     const auto& data_dir = th10::host::paths().data;
-    if (data_dir.empty()) return {};
+    const std::string& overlay_dir = th10::host::overlay_dir();
+    if (data_dir.empty() && overlay_dir.empty()) return {};
     const char* base = name;
     for (const char* p = name; *p; ++p) {
         if (*p == '/' || *p == '\\') base = p + 1;
     }
-    const std::string candidates[2] = {
-        data_dir + "/thpatch/" + name,
-        data_dir + "/thpatch/" + base,
-    };
-    for (const std::string& candidate : candidates) {
+    std::string candidates[4];
+    int count = 0;
+    if (!overlay_dir.empty()) {
+        candidates[count++] = overlay_dir + "/" + name;
+        candidates[count++] = overlay_dir + "/" + base;
+    }
+    if (!data_dir.empty()) {
+        candidates[count++] = data_dir + "/thpatch/" + name;
+        candidates[count++] = data_dir + "/thpatch/" + base;
+    }
+    for (int i = 0; i < count; ++i) {
+        const std::string& candidate = candidates[i];
         struct stat st {};
         if (stat(candidate.c_str(), &st) == 0 && S_ISREG(st.st_mode)) {
             return candidate;

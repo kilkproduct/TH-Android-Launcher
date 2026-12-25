@@ -115,6 +115,17 @@ if(TH075_UPSTREAM_AVAILABLE)
  window=SDL_CreateWindow(title?title:"Touhou",SDL_WINDOWPOS_UNDEFINED,SDL_WINDOWPOS_UNDEFINED,1280,720,SDL_WINDOW_OPENGL|SDL_WINDOW_FULLSCREEN);]]
         "Renderer.cpp Android fullscreen window"
     )
+    # The host paces steps at 60 Hz (th075_android_main.cpp) and the shim's
+    # FrameCadence derives logic ticks from real elapsed time. Upstream's
+    # vsync-blocking swap (interval 1) made commit() wait for the display,
+    # so three pacers fought: steps landed on vsync boundaries, cadence
+    # emitted 0-tick duplicate frames, and the host discarded owed slots.
+    # Interval 0 leaves pacing to the host + cadence, which agree.
+    th075_patch_replace(TH075_RENDERER_CPP
+        [[SDL_GL_SetSwapInterval(1);]]
+        [[SDL_GL_SetSwapInterval(0);]]
+        "Renderer.cpp non-blocking swap (host-paced)"
+    )
     file(WRITE "${TH075_STAGE_DIR}/portable/sdl/Renderer.cpp" "${TH075_RENDERER_CPP}")
 
     # --- CP932 -> UTF-16 table for the on-demand glyph renderer --------------

@@ -245,6 +245,13 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         installCrashHandler()
+        // Copy legacy internal saves/language packs into the shared media
+        // layout (GameStorage). Off-thread, once per process, and the
+        // legacy copies are left in place.
+        GameStorage.migrateInBackground(
+            this,
+            listOf("th06", "th07", "th075", "th08", "th09", "th095", "th10", "th11", "th12", "th13", "th14", "th15", "th16", "th17", "th19", "th20"),
+        )
         pendingGame = savedInstanceState?.getString(STATE_PENDING_GAME)
         importingGame = activeImport
         // One folder, one pick. A real install already has the archives, music
@@ -842,7 +849,7 @@ class MainActivity : ComponentActivity() {
      * launch tried to do.
      */
     private fun reportCrashNote() {
-        val root = File(filesDir, Th06LaunchConfig.SAVE_RELATIVE_DIR)
+        val root = GameStorage.savesDirPath(GameStorage.roots(this), "th06")
         // Read before consume(), which deletes the marker along with the note.
         val sessionNeverEnded = LaunchCrashNote.sessionWasStarting(root)
         val note = LaunchCrashNote.consume(root)
@@ -916,7 +923,7 @@ class MainActivity : ComponentActivity() {
         // directory and the engine log beside it (Issue #22).
         val storage = filesDir
         val dirSlug = slug ?: title.lowercase()
-        val saveRoot = File(storage, "saves/$dirSlug")
+        val saveRoot = GameStorage.savesDirPath(GameStorage.roots(this), dirSlug)
         val dataRoot = File(storage, "games/$dirSlug")
         val version = appVersion()
         val platform = platformSummary()
@@ -980,10 +987,10 @@ class MainActivity : ComponentActivity() {
                         appVersion = appVersion,
                         platform = platform,
                         dataDirectory = File(filesDir, "games"),
-                        saveDirectory = File(filesDir, "saves"),
-                        logs = LaunchReport.logsFor(File(filesDir, "saves/th06"), null) +
-                            LaunchReport.logsFor(File(filesDir, "saves/th07"), null) +
-                            LaunchReport.logsFor(File(filesDir, Th08LaunchConfig.SAVE_RELATIVE_DIR), null)
+                        saveDirectory = GameStorage.savesRoot(this),
+                        logs = LaunchReport.logsFor(GameStorage.savesDirPath(GameStorage.roots(this), "th06"), null) +
+                            LaunchReport.logsFor(GameStorage.savesDirPath(GameStorage.roots(this), "th07"), null) +
+                            LaunchReport.logsFor(GameStorage.savesDirPath(GameStorage.roots(this), "th08"), null)
                     )
                 )
             }
@@ -1082,7 +1089,7 @@ class MainActivity : ComponentActivity() {
 
     /** Reports a startup or runtime failure written by the isolated `:th08` process. */
     private fun reportTh08Error() {
-        val saveDir = File(filesDir, Th08LaunchConfig.SAVE_RELATIVE_DIR)
+        val saveDir = GameStorage.savesDirPath(GameStorage.roots(this), "th08")
         val errorText = Th08LaunchConfig.consumeLastError(saveDir) ?: return
         val reason = Th08LaunchConfig.headline(errorText)
         publishLaunchReport(
@@ -1095,7 +1102,7 @@ class MainActivity : ComponentActivity() {
 
     /** Reports a startup or runtime failure written by the isolated `:th09` process. */
     private fun reportTh09Error() {
-        val saveDir = File(filesDir, Th09LaunchConfig.SAVE_RELATIVE_DIR)
+        val saveDir = GameStorage.savesDirPath(GameStorage.roots(this), "th09")
         val errorText = Th09LaunchConfig.consumeLastError(saveDir) ?: return
         val reason = Th09LaunchConfig.headline(errorText)
         publishLaunchReport(
@@ -1107,7 +1114,7 @@ class MainActivity : ComponentActivity() {
 
     /** Reports a startup or runtime failure written by the isolated `:th10` process. */
     private fun reportTh10Error() {
-        val saveDir = File(filesDir, Th10LaunchConfig.SAVE_RELATIVE_DIR)
+        val saveDir = GameStorage.savesDirPath(GameStorage.roots(this), "th10")
         val errorText = Th10LaunchConfig.consumeLastError(saveDir) ?: return
         val reason = Th10LaunchConfig.headline(errorText)
         publishLaunchReport(
@@ -1120,7 +1127,7 @@ class MainActivity : ComponentActivity() {
 
     /** Reports a startup or runtime failure written by the isolated `:th11` process. */
     private fun reportTh11Error() {
-        val saveDir = File(filesDir, Th11LaunchConfig.SAVE_RELATIVE_DIR)
+        val saveDir = GameStorage.savesDirPath(GameStorage.roots(this), "th11")
         val errorText = Th11LaunchConfig.consumeLastError(saveDir) ?: return
         val reason = Th11LaunchConfig.headline(errorText)
         publishLaunchReport(
@@ -1133,7 +1140,7 @@ class MainActivity : ComponentActivity() {
 
     /** Reports a startup or runtime failure written by the isolated `:th12` process. */
     private fun reportTh12Error() {
-        val saveDir = File(filesDir, Th12LaunchConfig.SAVE_RELATIVE_DIR)
+        val saveDir = GameStorage.savesDirPath(GameStorage.roots(this), "th12")
         val errorText = Th12LaunchConfig.consumeLastError(saveDir) ?: return
         val reason = Th12LaunchConfig.headline(errorText)
         publishLaunchReport(
@@ -1146,7 +1153,7 @@ class MainActivity : ComponentActivity() {
 
     /** Reports a startup or runtime failure written by the isolated `:th13` process. */
     private fun reportTh13Error() {
-        val saveDir = File(filesDir, Th13LaunchConfig.SAVE_RELATIVE_DIR)
+        val saveDir = GameStorage.savesDirPath(GameStorage.roots(this), "th13")
         val errorText = Th13LaunchConfig.consumeLastError(saveDir) ?: return
         val reason = Th13LaunchConfig.headline(errorText)
         publishLaunchReport(
@@ -1158,7 +1165,7 @@ class MainActivity : ComponentActivity() {
 
     /** Reports a startup or runtime failure written by the isolated `:th14` process. */
     private fun reportTh14Error() {
-        val saveDir = File(filesDir, Th14LaunchConfig.SAVE_RELATIVE_DIR)
+        val saveDir = GameStorage.savesDirPath(GameStorage.roots(this), "th14")
         val errorText = Th14LaunchConfig.consumeLastError(saveDir) ?: return
         val reason = Th14LaunchConfig.headline(errorText)
         publishLaunchReport(
@@ -1170,7 +1177,7 @@ class MainActivity : ComponentActivity() {
 
     /** Reports a startup or runtime failure written by the isolated `:th15` process. */
     private fun reportTh15Error() {
-        val saveDir = File(filesDir, Th15LaunchConfig.SAVE_RELATIVE_DIR)
+        val saveDir = GameStorage.savesDirPath(GameStorage.roots(this), "th15")
         val errorText = Th15LaunchConfig.consumeLastError(saveDir) ?: return
         val reason = Th15LaunchConfig.headline(errorText)
         publishLaunchReport(
@@ -1182,7 +1189,7 @@ class MainActivity : ComponentActivity() {
 
     /** Reports a startup or runtime failure written by the isolated `:th16` process. */
     private fun reportTh16Error() {
-        val saveDir = File(filesDir, Th16LaunchConfig.SAVE_RELATIVE_DIR)
+        val saveDir = GameStorage.savesDirPath(GameStorage.roots(this), "th16")
         val errorText = Th16LaunchConfig.consumeLastError(saveDir) ?: return
         val reason = Th16LaunchConfig.headline(errorText)
         publishLaunchReport(
@@ -1194,7 +1201,7 @@ class MainActivity : ComponentActivity() {
 
     /** Reports a startup or runtime failure written by the isolated `:th17` process. */
     private fun reportTh17Error() {
-        val saveDir = File(filesDir, Th17LaunchConfig.SAVE_RELATIVE_DIR)
+        val saveDir = GameStorage.savesDirPath(GameStorage.roots(this), "th17")
         val errorText = Th17LaunchConfig.consumeLastError(saveDir) ?: return
         val reason = Th17LaunchConfig.headline(errorText)
         publishLaunchReport(
@@ -1207,7 +1214,7 @@ class MainActivity : ComponentActivity() {
 
     /** Reports a startup or runtime failure written by the isolated `:th19` process. */
     private fun reportTh19Error() {
-        val saveDir = File(filesDir, Th19LaunchConfig.SAVE_RELATIVE_DIR)
+        val saveDir = GameStorage.savesDirPath(GameStorage.roots(this), "th19")
         val errorText = Th19LaunchConfig.consumeLastError(saveDir) ?: return
         val reason = Th19LaunchConfig.headline(errorText)
         publishLaunchReport(
@@ -1219,7 +1226,7 @@ class MainActivity : ComponentActivity() {
 
     /** Reports a startup or runtime failure written by the isolated `:th20` process. */
     private fun reportTh20Error() {
-        val saveDir = File(filesDir, Th20LaunchConfig.SAVE_RELATIVE_DIR)
+        val saveDir = GameStorage.savesDirPath(GameStorage.roots(this), "th20")
         val errorText = Th20LaunchConfig.consumeLastError(saveDir) ?: return
         val reason = Th20LaunchConfig.headline(errorText)
         publishLaunchReport(
@@ -1257,7 +1264,7 @@ class MainActivity : ComponentActivity() {
                 )
                 return
             }
-            val saveDir = File(filesDir, Th08LaunchConfig.SAVE_RELATIVE_DIR)
+            val saveDir = GameStorage.savesDirPath(GameStorage.roots(this), "th08")
             Th08LaunchConfig.clearLastError(saveDir)
             val gpuMode = when (TouchPreferences.gpuMode(preferences)) {
                 TouchPreferences.GPU_MODE_POWER_SAVER -> TouchPreferences.GPU_MODE_POWER_SAVER
@@ -1761,7 +1768,7 @@ class MainActivity : ComponentActivity() {
                 if (gameId == "th08" && language == TranslationLanguages.DEFAULT) {
                     val outcome = Th08PatchNative.installEnglish(
                         dataDir = File(storage, Th08LaunchConfig.DATA_RELATIVE_DIR),
-                        saveDir = File(storage, Th08LaunchConfig.SAVE_RELATIVE_DIR),
+                        saveDir = GameStorage.savesDir(this, "th08"),
                         onProgress = { line -> publish { translationProgressMessage = line } }
                     )
                     val pct = outcome.coveragePercent?.let { " (${it.toInt()}% translated)" }.orEmpty()
@@ -1769,6 +1776,7 @@ class MainActivity : ComponentActivity() {
                 } else {
                     val installer = TranslationInstaller(
                         File(storage, "games"),
+                        GameStorage.languagesRoot(this),
                         language = language
                     )
                     val offer = installer.offersFor(gameId).firstOrNull()
@@ -1827,7 +1835,7 @@ class MainActivity : ComponentActivity() {
         if (isTranslationDiscoveryInProgress) return
         isTranslationDiscoveryInProgress = true
         translationProgressMessage = "Discovering available languages…"
-        val installer = TranslationInstaller(File(filesDir, "games"))
+        val installer = TranslationInstaller(File(filesDir, "games"), GameStorage.languagesRoot(this))
         installer.discoverAvailableLanguages { found, error ->
             publish {
                 availableLanguages = found

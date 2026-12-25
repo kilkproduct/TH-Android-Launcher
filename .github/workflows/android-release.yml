@@ -96,7 +96,8 @@ jobs:
             scripts/test_th075_engine_contract.py \
             scripts/test_th095_engine_contract.py \
             scripts/test_pacing_engine_contracts.py \
-            scripts/test_thpatch_overlay_contracts.py
+            scripts/test_thpatch_overlay_contracts.py \
+            scripts/test_storage_contracts.py
 
       - name: Kotlin static precheck
         run: python3 scripts/kotlin_compilation_check.py

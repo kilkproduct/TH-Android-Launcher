@@ -112,6 +112,22 @@ class Th075HostPacingContractTest(unittest.TestCase):
         self.assertIn("SDL_Delay(50)", self.text)
         self.assertIn("th075_engine_set_audio_suspended", self.text)
 
+    def test_owed_slots_are_caught_up_not_discarded(self):
+        # Resync only after a long stall (4 intervals of debt). The old
+        # one-interval threshold dropped game time whenever a frame ran
+        # long, while upstream's FrameCadence retained the same debt and
+        # emitted up to 4 ticks in one step: slow-mo plus judder.
+        self.assertIn("after_ms - 4.0 * kStepIntervalMs", self.text)
+        self.assertNotIn("after_ms - kStepIntervalMs", self.text)
+
+    def test_swap_does_not_block_on_vsync(self):
+        # Upstream Renderer.cpp requests vsync-blocking swaps; the cmake
+        # patch rewrites it to 0 so commit() returns immediately and the
+        # host schedule + cadence are the only pacers.
+        text = _read(CPP / "th075_engine.cmake")
+        self.assertIn("SDL_GL_SetSwapInterval(1);", text)
+        self.assertIn("SDL_GL_SetSwapInterval(0);", text)
+
 
 class Th075ShimGamepadContractTest(unittest.TestCase):
     @classmethod
@@ -168,6 +184,16 @@ class Th20PacingRegressionTest(unittest.TestCase):
 
     def test_skip_when_ahead_retained(self):
         self.assertIn("if (debt_ms < frame_ms * 0.5)", self.text)
+
+    def test_frame_gets_accumulated_real_dt(self):
+        # A fixed 1/60 dt ran the game in slow motion (and starved the
+        # audio queue) whenever a wasm frame cost more than 16.7 ms: the
+        # debt cap discarded the excess every iteration. The frame now
+        # receives the accumulated real dt, bounded at 3 frames so a stall
+        # cannot spiral.
+        self.assertIn("std::min(debt_ms, frame_ms * 3.0) / 1000.0", self.text)
+        self.assertIn("w2c_th20_th20n_frame(&module, step_s)", self.text)
+        self.assertNotIn("w2c_th20_th20n_frame(&module, 1.0 / 60.0)", self.text)
 
 
 if __name__ == "__main__":

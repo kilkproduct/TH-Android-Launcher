@@ -35,7 +35,7 @@ public final class Th15GameActivity extends SDLActivity {
                 }
             };
 
-    private static native void nativeSetPaths(String dataDir, String saveDir);
+    private static native void nativeSetPaths(String dataDir, String saveDir, String overlayDir);
     private static native void nativeSetAudioFocus(boolean focused);
     private static native void nativeSetTouchVector(float x, float y);
     private static native boolean nativeIsInPauseMenu();
@@ -66,7 +66,8 @@ public final class Th15GameActivity extends SDLActivity {
     @Override
     protected void onCreate(Bundle state) {
         File dataDir = new File(getFilesDir(), Th15LaunchConfig.DATA_RELATIVE_DIR);
-        File saveDir = new File(getFilesDir(), Th15LaunchConfig.SAVE_RELATIVE_DIR);
+        File saveDir = GameStorage.saveDirPath(this, "th15");
+        File overlayDir = GameStorage.languageDirPath(this, "th15");
 
         FontStore.INSTANCE.installInto("th15", getFilesDir());
         BundledFont.INSTANCE.installInto("th15", BundledFont.TH15_NAME, getAssets(), getFilesDir());
@@ -78,7 +79,7 @@ public final class Th15GameActivity extends SDLActivity {
         try {
             System.loadLibrary("SDL2");
             System.loadLibrary("th15");
-            nativeSetPaths(dataDir.getAbsolutePath(), saveDir.getAbsolutePath());
+            nativeSetPaths(dataDir.getAbsolutePath(), saveDir.getAbsolutePath(), overlayDir.getAbsolutePath());
         } catch (UnsatisfiedLinkError ignored) {
         }
 

@@ -23,6 +23,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -201,9 +202,10 @@ void query_drawable_size(SDL_Window* window, i32& w, i32& h) {
 
 extern "C" JNIEXPORT void JNICALL
 Java_org_touhou_android_Th12GameActivity_nativeSetPaths(
-    JNIEnv* env, jclass, jstring dataDir, jstring saveDir) {
+    JNIEnv* env, jclass, jstring dataDir, jstring saveDir, jstring overlayDir) {
     std::string data;
     std::string save;
+    std::string overlay;
     if (dataDir != nullptr) {
         const char* chars = env->GetStringUTFChars(dataDir, nullptr);
         if (chars) {
@@ -218,9 +220,21 @@ Java_org_touhou_android_Th12GameActivity_nativeSetPaths(
             env->ReleaseStringUTFChars(saveDir, chars);
         }
     }
+    if (overlayDir != nullptr) {
+        const char* chars = env->GetStringUTFChars(overlayDir, nullptr);
+        if (chars) {
+            overlay.assign(chars);
+            env->ReleaseStringUTFChars(overlayDir, chars);
+        }
+    }
     std::lock_guard<std::mutex> lock(g_paths_mutex);
     g_data_dir = std::move(data);
     g_save_dir = std::move(save);
+    // The patched Archive.cpp probe runs in an upstream TU; the shared
+    // languages dir reaches it through the environment.
+    if (!overlay.empty()) {
+        ::setenv("TH12_OVERLAY_DIR", overlay.c_str(), 1);
+    }
 }
 
 extern "C" JNIEXPORT void JNICALL

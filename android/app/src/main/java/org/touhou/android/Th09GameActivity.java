@@ -55,7 +55,8 @@ public final class Th09GameActivity extends SDLActivity {
     @Override
     protected void onCreate(Bundle state) {
         File dataDir = new File(getFilesDir(), Th09LaunchConfig.DATA_RELATIVE_DIR);
-        File saveDir = new File(getFilesDir(), Th09LaunchConfig.SAVE_RELATIVE_DIR);
+        File saveDir = GameStorage.saveDirPath(this, "th09");
+        File overlayDir = GameStorage.languageDirPath(this, "th09");
         // Ensure font and deterministic CP932 table exist before SDL_main boots.
         FontStore.INSTANCE.installInto("th09", getFilesDir());
         BundledFont.INSTANCE.installInto("th09", BundledFont.TH09_NAME, getAssets(), getFilesDir());
@@ -71,7 +72,7 @@ public final class Th09GameActivity extends SDLActivity {
             System.loadLibrary("SDL3");
             System.loadLibrary("SDL3_ttf");
             System.loadLibrary("th09");
-            nativeSetPaths(dataDir.getAbsolutePath(), saveDir.getAbsolutePath());
+            nativeSetPaths(dataDir.getAbsolutePath(), saveDir.getAbsolutePath(), overlayDir.getAbsolutePath());
         } catch (UnsatisfiedLinkError ignored) {
             // SDLActivity will report the library failure cleanly.
         }
@@ -407,7 +408,7 @@ public final class Th09GameActivity extends SDLActivity {
 
     private static boolean nativeAvailable = true;
 
-    private native void nativeSetPaths(String dataDir, String saveDir);
+    private native void nativeSetPaths(String dataDir, String saveDir, String overlayDir);
     private static native void nativeSetAudioFocus(boolean focused);
     private static native void nativeSetTouchVector(float x, float y);
     private static native boolean nativeIsInPauseMenu();

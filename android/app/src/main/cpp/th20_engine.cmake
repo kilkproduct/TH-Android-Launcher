@@ -239,16 +239,27 @@ th20_patch_replace(TH20_SDL_CPP
 )
 file(WRITE "${TH20_PATCHED_DIR}/native/SdlImports.cpp" "${TH20_SDL_CPP}")
 
-# 6b. Patch Wasi.cpp: read-only opens of data files prefer the thpatch overlay.
+# 6b. Patch Wasi.cpp: read-only opens of data files prefer the overlay —
+#     shared languages dir (TH20_OVERLAY_DIR) first, legacy <data>/thpatch/ second.
 file(READ "${TH20_PATCHED_DIR}/native/Wasi.cpp" TH20_WASI_CPP)
+th20_patch_replace(TH20_WASI_CPP
+    "#include <cstdio>"
+    "#include <cstdio>\n#include <cstdlib>"
+    "Wasi.cpp cstdlib include"
+)
 th20_patch_replace(TH20_WASI_CPP
     "struct Entry { std::string name; std::uint8_t type; };"
     [=[std::string overlay_candidate(const std::string& host) {
     const std::string& data = paths().data;
     if (data.empty() || host.size() <= data.size() + 1) return host;
     if (host.compare(0, data.size(), data) != 0 || host[data.size()] != '/') return host;
-    const std::string cand = data + "/thpatch/" + host.substr(data.size() + 1);
+    const std::string rel = host.substr(data.size() + 1);
     struct stat st {};
+    if (const char* ov = std::getenv("TH20_OVERLAY_DIR"); ov && *ov) {
+        const std::string cand = std::string(ov) + "/" + rel;
+        if (::stat(cand.c_str(), &st) == 0 && S_ISREG(st.st_mode)) return cand;
+    }
+    const std::string cand = data + "/thpatch/" + rel;
     if (::stat(cand.c_str(), &st) == 0 && S_ISREG(st.st_mode)) return cand;
     return host;
 }

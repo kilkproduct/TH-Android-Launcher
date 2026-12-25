@@ -53,6 +53,9 @@ class TranslationInstallerTest {
         return dir
     }
 
+    /** Languages root beside the games root, kept outside it so path mistakes show. */
+    private fun languages(root: File): File = File(root.parentFile, root.name + "_languages")
+
     // Fixtures use ASCII archive names on purpose. The host filesystem in CI does
     // not necessarily use UTF-8 for file names, so a non-ASCII fixture would be
     // testing the runner's locale; Android itself always stores names as UTF-8 and
@@ -67,7 +70,7 @@ class TranslationInstallerTest {
                 "thpatch/lang_en/TH06_ED.dat" to "translated-ed"
             )
         )
-        val installer = TranslationInstaller(root, open = server::open)
+        val installer = TranslationInstaller(root, languages(root), open = server::open)
 
         val patch = installer.patch("thpatch", "lang_en")
         val outcome = installer.install("th06", patch)
@@ -77,7 +80,7 @@ class TranslationInstallerTest {
         assertEquals(listOf("KOUMAKYO_TL.dat", "KOUMAKYO_ED.DAT"), outcome.installed)
         assertEquals(listOf("lang_en"), outcome.patchIds)
         assertEquals(0, outcome.skippedUnsupported)
-        assertEquals("translated-tl", File(root, "th06/KOUMAKYO_TL.dat").readText())
+        assertEquals("translated-tl", File(languages(root), "th06/KOUMAKYO_TL.dat").readText())
         assertEquals("translated-ed", File(root, "th06/KOUMAKYO_ED.DAT").readText())
         assertEquals("original", File(root, "th06/KOUMAKYO_CM.dat").readText())
         // The manifest is fetched, never written into the game directory.
@@ -85,7 +88,7 @@ class TranslationInstallerTest {
         // No temporary file survives a successful install.
         val leftovers = File(root, "th06").listFiles()?.count { it.name.startsWith(".incoming") } ?: 0
         assertEquals(0, leftovers)
-        assertFalse(File(root, "th06/.lang-staging").exists())
+        assertFalse(File(languages(root), "th06/.lang-staging").exists())
     }
 
     @Test
@@ -94,7 +97,7 @@ class TranslationInstallerTest {
         val server = StubServer(
             mapOf("thpatch/lang_en/patch.js" to manifest) // archive bodies missing
         )
-        val installer = TranslationInstaller(root, open = server::open)
+        val installer = TranslationInstaller(root, languages(root), open = server::open)
 
         val failure = runCatching { installer.install("th06", installer.patch("thpatch", "lang_en")) }
         assertTrue(failure.isFailure)
@@ -106,7 +109,7 @@ class TranslationInstallerTest {
     fun `installing into a game that was never imported is refused`() {
         val root = temporary.newFolder("games")
         val server = StubServer(mapOf("thpatch/lang_en/patch.js" to manifest))
-        val installer = TranslationInstaller(root, open = server::open)
+        val installer = TranslationInstaller(root, languages(root), open = server::open)
 
         val failure = runCatching { installer.install("th06", installer.patch("thpatch", "lang_en")) }
         assertTrue(failure.isFailure)
@@ -119,7 +122,7 @@ class TranslationInstallerTest {
         val server = StubServer(
             mapOf("thpatch/lang_en/patch.js" to """{"id":"lang_en","games":["th06"],"files":["readme.txt"]}""")
         )
-        val installer = TranslationInstaller(root, open = server::open)
+        val installer = TranslationInstaller(root, languages(root), open = server::open)
 
         val failure = runCatching { installer.install("th06", installer.patch("thpatch", "lang_en")) }
         assertTrue(failure.exceptionOrNull()!!.message!!.contains("no files"))
@@ -134,7 +137,7 @@ class TranslationInstallerTest {
                 "base_tsa/patch.js" to "<html>not a manifest</html>"
             )
         )
-        val installer = TranslationInstaller(root, open = server::open)
+        val installer = TranslationInstaller(root, languages(root), open = server::open)
 
         val offers = installer.offersFor("th06")
         assertEquals(listOf("lang_en"), offers.map { it.patchId })
@@ -151,7 +154,7 @@ class TranslationInstallerTest {
                 "lang_en/th07/musiccmt.js" to """{"1":["@","Title theme"],"2":["@","Stage 1"]}"""
             )
         )
-        val installer = TranslationInstaller(root, open = server::open)
+        val installer = TranslationInstaller(root, languages(root), open = server::open)
 
         val offers = installer.offersFor("th07")
         assertEquals(1, offers.size)
@@ -163,10 +166,10 @@ class TranslationInstallerTest {
 
         assertTrue("th07logo.jpg" in outcome.installed)
         assertTrue("musiccmt.js" in outcome.installed)
-        assertEquals("translated-logo-bytes", File(root, "th07/thpatch/th07logo.jpg").readText())
-        assertTrue(File(root, "th07/thpatch/.installed").isFile)
+        assertEquals("translated-logo-bytes", File(languages(root), "th07/th07logo.jpg").readText())
+        assertTrue(File(languages(root), "th07/.installed").isFile)
         // musiccmt.js is converted to musiccmt.txt when org.json is active (real runtime).
-        assertFalse(File(root, "th07/thpatch/title02.png").exists())
+        assertFalse(File(languages(root), "th07/title02.png").exists())
     }
 
     @Test
@@ -186,17 +189,17 @@ class TranslationInstallerTest {
                 "lang_en/th12/e00.end" to "th12-en-end"
             )
         )
-        val installer = TranslationInstaller(root, open = server::open)
+        val installer = TranslationInstaller(root, languages(root), open = server::open)
 
         for (gameId in listOf("th10", "th11", "th12")) {
             val offer = installer.offersFor(gameId).first()
             val patch = installer.patch(offer.repository, offer.patchId)
             val outcome = installer.install(gameId, patch)
             assertTrue("st01a.msg" in outcome.installed)
-            assertEquals("$gameId-en-msg", File(root, "$gameId/thpatch/st01a.msg").readText())
-            assertTrue(File(root, "$gameId/thpatch/.installed").isFile)
+            assertEquals("$gameId-en-msg", File(languages(root), "$gameId/st01a.msg").readText())
+            assertTrue(File(languages(root), "$gameId/.installed").isFile)
         }
-        assertEquals("th12-en-end", File(root, "th12/thpatch/e00.end").readText())
+        assertEquals("th12-en-end", File(languages(root), "th12/e00.end").readText())
     }
 
     @Test
@@ -225,7 +228,7 @@ class TranslationInstallerTest {
                 return len
             }
         }
-        val installer = TranslationInstaller(temporary.newFolder("games_oversized"), open = {
+        val installer = TranslationInstaller(temporary.newFolder("games_oversized"), File("unused-languages"), open = {
             throw IOException("unused")
         })
 
@@ -239,7 +242,7 @@ class TranslationInstallerTest {
 
     @Test
     fun `a patch file exactly at the size cap is accepted`() {
-        val installer = TranslationInstaller(temporary.newFolder("games_at_cap"), open = {
+        val installer = TranslationInstaller(temporary.newFolder("games_at_cap"), File("unused-languages"), open = {
             throw IOException("unused")
         })
 
@@ -263,15 +266,15 @@ class TranslationInstallerTest {
                 "base_tsa/th06/title02.png" to "base-title"
             )
         )
-        val installer = TranslationInstaller(root, open = server::open)
+        val installer = TranslationInstaller(root, languages(root), open = server::open)
 
         val outcome = installer.install("th06", installer.patch("", "lang_en"))
 
         assertEquals(listOf("KOUMAKYO_TL.dat", "title02.png"), outcome.installed)
         assertEquals(listOf("lang_en", "base_tsa"), outcome.patchIds)
-        assertEquals("translated-tl", File(root, "th06/KOUMAKYO_TL.dat").readText())
-        assertEquals("base-title", File(root, "th06/thpatch/title02.png").readText())
-        val marker = File(root, "th06/thpatch/.installed").readText()
+        assertEquals("translated-tl", File(languages(root), "th06/KOUMAKYO_TL.dat").readText())
+        assertEquals("base-title", File(languages(root), "th06/title02.png").readText())
+        val marker = File(languages(root), "th06/.installed").readText()
         assertTrue("deps=base_tsa" in marker)
         // Resolution went flat first; the namespaced path was never asked for.
         assertTrue(server.requested.none { "/nmlgc/" in it })
@@ -287,14 +290,14 @@ class TranslationInstallerTest {
                 // nmlgc/base_tsa/patch.js deliberately absent (404).
             )
         )
-        val installer = TranslationInstaller(root, open = server::open)
+        val installer = TranslationInstaller(root, languages(root), open = server::open)
 
         val failure = runCatching { installer.install("th06", installer.patch("", "lang_en")) }
 
         assertTrue(failure.isFailure)
         assertEquals("original", File(root, "th06/KOUMAKYO_TL.dat").readText())
-        assertFalse(File(root, "th06/thpatch/.installed").exists())
-        assertFalse(File(root, "th06/.lang-staging").exists())
+        assertFalse(File(languages(root), "th06/.installed").exists())
+        assertFalse(File(languages(root), "th06/.lang-staging").exists())
     }
 
     @Test
@@ -310,14 +313,14 @@ class TranslationInstallerTest {
             ),
             declaredLengths = mapOf("lang_en/KOUMAKYO_TL.dat" to 999L)
         )
-        val installer = TranslationInstaller(root, open = server::open)
+        val installer = TranslationInstaller(root, languages(root), open = server::open)
 
         val failure = runCatching { installer.install("th06", installer.patch("", "lang_en")) }
 
         assertTrue(failure.isFailure)
         assertTrue(failure.exceptionOrNull()!!.message!!.contains("truncated"))
         assertEquals("original", File(root, "th06/KOUMAKYO_TL.dat").readText())
-        assertFalse(File(root, "th06/.lang-staging").exists())
+        assertFalse(File(languages(root), "th06/.lang-staging").exists())
     }
 
     @Test
@@ -329,7 +332,7 @@ class TranslationInstallerTest {
                 "lang_en/KOUMAKYO_TL.dat" to ""
             )
         )
-        val installer = TranslationInstaller(root, open = server::open)
+        val installer = TranslationInstaller(root, languages(root), open = server::open)
 
         val failure = runCatching { installer.install("th06", installer.patch("", "lang_en")) }
 
@@ -344,7 +347,7 @@ class TranslationInstallerTest {
         // patch under the old marker. Staging must keep both generations
         // apart: previous overlay and marker untouched, staging gone.
         val root = temporary.newFolder("games_th07_partial").also { File(it, "th07").mkdirs() }
-        val overlay = File(root, "th07/thpatch").also { it.mkdirs() }
+        val overlay = File(languages(root), "th07").also { it.mkdirs() }
         File(overlay, "th07logo.jpg").writeText("previous-logo")
         File(overlay, ".installed").writeText("patch=lang_en\nfiles=1\n")
         val server = StubServer(
@@ -355,15 +358,15 @@ class TranslationInstallerTest {
                 // th07/missing.png deliberately absent (404 mid-install).
             )
         )
-        val installer = TranslationInstaller(root, open = server::open)
+        val installer = TranslationInstaller(root, languages(root), open = server::open)
 
         val failure = runCatching { installer.install("th07", installer.patch("", "lang_en")) }
 
         assertTrue(failure.isFailure)
         assertEquals("previous-logo", File(overlay, "th07logo.jpg").readText())
         assertEquals("patch=lang_en\nfiles=1\n", File(overlay, ".installed").readText())
-        assertFalse(File(root, "th07/.lang-staging").exists())
-        assertFalse(File(root, "th07/.thpatch-old").exists())
+        assertFalse(File(languages(root), "th07/.lang-staging").exists())
+        assertFalse(File(languages(root), "th07/.thpatch-old").exists())
     }
 
     @Test
@@ -382,17 +385,17 @@ class TranslationInstallerTest {
                 "lang_en/th07/musiccmt.js" to """{"1":["@","Title"]}"""
             )
         )
-        val installer = TranslationInstaller(root, open = server::open)
+        val installer = TranslationInstaller(root, languages(root), open = server::open)
 
         val outcome = installer.install("th07", installer.patch("", "lang_en"))
 
         assertEquals(listOf("th07logo.jpg", "musiccmt.js"), outcome.installed)
         assertEquals(2, outcome.skippedUnsupported)
-        assertFalse(File(root, "th07/thpatch/st01.msg.jdiff").exists())
-        assertFalse(File(root, "th07/thpatch/spells.js").exists())
+        assertFalse(File(languages(root), "th07/st01.msg.jdiff").exists())
+        assertFalse(File(languages(root), "th07/spells.js").exists())
         // The skipped entries were never even downloaded.
         assertTrue(server.requested.none { it.endsWith(".jdiff") || it.endsWith("spells.js") })
-        val marker = File(root, "th07/thpatch/.installed").readText()
+        val marker = File(languages(root), "th07/.installed").readText()
         assertTrue("skipped=2" in marker)
     }
 
@@ -406,7 +409,7 @@ class TranslationInstallerTest {
                 "lang_en/th07/th07logo.jpg" to "logo-bytes"
             )
         )
-        val installer = TranslationInstaller(root, open = server::open)
+        val installer = TranslationInstaller(root, languages(root), open = server::open)
         val totals = mutableListOf<Long>()
         val transferredSeen = mutableListOf<Long>()
 
@@ -426,6 +429,7 @@ class TranslationInstallerTest {
         // Offline used to look exactly like "no patch for this game".
         val installer = TranslationInstaller(
             temporary.newFolder("games_offline"),
+            File("unused-languages"),
             open = { throw IOException("offline") }
         )
 

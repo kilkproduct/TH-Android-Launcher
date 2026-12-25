@@ -88,11 +88,14 @@ bool Assets::read(const char* name, std::vector<u8>& out) {
         out = found->second;
         return true;
     }
-    // Check optional thpatch English translation overlay under `<dataDir>/thpatch/`.
-    // The installer writes nested paths (thpatch/data/...), so the full
-    // engine-relative name is probed before the basename fallback.
+    // Check optional English translation overlay: the shared languages dir
+    // first, then the legacy `<dataDir>/thpatch/`. Installs write nested
+    // paths (data/...), so the full engine-relative name is probed before
+    // the basename fallback within each root.
     {
-        const std::string candidates[2] = {
+        const std::string candidates[4] = {
+            th09::android::overlay_path(name),
+            th09::android::overlay_path(short_name),
             th09::android::data_path((std::string("thpatch/") + name).c_str()),
             th09::android::data_path((std::string("thpatch/") + short_name).c_str()),
         };

@@ -39,10 +39,22 @@ Paths& paths() {
     return instance;
 }
 
-void set_android_paths(const std::string& data_dir, const std::string& save_dir) {
+namespace {
+std::string g_overlay_dir;
+}
+
+void set_android_paths(const std::string& data_dir, const std::string& save_dir,
+                       const std::string& overlay_dir) {
     auto& p = paths();
     p.data = data_dir;
     p.save = save_dir;
+    g_overlay_dir = overlay_dir;
+}
+
+// Shared languages dir holding installed translation packs. Kept beside
+// Paths (an upstream struct) rather than inside it.
+const std::string& overlay_dir() {
+    return g_overlay_dir;
 }
 
 void locate_data(int, char**) {
@@ -157,19 +169,27 @@ double seconds() {
 extern "C" bool th11_android_try_read_thpatch(const char* name, std::vector<std::uint8_t>& out) {
     if (name == nullptr || *name == '\0') return false;
     const auto& data_dir = th11::host::paths().data;
-    if (data_dir.empty()) return false;
+    const std::string& overlay_dir = th11::host::overlay_dir();
+    if (data_dir.empty() && overlay_dir.empty()) return false;
     const char* base = name;
     for (const char* p = name; *p; ++p) {
         if (*p == '/' || *p == '\\') base = p + 1;
     }
     if (*base == '\0') return false;
-    // The installer writes nested paths (thpatch/data/...): probe the full
-    // engine-relative name first, then the basename older installs used.
-    const std::string candidates[2] = {
-        data_dir + "/thpatch/" + name,
-        data_dir + "/thpatch/" + base,
-    };
-    for (const std::string& overlay : candidates) {
+    // Shared languages dir first, then the legacy <data>/thpatch/ install;
+    // within a root the full engine-relative name wins over the basename.
+    std::string candidates[4];
+    int count = 0;
+    if (!overlay_dir.empty()) {
+        candidates[count++] = overlay_dir + "/" + name;
+        candidates[count++] = overlay_dir + "/" + base;
+    }
+    if (!data_dir.empty()) {
+        candidates[count++] = data_dir + "/thpatch/" + name;
+        candidates[count++] = data_dir + "/thpatch/" + base;
+    }
+    for (int i = 0; i < count; ++i) {
+        const std::string& overlay = candidates[i];
         if (th11::host::exists(overlay) &&
             th11::host::read_file(overlay, out, 64ULL * 1024ULL * 1024ULL)) {
             return true;

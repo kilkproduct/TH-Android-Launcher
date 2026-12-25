@@ -140,8 +140,12 @@ class WiredEnginesRegressionTest(unittest.TestCase):
 
     def test_th07_dual_candidates(self):
         text = _read(CPP / "th07_android_filesystem.cpp")
-        self.assertIn("candidates[count++] = (patchRoot / rel).lexically_normal();", text)
-        self.assertIn("patchRoot / base", text)
+        # Injected shared languages root is probed (full name, then basename)
+        # ahead of the legacy <data>/thpatch/ root, same order per root.
+        self.assertIn("g_overlayRoot", text)
+        self.assertIn("candidates[count++] = (roots[r] / rel).lexically_normal();", text)
+        self.assertIn("(roots[r] / base).lexically_normal()", text)
+        self.assertIn('"games" / "th07" / "thpatch"', text)
 
 
 class InstallerHonestyContractTest(unittest.TestCase):

@@ -313,9 +313,12 @@ extern "C" int SDL_main(int argc, char* argv[]) {
         }
         next_step_ms += kStepIntervalMs;
         const double after_ms = now_ms();
-        if (next_step_ms < after_ms - kStepIntervalMs) {
-            // Long stall: drop missed slots instead of bursting catch-up
-            // steps; the engine cadence bounds its own catch-up to 4 ticks.
+        if (next_step_ms < after_ms - 4.0 * kStepIntervalMs) {
+            // Long stall (debugger, GC, background return): resync instead
+            // of bursting. Shorter overruns keep their owed slots — the
+            // loop runs them back-to-back and the cadence's retained debt
+            // emits the matching ticks, so game time tracks real time
+            // instead of silently slowing whenever a frame runs long.
             next_step_ms = after_ms + kStepIntervalMs;
         }
     }
