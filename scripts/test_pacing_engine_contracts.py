@@ -26,8 +26,12 @@ What this pins, reading the real files:
    South/East/West/North actions, Start pause), via the first attached
    controller, with detach-safe handling. The upstream `FrameCadence`
    accumulator still bounds ticks per step.
-4. TH20 (`th20_android_main.cpp`, regression pin): pace-then-step ordering,
-   the `0.0 .. 50.0` ms elapsed clamp, and skip-when-ahead all remain.
+4. TH20 (`th20_android_main.cpp`): pace-then-step ordering and
+   skip-when-ahead remain, but the step is a fixed 1/60 s
+   (`kMaxCatchUpSteps` bounds catch-up; deeper backlog is dropped). A
+   variable-dt experiment glitched on device — TH20 mixes audio inside
+   the wasm frame, so variable dt means variable audio pushes — and its
+   cmake audio patch raises the SDL device buffer 1024 -> 4096 samples.
 
 These are source-contract checks, not device measurements; frame-time and
 audio-underrun behaviour still need on-device verification. Run with:
@@ -177,7 +181,7 @@ class Th20PacingRegressionTest(unittest.TestCase):
         cls.text = _read(TH20_MAIN)
 
     def test_pace_then_step_ordering_retained(self):
-        pace_at = self.text.index("debt_ms += std::clamp(now - previous_ms, 0.0, 50.0)")
+        pace_at = self.text.index("debt_ms += std::clamp(now - previous_ms, 0.0, 250.0)")
         # The module frame call is the first wasm frame after the pacing block.
         step_at = self.text.index("w2c_th20", pace_at)
         self.assertLess(pace_at, step_at)
@@ -185,15 +189,33 @@ class Th20PacingRegressionTest(unittest.TestCase):
     def test_skip_when_ahead_retained(self):
         self.assertIn("if (debt_ms < frame_ms * 0.5)", self.text)
 
-    def test_frame_gets_accumulated_real_dt(self):
-        # A fixed 1/60 dt ran the game in slow motion (and starved the
-        # audio queue) whenever a wasm frame cost more than 16.7 ms: the
-        # debt cap discarded the excess every iteration. The frame now
-        # receives the accumulated real dt, bounded at 3 frames so a stall
-        # cannot spiral.
-        self.assertIn("std::min(debt_ms, frame_ms * 3.0) / 1000.0", self.text)
-        self.assertIn("w2c_th20_th20n_frame(&module, step_s)", self.text)
-        self.assertNotIn("w2c_th20_th20n_frame(&module, 1.0 / 60.0)", self.text)
+    def test_frame_gets_fixed_step(self):
+        # Device evidence (2026-12-19) reversed the earlier variable-dt
+        # experiment: TH20 mixes audio inside the wasm frame and pushes it
+        # to a queued SDL device, so a variable dt means variable sample
+        # counts per push (glitchy audio) and irregular presentation
+        # (screen stutter). The frame now always receives exactly 1/60 s.
+        self.assertIn("w2c_th20_th20n_frame(&module, 1.0 / 60.0)", self.text)
+        self.assertNotIn("step_s", self.text)
+
+    def test_catch_up_is_bounded_and_backlog_dropped(self):
+        # Whole fixed steps, at most kMaxCatchUpSteps per iteration, and
+        # any deeper backlog is discarded instead of spiralling: sustained
+        # overload degrades to slow-motion with steady audio.
+        self.assertIn("constexpr int kMaxCatchUpSteps = 3;", self.text)
+        self.assertIn("steps < kMaxCatchUpSteps", self.text)
+        self.assertIn("if (debt_ms >= frame_ms) debt_ms = 0.0;", self.text)
+
+
+class Th20AudioBufferContractTest(unittest.TestCase):
+    def test_android_audio_buffer_cushion_is_patched(self):
+        # Upstream opens the queued SDL device with 1024 samples (~23 ms);
+        # on Android the game thread both renders and pushes audio, so one
+        # long frame starved the device (audible glitching). The cmake
+        # patch raises it to 4096 (~93 ms) — anchor and replacement pinned.
+        cmake = _read(CPP / "th20_engine.cmake")
+        self.assertIn("want.channels = Uint8(channels); want.samples = 1024;", cmake)
+        self.assertIn("want.channels = Uint8(channels); want.samples = 4096;", cmake)
 
 
 if __name__ == "__main__":

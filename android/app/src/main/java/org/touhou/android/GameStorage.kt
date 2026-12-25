@@ -15,6 +15,10 @@ import java.util.concurrent.atomic.AtomicBoolean
  * - `languages/<game-id>/` — downloaded language packs: overlay files at
  *   the root, TH06 translated archives beside them, `.installed` marker
  *   written last by the installer.
+ * - `backups/` — exported save-archive `.zip` files (Save Manager):
+ *   automatic exports land here ready to re-import, a validated restore
+ *   parks its pre-restore safety copy here first, and the player can
+ *   rename or delete backups from Settings.
  *
  * The shared root is the app's own Android/media directory
  * (`/storage/emulated/0/Android/media/org.touhou.android/`) where the
@@ -36,6 +40,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 internal object GameStorage {
     const val SAVES_DIR_NAME = "saves"
     const val LANGUAGES_DIR_NAME = "languages"
+    const val BACKUPS_DIR_NAME = "backups"
     private const val MIGRATING_SUFFIX = ".migrating"
     private const val WRITE_CHECK_NAME = ".storage-write-check"
 
@@ -56,6 +61,7 @@ internal object GameStorage {
     ) {
         val savesRoot: File get() = File(sharedRoot, SAVES_DIR_NAME)
         val languagesRoot: File get() = File(sharedRoot, LANGUAGES_DIR_NAME)
+        val backupsRoot: File get() = File(sharedRoot, BACKUPS_DIR_NAME)
     }
 
     data class MigrationResult(
@@ -94,6 +100,13 @@ internal object GameStorage {
 
     @JvmStatic
     fun languagesRoot(context: Context): File = roots(context).languagesRoot
+
+    /** Root of the exported save-backup zips (Save Manager). */
+    @JvmStatic
+    fun backupsRoot(context: Context): File = roots(context).backupsRoot
+
+    /** Path-only backups root for a resolved [Roots]. */
+    fun backupsDirPath(roots: Roots): File = roots.backupsRoot
 
     /** The game's save directory, created if needed. Throws when it cannot
      *  be created: launching into a save dir that silently does not exist
@@ -255,6 +268,7 @@ internal object GameStorage {
         lines += "storage root: ${roots.sharedRoot.absolutePath} [${roots.kind.name}]"
         lines += "saves root: ${roots.savesRoot.absolutePath}"
         lines += "languages root: ${roots.languagesRoot.absolutePath}"
+        lines += "backups root: ${roots.backupsRoot.absolutePath}"
         lines += "write check saves: ${writeCheck(roots.savesRoot)}"
         lines += "write check languages: ${writeCheck(roots.languagesRoot)}"
         for (gameId in gameIds) {

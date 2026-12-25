@@ -46,10 +46,13 @@ class MainActivity : ComponentActivity() {
     private lateinit var installPermissionLauncher: ActivityResultLauncher<Intent>
     // Issue #19: data folder picker
     private lateinit var dataFolderPicker: ActivityResultLauncher<Uri?>
-    /** Where an exported save archive is written, and the archive being exported. */
-    private var pendingSaveExport: List<SaveArchive.Entry> = emptyList()
-    private lateinit var saveExportPicker: ActivityResultLauncher<String>
     private lateinit var saveImportPicker: ActivityResultLauncher<Array<String>>
+    /** Backup zips found in the media backups folder, newest first. */
+    private var saveBackups by mutableStateOf<List<File>>(emptyList())
+    /** Whether the Save Manager dialog is showing. */
+    private var showSaveBackups by mutableStateOf(false)
+    /** Games that currently have saves to export, for per-game backup rows. */
+    private var saveExportGames by mutableStateOf<List<String>>(emptyList())
     // Developer mode overlay permission
     private lateinit var overlayPermissionLauncher: ActivityResultLauncher<Intent>
     private lateinit var diagnosticsExportPicker: ActivityResultLauncher<String>
@@ -287,20 +290,12 @@ class MainActivity : ComponentActivity() {
             // the search can see, and the screen must say which answer it got.
             startFontScan()
         }
-        // Save backup. The export picker asks for a file name and a place; the import
-        // picker takes any zip, because the check that matters is inside the archive
-        // (SaveArchive.safePathOf) rather than in the picker's MIME filter, which
+        // Save backup. Export writes the zip straight into the media backups
+        // folder (visible in any file manager, re-importable from there); the
+        // import picker takes any zip, because the check that matters is
+        // inside the archive (SaveArchive.safePathOf plus manifest CRC32
+        // verification) rather than in the picker's MIME filter, which
         // reports .zip as often nothing at all.
-        saveExportPicker = registerForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
-            if (uri != null) {
-                writeSaveArchive(uri)
-            } else {
-                // Backing out of the picker writes nothing; say so, because the
-                // alternative is a button that looks like it did nothing.
-                pendingSaveExport = emptyList()
-                announcement = "Export cancelled. Nothing was written."
-            }
-        }
         saveImportPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             if (uri != null) restoreSaveArchive(uri)
         }
@@ -574,8 +569,20 @@ class MainActivity : ComponentActivity() {
                         touchLayout = changed
                         TouchPreferences.writeTouchLayout(preferences, changed)
                     },
-                    onExportSaves = { beginSaveExport() },
+                    onExportSaves = { beginSaveExport(null) },
                     onImportSaves = { saveImportPicker.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) },
+                    onManageBackups = {
+                        showSaveBackups = true
+                        refreshSaveBackups()
+                    },
+                    saveBackups = saveBackups,
+                    showSaveBackups = showSaveBackups,
+                    onDismissBackups = { showSaveBackups = false },
+                    saveExportGames = saveExportGames,
+                    onExportGameSaves = { gameId -> beginSaveExport(gameId) },
+                    onRestoreBackup = { file -> restoreBackupFile(file) },
+                    onDeleteBackup = { file -> deleteBackup(file) },
+                    onRenameBackup = { file, name -> renameBackup(file, name) },
                     // Developer mode
                     developerMode = developerMode,
                     developerTapCount = developerTapCount,
@@ -619,60 +626,78 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * The `saves/` directory, which is where every title keeps its progress.
+     * The `saves/` directory under the shared storage root, which is where
+     * every title keeps its progress (`GameStorage` media layout).
      *
-     * Not `games/`: that is the imported install, and a progress file left there is
-     * never read by the engine (see [SaveArchive.savesRoot]).
+     * Not `games/` and not the legacy internal `filesDir/saves/`: the
+     * engines write through the shared root since the storage migration,
+     * and an export that read the legacy root found nothing.
      */
-    private fun savesRoot(): File = SaveArchive.savesRoot(filesDir)
+    private fun savesRoot(): File = GameStorage.savesRoot(this)
+
+    /** The `backups/` directory export writes into and imports read from. */
+    private fun backupsRootFile(): File = GameStorage.backupsRoot(this)
 
     /**
-     * Starts an export: collects every title's saves first, so the picker is only
-     * opened when there is something to put in it.
+     * Exports saves automatically: one `.zip` (manifest.json v2, per-file
+     * CRC32) written straight into the shared media backups folder —
+     * visible in any file manager and re-importable from the Save Manager
+     * or the import picker. [gameId] exports one title; null exports all.
      */
-    private fun beginSaveExport() {
-        val entries = SaveArchive.collect(savesRoot())
-        if (entries.isEmpty()) {
-            announcement = "No saves to export yet: ${savesRoot().absolutePath} is empty. " +
-                "Play a game once and it keeps its score, profile and replays there."
-            return
-        }
-        pendingSaveExport = entries
-        saveExportPicker.launch(SaveArchive.archiveName(SaveArchive.titlesOf(entries), saveStamp()))
-    }
-
-    /** `20261211-1350`, so two exports on one day do not overwrite each other. */
-    private fun saveStamp(): String {
-        val now = java.util.Calendar.getInstance()
-        return "%04d%02d%02d-%02d%02d".format(
-            now.get(java.util.Calendar.YEAR),
-            now.get(java.util.Calendar.MONTH) + 1,
-            now.get(java.util.Calendar.DAY_OF_MONTH),
-            now.get(java.util.Calendar.HOUR_OF_DAY),
-            now.get(java.util.Calendar.MINUTE),
-        )
-    }
-
-    private fun writeSaveArchive(uri: Uri) {
-        val entries = pendingSaveExport
-        pendingSaveExport = emptyList()
-        announcement = "Writing ${entries.size} save files…"
+    private fun beginSaveExport(gameId: String?) {
+        val wanted = if (gameId == null) emptyList() else listOf(gameId)
+        val gamesLabel = gameId ?: "all titles"
+        announcement = "Exporting saves for $gamesLabel…"
         worker.submit {
             val result = runCatching {
-                contentResolver.openOutputStream(uri)?.use { SaveArchive.write(entries, it) }
-                    ?: error("that file could not be opened for writing")
+                val entries = SaveArchive.collect(savesRoot(), wanted)
+                if (entries.isEmpty()) {
+                    return@runCatching Triple(entries, null as File?, savesRoot())
+                }
+                val backups = backupsRootFile()
+                if (!backups.isDirectory && !backups.mkdirs()) {
+                    throw java.io.IOException("Could not create the backups folder ${backups.absolutePath}")
+                }
+                val target = File(
+                    backups,
+                    SaveArchive.archiveName(SaveArchive.titlesOf(entries), SaveArchive.nowStamp())
+                )
+                target.outputStream().use { out ->
+                    SaveArchive.write(entries, out, gameId = gameId)
+                }
+                Triple(entries, target, backups)
             }
             publish {
                 announcement = result.fold(
-                    onSuccess = {
-                        "Exported ${entries.size} save files from " +
-                            SaveArchive.titlesOf(entries).joinToString(", ") + "."
+                    onSuccess = { (entries, target, _) ->
+                        if (entries.isEmpty()) {
+                            "No saves to export yet for $gamesLabel: ${savesRoot().absolutePath} holds none. " +
+                                "Play a game once and it keeps its score, profile and replays there."
+                        } else {
+                            "Exported ${entries.size} save files from " +
+                                SaveArchive.titlesOf(entries).joinToString(", ") +
+                                " to ${target?.absolutePath}. Re-import it any time from Save backups."
+                        }
                     },
                     onFailure = { failure ->
-                        "Could not write the save archive: " +
+                        "Could not write the save backup: " +
                             (failure.message ?: failure.javaClass.simpleName)
                     },
                 )
+                refreshSaveBackups()
+            }
+        }
+    }
+
+    /** Re-reads the backups folder and the exportable-games list for the manager. */
+    private fun refreshSaveBackups() {
+        worker.submit {
+            val backups = SaveArchive.listBackups(backupsRootFile())
+            val games = SaveArchive.collect(savesRoot()).map { it.path.substringBefore('/') }
+                .distinct().sorted()
+            publish {
+                saveBackups = backups
+                saveExportGames = games
             }
         }
     }
@@ -683,31 +708,87 @@ class MainActivity : ComponentActivity() {
             val result = runCatching {
                 val contents = contentResolver.openInputStream(uri)?.use { SaveArchive.read(it) }
                     ?: error("that file could not be read")
-                val written = SaveArchive.restore(savesRoot(), contents)
-                // Refresh on the main thread below: this runs on the worker.
-                Triple(contents, written, SaveArchive.summary(contents))
+                val outcome = SaveArchive.restoreValidated(savesRoot(), backupsRootFile(), contents)
+                Triple(contents, outcome, null as String?)
+            }
+            publish { finishRestore(result, "the chosen file") }
+        }
+    }
+
+    /** Restores one backup zip from the media backups folder (validated). */
+    private fun restoreBackupFile(file: File) {
+        announcement = "Reading ${file.name}…"
+        worker.submit {
+            val result = runCatching {
+                if (!file.isFile) error("${file.name} is no longer there")
+                val contents = file.inputStream().use { SaveArchive.read(it) }
+                val outcome = SaveArchive.restoreValidated(savesRoot(), backupsRootFile(), contents)
+                Triple(contents, outcome, file.name)
+            }
+            publish { finishRestore(result, file.name) }
+        }
+    }
+
+    private fun finishRestore(
+        result: Result<Triple<SaveArchive.Contents, SaveArchive.RestoreOutcome, String?>>,
+        sourceLabel: String,
+    ) {
+        refreshGameStates()
+        announcement = result.fold(
+            onSuccess = { (contents, outcome, _) ->
+                val refused = if (contents.rejected.isEmpty()) {
+                    ""
+                } else {
+                    " ${contents.rejected.size} entries were refused because they do " +
+                        "not point at a title's own save files."
+                }
+                val safety = outcome.preRestoreBackup?.let {
+                    " Your previous saves were backed up to ${it.absolutePath} first."
+                }.orEmpty()
+                "Restored ${outcome.written} save files from $sourceLabel. " +
+                    "${SaveArchive.summary(contents)}$refused$safety"
+            },
+            onFailure = { failure ->
+                "Nothing was restored: " + (failure.message ?: failure.javaClass.simpleName)
+            },
+        )
+        refreshSaveBackups()
+    }
+
+    private fun deleteBackup(file: File) {
+        worker.submit {
+            val deleted = runCatching { file.isFile && file.delete() }.getOrDefault(false)
+            publish {
+                announcement = if (deleted) {
+                    "Deleted backup ${file.name}."
+                } else {
+                    "Could not delete ${file.name}."
+                }
+                refreshSaveBackups()
+            }
+        }
+    }
+
+    private fun renameBackup(file: File, requested: String) {
+        worker.submit {
+            val result = runCatching {
+                val cleaned = requested.trim().replace('\\', '/').substringAfterLast('/')
+                require(cleaned.isNotBlank()) { "the new name is blank" }
+                require(!cleaned.contains("..")) { "the new name is not valid" }
+                val finalName = if (cleaned.lowercase().endsWith(".zip")) cleaned else "$cleaned.zip"
+                val target = File(backupsRootFile(), finalName)
+                require(!target.exists()) { "$finalName already exists" }
+                require(file.renameTo(target)) { "the rename failed" }
+                target
             }
             publish {
-                refreshGameStates()
                 announcement = result.fold(
-                    onSuccess = { (contents, written, summary) ->
-                        val refused = if (contents.rejected.isEmpty()) {
-                            ""
-                        } else {
-                            " ${contents.rejected.size} entries were refused because they do " +
-                                "not point at a title's own save files."
-                        }
-                        if (written == 0) {
-                            "Nothing was restored. $summary$refused"
-                        } else {
-                            "Restored $written save files. $summary$refused"
-                        }
-                    },
+                    onSuccess = { "Renamed the backup to ${it.name}." },
                     onFailure = { failure ->
-                        "Could not read the save archive: " +
-                            (failure.message ?: failure.javaClass.simpleName)
+                        "Could not rename ${file.name}: " + (failure.message ?: failure.javaClass.simpleName)
                     },
                 )
+                refreshSaveBackups()
             }
         }
     }

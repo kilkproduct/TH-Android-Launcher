@@ -149,7 +149,7 @@ class TranslationInstallerTest {
         val server = StubServer(
             mapOf(
                 "lang_en/patch.js" to """{"id":"lang_en","title":"English language pack"}""",
-                "lang_en/files.js" to """{"th07/th07logo.jpg":12345,"th07/musiccmt.js":67890,"th06/title02.png":111,"th07/removed.png":null}""",
+                "lang_en/files.js" to """{"th07/th07logo.jpg":3408355045,"th07/musiccmt.js":3539832143,"th06/title02.png":111,"th07/removed.png":null}""",
                 "lang_en/th07/th07logo.jpg" to "translated-logo-bytes",
                 "lang_en/th07/musiccmt.js" to """{"1":["@","Title theme"],"2":["@","Stage 1"]}"""
             )
@@ -182,7 +182,7 @@ class TranslationInstallerTest {
         val server = StubServer(
             mapOf(
                 "lang_en/patch.js" to """{"id":"lang_en","title":"English language pack"}""",
-                "lang_en/files.js" to """{"th10/st01a.msg":11,"th11/st01a.msg":22,"th12/st01a.msg":33,"th12/e00.end":44}""",
+                "lang_en/files.js" to """{"th10/st01a.msg":1309257010,"th11/st01a.msg":2191764908,"th12/st01a.msg":204253775,"th12/e00.end":1683670609}""",
                 "lang_en/th10/st01a.msg" to "th10-en-msg",
                 "lang_en/th11/st01a.msg" to "th11-en-msg",
                 "lang_en/th12/st01a.msg" to "th12-en-msg",
@@ -262,7 +262,7 @@ class TranslationInstallerTest {
                 "lang_en/KOUMAKYO_TL.dat" to "translated-tl",
                 // Flat server layout: nmlgc/base_tsa lives at /base_tsa/.
                 "base_tsa/patch.js" to """{"id":"base_tsa"}""",
-                "base_tsa/files.js" to """{"th06/title02.png":42}""",
+                "base_tsa/files.js" to """{"th06/title02.png":3505866099}""",
                 "base_tsa/th06/title02.png" to "base-title"
             )
         )
@@ -353,7 +353,7 @@ class TranslationInstallerTest {
         val server = StubServer(
             mapOf(
                 "lang_en/patch.js" to """{"id":"lang_en"}""",
-                "lang_en/files.js" to """{"th07/th07logo.jpg":1,"th07/missing.png":2}""",
+                "lang_en/files.js" to """{"th07/th07logo.jpg":2473696609,"th07/missing.png":2}""",
                 "lang_en/th07/th07logo.jpg" to "new-logo"
                 // th07/missing.png deliberately absent (404 mid-install).
             )
@@ -378,7 +378,7 @@ class TranslationInstallerTest {
         val server = StubServer(
             mapOf(
                 "lang_en/patch.js" to """{"id":"lang_en"}""",
-                "lang_en/files.js" to """{"th07/th07logo.jpg":1,"th07/st01.msg.jdiff":2,"th07/spells.js":3,"th07/musiccmt.js":4}""",
+                "lang_en/files.js" to """{"th07/th07logo.jpg":3834550803,"th07/st01.msg.jdiff":2,"th07/spells.js":3,"th07/musiccmt.js":1820827198}""",
                 "lang_en/th07/th07logo.jpg" to "logo",
                 "lang_en/th07/st01.msg.jdiff" to "{}",
                 "lang_en/th07/spells.js" to "// script",
@@ -405,7 +405,7 @@ class TranslationInstallerTest {
         val server = StubServer(
             mapOf(
                 "lang_en/patch.js" to """{"id":"lang_en"}""",
-                "lang_en/files.js" to """{"th07/th07logo.jpg":1}""",
+                "lang_en/files.js" to """{"th07/th07logo.jpg":3235050856}""",
                 "lang_en/th07/th07logo.jpg" to "logo-bytes"
             )
         )
@@ -437,6 +437,98 @@ class TranslationInstallerTest {
 
         assertTrue(failure.isFailure)
         assertTrue(failure.exceptionOrNull()!!.message!!.contains("Could not read any patch manifest"))
+    }
+
+    private fun crc32Of(text: String): Long {
+        val crc = java.util.zip.CRC32()
+        crc.update(text.toByteArray())
+        return crc.value
+    }
+
+    @Test
+    fun `a checksum mismatch is retried then refuses the whole install`() {
+        // files.js publishes the CRC32 of the good body; the server keeps
+        // serving different bytes of the same length. Length alone used to
+        // accept this as a complete file. Now: retry, then fail loud, with
+        // the previous install and its marker untouched.
+        val root = temporary.newFolder("games_th07_crc").also { File(it, "th07").mkdirs() }
+        val overlay = File(languages(root), "th07").also { it.mkdirs() }
+        File(overlay, "th07logo.jpg").writeText("previous-logo")
+        File(overlay, ".installed").writeText("patch=lang_en\nfiles=1\n")
+        val server = StubServer(
+            mapOf(
+                "lang_en/patch.js" to """{"id":"lang_en"}""",
+                "lang_en/files.js" to """{"th07/th07logo.jpg":[11,${crc32Of("good-bytes!")}]}""",
+                "lang_en/th07/th07logo.jpg" to "bad-bytes!!"
+            )
+        )
+        val installer = TranslationInstaller(root, languages(root), open = server::open, retryDelayMs = 0)
+
+        val failure = runCatching { installer.install("th07", installer.patch("", "lang_en")) }
+
+        assertTrue(failure.isFailure)
+        assertTrue(failure.exceptionOrNull()!!.message!!.contains("Checksum mismatch"))
+        assertEquals("previous-logo", File(overlay, "th07logo.jpg").readText())
+        assertEquals("patch=lang_en\nfiles=1\n", File(overlay, ".installed").readText())
+        assertFalse(File(languages(root), "th07/.lang-staging").exists())
+        assertEquals(
+            TranslationInstaller.MAX_DOWNLOAD_ATTEMPTS,
+            server.requested.count { it.endsWith("th07logo.jpg") }
+        )
+    }
+
+    @Test
+    fun `a recoverable network failure is retried and the install succeeds`() {
+        val root = temporary.newFolder("games_th07_retry").also { File(it, "th07").mkdirs() }
+        val server = StubServer(
+            mapOf(
+                "lang_en/patch.js" to """{"id":"lang_en"}""",
+                "lang_en/files.js" to """{"th07/th07logo.jpg":[4,${crc32Of("logo")}]}""",
+                "lang_en/th07/th07logo.jpg" to "logo"
+            )
+        )
+        var assetAttempts = 0
+        val flaky: (String) -> TranslationInstaller.Fetched = { url ->
+            if (url.endsWith("th07logo.jpg") && ++assetAttempts == 1) {
+                throw IOException("HTTP 500 for $url")
+            }
+            server.open(url)
+        }
+        val installer = TranslationInstaller(root, languages(root), open = flaky, retryDelayMs = 0)
+
+        val outcome = installer.install("th07", installer.patch("", "lang_en"))
+
+        assertEquals(listOf("th07logo.jpg"), outcome.installed)
+        assertEquals(2, assetAttempts)
+        assertEquals("logo", File(languages(root), "th07/th07logo.jpg").readText())
+        assertTrue(File(languages(root), "th07/.installed").isFile)
+    }
+
+    @Test
+    fun `progress aggregates the published sizes across all files`() {
+        val root = temporary.newFolder("games_th07_agg").also { File(it, "th07").mkdirs() }
+        val server = StubServer(
+            mapOf(
+                "lang_en/patch.js" to """{"id":"lang_en"}""",
+                "lang_en/files.js" to """{"th07/a.png":[4,${crc32Of("aaaa")}],"th07/b.png":[6,${crc32Of("bbbbbb")}]}""",
+                "lang_en/th07/a.png" to "aaaa",
+                "lang_en/th07/b.png" to "bbbbbb"
+            )
+        )
+        val installer = TranslationInstaller(root, languages(root), open = server::open, retryDelayMs = 0)
+        val totals = mutableListOf<Long>()
+        val transferredSeen = mutableListOf<Long>()
+
+        installer.install("th07", installer.patch("", "lang_en")) { _, transferred, total ->
+            transferredSeen += transferred
+            totals += total
+        }
+
+        // The bar now sweeps 0 -> 10 across BOTH files instead of restarting
+        // per file (or sitting at unknown because sizes were discarded).
+        assertEquals(10L, totals.last())
+        assertEquals(10L, transferredSeen.last())
+        assertTrue(totals.all { it == 10L })
     }
 
 }

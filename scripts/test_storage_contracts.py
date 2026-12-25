@@ -140,5 +140,35 @@ class MigrationTriggerTest(unittest.TestCase):
         self.assertIn("migrateInBackground", _read(JAVA / "MainActivity.kt"))
 
 
+class SaveManagerContractTest(unittest.TestCase):
+    """Save Manager wiring: exports land in the media backups folder,
+    imports restore validated, and nothing reads the legacy save root."""
+
+    def test_backups_root_is_part_of_the_shared_layout(self):
+        storage = _read(JAVA / "GameStorage.kt")
+        self.assertIn('const val BACKUPS_DIR_NAME = "backups"', storage)
+        self.assertIn("val backupsRoot: File get() = File(sharedRoot, BACKUPS_DIR_NAME)", storage)
+
+    def test_main_activity_exports_and_restores_via_game_storage(self):
+        main = _read(JAVA / "MainActivity.kt")
+        # The legacy internal root must never be the export/import source:
+        # engines write through the shared root since the migration.
+        self.assertNotIn("SaveArchive.savesRoot(filesDir)", main)
+        self.assertIn("GameStorage.savesRoot(this)", main)
+        self.assertIn("GameStorage.backupsRoot(this)", main)
+        # Every restore path goes through the validated restore (manifest +
+        # CRC32 verification + pre-restore backup), never a blind write.
+        self.assertIn("SaveArchive.restoreValidated(", main)
+        self.assertNotIn("SaveArchive.restore(savesRoot()", main)
+
+    def test_export_writes_the_media_backups_folder(self):
+        main = _read(JAVA / "MainActivity.kt")
+        self.assertIn("SaveArchive.archiveName(", main)
+        archive = _read(JAVA / "SaveArchive.kt")
+        self.assertIn('const val MANIFEST_FILE = "manifest.json"', archive)
+        self.assertIn("restoreValidated(", archive)
+        self.assertIn("pre-restore-$stamp.zip", archive)
+
+
 if __name__ == "__main__":
     unittest.main()

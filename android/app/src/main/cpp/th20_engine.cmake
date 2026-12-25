@@ -237,6 +237,18 @@ th20_patch_replace(TH20_SDL_CPP
     "void set_audio_suspended(bool paused) { for (auto& [id, s] : streams) if (s.device) SDL_PauseAudioDevice(s.device, paused ? 1 : 0); }\nvoid push_event(const std::uint8_t (&event)[128])"
     "SdlImports.cpp audio suspend helper"
 )
+# 6c. Android has no dedicated audio thread to hide behind: the wasm game
+#     thread both renders and pushes audio (SDL_QueueAudio). Upstream's
+#     1024-sample device buffer (~23 ms at 44.1 kHz) starves whenever one
+#     frame costs more than that — the audible glitch/crackle reported on
+#     device. 4096 samples (~93 ms) gives the pump a real cushion for a
+#     modest latency cost. Paired with the host's fixed-step accumulator
+#     (th20_android_main.cpp), pushes arrive at a steady 60 Hz cadence.
+th20_patch_replace(TH20_SDL_CPP
+    "want.freq = freq; want.channels = Uint8(channels); want.samples = 1024;"
+    "want.freq = freq; want.channels = Uint8(channels); want.samples = 4096;"
+    "SdlImports.cpp Android audio buffer cushion"
+)
 file(WRITE "${TH20_PATCHED_DIR}/native/SdlImports.cpp" "${TH20_SDL_CPP}")
 
 # 6b. Patch Wasi.cpp: read-only opens of data files prefer the overlay —

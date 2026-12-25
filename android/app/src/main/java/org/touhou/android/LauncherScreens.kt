@@ -87,7 +87,10 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.TextButton
+import java.io.File
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -347,6 +350,16 @@ internal fun TouhouApp(
     // Save backup: one zip the player owns, restored from the same screen.
     onExportSaves: () -> Unit = {},
     onImportSaves: () -> Unit = {},
+    // Save Manager: backups already exported into the media folder.
+    onManageBackups: () -> Unit = {},
+    saveBackups: List<File> = emptyList(),
+    showSaveBackups: Boolean = false,
+    onDismissBackups: () -> Unit = {},
+    saveExportGames: List<String> = emptyList(),
+    onExportGameSaves: (String) -> Unit = {},
+    onRestoreBackup: (File) -> Unit = {},
+    onDeleteBackup: (File) -> Unit = {},
+    onRenameBackup: (File, String) -> Unit = { _, _ -> },
     // Developer mode
     developerMode: Boolean = false,
     developerTapCount: Int = 0,
@@ -363,6 +376,16 @@ internal fun TouhouApp(
             setup = fontSetup,
             onRequestPermission = onSetupPermission,
             onPickFolder = onSetupPickFolder,
+            onPickFile = onSetupPickFile,
+            onInstallFound = onSetupInstallFound,
+            onSkip = onSetupSkip,
+        )
+        return
+    }
+
+    val titles = TitleCatalog.all
+    val installedMap = remember(
+        th06Installed, th07Installed, th075Installed, th08Installed, th09Installed, th095Installed, th10Installed, th11Installed, th12Installed, th13Installed, th14Installed, th15Installed, th16Ins       onPickFolder = onSetupPickFolder,
             onPickFile = onSetupPickFile,
             onInstallFound = onSetupInstallFound,
             onSkip = onSetupSkip,
@@ -544,6 +567,15 @@ internal fun TouhouApp(
                     saveNotice = announcement,
                     onExportSaves = onExportSaves,
                     onImportSaves = onImportSaves,
+                    onManageBackups = onManageBackups,
+                    saveBackups = saveBackups,
+                    showSaveBackups = showSaveBackups,
+                    onDismissBackups = onDismissBackups,
+                    saveExportGames = saveExportGames,
+                    onExportGameSaves = onExportGameSaves,
+                    onRestoreBackup = onRestoreBackup,
+                    onDeleteBackup = onDeleteBackup,
+                    onRenameBackup = onRenameBackup,
                     developerMode = developerMode,
                     developerTapCount = developerTapCount,
                     developerMonitorShown = developerMonitorShown,
@@ -1464,6 +1496,16 @@ private fun SettingsScreen(
     saveNotice: String = "",
     onExportSaves: () -> Unit = {},
     onImportSaves: () -> Unit = {},
+    // Save Manager dialog state + actions.
+    onManageBackups: () -> Unit = {},
+    saveBackups: List<File> = emptyList(),
+    showSaveBackups: Boolean = false,
+    onDismissBackups: () -> Unit = {},
+    saveExportGames: List<String> = emptyList(),
+    onExportGameSaves: (String) -> Unit = {},
+    onRestoreBackup: (File) -> Unit = {},
+    onDeleteBackup: (File) -> Unit = {},
+    onRenameBackup: (File, String) -> Unit = { _, _ -> },
     // Developer mode
     developerMode: Boolean = false,
     developerTapCount: Int = 0,
@@ -2038,6 +2080,16 @@ private fun SettingsScreen(
                                                         TranslationLanguages.displayName(translationLanguage),
                                                         title.code,
                                                     )
+                                                availability == TranslationLanguages.Availability.PATCH_SCRIPTS_ONLY ->
+                                                    stringResource(
+                                                        R.string.settings_translation_scripts_only,
+                                                        TranslationLanguages.displayName(translationLanguage),
+                                                        title.code,
+                                                    )
+                                                TranslationLanguages.coverage(
+                                                    title.id, translationLanguage, discoveredPatches,
+                                                ) == PatchInstallPlan.Coverage.PARTIAL ->
+                                                    stringResource(R.string.settings_translation_partial)
                                                 patched -> stringResource(R.string.settings_patch_installed)
                                                 else -> stringResource(R.string.settings_no_patch)
                                             },
@@ -2243,6 +2295,30 @@ private fun SettingsScreen(
                             Text(stringResource(R.string.settings_import_saves))
                         }
                     }
+                    OutlinedButton(
+                        onClick = onManageBackups,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Save,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(stringResource(R.string.settings_manage_backups))
+                    }
+                    SaveBackupsDialog(
+                        show = showSaveBackups,
+                        backups = saveBackups,
+                        exportGames = saveExportGames,
+                        onDismiss = onDismissBackups,
+                        onExportAll = onExportSaves,
+                        onExportGame = onExportGameSaves,
+                        onRestore = onRestoreBackup,
+                        onDelete = onDeleteBackup,
+                        onRename = onRenameBackup,
+                    )
                     if (saveNotice.isNotBlank()) {
                         val isError = LauncherUiLogic.looksLikeErrorNotice(saveNotice)
                         Surface(
@@ -2660,6 +2736,149 @@ private fun DetailLine(label: String, value: String) {
     )
 }
 
+/**
+ * Save Manager: the backup zips exported into the shared media folder,
+ * each restorable (validated, with a pre-restore safety backup), renamable
+ * and deletable — plus fresh per-game and export-all actions. Restoring
+ * never happens silently: the outcome (including the safety backup's path)
+ * is announced on the settings screen behind this dialog.
+ */
+@Composable
+private fun SaveBackupsDialog(
+    show: Boolean,
+    backups: List<File>,
+    exportGames: List<String>,
+    onDismiss: () -> Unit,
+    onExportAll: () -> Unit,
+    onExportGame: (String) -> Unit,
+    onRestore: (File) -> Unit,
+    onDelete: (File) -> Unit,
+    onRename: (File, String) -> Unit,
+) {
+    if (!show) return
+    var renameTarget by remember { mutableStateOf<File?>(null) }
+    var renameText by remember { mutableStateOf("") }
+    val dateFormat = remember {
+        java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.US)
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.settings_backups_title)) },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                if (backups.isEmpty()) {
+                    Text(
+                        text = stringResource(R.string.settings_backups_empty),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                backups.forEach { backup ->
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = backup.name,
+                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = "${formatBackupSize(backup.length())} · " +
+                                dateFormat.format(java.util.Date(backup.lastModified())),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            TextButton(onClick = { onRestore(backup) }) {
+                                Text(stringResource(R.string.settings_backups_restore))
+                            }
+                            TextButton(onClick = {
+                                renameTarget = backup
+                                renameText = backup.name.removeSuffix(".zip")
+                            }) {
+                                Text(stringResource(R.string.settings_backups_rename))
+                            }
+                            TextButton(onClick = { onDelete(backup) }) {
+                                Text(stringResource(R.string.settings_backups_delete))
+                            }
+                        }
+                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                }
+                if (exportGames.isNotEmpty()) {
+                    Text(
+                        text = stringResource(R.string.settings_backups_one_title),
+                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    exportGames.forEach { gameId ->
+                        OutlinedButton(
+                            onClick = { onExportGame(gameId) },
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                stringResource(
+                                    R.string.settings_backups_export_game,
+                                    gameId.uppercase(java.util.Locale.ROOT),
+                                )
+                            )
+                        }
+                    }
+                }
+                OutlinedButton(
+                    onClick = onExportAll,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(stringResource(R.string.settings_backups_export_all))
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.settings_backups_close))
+            }
+        },
+    )
+    renameTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { renameTarget = null },
+            title = { Text(stringResource(R.string.settings_backups_rename_title)) },
+            text = {
+                OutlinedTextField(
+                    value = renameText,
+                    onValueChange = { renameText = it },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    onRename(target, renameText)
+                    renameTarget = null
+                }) {
+                    Text(stringResource(R.string.settings_backups_rename))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { renameTarget = null }) {
+                    Text(stringResource(R.string.settings_backups_close))
+                }
+            },
+        )
+    }
+}
+
+private fun formatBackupSize(bytes: Long): String = when {
+    bytes < 1024L -> "$bytes B"
+    bytes < 1024L * 1024L -> String.format(java.util.Locale.US, "%.1f KiB", bytes / 1024.0)
+    else -> String.format(java.util.Locale.US, "%.1f MiB", bytes / (1024.0 * 1024.0))
+}
+
 @Composable
 private fun CreditListCard(
     entries: List<CreditEntry>,
@@ -3043,4 +3262,6 @@ private suspend fun delayMainThread(millis: Long) = suspendCancellableCoroutine<
     }
     handler.postDelayed(runnable, millis)
     cont.invokeOnCancellation { handler.removeCallbacks(runnable) }
+}
+veCallbacks(runnable) }
 }

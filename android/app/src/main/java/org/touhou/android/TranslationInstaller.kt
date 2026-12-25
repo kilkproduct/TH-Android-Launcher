@@ -204,16 +204,18 @@ internal class TranslationInstaller(
         val prefix = remotePrefix(repository, patchId)
         val manifest = ThcrapPatch.parse(repository, patchId, readText("${prefix}patch.js"))
             ?: throw IOException("${prefix.trimEnd('/')} has no readable patch.js")
-        return manifest.files?.let { manifest } ?: patchFiles(prefix)?.let { manifest.withFiles(it) } ?: manifest
+        if (manifest.files != null) return manifest
+        val detailed = patchFilesDetailed(prefix) ?: return manifest
+        return manifest.withFiles(detailed.keys.toList(), detailed)
     }
 
-    private fun patchFiles(prefix: String): List<String>? {
+    private fun patchFilesDetailed(prefix: String): Map<String, FileIntegrity>? {
         val text = try {
             readText("${prefix}files.js")
         } catch (missing: IOException) {
             return null
         }
-        return ThcrapPatch.parseFileList(text)
+        return ThcrapPatch.parseFileListDetailed(text)
     }
 
     /**
@@ -276,27 +278,57 @@ internal class TranslationInstaller(
         }
         val installed = mutableListOf<String>()
         val stagedArchives = mutableListOf<String>()
+        // Aggregate progress is only honest when every file's size is
+        // published: files.js gives `[size, crc32]` for some entries and a
+        // bare CRC32 for others, so the total is the sum when it is fully
+        // known and unknown (-1) otherwise — never a guess dressed as a %.
+        val totalBytes: Long = if (plans.all { (member, files, _) ->
+                files.all { member.integrityOf(it)?.size != null }
+            }) {
+            plans.sumOf { (member, files, _) -> files.sumOf { member.integrityOf(it)!!.size!! } }
+        } else {
+            -1L
+        }
         try {
             var downloaded = 0
+            var completedBytes = 0L
             for ((member, files, _) in plans) {
                 for (path in files) {
                     downloaded++
                     val archiveName = PatchInstallPlan.installedNameFor(gameId, path, existing)
                     if (archiveName != null) {
-                        progress.report("Downloading $archiveName ($downloaded/$totalInstallable)", -1L, -1L)
-                        val bytes = read("${member.pathPrefix}$path", requireNonEmpty = true) { transferred, total ->
-                            progress.report("Downloading $archiveName ($downloaded/$totalInstallable)", transferred, total)
+                        progress.report(
+                            "Downloading $archiveName ($downloaded/$totalInstallable)",
+                            if (totalBytes >= 0) completedBytes else -1L,
+                            totalBytes,
+                        )
+                        val bytes = readVerified(member, path, requireNonEmpty = true) { transferred, total ->
+                            if (totalBytes >= 0) {
+                                progress.report("Downloading $archiveName ($downloaded/$totalInstallable)", completedBytes + transferred, totalBytes)
+                            } else {
+                                progress.report("Downloading $archiveName ($downloaded/$totalInstallable)", transferred, total)
+                            }
                         }
+                        completedBytes += bytes.size
                         writeAtomically(stagingRoot, File(stagingRoot, archiveName), bytes)
                         installed += archiveName
                         stagedArchives += archiveName
                     } else {
                         val rel = PatchInstallPlan.overlayRelativePath(gameId, path) ?: continue
                         val shortName = rel.substringAfterLast('/')
-                        progress.report("Downloading $shortName ($downloaded/$totalInstallable)", -1L, -1L)
-                        val bytes = read("${member.pathPrefix}$path", requireNonEmpty = true) { transferred, total ->
-                            progress.report("Downloading $shortName ($downloaded/$totalInstallable)", transferred, total)
+                        progress.report(
+                            "Downloading $shortName ($downloaded/$totalInstallable)",
+                            if (totalBytes >= 0) completedBytes else -1L,
+                            totalBytes,
+                        )
+                        val bytes = readVerified(member, path, requireNonEmpty = true) { transferred, total ->
+                            if (totalBytes >= 0) {
+                                progress.report("Downloading $shortName ($downloaded/$totalInstallable)", completedBytes + transferred, totalBytes)
+                            } else {
+                                progress.report("Downloading $shortName ($downloaded/$totalInstallable)", transferred, total)
+                            }
                         }
+                        completedBytes += bytes.size
                         val target = File(stagedOverlay, rel)
                         val parent = target.parentFile ?: stagedOverlay
                         if (!parent.isDirectory && !parent.mkdirs()) {
@@ -490,9 +522,85 @@ internal class TranslationInstaller(
         requireNonEmpty: Boolean = false,
         onProgress: ((transferred: Long, total: Long) -> Unit)? = null
     ): ByteArray {
-        val fetched = open("$baseUrl/$path")
-        return fetched.stream.use { input ->
-            readBounded(input, maxBytes, fetched.contentLength, requireNonEmpty, onProgress)
+        var attempt = 0
+        while (true) {
+            attempt++
+            try {
+                val fetched = open("$baseUrl/$path")
+                return fetched.stream.use { input ->
+                    readBounded(input, maxBytes, fetched.contentLength, requireNonEmpty, onProgress)
+                }
+            } catch (failure: IOException) {
+                if (attempt >= MAX_DOWNLOAD_ATTEMPTS || !isRetryable(failure)) throw failure
+                sleepBeforeRetry(attempt)
+            }
+        }
+    }
+
+    /**
+     * Downloads one patch asset and verifies it against the integrity
+     * `files.js` published for it (declared size and/or unsigned CRC32).
+     * A mismatch is treated like a truncated transfer — the download is
+     * retried, and only after the last attempt does the install fail, with
+     * nothing committed. Files the listing gave no integrity for are
+     * accepted on length alone, exactly as before.
+     */
+    private fun readVerified(
+        member: ThcrapPatch,
+        path: String,
+        requireNonEmpty: Boolean = false,
+        onProgress: ((transferred: Long, total: Long) -> Unit)? = null,
+    ): ByteArray {
+        val expected = member.integrityOf(path)
+        var attempt = 0
+        var lastFailure: IOException? = null
+        while (attempt < MAX_DOWNLOAD_ATTEMPTS) {
+            attempt++
+            val bytes = read("${member.pathPrefix}$path", requireNonEmpty = requireNonEmpty, onProgress = onProgress)
+            if (expected == null) return bytes
+            val mismatch = integrityMismatch(expected, bytes)
+            if (mismatch == null) return bytes
+            lastFailure = IOException("Checksum mismatch for $path: $mismatch")
+            if (attempt < MAX_DOWNLOAD_ATTEMPTS) sleepBeforeRetry(attempt)
+        }
+        throw lastFailure ?: IOException("Could not download $path")
+    }
+
+    /** Why [bytes] disagrees with [expected], or null when it matches. */
+    internal fun integrityMismatch(expected: FileIntegrity, bytes: ByteArray): String? {
+        if (expected.size != null && bytes.size.toLong() != expected.size) {
+            return "expected ${expected.size} bytes but received ${bytes.size}"
+        }
+        if (expected.crc32 != null) {
+            val crc = java.util.zip.CRC32()
+            crc.update(bytes)
+            if (crc.value != expected.crc32) {
+                return "expected CRC32 ${expected.crc32} but computed ${crc.value}"
+            }
+        }
+        return null
+    }
+
+    /**
+     * Whether a failed download is worth retrying: transport errors,
+     * truncations and 5xx/429 answers are; a definitive 4xx (missing file)
+     * is not — retrying a 404 only delays the honest error.
+     */
+    private fun isRetryable(failure: IOException): Boolean {
+        val message = failure.message ?: return true
+        if (!message.startsWith("HTTP ")) return true
+        val code = message.removePrefix("HTTP ").takeWhile { it.isDigit() }.toIntOrNull() ?: return true
+        return code == 429 || code in 500..599
+    }
+
+    private fun sleepBeforeRetry(attempt: Int) {
+        val delay = retryDelayMs * attempt
+        if (delay > 0) {
+            try {
+                Thread.sleep(delay)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+            }
         }
     }
 
@@ -568,13 +676,26 @@ internal class TranslationInstaller(
         const val MAX_ASSET_BYTES = 64L * 1024L * 1024L
 
         /**
-         * Known thcrap language codes, probed at runtime to discover which the
-         * patch center actually publishes. English is always included as fallback.
+         * Download attempts per file before an install gives up. Retries
+         * cover recoverable failures only (see isRetryable); a file that
+         * never verifies fails the whole install rather than being
+         * written unverified.
+         */
+        const val MAX_DOWNLOAD_ATTEMPTS = 3
+
+        /**
+         * Language codes Touhou Patch Center actually publishes, verified
+         * against `srv.thpatch.net/<code>/patch.js` (2026-12-19 audit):
+         * en, es, fr, de, it, pt, nl, pl, ru, uk, zh, ja, ko, vi, id, hu.
+         * `lang_br`, `lang_mx` and `lang_zt` return 404 there, so they are
+         * NOT offered up front — they live in [EXTRA_CANDIDATE_CODES], and
+         * discovery still surfaces them if the server ever publishes them.
+         * English is always included as fallback.
          */
         val KNOWN_LANGUAGE_CODES = listOf(
             "lang_en", "lang_es", "lang_fr", "lang_de", "lang_it",
-            "lang_zh", "lang_zt", "lang_ru", "lang_ko", "lang_pl",
-            "lang_pt", "lang_nl", "lang_ja", "lang_uk", "lang_vi"
+            "lang_pt", "lang_nl", "lang_pl", "lang_ru", "lang_uk",
+            "lang_zh", "lang_ja", "lang_ko", "lang_vi", "lang_id", "lang_hu"
         )
 
         /**
@@ -586,7 +707,7 @@ internal class TranslationInstaller(
         val EXTRA_CANDIDATE_CODES = listOf(
             "lang_th", "lang_ms", "lang_fil", "lang_ar", "lang_hi",
             "lang_bn", "lang_ta", "lang_sv", "lang_da", "lang_fi",
-            "lang_cs", "lang_no", "lang_tr", "lang_id"
+            "lang_cs", "lang_no", "lang_tr", "lang_zt", "lang_br", "lang_mx", "lang_hm"
         )
 
         /**

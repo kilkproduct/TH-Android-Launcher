@@ -94,6 +94,64 @@ class TranslationLanguagesTest {
         assertTrue(TranslationLanguages.installableGames(TitleCatalog.all, nothing).isEmpty())
     }
 
+    private fun discoveredPatch(language: String, vararg files: String): Map<String, ThcrapPatch> {
+        val patch = ThcrapPatch.parse("", language, """{"id":"$language"}""")!!
+            .withFiles(files.toList())
+        return mapOf(language to patch)
+    }
+
+    @Test
+    fun `availability follows the server listing when one was fetched`() {
+        // lang_pt for TH19 lists nothing: unavailable, not a guess.
+        val ptForTh19 = discoveredPatch("lang_pt", "th06/title02.png")
+        assertEquals(
+            TranslationLanguages.Availability.PATCH_DOES_NOT_COVER_TITLE,
+            TranslationLanguages.availability("th19", "lang_pt", ptForTh19)
+        )
+        // lang_pt for TH20 is scripts only: cannot be installed here.
+        val ptForTh20 = discoveredPatch("lang_pt", "th20/spells.js", "th20/stonetext.js")
+        assertEquals(
+            TranslationLanguages.Availability.PATCH_SCRIPTS_ONLY,
+            TranslationLanguages.availability("th20", "lang_pt", ptForTh20)
+        )
+        // lang_pt for TH14 is partial (images + jdiff): installable, flagged.
+        val ptForTh14 = discoveredPatch("lang_pt", "th14/title.png", "th14/st01.msg.jdiff")
+        assertEquals(
+            TranslationLanguages.Availability.AVAILABLE,
+            TranslationLanguages.availability("th14", "lang_pt", ptForTh14)
+        )
+        assertEquals(
+            PatchInstallPlan.Coverage.PARTIAL,
+            TranslationLanguages.coverage("th14", "lang_pt", ptForTh14)
+        )
+    }
+
+    @Test
+    fun `without a fetched listing the structural rules still apply`() {
+        // Offline / discovery pending: nothing was downloaded yet, but the
+        // language must not vanish merely because files are not local.
+        assertEquals(
+            TranslationLanguages.Availability.AVAILABLE,
+            TranslationLanguages.availability("th14", "lang_pt", emptyMap())
+        )
+        assertEquals(
+            TranslationLanguages.Availability.TITLE_TAKES_NO_PATCH,
+            TranslationLanguages.availability("th075", "lang_pt", emptyMap())
+        )
+    }
+
+    @Test
+    fun `the catalogue only offers languages the server publishes`() {
+        // Verified against srv.thpatch.net/<code>/patch.js (2026-12-19):
+        // lang_br, lang_mx and lang_zt 404 there, so offering them promised
+        // installs that could never succeed. Portuguese is one pack.
+        assertTrue("lang_pt" in TranslationLanguages.catalogue)
+        assertTrue("lang_br" !in TranslationLanguages.catalogue)
+        assertTrue("lang_mx" !in TranslationLanguages.catalogue)
+        assertTrue("lang_zt" !in TranslationLanguages.catalogue)
+        assertTrue(TranslationLanguages.description("lang_pt").contains("Brazil"))
+    }
+
     @Test
     fun `the default language is the one the installer treats as built in`() {
         // TH08 installs English through the engine; every other language, TH08

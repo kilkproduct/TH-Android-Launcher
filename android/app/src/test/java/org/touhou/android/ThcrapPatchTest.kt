@@ -245,4 +245,53 @@ class ThcrapPatchTest {
             PatchInstallPlan.unsupportedFiles("th19", patch)
         )
     }
+
+    @Test
+    fun `the detailed listing keeps size and unsigned crc32`() {
+        // servers publish three shapes: bare crc32 (often > Int.MAX_VALUE,
+        // hence unsigned), [size, crc32], and null for server-side deletes.
+        val detailed = ThcrapPatch.parseFileListDetailed(
+            """{"th06/title02.png":3165434208,"th07/a.jpg":[2048,3408355045],"th06/deleted.png":null,"bgm":""}"""
+        )!!
+        assertEquals(FileIntegrity(null, 3165434208L), detailed["th06/title02.png"])
+        assertEquals(FileIntegrity(2048L, 3408355045L), detailed["th07/a.jpg"])
+        assertFalse("deleted entries stay out", "th06/deleted.png" in detailed)
+        assertEquals(FileIntegrity(null, null), detailed["bgm"])
+        assertNull(ThcrapPatch.parseFileListDetailed("<html>not a listing</html>"))
+    }
+
+    private fun patchWithFiles(vararg files: String): ThcrapPatch =
+        ThcrapPatch.parse("", "lang_x", """{"id":"lang_x"}""")!!.withFiles(files.toList())
+
+    @Test
+    fun `coverage is full when every listed file loads`() {
+        val patch = patchWithFiles("th14/title.png", "th14/musiccmt.js")
+        assertEquals(PatchInstallPlan.Coverage.FULL, PatchInstallPlan.coverage("th14", patch))
+    }
+
+    @Test
+    fun `coverage is partial when dialogue diffs ride along`() {
+        // The verified lang_pt shape for TH14: menu images load, ~30 msg/e
+        // jdiffs cannot be applied by this launcher yet.
+        val patch = patchWithFiles("th14/title.png", "th14/st01.msg.jdiff", "th14/e00.end.jdiff")
+        assertEquals(PatchInstallPlan.Coverage.PARTIAL, PatchInstallPlan.coverage("th14", patch))
+    }
+
+    @Test
+    fun `coverage is scripts only for the verified th20 lang_pt shape`() {
+        // lang_pt ships th20/musiccmt.js + spells.js + stonetext.js and
+        // nothing else: every entry is thcrap script data this launcher
+        // cannot apply, so the honest answer is unavailable, not partial.
+        val patch = patchWithFiles("th20/musiccmt.js", "th20/spells.js", "th20/stonetext.js")
+        assertEquals(PatchInstallPlan.Coverage.UNSUPPORTED_ONLY, PatchInstallPlan.coverage("th20", patch))
+    }
+
+    @Test
+    fun `coverage is none when the patch lists nothing for the game`() {
+        // lang_pt has no th19/ prefix at all: Portuguese for TH19 is
+        // unavailable upstream, and NONE says so instead of guessing.
+        val patch = patchWithFiles("th06/title02.png")
+        assertEquals(PatchInstallPlan.Coverage.NONE, PatchInstallPlan.coverage("th19", patch))
+        assertEquals(PatchInstallPlan.Coverage.NONE, PatchInstallPlan.coverage("th075", patch))
+    }
 }

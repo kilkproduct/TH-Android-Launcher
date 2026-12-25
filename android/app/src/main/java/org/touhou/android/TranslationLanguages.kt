@@ -22,6 +22,12 @@ internal object TranslationLanguages {
      * installing a language the server has dropped fails with a message that says
      * so rather than silently doing nothing.
      */
+    // Verified against srv.thpatch.net/<code>/patch.js on 2026-12-19:
+    // exactly these packs are published. lang_br/lang_mx/lang_zt 404 there
+    // (probed as extra candidates instead — offering a code the server has
+    // never published made Install fail after the user was promised it).
+    // Portuguese is ONE upstream pack (lang_pt, European + Brazilian
+    // contributors alike); there is no separate Brazilian pack to offer.
     val catalogue: List<String> = listOf(
         "lang_en",
         "lang_es",
@@ -29,14 +35,11 @@ internal object TranslationLanguages {
         "lang_de",
         "lang_it",
         "lang_pt",
-        "lang_br",
-        "lang_mx",
         "lang_nl",
         "lang_pl",
         "lang_ru",
         "lang_uk",
         "lang_zh",
-        "lang_zt",
         "lang_ja",
         "lang_ko",
         "lang_vi",
@@ -97,6 +100,10 @@ internal object TranslationLanguages {
     /** Short description shown under the selected language. */
     fun description(code: String): String = when (code) {
         DEFAULT -> "Default language patch from Touhou Patch Center."
+        // One upstream pack serves both European and Brazilian readers;
+        // saying so stops a second, nonexistent "Brazilian" entry looking
+        // like the missing piece.
+        "lang_pt" -> "Portuguese patch (single upstream pack for Portugal and Brazil) — downloaded from Touhou Patch Center when you install."
         else -> "${displayName(code)} patch — downloaded from Touhou Patch Center when you install."
     }
 
@@ -129,15 +136,62 @@ internal object TranslationLanguages {
 
         /** The patch's own manifest does not list this title. */
         PATCH_DOES_NOT_COVER_TITLE,
+
+        /**
+         * The patch lists files for this title, but every one of them is a
+         * `.jdiff` diff or thcrap script this launcher cannot apply yet —
+         * installing would download the pack and change nothing on screen.
+         */
+        PATCH_SCRIPTS_ONLY,
+    }
+
+    /**
+     * How much of [language]'s patch this launcher can apply for
+     * [gameId], from the server's `files.js` listing when discovery
+     * fetched one. Upstream manifests publish no `games` list, so the
+     * listing's per-game prefixes are the source of truth (see
+     * [PatchInstallPlan.coverage]); without a listing this is
+     * [PatchInstallPlan.Coverage.NONE] and availability falls back to the
+     * structural rules.
+     */
+    fun coverage(
+        gameId: String,
+        language: String,
+        discovered: Map<String, ThcrapPatch>,
+    ): PatchInstallPlan.Coverage {
+        val patch = discovered[language] ?: return PatchInstallPlan.Coverage.NONE
+        return PatchInstallPlan.coverage(gameId, patch)
+    }
+
+    /**
+     * Short coverage note for the settings UI, or null when there is
+     * nothing to warn about. A PARTIAL pack still installs (its images and
+     * converted texts load), but the user is told up front that dialogue
+     * stays untranslated until `.jdiff` support lands — never after the
+     * fact, and never under a "complete" banner.
+     */
+    fun coverageNote(
+        gameId: String,
+        language: String,
+        discovered: Map<String, ThcrapPatch>,
+    ): String? = when (coverage(gameId, language, discovered)) {
+        PatchInstallPlan.Coverage.FULL -> "Complete patch for this title."
+        PatchInstallPlan.Coverage.PARTIAL ->
+            "Partial patch: menus and images install now; dialogue diffs cannot be applied by this launcher yet."
+        PatchInstallPlan.Coverage.UNSUPPORTED_ONLY ->
+            "This patch is dialogue/scripts only, which this launcher cannot apply yet."
+        PatchInstallPlan.Coverage.NONE -> null
     }
 
     /**
      * Availability of [language] for [gameId] given discovered patch
-     * metadata. The manifest is the source of truth: when metadata for the
-     * language was fetched and its `games` list does not name this title,
-     * the language is not offered for it — a repository existing says
-     * nothing about which games its patch covers. No metadata (offline, or
-     * discovery has not run) falls back to the structural rules only.
+     * metadata. The server's `files.js` listing is the source of truth:
+     * when one was fetched, a language is offered only when it actually
+     * ships loadable files for this title (a repository existing says
+     * nothing about which games its patch covers — and upstream manifests
+     * publish no `games` list to ask instead). The manifest `games` rule
+     * still applies when a manifest declares one. No metadata (offline,
+     * or discovery has not run) falls back to the structural rules only.
      */
     fun availability(
         gameId: String,
@@ -151,6 +205,14 @@ internal object TranslationLanguages {
         val patch = discovered[language]
         if (patch != null && patch.games.isNotEmpty() && !patch.supports(gameId)) {
             return Availability.PATCH_DOES_NOT_COVER_TITLE
+        }
+        if (patch?.files != null) {
+            return when (PatchInstallPlan.coverage(gameId, patch)) {
+                PatchInstallPlan.Coverage.FULL,
+                PatchInstallPlan.Coverage.PARTIAL -> Availability.AVAILABLE
+                PatchInstallPlan.Coverage.UNSUPPORTED_ONLY -> Availability.PATCH_SCRIPTS_ONLY
+                PatchInstallPlan.Coverage.NONE -> Availability.PATCH_DOES_NOT_COVER_TITLE
+            }
         }
         return Availability.AVAILABLE
     }

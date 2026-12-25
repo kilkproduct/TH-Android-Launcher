@@ -75,7 +75,14 @@ the pipeline:
    `base_tsa` is today) contributes no files.
 3. **Download** goes to `<languages>/<id>/.lang-staging/`; every body is verified
    against its declared `Content-Length` (a truncated or empty body is an
-   error, not a file) and capped at 64 MiB.
+   error, not a file), capped at 64 MiB, and — when the server's `files.js`
+   published one — against its declared size and unsigned CRC32. A checksum
+   mismatch is retried like a truncated transfer (up to 3 attempts), then
+   fails the whole install with nothing committed. Recoverable transport
+   failures (timeouts, HTTP 429/5xx) retry with backoff; a definitive 404
+   does not. Progress aggregates the published sizes across all files when
+   every size is known (so the bar sweeps 0→100% over the whole pack), and
+   otherwise falls back to per-file Content-Length totals.
 4. **Commit** moves the previous pack's entries aside (`.thpatch-old`
    backup), moves the staged tree and TH06 archive replacements into the
    languages folder, and writes the `.installed` marker (`patch=`, `deps=`,
@@ -84,6 +91,51 @@ the pipeline:
    are copied into the languages folder on first launch (`GameStorage`
    migration; TH06's translated archives follow only behind their marker)
    and engines keep probing the legacy folder as a fallback.
+
+### Which languages upstream actually publishes (verified 2026-12-19)
+
+Probed live against `srv.thpatch.net/<code>/patch.js` and each pack's generated
+`files.js` listing. Published packs: `lang_en`, `lang_es`, `lang_fr`, `lang_de`,
+`lang_it`, `lang_pt`, `lang_nl`, `lang_pl`, `lang_ru`, `lang_uk`, `lang_zh`,
+`lang_ja`, `lang_ko`, `lang_vi`, `lang_id`, `lang_hu` — exactly the launcher's
+offered catalogue (`TranslationLanguages.catalogue`), plus a probe list for
+codes the server may publish later. `lang_br`, `lang_mx` and `lang_zt` return
+404 and are **not** offered: listing a pack the server has never published made
+Install fail after the user was promised it could succeed. (French and German
+declare a dependency on `lang_en`; the installer's dependency resolution
+handles that, with the English base installed alongside.)
+
+Upstream manifests publish no per-game list, so availability is derived from
+the server's own `files.js` listing — its `<gameId>/` path prefixes and entry
+kinds (`PatchInstallPlan.coverage`):
+
+- **FULL** — every listed entry for the game can be applied here.
+- **PARTIAL** — image/text entries load; `.jdiff` dialogue and scripts are
+  skipped and counted. Installable, and the settings row says "partial"
+  *before* the download, never after.
+- **SCRIPTS-ONLY** — entries exist but none can be applied (dialogue diffs /
+  thcrap scripts only). Shown as unavailable; installing would download a pack
+  and change nothing on screen.
+- **NONE** — the listing has no entries for the game: unavailable for it.
+
+A language is never hidden merely because its files are not downloaded yet:
+before discovery answers (offline, still probing), the structural rules apply
+(named games take patches or not, TH08 English-only, TH075 takes none), and
+discovery only ever narrows that with the server's own listing.
+
+**Portuguese, specifically.** There is one upstream pack, `lang_pt` (European
+and Brazilian contributors alike — Brazilian title translations such as
+*Touhou: Vinheta da Noite Eterna* ship in it); no separate Brazilian pack
+exists to offer. Verified coverage in `lang_pt/files.js`: partial for TH06,
+07, 08, 10, 12, 13, 14, 15, 16, 17, 18 (menu images load where present;
+dialogue is `.jdiff` and skipped); scripts-only for TH20 (just
+`musiccmt.js`/`spells.js`/`stonetext.js` — nothing loadable); **no Portuguese
+at all for TH09, TH11 or TH19** (no listing prefixes). TH07.5 (Immaterial and
+Missing Power) likewise has no Portuguese pack upstream — its thcrap profile
+offers Russian, Simplified/Traditional Chinese and literal English — and this
+launcher's TH075 engine reads only its `.dat` archives in any case, so TH075
+takes no overlay patch at all. (Do not confuse thcrap's `th135` — Hopeless
+Masquerade — with this launcher's TH075.)
 
 ### What installs, and what cannot
 
@@ -97,10 +149,14 @@ being written as inert files under a success marker. `musiccmt.js` is the
 one exception: it is converted to the `musiccmt.txt` TH06/TH07 read.
 
 Consequence per title: classic games (TH06–TH16) are verbatim-dominated and
-translate fully. TH17/TH19/TH20 dialogue is mostly `.jdiff`, so their
-installed packs currently localize images/UI text while dialogue stays in
-the original language until a jdiff applicator exists. TH08 is special: its
-engine carries a compiled-in English pack, so only English is offered there.
+translate fully in packs that ship their dialogue verbatim. TH17/TH19/TH20
+dialogue is mostly `.jdiff`, so their installed packs currently localize
+images/UI text while dialogue stays in the original language until a jdiff
+applicator exists — and a pack that is scripts-only for a title (verified:
+`lang_pt` on TH20) is shown as unavailable rather than installed. TH08 is
+special: its engine carries a compiled-in English pack, so only English is
+offered there. TH075's engine reads only its two `.dat` archives (no loose
+overlay probe), so no title patch is offered for it.
 
 Engine overlay coverage (the shared languages dir is probed first, then the
 legacy `<data>/thpatch/`; within a root, full engine-relative path first,
@@ -122,6 +178,44 @@ below are relative to whichever root is being checked:
 | TH17 | `th17_engine.cmake` (web `ApplicationState::read`) | `thpatch/<requested>` + basename |
 | TH19 | `th19_engine.cmake` (`read_asset`) | `thpatch/<rel>` |
 | TH20 | `th20_engine.cmake` (WASI `path_open`) | read-only data opens prefer `thpatch/<rel>` |
+
+## Save Manager (backups)
+
+Live saves stay per game under `<shared>/saves/<game-id>/`. Backups are plain
+`.zip` files under `<shared>/backups/` (`GameStorage.backupsRoot`), next to
+`saves/` and `languages/`:
+
+- **Export** (Settings → Export saves, or per game in Settings → Save
+  backups) writes the zip straight into `backups/` — no picker, the file is
+  immediately visible in any file manager and listed in the manager. Names:
+  `<game>-saves-<yyyymmdd-hhmm>.zip`, or `all-titles-saves-*.zip` for
+  export-all.
+- **Format v2**: one entry per backed-up file under `<game-id>/…`, preserving
+  the exact filenames and directory structure the engine wrote (the whole
+  per-game save directory, minus diagnostics litter: `last_error.txt`,
+  storage probes, half-copied `.migrating` temps), plus `manifest.json`:
+
+  ```json
+  {"format":"touhou-launcher-saves","formatVersion":2,"gameId":"th08",
+   "createdAt":"2026-12-19T12:00:00Z","titles":["th08"],
+   "files":[{"path":"th08/scoreth08.dat","size":4096,"crc32":123456789}]}
+  ```
+
+  `gameId` names the single title a per-game backup belongs to (null for
+  export-all); `crc32` is the unsigned CRC32 of each file's bytes. Legacy v1
+  archives (`manifest.txt`, no checksums) still import.
+- **Import / Restore** (picker, or Restore in the manager) is validated
+  before anything is written (`SaveArchive.restoreValidated`): a recognised
+  manifest must be present, every declared file must be in the zip with
+  matching size+CRC32, and every path must resolve inside its own game's
+  save directory (the `replay/` segment canonicalises to lowercase). A
+  failure restores nothing and says why. On success, the affected games'
+  current saves are first zipped to `backups/pre-restore-<stamp>.zip`, then
+  files are replaced atomically (temp + rename) — one game's backup can
+  never touch another game's saves, and a restore is always reversible.
+- **Manage**: the manager lists every zip in `backups/` (newest first) with
+  restore / rename / delete, per-game export buttons for the titles that
+  currently have saves, and an export-all action.
 
 ## Status
 

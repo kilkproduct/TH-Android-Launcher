@@ -157,50 +157,76 @@ void run_game() {
             continue;
         }
 
-        // Pace to at most 60 Hz across high-refresh Android displays, but
-        // hand the frame the real accumulated dt (bounded). A fixed 1/60
-        // step makes the game run in slow motion whenever a wasm frame
-        // costs more than 16.7 ms, and the audio it mixes per frame then
-        // drains faster than it is produced — the choppy/glitchy audio and
-        // stuttering motion TH19 (variable real dt) does not show.
+        // Fixed-step accumulator at exactly 1/60 s.
+        //
+        // The previous build handed each frame the accumulated real dt
+        // (8–50 ms, variable). On device that was worse, not better: this
+        // engine mixes audio inside the wasm frame and pushes it to a
+        // queued SDL device, so a variable dt means variable sample
+        // counts per push — the queue starves or floods irregularly
+        // (audible glitching), and frames present at irregular intervals
+        // (visible stutter). TH19 tolerates variable dt because it is a
+        // native engine whose SDL audio callback pulls samples
+        // independently of frame pacing; TH20's wasm host has no such
+        // decoupling.
+        //
+        // So: run whole 1/60 steps, up to kMaxCatchUpSteps per iteration,
+        // discarding any deeper backlog. Catch-up keeps real-time under
+        // transient load (a 25 ms frame is followed by a double step);
+        // the cap means sustained overload degrades to gentle slow-motion
+        // with steady audio instead of a spiral of bursts.
         const double now = now_ms();
-        debt_ms += std::clamp(now - previous_ms, 0.0, 50.0);
+        debt_ms += std::clamp(now - previous_ms, 0.0, 250.0);
         previous_ms = now;
         if (debt_ms < frame_ms * 0.5) {
             SDL_Delay(1);
             continue;
         }
-        const double step_s = std::min(debt_ms, frame_ms * 3.0) / 1000.0;
-        debt_ms = 0.0;
 
-        // Feed continuous analog stick axes from Th20TouchBoard into virtual gamepad.
-        auto& p = pad();
-        p = {};
-        p.connected = true;
-        const float sx = std::clamp(g_stick_x.load(std::memory_order_relaxed), -1.0f, 1.0f);
-        const float sy = std::clamp(g_stick_y.load(std::memory_order_relaxed), -1.0f, 1.0f);
-        p.axes[0] = static_cast<std::int16_t>(sx * 32767.0f);
-        p.axes[1] = static_cast<std::int16_t>(sy * 32767.0f);
+        constexpr int kMaxCatchUpSteps = 3;
+        int steps = 0;
+        bool frame_failed = false;
+        while (debt_ms >= frame_ms && steps < kMaxCatchUpSteps) {
+            // Feed continuous analog stick axes from Th20TouchBoard into virtual gamepad.
+            auto& p = pad();
+            p = {};
+            p.connected = true;
+            const float sx = std::clamp(g_stick_x.load(std::memory_order_relaxed), -1.0f, 1.0f);
+            const float sy = std::clamp(g_stick_y.load(std::memory_order_relaxed), -1.0f, 1.0f);
+            p.axes[0] = static_cast<std::int16_t>(sx * 32767.0f);
+            p.axes[1] = static_cast<std::int16_t>(sy * 32767.0f);
 
-        std::memset(host_keys, 0, sizeof host_keys);
-        int key_count = 0;
-        const Uint8* physical = SDL_GetKeyboardState(&key_count);
-        if (physical) {
-            const int limit = std::min(key_count, static_cast<int>(sizeof(host_keys)));
-            for (int sc = 0; sc < limit; ++sc) {
-                if (physical[sc]) host_keys[sc] = true;
+            std::memset(host_keys, 0, sizeof host_keys);
+            int key_count = 0;
+            const Uint8* physical = SDL_GetKeyboardState(&key_count);
+            if (physical) {
+                const int limit = std::min(key_count, static_cast<int>(sizeof(host_keys)));
+                for (int sc = 0; sc < limit; ++sc) {
+                    if (physical[sc]) host_keys[sc] = true;
+                }
+                if (SDL_SCANCODE_AC_BACK < key_count && physical[SDL_SCANCODE_AC_BACK]) {
+                    host_keys[SDL_SCANCODE_ESCAPE] = true;
+                }
             }
-            if (SDL_SCANCODE_AC_BACK < key_count && physical[SDL_SCANCODE_AC_BACK]) {
-                host_keys[SDL_SCANCODE_ESCAPE] = true;
+
+            std::uint32_t status = 0;
+            if (!guarded("frame", [&] { status = w2c_th20_th20n_frame(&module, 1.0 / 60.0); })) {
+                frame_failed = true;
+                break;
+            }
+            debt_ms -= frame_ms;
+            steps++;
+            if (std::int32_t(status) > 0) {
+                TH20_LOGI("TH20 finished normally (status %d)", std::int32_t(status));
+                running = false;
+                break;
             }
         }
-
-        std::uint32_t status = 0;
-        if (!guarded("frame", [&] { status = w2c_th20_th20n_frame(&module, step_s); })) break;
-        if (std::int32_t(status) > 0) {
-            TH20_LOGI("TH20 finished normally (status %d)", std::int32_t(status));
-            running = false;
-        }
+        if (frame_failed) break;
+        // Drop a backlog deeper than the catch-up cap rather than
+        // spiralling; keep the sub-step remainder so steady 60 Hz pacing
+        // does not drift.
+        if (debt_ms >= frame_ms) debt_ms = 0.0;
     }
 
     guarded("application_save", [] { w2c_th20_application_save(&module, 0); });
