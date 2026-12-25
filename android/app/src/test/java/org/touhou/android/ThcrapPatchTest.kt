@@ -265,7 +265,7 @@ class ThcrapPatchTest {
 
     @Test
     fun `coverage is full when every listed file loads`() {
-        val patch = patchWithFiles("th14/title.png", "th14/musiccmt.js")
+        val patch = patchWithFiles("th14/title.png", "th14/st01.msg")
         assertEquals(PatchInstallPlan.Coverage.FULL, PatchInstallPlan.coverage("th14", patch))
     }
 
