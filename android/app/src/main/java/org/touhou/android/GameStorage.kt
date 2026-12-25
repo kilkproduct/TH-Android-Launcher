@@ -193,7 +193,7 @@ internal object GameStorage {
             File(legacyOverlay, TranslationInstaller.INSTALLED_MARKER).isFile &&
             !budget.exhausted
         ) {
-            for (source in legacyGameDir(roots, gameId).listFiles().orEmpty()) {
+            for (source in legacyGameDir(roots, gameId).listFiles()?.toList().orEmpty()) {
                 if (source.isFile && source.length() > 0L &&
                     PatchInstallPlan.roleOfArchive(source.name) != null
                 ) {

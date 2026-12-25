@@ -964,12 +964,15 @@ class MainActivity : ComponentActivity() {
         val filesRoot = filesDir
         val version = appVersion()
         val platform = platformSummary()
-        Thread.setDefaultUncaughtExceptionHandler(CrashHandler(existing, filesRoot, version, platform))
+        Thread.setDefaultUncaughtExceptionHandler(
+            CrashHandler(existing, filesRoot, GameStorage.roots(this), version, platform)
+        )
     }
 
     private class CrashHandler(
         private val previous: Thread.UncaughtExceptionHandler?,
         private val filesDir: File,
+        private val storageRoots: GameStorage.Roots,
         private val appVersion: String,
         private val platform: String
     ) : Thread.UncaughtExceptionHandler {
@@ -987,10 +990,10 @@ class MainActivity : ComponentActivity() {
                         appVersion = appVersion,
                         platform = platform,
                         dataDirectory = File(filesDir, "games"),
-                        saveDirectory = GameStorage.savesRoot(this),
-                        logs = LaunchReport.logsFor(GameStorage.savesDirPath(GameStorage.roots(this), "th06"), null) +
-                            LaunchReport.logsFor(GameStorage.savesDirPath(GameStorage.roots(this), "th07"), null) +
-                            LaunchReport.logsFor(GameStorage.savesDirPath(GameStorage.roots(this), "th08"), null)
+                        saveDirectory = storageRoots.savesRoot,
+                        logs = LaunchReport.logsFor(GameStorage.savesDirPath(storageRoots, "th06"), null) +
+                            LaunchReport.logsFor(GameStorage.savesDirPath(storageRoots, "th07"), null) +
+                            LaunchReport.logsFor(GameStorage.savesDirPath(storageRoots, "th08"), null)
                     )
                 )
             }

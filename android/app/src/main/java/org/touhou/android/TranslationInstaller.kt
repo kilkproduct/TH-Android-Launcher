@@ -237,7 +237,8 @@ internal class TranslationInstaller(
         // Archive spellings already on disk win (the engine must find one
         // archive per role), whether they sit in the game folder (a legacy
         // install) or in the languages folder (a current one).
-        val existing = (gameDir.listFiles().orEmpty() + langDir.listFiles().orEmpty()).map { it.name }
+        val existing = (gameDir.listFiles()?.toList().orEmpty() + langDir.listFiles()?.toList().orEmpty())
+            .map { it.name }
 
         // Resolve the whole dependency tree before touching disk: a missing
         // dependency (e.g. `nmlgc/base_tsa`, whose sprites the language pack
@@ -408,14 +409,14 @@ internal class TranslationInstaller(
             // TH06 archives alike — moves to backup under its own name, so
             // the new pack replaces the old set wholesale instead of
             // merging into it. The staging folder itself stays put.
-            for (entry in overlayRoot.listFiles().orEmpty()) {
+            for (entry in overlayRoot.listFiles()?.toList().orEmpty()) {
                 if (entry.name == stagingRoot.name || entry.name == backup.name) continue
                 if (!entry.renameTo(File(backup, entry.name))) {
                     throw IOException("Could not replace the previous patch folder")
                 }
             }
             if (stagedOverlay.isDirectory) {
-                for (entry in stagedOverlay.listFiles().orEmpty()) {
+                for (entry in stagedOverlay.listFiles()?.toList().orEmpty()) {
                     if (!entry.renameTo(File(overlayRoot, entry.name))) {
                         throw IOException("Could not install the patch folder")
                     }
@@ -444,7 +445,7 @@ internal class TranslationInstaller(
                 for (name in installedEntries) {
                     File(overlayRoot, name).deleteRecursively()
                 }
-                restored = backup.listFiles().orEmpty().all { it.renameTo(File(overlayRoot, it.name)) }
+                restored = backup.listFiles()?.toList().orEmpty().all { it.renameTo(File(overlayRoot, it.name)) }
             } else {
                 restored = true
             }
