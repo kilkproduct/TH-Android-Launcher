@@ -54,7 +54,8 @@ class GameStorageTest {
         val result = GameStorage.migrateGame(roots, "th06")
 
         assertTrue(result.errors.isEmpty())
-        assertEquals(3, result.copiedFiles)
+        // Two saves + the overlay image + its .installed marker.
+        assertEquals(4, result.copiedFiles)
         assertEquals("scores", File(roots.sharedRoot, "saves/th06/score.dat").readText())
         assertEquals("replay", File(roots.sharedRoot, "saves/th06/replay/th06rep1.rpy").readText())
         assertEquals("png-bytes", File(roots.sharedRoot, "languages/th06/title02.png").readText())

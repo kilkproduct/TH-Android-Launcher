@@ -81,7 +81,7 @@ class TranslationInstallerTest {
         assertEquals(listOf("lang_en"), outcome.patchIds)
         assertEquals(0, outcome.skippedUnsupported)
         assertEquals("translated-tl", File(languages(root), "th06/KOUMAKYO_TL.dat").readText())
-        assertEquals("translated-ed", File(root, "th06/KOUMAKYO_ED.DAT").readText())
+        assertEquals("translated-ed", File(languages(root), "th06/KOUMAKYO_ED.DAT").readText())
         assertEquals("original", File(root, "th06/KOUMAKYO_CM.dat").readText())
         // The manifest is fetched, never written into the game directory.
         assertFalse(File(root, "th06/patch.js").exists())
