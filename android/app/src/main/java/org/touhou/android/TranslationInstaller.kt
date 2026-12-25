@@ -47,6 +47,8 @@ internal class TranslationInstaller(
     private val headProbe: (String) -> Int = ::headStatusCode,
     /** Main-thread handler for progress callbacks. Defaults to the UI looper. */
     private val mainHandler: Handler = Handler(Looper.getMainLooper()),
+    /** Pause between download retries, scaled by attempt. Zero in tests. */
+    private val retryDelayMs: Long = 500L,
 ) {
 
     /** Background executor for language discovery + downloads. Single thread avoids
