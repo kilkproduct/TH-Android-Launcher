@@ -516,9 +516,13 @@ FILE *FileSystem::FopenUTF8(const char *filepath, const char *mode)
     // answers a request for 紅魔郷IN.DAT. Writes are never remapped.
     const std::string dataName = writing ? std::string() : ResolveDataFileName(filepath);
     // dataName is an indexed basename (or the request's own filename), never
-    // a traversable path, so joining it under its indexed root is safe.
+    // a traversable path, so joining it under its indexed root is safe. An
+    // empty dataName means the request was refused (absolute or traversal);
+    // IndexedPath("") would name the root directory itself, which fopen
+    // happily opens read-only — keep the refusal instead.
     const std::filesystem::path resolved =
-        writing ? Resolve(g_saveRoot, filepath) : IndexedPath(dataName).lexically_normal();
+        writing ? Resolve(g_saveRoot, filepath)
+                : (dataName.empty() ? std::filesystem::path() : IndexedPath(dataName).lexically_normal());
     // Kept for the failure message, which must name the path actually tried.
     std::filesystem::path resolvedForReport = resolved;
     if (resolved.empty())
@@ -538,8 +542,9 @@ FILE *FileSystem::FopenUTF8(const char *filepath, const char *mode)
         // process is alive, or a copy that finished after the first lookup. Rescan
         // once and retry, so a stale index cannot masquerade as a missing archive.
         InvalidateDataIndex();
+        const std::string retryName = ResolveDataFileName(filepath);
         const std::filesystem::path retried =
-            IndexedPath(ResolveDataFileName(filepath)).lexically_normal();
+            retryName.empty() ? std::filesystem::path() : IndexedPath(retryName).lexically_normal();
         if (!retried.empty())
         {
             handle = std::fopen(retried.string().c_str(), mode);
