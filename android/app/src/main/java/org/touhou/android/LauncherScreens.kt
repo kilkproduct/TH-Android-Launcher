@@ -385,16 +385,6 @@ internal fun TouhouApp(
 
     val titles = TitleCatalog.all
     val installedMap = remember(
-        th06Installed, th07Installed, th075Installed, th08Installed, th09Installed, th095Installed, th10Installed, th11Installed, th12Installed, th13Installed, th14Installed, th15Installed, th16Ins       onPickFolder = onSetupPickFolder,
-            onPickFile = onSetupPickFile,
-            onInstallFound = onSetupInstallFound,
-            onSkip = onSetupSkip,
-        )
-        return
-    }
-
-    val titles = TitleCatalog.all
-    val installedMap = remember(
         th06Installed, th07Installed, th075Installed, th08Installed, th09Installed, th095Installed, th10Installed, th11Installed, th12Installed, th13Installed, th14Installed, th15Installed, th16Installed, th17Installed, th19Installed, th20Installed,
     ) {
         mapOf(
@@ -3262,6 +3252,4 @@ private suspend fun delayMainThread(millis: Long) = suspendCancellableCoroutine<
     }
     handler.postDelayed(runnable, millis)
     cont.invokeOnCancellation { handler.removeCallbacks(runnable) }
-}
-veCallbacks(runnable) }
 }

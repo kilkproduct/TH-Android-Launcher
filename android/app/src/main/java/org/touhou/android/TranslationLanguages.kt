@@ -181,6 +181,7 @@ internal object TranslationLanguages {
         PatchInstallPlan.Coverage.UNSUPPORTED_ONLY ->
             "This patch is dialogue/scripts only, which this launcher cannot apply yet."
         PatchInstallPlan.Coverage.NONE -> null
+        else -> null
     }
 
     /**
@@ -212,6 +213,7 @@ internal object TranslationLanguages {
                 PatchInstallPlan.Coverage.PARTIAL -> Availability.AVAILABLE
                 PatchInstallPlan.Coverage.UNSUPPORTED_ONLY -> Availability.PATCH_SCRIPTS_ONLY
                 PatchInstallPlan.Coverage.NONE -> Availability.PATCH_DOES_NOT_COVER_TITLE
+                else -> Availability.AVAILABLE
             }
         }
         return Availability.AVAILABLE
