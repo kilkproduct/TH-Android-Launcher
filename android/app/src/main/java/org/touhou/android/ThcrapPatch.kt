@@ -223,13 +223,18 @@ internal object PatchInstallPlan {
         UNSUPPORTED,
     }
 
-    /** Whether [rel] (an [overlayRelativePath] result) installs verbatim. */
-    fun overlayKindOf(rel: String): OverlayKind {
+    /** Whether [rel] (an [overlayRelativePath] result) installs verbatim for [gameId]. */
+    fun overlayKindOf(gameId: String, rel: String): OverlayKind {
         val lower = rel.lowercase(Locale.ROOT)
+        // musiccmt.js converts to the musiccmt.txt TH06/TH07 read. On later
+        // titles (verified: TH20's lang_pt) it stays thcrap script data the
+        // engine never consumes as a loose file, so it is unsupported there
+        // — counting it loadable would call a scripts-only pack "partial".
+        val convertibleMusicCmt = rel.equals("musiccmt.js", ignoreCase = true) &&
+            gameId.lowercase(Locale.ROOT) in setOf("th06", "th07")
         return when {
             lower.endsWith(".jdiff") -> OverlayKind.UNSUPPORTED
-            lower.endsWith(".js") && !rel.equals("musiccmt.js", ignoreCase = true) ->
-                OverlayKind.UNSUPPORTED
+            lower.endsWith(".js") && !convertibleMusicCmt -> OverlayKind.UNSUPPORTED
             else -> OverlayKind.VERBATIM
         }
     }
@@ -276,7 +281,7 @@ internal object PatchInstallPlan {
         val files = patch.files ?: return emptyList()
         return files.filter { path ->
             (id == "th06" && roleOfArchive(path) != null) ||
-                (overlayRelativePath(id, path)?.let { overlayKindOf(it) } == OverlayKind.VERBATIM)
+                (overlayRelativePath(id, path)?.let { overlayKindOf(id, it) } == OverlayKind.VERBATIM)
         }
     }
 
@@ -290,7 +295,7 @@ internal object PatchInstallPlan {
         if (!supportedFor(id)) return emptyList()
         val files = patch.files ?: return emptyList()
         return files.filter { path ->
-            overlayRelativePath(id, path)?.let { overlayKindOf(it) } == OverlayKind.UNSUPPORTED
+            overlayRelativePath(id, path)?.let { overlayKindOf(id, it) } == OverlayKind.UNSUPPORTED
         }
     }
 
@@ -333,7 +338,7 @@ internal object PatchInstallPlan {
                 continue
             }
             val rel = overlayRelativePath(id, path) ?: continue
-            if (overlayKindOf(rel) == OverlayKind.VERBATIM) loadable++ else unsupported++
+            if (overlayKindOf(id, rel) == OverlayKind.VERBATIM) loadable++ else unsupported++
         }
         return when {
             loadable > 0 && unsupported == 0 -> Coverage.FULL

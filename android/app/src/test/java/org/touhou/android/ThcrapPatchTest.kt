@@ -256,7 +256,7 @@ class ThcrapPatchTest {
         assertEquals(FileIntegrity(null, 3165434208L), detailed["th06/title02.png"])
         assertEquals(FileIntegrity(2048L, 3408355045L), detailed["th07/a.jpg"])
         assertFalse("deleted entries stay out", "th06/deleted.png" in detailed)
-        assertEquals(FileIntegrity(null, null), detailed["bgm"])
+        assertFalse("empty-string entries stay out, mirroring the name parse", "bgm" in detailed)
         assertNull(ThcrapPatch.parseFileListDetailed("<html>not a listing</html>"))
     }
 

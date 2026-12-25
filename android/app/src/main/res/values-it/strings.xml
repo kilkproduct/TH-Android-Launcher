@@ -111,4 +111,17 @@
     <string name="diag_field_operation">Ultima operazione</string>
     <string name="diag_field_signal">Segnale nativo</string>
     <string name="diag_field_confidence">Confidenza</string>
+    <string name="settings_translation_scripts_only">%1$s for %2$s is dialogue/scripts only, which this launcher cannot apply yet — it cannot be installed.</string>
+    <string name="settings_translation_partial">Partial patch available: menus and images install; dialogue stays untranslated for now.</string>
+    <string name="settings_manage_backups">Save backups</string>
+    <string name="settings_backups_title">Save backups</string>
+    <string name="settings_backups_export_all">Export all saves now</string>
+    <string name="settings_backups_empty">No backups yet. Export creates a .zip in this folder you can re-import any time.</string>
+    <string name="settings_backups_restore">Restore</string>
+    <string name="settings_backups_delete">Delete</string>
+    <string name="settings_backups_rename">Rename</string>
+    <string name="settings_backups_export_game">Export %1$s saves</string>
+    <string name="settings_backups_close">Close</string>
+    <string name="settings_backups_rename_title">Rename backup</string>
+    <string name="settings_backups_one_title">Export one title:</string>
 </resources>
