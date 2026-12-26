@@ -49,6 +49,7 @@ from __future__ import annotations
 
 import argparse
 import binascii
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import hashlib
 import io
 import json
@@ -109,6 +110,8 @@ SOURCE_BLOCK = {
 }
 
 MAX_ATTEMPTS = 3
+MAX_DOWNLOAD_SECONDS = 30
+DOWNLOAD_WORKERS = 8
 
 
 class BuildError(Exception):
@@ -216,8 +219,22 @@ class HttpSource:
                 request = urllib.request.Request(
                     locator, headers={"User-Agent": "Mozilla/5.0 (X11; Linux x86_64; rv:128.0) Gecko/20100101 Firefox/128.0 TH-Android-Launcher-Packager", "Accept": "*/*"}
                 )
-                with urllib.request.urlopen(request, timeout=30) as response:
-                    return response.read()
+                with urllib.request.urlopen(request, timeout=10) as response:
+                    # Overall deadline: a socket timeout alone does not
+                    # bound a slow-trickling server, which would otherwise
+                    # stall the whole build on one file.
+                    chunks: list[bytes] = []
+                    deadline = time.monotonic() + MAX_DOWNLOAD_SECONDS
+                    while True:
+                        chunk = response.read(65536)
+                        if not chunk:
+                            break
+                        chunks.append(chunk)
+                        if time.monotonic() > deadline:
+                            raise FetchError(
+                                f"{locator}: exceeded {MAX_DOWNLOAD_SECONDS}s download deadline"
+                            )
+                    return b"".join(chunks)
             except urllib.error.HTTPError as error:
                 failure = FetchError(f"HTTP {error.code} for {locator}", status=error.code)
             except (urllib.error.URLError, TimeoutError, OSError) as error:
@@ -402,16 +419,47 @@ def fetch_verified(source, patch: Patch, path: str, integrity: Integrity,
     raise BuildError(f"Checksum mismatch for {patch.display_id}/{path}: {problem}")
 
 
-def merged_language_files(source, closure: list[Patch],
-                          byte_cache: dict[tuple[str, str], bytes]) -> dict[str, bytes]:
-    merged: dict[str, bytes] = {}
+def merged_language_sources(closure: list[Patch]) -> dict[str, tuple[Patch, Integrity]]:
+    """path -> (owning patch, integrity) after stacking and deletions.
+
+    No bytes are fetched here: classification is a pure function of the
+    path, so the caller can decide what is worth downloading (``.jdiff``
+    payloads — the bulk of upstream dialogue packs — are excluded at
+    packaging and must not be fetched at all).
+    """
+    merged: dict[str, tuple[Patch, Integrity]] = {}
     for patch in closure:
         for path, integrity in patch.files.items():
             if integrity is None:
                 merged.pop(path, None)  # upstream deletion removes lower-priority file
                 continue
-            merged[path] = fetch_verified(source, patch, path, integrity, byte_cache)
+            merged[path] = (patch, integrity)
     return merged
+
+
+def wanted_downloads(sources: dict[str, tuple[Patch, Integrity]],
+                     games: list[str]) -> dict[str, tuple[Patch, Integrity]]:
+    """Entries at least one packaging game will actually include."""
+    wanted: dict[str, tuple[Patch, Integrity]] = {}
+    for path, owner in sources.items():
+        if any(classify(game_id, path) not in (None, "jdiff") for game_id in games):
+            wanted[path] = owner
+    return wanted
+
+
+def prefetch(source, wanted: dict[str, tuple[Patch, Integrity]],
+             byte_cache: dict[tuple[str, str], bytes]) -> None:
+    """Download+verify every wanted file into the shared byte cache."""
+    if not wanted:
+        return
+    print(f"  downloading {len(wanted)} files ({DOWNLOAD_WORKERS} workers)...")
+    with ThreadPoolExecutor(max_workers=DOWNLOAD_WORKERS) as pool:
+        futures = [
+            pool.submit(fetch_verified, source, patch, path, integrity, byte_cache)
+            for path, (patch, integrity) in wanted.items()
+        ]
+        for future in as_completed(futures):
+            future.result()  # first BuildError aborts the build, as before
 
 
 # ---------------------------------------------------------------------------
@@ -508,7 +556,15 @@ def build(source, out_dir: Path, languages, games: list[str], generated_at: str)
 
     for code, _short, _name in languages:
         closure = dependency_closure(source, "", code, patch_cache)
-        merged = merged_language_files(source, closure, byte_cache)
+        sources = merged_language_sources(closure)
+        wanted = wanted_downloads(sources, games)
+        prefetch(source, wanted, byte_cache)
+        # build_package only reads bytes for included files; excluded
+        # (.jdiff) paths keep a placeholder so their counts stay exact.
+        merged = {
+            path: byte_cache.get((patch.prefix, path), b"")
+            for path, (patch, _integrity) in sources.items()
+        }
         patches = [patch.display_id for patch in closure]
         for game_id in games:
             built = build_package(game_id, merged)

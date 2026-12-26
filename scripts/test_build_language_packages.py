@@ -320,5 +320,26 @@ class ByteCacheTest(unittest.TestCase):
             self.assertEqual(len(attempts), 3)  # MAX_ATTEMPTS, then the build fails
 
 
+class DownloadEconomyTest(unittest.TestCase):
+    """Excluded payloads must never be downloaded (classify before fetch)."""
+
+    def test_jdiff_payloads_are_not_downloaded_but_still_counted(self) -> None:
+        module = load_module()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            upstream = root / "upstream"
+            fixture_upstream(upstream)
+            source = module.LocalSource(upstream)
+            manifest = module.build(source, root / "out",
+                         [("lang_en", "en", "English")],
+                         ["th06", "th14"], GENERATED_AT)
+            jdiff_reads = [r for r in source.reads if r.endswith(".jdiff")]
+            self.assertEqual(jdiff_reads, [])
+            # ...while the manifest still reports them as excluded.
+            en = language(manifest, "lang_en")
+            self.assertEqual(en["games"]["th14"]["jdiffExcluded"], 1)
+            self.assertEqual(en["games"]["th06"]["jdiffExcluded"], 1)
+
+
 if __name__ == "__main__":
     unittest.main()
