@@ -20,6 +20,7 @@ import json
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 import zipfile
 from pathlib import Path
@@ -350,6 +351,20 @@ class GzipUnwrapTest(unittest.TestCase):
         finally:
             module.urllib.request.urlopen = original
         self.assertEqual(body, b'{"id": "patch"}')
+
+
+class PacerTest(unittest.TestCase):
+    """Request starts are spaced out (upstream refuses bursts)."""
+
+    def test_waits_are_spaced_by_the_interval(self) -> None:
+        module = load_module()
+        pacer = module._Pacer(0.05)
+        start = time.monotonic()
+        for _ in range(4):
+            pacer.wait()
+        elapsed = time.monotonic() - start
+        # 4 waits at 0.05 spacing: the last starts >= 0.15s after the first.
+        self.assertGreaterEqual(elapsed, 0.12)
 
 
 class LoadPatchResilienceTest(unittest.TestCase):

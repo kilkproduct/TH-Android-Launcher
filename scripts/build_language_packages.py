@@ -57,6 +57,7 @@ import io
 import json
 import re
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -114,6 +115,13 @@ SOURCE_BLOCK = {
 MAX_ATTEMPTS = 3
 MAX_DOWNLOAD_SECONDS = 30
 DOWNLOAD_WORKERS = 4
+# Upstream (patch server + mirror) is a small community box: sustained
+# bursts get refused (403/reset/garbage 200) mid-build even though the
+# same URLs answer fine standalone. Pace request starts and back off
+# like a polite client instead of a scraper.
+MIN_REQUEST_INTERVAL_SECONDS = 0.12
+READ_ATTEMPTS = 4
+READ_BACKOFF_SECONDS = (1, 2, 4)
 
 
 class BuildError(Exception):
@@ -195,10 +203,29 @@ def classify(game_id: str, path: str) -> str | None:
 # Sources: one lookup interface, HTTP in CI and a local tree in tests.
 # ---------------------------------------------------------------------------
 
+class _Pacer:
+    """Minimum spacing between request starts, shared across threads."""
+
+    def __init__(self, interval: float) -> None:
+        self.interval = interval
+        self._next = 0.0
+        self._lock = threading.Lock()
+
+    def wait(self) -> None:
+        with self._lock:
+            now = time.monotonic()
+            start = max(now, self._next)
+            self._next = start + self.interval
+        delay = start - now
+        if delay > 0:
+            time.sleep(delay)
+
+
 class HttpSource:
     def __init__(self, base_url: str, mirror_url: str) -> None:
         self.base = base_url.rstrip("/")
         self.mirror = mirror_url.rstrip("/")
+        self._pacer = _Pacer(MIN_REQUEST_INTERVAL_SECONDS)
 
     def locations(self, repo: str, patch_id: str) -> list[str]:
         # Foreign repos (nmlgc, TRDario, ...) are canonical on the mirror:
@@ -220,6 +247,7 @@ class HttpSource:
         attempt = 0
         while True:
             attempt += 1
+            self._pacer.wait()
             try:
                 request = urllib.request.Request(
                     locator, headers={"User-Agent": "Mozilla/5.0 (X11; Linux x86_64; rv:128.0) Gecko/20100101 Firefox/128.0 TH-Android-Launcher-Packager", "Accept": "*/*", "Accept-Encoding": "identity"}
@@ -256,9 +284,11 @@ class HttpSource:
                     failure.retry_after = min(int(retry_after), 30)
             except (urllib.error.URLError, TimeoutError, OSError) as error:
                 failure = FetchError(f"{locator}: {error}")
-            if attempt >= MAX_ATTEMPTS or not failure.retryable:
+            if attempt >= READ_ATTEMPTS or not failure.retryable:
                 raise failure
-            delay = getattr(failure, "retry_after", None) or 0.5 * attempt
+            delay = getattr(failure, "retry_after", None)
+            if delay is None:
+                delay = READ_BACKOFF_SECONDS[min(attempt - 1, len(READ_BACKOFF_SECONDS) - 1)]
             time.sleep(delay)
 
 
@@ -375,7 +405,7 @@ def load_patch(source, repo: str, patch_id: str, cache: dict[str, Patch | None])
     fallback: Patch | None = None  # good patch.js, but no usable files.js anywhere
     last_error = "no location answered"
     prefixes = source.locations(repo, patch_id)
-    for pass_no in range(2):
+    for pass_no in range(3):
       for prefix in prefixes:
         # A rate-limiting or spliced upstream response can arrive as an
         # HTTP 200 with a non-JSON body; that is a bad *location*, not a
@@ -404,12 +434,11 @@ def load_patch(source, repo: str, patch_id: str, cache: dict[str, Patch | None])
             patch = _patch_from_manifest(repo, patch_id, manifest, files, prefix)
             cache[key] = patch
             return patch
-      if fallback is not None or pass_no == 1:
+      if fallback is not None or pass_no == 2:
         break
       # Nothing usable anywhere (e.g. the mirror refused a burst with
-      # 403s): give the upstream a few seconds and sweep once more
-      # before declaring the patch missing.
-      time.sleep(5)
+      # 403s): cool down and sweep again before declaring it missing.
+      time.sleep(5 if pass_no == 0 else 20)
     if fallback is None:
         raise BuildError(
             f"patch {key} not found on any upstream location (last error: {last_error})")
