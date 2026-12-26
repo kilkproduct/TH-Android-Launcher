@@ -160,23 +160,6 @@ jobs:
       - name: Build language packages from Touhou Patch Center
         run: |
           set -uo pipefail
-          probe() { code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 "$1" || echo ERR); echo "::warning title=Upstream probe::$2 -> HTTP $code"; }
-          probe "https://srv.thpatch.net/lang_en/patch.js" "srv.thpatch.net lang_en patch.js"
-          probe "https://mirrors.thpatch.net/nmlgc/base_tsa/patch.js" "mirror base_tsa patch.js"
-          probe "https://srv.thpatch.net/lang_en/files.js" "srv.thpatch.net lang_en files.js"
-          probe "https://mirrors.thpatch.net/nmlgc/twenty_four_hour_clock/patch.js" "mirror twenty_four_hour_clock patch.js"
-          for v in 4 6; do code=$(curl -$v -s -o /dev/null -w '%{http_code}' --max-time 15 "https://mirrors.thpatch.net/nmlgc/twenty_four_hour_clock/patch.js" || echo ERR); echo "::warning title=Upstream probe::curl -$v twenty_four_hour_clock -> HTTP $code"; done
-          python3 - <<'PYEOF' || true
-          import urllib.request
-          try:
-              req = urllib.request.Request("https://mirrors.thpatch.net/nmlgc/twenty_four_hour_clock/patch.js", headers={"User-Agent": "Mozilla/5.0 (X11; Linux x86_64; rv:128.0) Gecko/20100101 Firefox/128.0 TH-Android-Launcher-Packager", "Accept-Encoding": "identity"})
-              with urllib.request.urlopen(req, timeout=15) as r:
-                  print(f"::warning title=Urllib probe::status {r.status} first bytes {r.read()[:24]!r}")
-          except Exception as e:
-              print(f"::warning title=Urllib probe::FAILED {type(e).__name__}: {e}")
-          PYEOF
-          first_bytes=$(curl -s --max-time 15 "https://mirrors.thpatch.net/nmlgc/twenty_four_hour_clock/patch.js" | head -c 24 | od -An -tx1 | tr -d ' \n')
-          echo "::warning title=Upstream probe::mirror twenty_four_hour_clock patch.js first bytes: $first_bytes"
           if ! python3 -u scripts/build_language_packages.py \
             --upstream https://srv.thpatch.net \
             --mirror https://mirrors.thpatch.net/nmlgc \
