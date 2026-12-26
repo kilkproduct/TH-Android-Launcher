@@ -373,6 +373,7 @@ def load_patch(source, repo: str, patch_id: str, cache: dict[str, Patch | None])
     if key in cache:
         return cache[key]
     fallback: Patch | None = None  # good patch.js, but no usable files.js anywhere
+    last_error = "no location answered"
     prefixes = source.locations(repo, patch_id)
     for pass_no in range(2):
       for prefix in prefixes:
@@ -385,15 +386,18 @@ def load_patch(source, repo: str, patch_id: str, cache: dict[str, Patch | None])
                 manifest_bytes = source.read(prefix + "patch.js")
                 manifest = parse_jsonc(
                     manifest_bytes.decode("utf-8", "replace"), f"{key}/patch.js")
-            except FetchError:
+            except FetchError as error:
+                last_error = f"{prefix}patch.js: {error}"
                 break
-            except BuildError:
+            except BuildError as error:
+                last_error = f"{prefix}patch.js: {error}"
                 time.sleep(2)
                 continue
             try:
                 listing = source.read(prefix + "files.js")
                 files = parse_files_js(listing.decode("utf-8", "replace"))
-            except (FetchError, BuildError):
+            except (FetchError, BuildError) as error:
+                last_error = f"{prefix}files.js: {error}"
                 if fallback is None:
                     fallback = _patch_from_manifest(repo, patch_id, manifest, {}, prefix)
                 break
@@ -406,6 +410,9 @@ def load_patch(source, repo: str, patch_id: str, cache: dict[str, Patch | None])
       # 403s): give the upstream a few seconds and sweep once more
       # before declaring the patch missing.
       time.sleep(5)
+    if fallback is None:
+        raise BuildError(
+            f"patch {key} not found on any upstream location (last error: {last_error})")
     cache[key] = fallback
     return fallback
 
@@ -421,7 +428,7 @@ def dependency_closure(source, repo: str, patch_id: str, cache) -> list[Patch]:
             return
         seen.add(key)
         patch = load_patch(source, member_repo, member_id, cache)
-        if patch is None:
+        if patch is None:  # defensive: load_patch raises on total failure
             raise BuildError(f"patch {key} not found on any upstream location")
         for dependency in patch.dependencies:
             dep_repo, sep, dep_id = dependency.partition("/")
