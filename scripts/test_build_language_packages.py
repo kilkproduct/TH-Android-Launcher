@@ -320,6 +320,33 @@ class ByteCacheTest(unittest.TestCase):
             self.assertEqual(len(attempts), 3)  # MAX_ATTEMPTS, then the build fails
 
 
+class ForeignRepoDepTest(unittest.TestCase):
+    """Deps from third-party repos (lang_pl -> TRDario/unvertical) live on
+    the mirror under <repo>/<patch>/, not on the patch server."""
+
+    def test_foreign_repo_dependency_resolves_from_mirror(self) -> None:
+        module = load_module()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            upstream = root / "upstream"
+            mirror = root / "mirror"
+            write_patch(upstream, "lang_pl",
+                        {"th06/title02.png": b"XX-TITLE"},
+                        dependencies=["TRDario/unvertical"])
+            # The dep exists ONLY at mirror/TRDario/unvertical/.
+            write_patch(mirror / "TRDario", "unvertical",
+                        {"th06/fix.png": b"MIRROR-FIX"})
+            source = module.make_source(str(upstream), str(mirror))
+            manifest = module.build(source, root / "out",
+                                    [("lang_pl", "pl", "Polish")],
+                                    ["th06"], GENERATED_AT)
+            entries = zip_entries(root / "out" / "lang_pl-th06.zip")
+            self.assertEqual(entries["th06/title02.png"], b"XX-TITLE")
+            self.assertEqual(entries["th06/fix.png"], b"MIRROR-FIX")
+            patches = language(manifest, "lang_pl")["games"]["th06"]["patches"]
+            self.assertIn("TRDario/unvertical", patches)
+
+
 class DownloadEconomyTest(unittest.TestCase):
     """Excluded payloads must never be downloaded (classify before fetch)."""
 

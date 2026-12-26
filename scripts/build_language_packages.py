@@ -39,10 +39,11 @@ regenerates the full published manifest next to the packages.
 
 Sources: ``--upstream`` may be an http(s) base URL (CI: the live thpatch
 server) or a local directory with the same ``<patch>/...`` layout (tests).
-Dependency patches are looked up flat first (``/<id>/``), then
-repository-prefixed (``/<repo>/<id>/``), then — for ``nmlgc`` — on the
-deps mirror (default ``https://mirrors.thpatch.net/nmlgc``), matching
-where the patches declare their own ``servers``.
+Dependency patches from foreign repositories (``nmlgc``, ``TRDario``,
+...) are looked up on the mirror first (``mirrors.thpatch.net/<repo>/<id>/``,
+the server their ``patch.js`` declares), then flat and repository-prefixed
+on the patch server; thpatch's own packs are canonical flat on the patch
+server (``srv.thpatch.net/<id>/``).
 """
 
 from __future__ import annotations
@@ -198,17 +199,19 @@ class HttpSource:
         self.mirror = mirror_url.rstrip("/")
 
     def locations(self, repo: str, patch_id: str) -> list[str]:
-        # nmlgc patches are canonical on their mirror (that is the server
-        # their patch.js declares); the patch server's flat copies are
-        # only a fallback. Language packs live flat on the patch server.
-        if repo == "nmlgc":
-            out = [f"{self.mirror}/{patch_id}/", f"{self.base}/{repo}/{patch_id}/"]
-        else:
-            out = [f"{self.base}/{patch_id}/"]
-            if repo:
-                out.append(f"{self.base}/{repo}/{patch_id}/")
-        if repo == "nmlgc":
-            out.append(f"{self.base}/{patch_id}/")
+        # Foreign repos (nmlgc, TRDario, ...) are canonical on the mirror:
+        # that is the server their patch.js declares, e.g.
+        # mirrors.thpatch.net/nmlgc/base_tsa/ or .../TRDario/unvertical/.
+        # The thpatch repo itself is canonical flat on the patch server.
+        if repo and repo != "thpatch":
+            return [
+                f"{self.mirror}/{repo}/{patch_id}/",
+                f"{self.base}/{patch_id}/",
+                f"{self.base}/{repo}/{patch_id}/",
+            ]
+        out = [f"{self.base}/{patch_id}/"]
+        if repo:
+            out += [f"{self.base}/{repo}/{patch_id}/", f"{self.mirror}/{repo}/{patch_id}/"]
         return out
 
     def read(self, locator: str) -> bytes:
@@ -253,14 +256,15 @@ class LocalSource:
         self.reads: list[str] = []
 
     def locations(self, repo: str, patch_id: str) -> list[str]:
-        if repo == "nmlgc":
-            out = [str(self.mirror / patch_id) + "/", str(self.root / repo / patch_id) + "/"]
-        else:
-            out = [str(self.root / patch_id) + "/"]
-            if repo:
-                out.append(str(self.root / repo / patch_id) + "/")
-        if repo == "nmlgc":
-            out.append(str(self.root / patch_id) + "/")
+        if repo and repo != "thpatch":
+            return [
+                str(self.mirror / repo / patch_id) + "/",
+                str(self.root / patch_id) + "/",
+                str(self.root / repo / patch_id) + "/",
+            ]
+        out = [str(self.root / patch_id) + "/"]
+        if repo:
+            out += [str(self.root / repo / patch_id) + "/", str(self.mirror / repo / patch_id) + "/"]
         return out
 
     def read(self, locator: str) -> bytes:
@@ -555,38 +559,41 @@ def build(source, out_dir: Path, languages, games: list[str], generated_at: str)
     total_files = 0
 
     for code, _short, _name in languages:
-        closure = dependency_closure(source, "", code, patch_cache)
-        sources = merged_language_sources(closure)
-        wanted = wanted_downloads(sources, games)
-        prefetch(source, wanted, byte_cache)
-        # build_package only reads bytes for included files; excluded
-        # (.jdiff) paths keep a placeholder so their counts stay exact.
-        merged = {
-            path: byte_cache.get((patch.prefix, path), b"")
-            for path, (patch, _integrity) in sources.items()
-        }
-        patches = [patch.display_id for patch in closure]
-        for game_id in games:
-            built = build_package(game_id, merged)
-            if built is None:
-                continue
-            zip_bytes, counts = built
-            filename = f"{code}-{game_id}.zip"
-            (out_dir / filename).write_bytes(zip_bytes)
-            total_files += 1
-            print(
-                f"{filename}: {counts['files']} files "
-                f"({counts['verbatim']} verbatim, {counts['unsupported']} unsupported, "
-                f"{counts['jdiffExcluded']} jdiff excluded), "
-                f"{len(zip_bytes)} bytes, sha256 {hashlib.sha256(zip_bytes).hexdigest()[:12]}…"
-            )
-            by_code[code]["games"][game_id] = {
-                "file": filename,
-                "sha256": hashlib.sha256(zip_bytes).hexdigest(),
-                "sizeBytes": len(zip_bytes),
-                "patches": patches,
-                **counts,
+        try:
+            closure = dependency_closure(source, "", code, patch_cache)
+            sources = merged_language_sources(closure)
+            wanted = wanted_downloads(sources, games)
+            prefetch(source, wanted, byte_cache)
+            # build_package only reads bytes for included files; excluded
+            # (.jdiff) paths keep a placeholder so their counts stay exact.
+            merged = {
+                path: byte_cache.get((patch.prefix, path), b"")
+                for path, (patch, _integrity) in sources.items()
             }
+            patches = [patch.display_id for patch in closure]
+            for game_id in games:
+                built = build_package(game_id, merged)
+                if built is None:
+                    continue
+                zip_bytes, counts = built
+                filename = f"{code}-{game_id}.zip"
+                (out_dir / filename).write_bytes(zip_bytes)
+                total_files += 1
+                print(
+                    f"{filename}: {counts['files']} files "
+                    f"({counts['verbatim']} verbatim, {counts['unsupported']} unsupported, "
+                    f"{counts['jdiffExcluded']} jdiff excluded), "
+                    f"{len(zip_bytes)} bytes, sha256 {hashlib.sha256(zip_bytes).hexdigest()[:12]}…"
+                )
+                by_code[code]["games"][game_id] = {
+                    "file": filename,
+                    "sha256": hashlib.sha256(zip_bytes).hexdigest(),
+                    "sizeBytes": len(zip_bytes),
+                    "patches": patches,
+                    **counts,
+                }
+        except (BuildError, FetchError) as error:
+            raise BuildError(f"{code}: {error}") from error
     print(f"built {total_files} packages for {len(languages)} language(s)")
     return manifest
 
