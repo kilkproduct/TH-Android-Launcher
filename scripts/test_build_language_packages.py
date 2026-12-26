@@ -434,6 +434,45 @@ class PacerTest(unittest.TestCase):
         self.assertGreaterEqual(elapsed, 0.12)
 
 
+class UrlQuotingTest(unittest.TestCase):
+    """Upstream filenames contain spaces/non-ASCII; http.client rejects
+    raw ones (this took down lang_ko in live CI)."""
+
+    def test_request_url_is_percent_encoded(self) -> None:
+        module = load_module()
+        captured = {}
+
+        class FakeResponse:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def read(self, _n=-1):
+                if getattr(self, "_done", False):
+                    return b""
+                self._done = True
+                return b"ok"
+
+        def fake_urlopen(request, timeout=None):
+            captured["url"] = request.full_url
+            return FakeResponse()
+
+        original = module.urllib.request.urlopen
+        module.urllib.request.urlopen = fake_urlopen
+        try:
+            body = module.HttpSource(
+                "https://srv.example", "https://mirror.example"
+            ).read("https://srv.example/lang_ko/th07/omake (체험판).txt")
+        finally:
+            module.urllib.request.urlopen = original
+        self.assertEqual(body, b"ok")
+        self.assertIn("%20", captured["url"])
+        self.assertNotIn(" ", captured["url"])
+        self.assertIn("%EC%B2%B4", captured["url"])  # 체, UTF-8 encoded
+
+
 class LoadPatchResilienceTest(unittest.TestCase):
     """Transient upstream refusals must not masquerade as missing patches."""
 

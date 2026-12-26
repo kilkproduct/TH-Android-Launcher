@@ -51,6 +51,7 @@ from __future__ import annotations
 import argparse
 import binascii
 import gzip
+import http.client
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import hashlib
 import io
@@ -60,6 +61,7 @@ import sys
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import zipfile
 from dataclasses import dataclass, field
@@ -224,6 +226,15 @@ class _Pacer:
             time.sleep(delay)
 
 
+def _quoted_url(locator: str) -> str:
+    """Percent-encode the path: upstream filenames contain spaces and
+    non-ASCII (e.g. lang_ko 'th07/omake (체험판).txt'), and http.client
+    rejects raw spaces/control characters in the request path."""
+    parts = urllib.parse.urlsplit(locator)
+    return urllib.parse.urlunsplit(
+        parts._replace(path=urllib.parse.quote(parts.path, safe="/")))
+
+
 class HttpSource:
     def __init__(self, base_url: str, mirror_url: str) -> None:
         self.base = base_url.rstrip("/")
@@ -253,7 +264,7 @@ class HttpSource:
             self._pacer.wait()
             try:
                 request = urllib.request.Request(
-                    locator, headers={"User-Agent": "Mozilla/5.0 (X11; Linux x86_64; rv:128.0) Gecko/20100101 Firefox/128.0 TH-Android-Launcher-Packager", "Accept": "*/*", "Accept-Encoding": "identity"}
+                    _quoted_url(locator), headers={"User-Agent": "Mozilla/5.0 (X11; Linux x86_64; rv:128.0) Gecko/20100101 Firefox/128.0 TH-Android-Launcher-Packager", "Accept": "*/*", "Accept-Encoding": "identity"}
                 )
                 with urllib.request.urlopen(request, timeout=10) as response:
                     # Overall deadline: a socket timeout alone does not
@@ -285,6 +296,8 @@ class HttpSource:
                 retry_after = error.headers.get("Retry-After") if error.headers else None
                 if retry_after and retry_after.isdigit():
                     failure.retry_after = min(int(retry_after), 30)
+            except http.client.HTTPException as error:
+                failure = FetchError(f"{locator}: {error}")
             except (urllib.error.URLError, TimeoutError, OSError) as error:
                 failure = FetchError(f"{locator}: {error}")
             if attempt >= READ_ATTEMPTS or not failure.retryable:
