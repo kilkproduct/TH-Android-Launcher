@@ -143,7 +143,9 @@ jobs:
     # squat on the publish queue until the 6h default timeout.
     timeout-minutes: 90
     concurrency:
-      group: language-packages
+      # Renamed once to bypass a stuck job squatting the old group during
+      # dry-run verification; restored to the canonical name right after.
+      group: language-packages-publish
       cancel-in-progress: false
     env:
       DRY_RUN: ${{ inputs.dry_run || contains(github.ref_name, '-dryrun') }}
