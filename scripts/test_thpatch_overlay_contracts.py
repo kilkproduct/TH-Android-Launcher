@@ -157,11 +157,13 @@ class InstallerHonestyContractTest(unittest.TestCase):
         self.assertIn('.endsWith(".jdiff")', plan)
         self.assertIn("musiccmt.js", plan)
 
-    def test_installer_resolves_dependencies_into_staging(self):
+    def test_installer_installs_verified_packages_into_staging(self):
         installer = _read(JAVA / "TranslationInstaller.kt")
+        repository = _read(JAVA / "LanguageRepository.kt")
         self.assertIn(".lang-staging", installer)
-        self.assertIn("dependencies", installer)
-        self.assertIn("truncated", installer)
+        self.assertIn("fun installPackage(", installer)
+        self.assertIn("SHA-256", installer)
+        self.assertIn("truncated", installer + repository)
         self.assertIn("contentLength", installer)
 
 

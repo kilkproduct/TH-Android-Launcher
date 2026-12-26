@@ -58,7 +58,10 @@ REMOVED_APIS = {
 # Note: onInstallTranslation is NOT here — it's set internally by TouhouApp
 # (mapped from onTranslate), not passed by callers.
 SETTINGS_SCREEN_REQUIRED_PARAMS = {
-    "availableLanguages",
+    "languageManifest",
+    "languageManifestStale",
+    "languageRepoError",
+    "translationFailures",
     "isTranslationDiscoveryInProgress",
     "onDiscoverLanguages",
     "isTranslating",
