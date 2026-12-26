@@ -195,11 +195,17 @@ class HttpSource:
         self.mirror = mirror_url.rstrip("/")
 
     def locations(self, repo: str, patch_id: str) -> list[str]:
-        out = [f"{self.base}/{patch_id}/"]
-        if repo:
-            out.append(f"{self.base}/{repo}/{patch_id}/")
+        # nmlgc patches are canonical on their mirror (that is the server
+        # their patch.js declares); the patch server's flat copies are
+        # only a fallback. Language packs live flat on the patch server.
         if repo == "nmlgc":
-            out.append(f"{self.mirror}/{patch_id}/")
+            out = [f"{self.mirror}/{patch_id}/", f"{self.base}/{repo}/{patch_id}/"]
+        else:
+            out = [f"{self.base}/{patch_id}/"]
+            if repo:
+                out.append(f"{self.base}/{repo}/{patch_id}/")
+        if repo == "nmlgc":
+            out.append(f"{self.base}/{patch_id}/")
         return out
 
     def read(self, locator: str) -> bytes:
@@ -208,7 +214,7 @@ class HttpSource:
             attempt += 1
             try:
                 request = urllib.request.Request(
-                    locator, headers={"User-Agent": "TH-Android-Launcher language packager"}
+                    locator, headers={"User-Agent": "Mozilla/5.0 (X11; Linux x86_64; rv:128.0) Gecko/20100101 Firefox/128.0 TH-Android-Launcher-Packager", "Accept": "*/*"}
                 )
                 with urllib.request.urlopen(request, timeout=30) as response:
                     return response.read()
@@ -230,11 +236,14 @@ class LocalSource:
         self.reads: list[str] = []
 
     def locations(self, repo: str, patch_id: str) -> list[str]:
-        out = [str(self.root / patch_id) + "/"]
-        if repo:
-            out.append(str(self.root / repo / patch_id) + "/")
         if repo == "nmlgc":
-            out.append(str(self.mirror / patch_id) + "/")
+            out = [str(self.mirror / patch_id) + "/", str(self.root / repo / patch_id) + "/"]
+        else:
+            out = [str(self.root / patch_id) + "/"]
+            if repo:
+                out.append(str(self.root / repo / patch_id) + "/")
+        if repo == "nmlgc":
+            out.append(str(self.root / patch_id) + "/")
         return out
 
     def read(self, locator: str) -> bytes:
