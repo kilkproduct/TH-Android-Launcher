@@ -292,6 +292,12 @@ on any violation — it is the trust root for every byte that follows):
    identical SHA-256s.
 4. Writes `manifest.json` with per-package SHA-256/size/counts.
 
+Downloads are paced and retried with generous backoff: upstream is a small
+community server that refuses bursts mid-build. CI also persists the
+CRC-verified payloads between runs (`actions/cache`, `--cache-dir`); every
+cached byte is re-verified against the upstream integrity before use, so a
+refused run resumes where it left off instead of starting over.
+
 The workflow's `languages` job runs the script's tests, builds from the
 live upstream, uploads a run artifact, and — on non-dry runs — publishes
 to the rolling `languages` release and attaches the same assets to the

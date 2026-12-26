@@ -157,13 +157,26 @@ jobs:
             scripts/test_build_language_packages.py \
             scripts/test_language_repository_contracts.py
 
+      # Payloads verified against upstream CRC32/size are cached between
+      # runs (and re-verified on every use), so a build that loses its
+      # race with upstream rate limits resumes where it left off and
+      # steady-state runs barely touch the community servers.
+      - name: Cache verified upstream payloads
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: .lang-bytes-cache
+          key: lang-bytes-v1-${{ github.run_id }}
+          restore-keys: |
+            lang-bytes-v1-
+
       - name: Build language packages from Touhou Patch Center
         run: |
           set -uo pipefail
           if ! python3 -u scripts/build_language_packages.py \
             --upstream https://srv.thpatch.net \
             --mirror https://mirrors.thpatch.net/nmlgc \
-            --out dist-languages 2>&1 | tee "$RUNNER_TEMP/lang-build.log"; then
+            --out dist-languages \
+            --cache-dir .lang-bytes-cache 2>&1 | tee "$RUNNER_TEMP/lang-build.log"; then
             echo "::error title=Language package build failed::$(grep '^error:' "$RUNNER_TEMP/lang-build.log" | tail -n 1 | sed 's/%/%25/g' | cut -c1-400)"
             exit 1
           fi

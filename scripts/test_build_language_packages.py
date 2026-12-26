@@ -296,6 +296,50 @@ class ClassifierTest(unittest.TestCase):
         self.assertTrue(data.startswith(b"PK\x05\x06"))
 
 
+class DiskCacheTest(unittest.TestCase):
+    """CI persists verified payloads between runs; hits are re-verified."""
+
+    def test_second_build_reads_no_payloads(self) -> None:
+        module = load_module()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            upstream = root / "upstream"
+            fixture_upstream(upstream)
+            cache_dir = root / "cache"
+            first = module.build(module.LocalSource(upstream), root / "out1",
+                                 [("lang_en", "en", "English")], ["th06"], GENERATED_AT,
+                                 disk_cache_dir=cache_dir)
+            self.assertTrue(any(cache_dir.iterdir()))
+
+            class PayloadRefusingSource(module.LocalSource):
+                def read(self, locator):
+                    if not (locator.endswith("patch.js") or locator.endswith("files.js")):
+                        raise module.FetchError("payload reads disabled", status=404)
+                    return super().read(locator)
+
+            second = module.build(PayloadRefusingSource(upstream), root / "out2",
+                                  [("lang_en", "en", "English")], ["th06"], GENERATED_AT,
+                                  disk_cache_dir=cache_dir)
+            self.assertEqual(first, second)
+
+    def test_tampered_cache_entry_is_refetched(self) -> None:
+        module = load_module()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            upstream = root / "upstream"
+            fixture_upstream(upstream)
+            cache_dir = root / "cache"
+            first = module.build(module.LocalSource(upstream), root / "out1",
+                                 [("lang_en", "en", "English")], ["th06"], GENERATED_AT,
+                                 disk_cache_dir=cache_dir)
+            for entry in cache_dir.iterdir():
+                entry.write_bytes(b"tampered")
+            second = module.build(module.LocalSource(upstream), root / "out2",
+                                  [("lang_en", "en", "English")], ["th06"], GENERATED_AT,
+                                  disk_cache_dir=cache_dir)
+            self.assertEqual(first, second)
+
+
 class ByteCacheTest(unittest.TestCase):
     """Shared dependency files are downloaded once across languages."""
 
@@ -407,6 +451,31 @@ class LoadPatchResilienceTest(unittest.TestCase):
         self.assertIsNotNone(patch)
         self.assertEqual(patch.files["th06/a.png"].crc32, 305419896)
         self.assertEqual(source.patch_reads, 2)  # refused once, served on sweep 2
+
+
+class LoadPatchErrorReportingTest(unittest.TestCase):
+    """The canonical location's failure must headline the error."""
+
+    def test_first_location_error_leads_the_message(self) -> None:
+        module = load_module()
+        import unittest.mock as mock
+
+        class RefusingSource:
+            def locations(self, repo, patch_id):
+                return ["https://mirror.example/r/p/", "https://srv.example/p/"]
+
+            def read(self, locator):
+                if locator.startswith("https://mirror.example"):
+                    raise module.FetchError("HTTP 403 (rate limited)", status=403)
+                raise module.FetchError("HTTP 404", status=404)
+
+        with mock.patch.object(module.time, "sleep", lambda *_a: None):
+            with self.assertRaises(module.BuildError) as ctx:
+                module.load_patch(RefusingSource(), "r", "p", {})
+        message = str(ctx.exception)
+        self.assertIn("403", message)
+        self.assertLess(message.index("403"), message.index("404"))
+        self.assertIn("not found on any upstream location", message)
 
 
 class GarbageResponseTest(unittest.TestCase):

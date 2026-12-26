@@ -120,8 +120,11 @@ DOWNLOAD_WORKERS = 4
 # same URLs answer fine standalone. Pace request starts and back off
 # like a polite client instead of a scraper.
 MIN_REQUEST_INTERVAL_SECONDS = 0.12
-READ_ATTEMPTS = 4
-READ_BACKOFF_SECONDS = (1, 2, 4)
+# A refusing upstream (403/reset while its rate bucket refills) can
+# stay unusable for tens of seconds; a single listing or file read
+# should ride that out instead of failing the whole build.
+READ_ATTEMPTS = 6
+READ_BACKOFF_SECONDS = (1, 3, 6, 12, 20)
 
 
 class BuildError(Exception):
@@ -403,7 +406,7 @@ def load_patch(source, repo: str, patch_id: str, cache: dict[str, Patch | None])
     if key in cache:
         return cache[key]
     fallback: Patch | None = None  # good patch.js, but no usable files.js anywhere
-    last_error = "no location answered"
+    first_errors: dict[str, str] = {}  # prefix -> first failure seen there
     prefixes = source.locations(repo, patch_id)
     for pass_no in range(3):
       for prefix in prefixes:
@@ -417,17 +420,17 @@ def load_patch(source, repo: str, patch_id: str, cache: dict[str, Patch | None])
                 manifest = parse_jsonc(
                     manifest_bytes.decode("utf-8", "replace"), f"{key}/patch.js")
             except FetchError as error:
-                last_error = f"{prefix}patch.js: {error}"
+                first_errors.setdefault(prefix, f"patch.js: {error}")
                 break
             except BuildError as error:
-                last_error = f"{prefix}patch.js: {error}"
+                first_errors.setdefault(prefix, f"patch.js: {error}")
                 time.sleep(2)
                 continue
             try:
                 listing = source.read(prefix + "files.js")
                 files = parse_files_js(listing.decode("utf-8", "replace"))
             except (FetchError, BuildError) as error:
-                last_error = f"{prefix}files.js: {error}"
+                first_errors.setdefault(prefix, f"files.js: {error}")
                 if fallback is None:
                     fallback = _patch_from_manifest(repo, patch_id, manifest, {}, prefix)
                 break
@@ -440,8 +443,11 @@ def load_patch(source, repo: str, patch_id: str, cache: dict[str, Patch | None])
       # 403s): cool down and sweep again before declaring it missing.
       time.sleep(5 if pass_no == 0 else 20)
     if fallback is None:
+        # Report the canonical (first) location's failure first: later
+        # locations are usually expected 404s that hide the real cause.
+        summary = "; ".join(f"{pfx} {msg}" for pfx, msg in first_errors.items())
         raise BuildError(
-            f"patch {key} not found on any upstream location (last error: {last_error})")
+            f"patch {key} not found on any upstream location ({summary})")
     cache[key] = fallback
     return fallback
 
@@ -471,11 +477,56 @@ def dependency_closure(source, repo: str, patch_id: str, cache) -> list[Patch]:
     return ordered
 
 
+def _integrity_ok(data: bytes, integrity: Integrity) -> bool:
+    if integrity.size is not None and len(data) != integrity.size:
+        return False
+    return integrity.crc32 is None or \
+        (binascii.crc32(data) & 0xFFFF_FFFF) == integrity.crc32
+
+
+def _disk_cache_file(cache_dir: Path, prefix: str, path: str) -> Path:
+    digest = hashlib.sha256(f"{prefix}\n{path}".encode("utf-8")).hexdigest()
+    return cache_dir / digest
+
+
+def _read_disk_cached(cache_dir: Path, prefix: str, path: str,
+                      integrity: Integrity) -> bytes | None:
+    """Verified payload from a previous run's cache, or None.
+
+    CI persists this directory between runs (actions/cache): every
+    byte taken from it is re-verified against the upstream CRC32/size
+    before use, so a stale or tampered entry degrades to a plain
+    re-download, never to a bad package.
+    """
+    try:
+        data = _disk_cache_file(cache_dir, prefix, path).read_bytes()
+    except OSError:
+        return None
+    return data if _integrity_ok(data, integrity) else None
+
+
+def _store_disk_cached(cache_dir: Path, prefix: str, path: str, data: bytes) -> None:
+    try:
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        target = _disk_cache_file(cache_dir, prefix, path)
+        tmp = target.with_suffix(".tmp")
+        tmp.write_bytes(data)
+        tmp.replace(target)
+    except OSError:
+        pass  # the cache is an optimisation; never fail the build on it
+
+
 def fetch_verified(source, patch: Patch, path: str, integrity: Integrity,
-                   byte_cache: dict[tuple[str, str], bytes]) -> bytes:
+                   byte_cache: dict[tuple[str, str], bytes],
+                   disk_cache_dir: Path | None = None) -> bytes:
     key = (patch.prefix, path)
     if key in byte_cache:
         return byte_cache[key]
+    if disk_cache_dir is not None:
+        cached = _read_disk_cached(disk_cache_dir, patch.prefix, path, integrity)
+        if cached is not None:
+            byte_cache[key] = cached
+            return cached
     problem = "no attempt made"
     for attempt in range(1, MAX_ATTEMPTS + 1):
         try:
@@ -494,6 +545,8 @@ def fetch_verified(source, patch: Patch, path: str, integrity: Integrity,
             )
         else:
             byte_cache[key] = data
+            if disk_cache_dir is not None:
+                _store_disk_cached(disk_cache_dir, patch.prefix, path, data)
             return data
     raise BuildError(f"Checksum mismatch for {patch.display_id}/{path}: {problem}")
 
@@ -527,14 +580,16 @@ def wanted_downloads(sources: dict[str, tuple[Patch, Integrity]],
 
 
 def prefetch(source, wanted: dict[str, tuple[Patch, Integrity]],
-             byte_cache: dict[tuple[str, str], bytes]) -> None:
+             byte_cache: dict[tuple[str, str], bytes],
+             disk_cache_dir: Path | None = None) -> None:
     """Download+verify every wanted file into the shared byte cache."""
     if not wanted:
         return
     print(f"  downloading {len(wanted)} files ({DOWNLOAD_WORKERS} workers)...")
     with ThreadPoolExecutor(max_workers=DOWNLOAD_WORKERS) as pool:
         futures = [
-            pool.submit(fetch_verified, source, patch, path, integrity, byte_cache)
+            pool.submit(fetch_verified, source, patch, path, integrity,
+                        byte_cache, disk_cache_dir)
             for path, (patch, integrity) in wanted.items()
         ]
         for future in as_completed(futures):
@@ -625,7 +680,8 @@ def select_languages(spec: str | None) -> list[tuple[str, str, str]]:
     return selected
 
 
-def build(source, out_dir: Path, languages, games: list[str], generated_at: str) -> dict:
+def build(source, out_dir: Path, languages, games: list[str], generated_at: str,
+          disk_cache_dir: Path | None = None) -> dict:
     out_dir.mkdir(parents=True, exist_ok=True)
     patch_cache: dict[str, Patch | None] = {}
     byte_cache: dict[tuple[str, str], bytes] = {}
@@ -638,7 +694,7 @@ def build(source, out_dir: Path, languages, games: list[str], generated_at: str)
             closure = dependency_closure(source, "", code, patch_cache)
             sources = merged_language_sources(closure)
             wanted = wanted_downloads(sources, games)
-            prefetch(source, wanted, byte_cache)
+            prefetch(source, wanted, byte_cache, disk_cache_dir)
             # build_package only reads bytes for included files; excluded
             # (.jdiff) paths keep a placeholder so their counts stay exact.
             merged = {
@@ -694,6 +750,10 @@ def main(argv: list[str] | None = None) -> int:
                         help="comma-separated game ids (default: all packaging games)")
     parser.add_argument("--generated-at", default=None,
                         help="manifest timestamp (default: now; tests pin it)")
+    parser.add_argument("--cache-dir", default=None,
+                        help="directory of CRC-verified payloads persisted "
+                             "between runs (CI actions/cache); entries are "
+                             "re-verified before use")
     parser.add_argument("--catalogue-only", action="store_true",
                         help="write only the catalogue skeleton manifest; download nothing")
     args = parser.parse_args(argv)
@@ -709,7 +769,9 @@ def main(argv: list[str] | None = None) -> int:
                 [g.strip() for g in args.games.split(",") if g.strip()]
                 if args.games else list(PACKAGING_GAMES)
             )
-            manifest = build(source, out_dir, select_languages(args.languages), games, generated_at)
+            manifest = build(source, out_dir, select_languages(args.languages), games,
+                             generated_at,
+                             Path(args.cache_dir) if args.cache_dir else None)
     except (BuildError, FetchError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
