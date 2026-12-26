@@ -103,10 +103,25 @@
     <string name="settings_game_languages_summary">Gerir traduções e definições de idioma</string>
         <string name="settings_translation_downloading">A transferir o patch %1$s…</string>
     <string name="settings_translation_not_for_game">O patch %1$s não abrange %2$s, pelo que não pode ser instalado nele.</string>
-    <string name="settings_translation_no_metadata">O Touhou Patch Center ainda não respondeu com detalhes do patch. A mostrar os idiomas conhecidos desta compilação; a disponibilidade é verificada na instalação.</string>
     <string name="diag_field_exception">Exceção</string>
     <string name="diag_field_stage">Fase de arranque</string>
     <string name="diag_field_operation">Última operação</string>
     <string name="diag_field_signal">Sinal nativo</string>
     <string name="diag_field_confidence">Confiança</string>
+    <string name="settings_translation_scripts_only">%1$s for %2$s is dialogue/scripts only, which this launcher cannot apply yet — it cannot be installed.</string>
+    <string name="settings_translation_partial">Partial patch available: menus and images install; dialogue stays untranslated for now.</string>
+    <string name="settings_manage_backups">Save backups</string>
+    <string name="settings_backups_title">Save backups</string>
+    <string name="settings_backups_export_all">Export all saves now</string>
+    <string name="settings_backups_empty">No backups yet. Export creates a .zip in this folder you can re-import any time.</string>
+    <string name="settings_backups_restore">Restore</string>
+    <string name="settings_backups_delete">Delete</string>
+    <string name="settings_backups_rename">Rename</string>
+    <string name="settings_backups_export_game">Export %1$s saves</string>
+    <string name="settings_backups_close">Close</string>
+    <string name="settings_backups_rename_title">Rename backup</string>
+    <string name="settings_backups_one_title">Export one title:</string>
+    <string name="settings_translation_failed_to_fetch">%1$s failed to be fetched</string>
+    <string name="settings_translation_repo_error">The language repository could not be reached, and no cached language list is available yet. Check your connection, then refresh.</string>
+    <string name="settings_translation_repo_stale">Showing the cached language list — the repository could not be reached just now. Refresh to try again.</string>
 </resources>

@@ -34,6 +34,7 @@ constexpr const char* kLogTag = "TH16";
 std::mutex g_paths_mutex;
 std::string g_data_dir;
 std::string g_save_dir;
+std::string g_overlay_dir;
 
 std::atomic<bool> g_session_active{false};
 std::atomic<bool> g_audio_focused{true};
@@ -133,16 +134,24 @@ extern "C" bool th16_android_read_overlay(const char* name, std::vector<std::uin
     output.clear();
     if (!name || !*name) return false;
     std::string data_dir;
+    std::string overlay_dir;
     {
         std::lock_guard<std::mutex> lock(g_paths_mutex);
         data_dir = g_data_dir;
+        overlay_dir = g_overlay_dir;
     }
-    if (data_dir.empty()) return false;
+    if (data_dir.empty() && overlay_dir.empty()) return false;
     const std::string key(name);
-    const std::string p1 = data_dir + "/thpatch/" + key;
-    if (read_disk_file(p1, output, 64u * 1024u * 1024u)) return true;
-    const std::string p2 = data_dir + "/thpatch/" + to_lower_copy(key);
-    if (p2 != p1 && read_disk_file(p2, output, 64u * 1024u * 1024u)) return true;
+    const std::string lower_key = to_lower_copy(key);
+    // Shared languages dir first, legacy <data>/thpatch/ second.
+    if (!overlay_dir.empty()) {
+        if (read_disk_file(overlay_dir + "/" + key, output, 64u * 1024u * 1024u)) return true;
+        if (lower_key != key && read_disk_file(overlay_dir + "/" + lower_key, output, 64u * 1024u * 1024u)) return true;
+    }
+    if (!data_dir.empty()) {
+        if (read_disk_file(data_dir + "/thpatch/" + key, output, 64u * 1024u * 1024u)) return true;
+        if (lower_key != key && read_disk_file(data_dir + "/thpatch/" + lower_key, output, 64u * 1024u * 1024u)) return true;
+    }
     return false;
 }
 
@@ -159,16 +168,19 @@ extern "C" bool th16_android_get_stick(float* out_x, float* out_y) {
 
 extern "C" JNIEXPORT void JNICALL
 Java_org_touhou_android_Th16GameActivity_nativeSetPaths(
-    JNIEnv* env, jclass, jstring data_dir, jstring save_dir) {
+    JNIEnv* env, jclass, jstring data_dir, jstring save_dir, jstring overlay_dir) {
     const char* d = data_dir ? env->GetStringUTFChars(data_dir, nullptr) : nullptr;
     const char* s = save_dir ? env->GetStringUTFChars(save_dir, nullptr) : nullptr;
+    const char* o = overlay_dir ? env->GetStringUTFChars(overlay_dir, nullptr) : nullptr;
     {
         std::lock_guard<std::mutex> lock(g_paths_mutex);
         g_data_dir = d ? d : "";
         g_save_dir = s ? s : "";
+        g_overlay_dir = o ? o : "";
     }
     if (d) env->ReleaseStringUTFChars(data_dir, d);
     if (s) env->ReleaseStringUTFChars(save_dir, s);
+    if (o) env->ReleaseStringUTFChars(overlay_dir, o);
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -214,10 +226,12 @@ int main(int argc, char** argv) {
 
     std::string data_dir;
     std::string save_dir;
+    std::string overlay_dir;
     {
         std::lock_guard<std::mutex> lock(g_paths_mutex);
         data_dir = g_data_dir;
         save_dir = g_save_dir;
+        overlay_dir = g_overlay_dir;
     }
     ensure_dir(save_dir);
     ensure_dir(save_dir + "/replay");
@@ -233,7 +247,13 @@ int main(int argc, char** argv) {
     ::setenv("TH16_SAVE_DIR", save_dir.c_str(), 1);
     const std::string cp932 = data_dir + "/cp932.bin";
     if (file_exists(cp932)) ::setenv("TH16_CP932_PATH", cp932.c_str(), 1);
-    const std::string locale_file = data_dir + "/thpatch/runtime-language.txt";
+    // The pack's runtime-language.txt lives in the shared languages dir;
+    // fall back to a legacy install under <data>/thpatch/.
+    const std::string locale_overlay =
+        overlay_dir.empty() ? std::string() : overlay_dir + "/runtime-language.txt";
+    const std::string locale_file = !locale_overlay.empty() && file_exists(locale_overlay)
+                                        ? locale_overlay
+                                        : data_dir + "/thpatch/runtime-language.txt";
     if (file_exists(locale_file)) ::setenv("TH16_LOCALE_PATH", locale_file.c_str(), 1);
     const std::string primary_font = pick_primary_font(data_dir);
     if (!primary_font.empty()) ::setenv("TH_FONT_PATH", primary_font.c_str(), 1);

@@ -217,6 +217,42 @@ internal object CrashDiagnostics {
         }
     }
 
+    /** One bounded storage report (resolved roots, write checks, per-game
+     *  migration outcome) from GameStorage's background migration. */
+    fun recordStorageReport(lines: List<String>) {
+        if (!enabled || lines.isEmpty()) return
+        writer.submit {
+            runCatching {
+                val snapshot = deviceSnapshot()
+                recordNow(
+                    DiagnosticIncident(
+                        id = DiagnosticIncident.newId(),
+                        timestampMs = System.currentTimeMillis(),
+                        category = IncidentCategory.STORAGE_FAILURE,
+                        confidence = "high",
+                        summary = lines.first().take(300),
+                        message = lines.joinToString("\n").take(4000),
+                        lastOperation = lastOperation,
+                        launchStage = lastStage,
+                        appVersion = snapshot.appVersionName,
+                        versionCode = snapshot.versionCode,
+                        buildType = buildType(),
+                        buildSha = buildSha(),
+                        androidVersion = Build.VERSION.RELEASE,
+                        apiLevel = Build.VERSION.SDK_INT,
+                        manufacturer = Build.MANUFACTURER,
+                        model = Build.MODEL,
+                        architecture = Build.SUPPORTED_ABIS.firstOrNull(),
+                        processUptimeMs = uptimeMs(),
+                        availableMemoryMb = snapshot.memory?.availMb,
+                        totalMemoryMb = snapshot.memory?.totalMb,
+                        logs = lines.take(50),
+                    )
+                )
+            }
+        }
+    }
+
     fun loadIncidents(): List<DiagnosticIncident> =
         store?.loadAll().orEmpty()
 

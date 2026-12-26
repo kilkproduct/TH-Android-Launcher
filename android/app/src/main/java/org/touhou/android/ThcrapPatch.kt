@@ -13,6 +13,20 @@ import java.util.Locale
  * Custom repositories may also ship replacement TH06 `.dat` archives (`紅魔郷TL.dat`
  * or `KOUMAKYO_TL.dat`).
  */
+/**
+ * Integrity data Touhou Patch Center publishes for one patch file in
+ * `files.js`: either a bare CRC32 integer, a `[size, crc32]` pair, or
+ * neither when the server only says the file exists. [crc32] is the
+ * *unsigned* 32-bit value (server numbers exceed the signed Int range),
+ * as computed by `java.util.zip.CRC32` over the file bytes.
+ */
+internal data class FileIntegrity(
+    /** Declared byte length, or null when the listing gave only a CRC32. */
+    val size: Long?,
+    /** Declared unsigned CRC32, or null when the listing gave none. */
+    val crc32: Long?,
+)
+
 internal data class ThcrapPatch(
     /** Patch id, e.g. `lang_en`. */
     val id: String,
@@ -28,7 +42,14 @@ internal data class ThcrapPatch(
      * Paths the patch ships, from whichever of the manifest or the folder's
      * generated `files.js` listing named them, or `null` when neither did.
      */
-    val files: List<String>?
+    val files: List<String>?,
+    /**
+     * Per-file integrity from `files.js`, keyed by the same relative paths
+     * as [files]. Empty when the listing carried no usable values (or was
+     * never fetched); the installer verifies a download against an entry
+     * only when one is present, and fails the install on a mismatch.
+     */
+    val fileIntegrity: Map<String, FileIntegrity> = emptyMap(),
 ) {
 
     /** Whether this patch says it supports [gameId]. */
@@ -36,6 +57,13 @@ internal data class ThcrapPatch(
 
     /** The same patch with [names] declared, for use when the manifest was silent. */
     fun withFiles(names: List<String>): ThcrapPatch = copy(files = names)
+
+    /** The same patch with [names] and their published integrity declared. */
+    fun withFiles(names: List<String>, integrity: Map<String, FileIntegrity>): ThcrapPatch =
+        copy(files = names, fileIntegrity = integrity)
+
+    /** Integrity this patch declares for [path], or null when it declares none. */
+    fun integrityOf(path: String): FileIntegrity? = fileIntegrity[path]
 
     companion object {
         /**
@@ -62,6 +90,44 @@ internal data class ThcrapPatch(
                 if (!isSkipped) names += key
             }
             return names
+        }
+
+        /**
+         * Parses `files.js` with the integrity values the name-only parse
+         * throws away: each entry maps to a bare CRC32, a `[size, crc32]`
+         * pair, or null (server-side deletion, kept out entirely).
+         *
+         * Returns null on malformed JSON, mirroring [parseFileList], so a
+         * listing that cannot be understood fails the install instead of
+         * installing unverified files under a "verified" banner.
+         */
+        fun parseFileListDetailed(text: String): Map<String, FileIntegrity>? {
+            val json = try {
+                JSONObject(text)
+            } catch (malformed: JSONException) {
+                return null
+            }
+            if (json.length() == 0 && text.isNotBlank() && !text.trim().startsWith("{")) return null
+            val result = LinkedHashMap<String, FileIntegrity>()
+            for (key in json.keys()) {
+                if (key.isBlank()) continue
+                val value = json.opt(key)
+                when (value) {
+                    null, JSONObject.NULL -> continue // deleted server-side
+                    is Number -> result[key] = FileIntegrity(size = null, crc32 = value.toLong() and 0xFFFF_FFFFL)
+                    is org.json.JSONArray -> {
+                        val size = value.opt(0)
+                        val crc = value.opt(1)
+                        result[key] = FileIntegrity(
+                            size = (size as? Number)?.toLong(),
+                            crc32 = (crc as? Number)?.toLong()?.and(0xFFFF_FFFFL),
+                        )
+                    }
+                    is String -> if (value.isNotEmpty()) result[key] = FileIntegrity(null, null)
+                    else -> Unit
+                }
+            }
+            return result
         }
 
         /**
@@ -138,6 +204,41 @@ internal object PatchInstallPlan {
         ".ecl"
     )
 
+    /**
+     * How (or whether) this launcher can use one loose overlay file.
+     *
+     * The classic thcrap file set mixes three kinds of entry. Verbatim
+     * replacements (images, text, message files) load through the engines'
+     * `thpatch/` probes. `.jdiff` dialogue diffs and `.js` scripts are data
+     * for thcrap's hook engine — per-game patches that rewrite message
+     * files on the fly — which none of the launcher's engines implement, so
+     * installing them verbatim changes nothing on screen. They are
+     * classified UNSUPPORTED and skipped (counted for the install report)
+     * rather than written as dead files. `musiccmt.js` is the one script
+     * with a launcher-side consumer: the installer converts it to the
+     * `musiccmt.txt` TH06/TH07 read.
+     */
+    enum class OverlayKind {
+        VERBATIM,
+        UNSUPPORTED,
+    }
+
+    /** Whether [rel] (an [overlayRelativePath] result) installs verbatim for [gameId]. */
+    fun overlayKindOf(gameId: String, rel: String): OverlayKind {
+        val lower = rel.lowercase(Locale.ROOT)
+        // musiccmt.js converts to the musiccmt.txt TH06/TH07 read. On later
+        // titles (verified: TH20's lang_pt) it stays thcrap script data the
+        // engine never consumes as a loose file, so it is unsupported there
+        // — counting it loadable would call a scripts-only pack "partial".
+        val convertibleMusicCmt = rel.equals("musiccmt.js", ignoreCase = true) &&
+            gameId.lowercase(Locale.ROOT) in setOf("th06", "th07")
+        return when {
+            lower.endsWith(".jdiff") -> OverlayKind.UNSUPPORTED
+            lower.endsWith(".js") && !convertibleMusicCmt -> OverlayKind.UNSUPPORTED
+            else -> OverlayKind.VERBATIM
+        }
+    }
+
     fun roleOfArchive(name: String): String? {
         val base = name.substringAfterLast('/')
         th06Roles.firstOrNull { base.endsWith("${it}.dat") }?.let { return it }
@@ -170,14 +271,80 @@ internal object PatchInstallPlan {
      * Patch file paths that should be installed for [gameId].
      *
      * Matches TH06 archive `.dat` roles as well as per-game loose overlay files under
-     * `<gameId>/...` and shared `stringdefs.js`.
+     * `<gameId>/...` that an engine can load verbatim. `.jdiff` diffs and thcrap
+     * scripts are excluded (see [unsupportedFiles]); `musiccmt.js` stays because
+     * the installer converts it to `musiccmt.txt`.
      */
     fun installableFiles(gameId: String, patch: ThcrapPatch): List<String> {
         val id = gameId.lowercase(Locale.ROOT)
         if (!supportedFor(id)) return emptyList()
         val files = patch.files ?: return emptyList()
         return files.filter { path ->
-            (id == "th06" && roleOfArchive(path) != null) || overlayRelativePath(id, path) != null
+            (id == "th06" && roleOfArchive(path) != null) ||
+                (overlayRelativePath(id, path)?.let { overlayKindOf(id, it) } == OverlayKind.VERBATIM)
+        }
+    }
+
+    /**
+     * Overlay entries this launcher cannot apply for [gameId] (`.jdiff` diffs
+     * and thcrap scripts). Installation skips them; the count is surfaced so
+     * the user is never told a partial patch was complete.
+     */
+    fun unsupportedFiles(gameId: String, patch: ThcrapPatch): List<String> {
+        val id = gameId.lowercase(Locale.ROOT)
+        if (!supportedFor(id)) return emptyList()
+        val files = patch.files ?: return emptyList()
+        return files.filter { path ->
+            overlayRelativePath(id, path)?.let { overlayKindOf(id, it) } == OverlayKind.UNSUPPORTED
+        }
+    }
+
+    /**
+     * How much of THIS launcher's translation story one patch covers for
+     * one game, from the server's own `files.js` listing (the manifests
+     * publish no per-game list, so the listing's `<gameId>/` prefixes are
+     * the only honest source).
+     */
+    enum class Coverage {
+        /** Every listed entry for the game can be applied by this launcher. */
+        FULL,
+
+        /** Some entries load; the rest are `.jdiff`/`.js` this launcher cannot apply. */
+        PARTIAL,
+
+        /** Entries exist but none can be applied (dialogue diffs/scripts only). */
+        UNSUPPORTED_ONLY,
+
+        /** The patch lists nothing for this game (or no listing was fetched). */
+        NONE,
+    }
+
+    /**
+     * Coverage of [patch] for [gameId]. TH06 `.dat` archive replacements
+     * count as loadable entries, as does the shared `stringdefs.js` rule
+     * inside [overlayRelativePath]. A patch whose listing was never
+     * fetched (`files == null`) reports [Coverage.NONE] rather than
+     * guessing — the structural availability rules still apply then.
+     */
+    fun coverage(gameId: String, patch: ThcrapPatch): Coverage {
+        val id = gameId.lowercase(Locale.ROOT)
+        if (!supportedFor(id)) return Coverage.NONE
+        val files = patch.files ?: return Coverage.NONE
+        var loadable = 0
+        var unsupported = 0
+        for (path in files) {
+            if (id == "th06" && roleOfArchive(path) != null) {
+                loadable++
+                continue
+            }
+            val rel = overlayRelativePath(id, path) ?: continue
+            if (overlayKindOf(id, rel) == OverlayKind.VERBATIM) loadable++ else unsupported++
+        }
+        return when {
+            loadable > 0 && unsupported == 0 -> Coverage.FULL
+            loadable > 0 -> Coverage.PARTIAL
+            unsupported > 0 -> Coverage.UNSUPPORTED_ONLY
+            else -> Coverage.NONE
         }
     }
 

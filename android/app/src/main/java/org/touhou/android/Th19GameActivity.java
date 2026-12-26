@@ -42,7 +42,7 @@ public class Th19GameActivity extends SDLActivity {
                 }
             };
 
-    private static native void nativeSetPaths(String dataDir, String saveDir);
+    private static native void nativeSetPaths(String dataDir, String saveDir, String overlayDir);
     private static native void nativeSetAudioFocus(boolean focused);
     private static native void nativeSetTouchVector(float x, float y);
     private static native boolean nativeIsInPauseMenu();
@@ -83,7 +83,8 @@ public class Th19GameActivity extends SDLActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         File dataDir = new File(getFilesDir(), Th19LaunchConfig.DATA_RELATIVE_DIR);
-        File saveDir = new File(getFilesDir(), Th19LaunchConfig.SAVE_RELATIVE_DIR);
+        File saveDir = GameStorage.saveDirPath(this, "th19");
+        File overlayDir = GameStorage.languageDirPath(this, "th19");
         FontStore.INSTANCE.installInto("th19", getFilesDir());
         BundledFont.INSTANCE.installInto("th19", BundledFont.TH19_NAME, getAssets(), getFilesDir());
         if (!saveDir.isDirectory()) {
@@ -97,7 +98,7 @@ public class Th19GameActivity extends SDLActivity {
             Log.e(TAG, "Failed to load TH19 native libraries", e);
         }
         try {
-            nativeSetPaths(dataDir.getAbsolutePath(), saveDir.getAbsolutePath());
+            nativeSetPaths(dataDir.getAbsolutePath(), saveDir.getAbsolutePath(), overlayDir.getAbsolutePath());
         } catch (UnsatisfiedLinkError e) {
             Log.e(TAG, "nativeSetPaths failed", e);
         }

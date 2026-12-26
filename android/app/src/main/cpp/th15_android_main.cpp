@@ -14,6 +14,7 @@
 #include <atomic>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <memory>
 #include <mutex>
@@ -279,7 +280,8 @@ Java_org_touhou_android_Th15GameActivity_nativeSetPaths(
     JNIEnv* env,
     jclass,
     jstring jDataDir,
-    jstring jSaveDir
+    jstring jSaveDir,
+    jstring jOverlayDir
 ) {
     auto read = [&](jstring s) -> std::string {
         if (!s) return {};
@@ -288,9 +290,17 @@ Java_org_touhou_android_Th15GameActivity_nativeSetPaths(
         if (p) env->ReleaseStringUTFChars(s, p);
         return out;
     };
-    std::lock_guard<std::mutex> lock(th15::sdl::g_path_mutex);
-    th15::sdl::g_data_dir = read(jDataDir);
-    th15::sdl::g_save_dir = read(jSaveDir);
+    std::string overlay = read(jOverlayDir);
+    {
+        std::lock_guard<std::mutex> lock(th15::sdl::g_path_mutex);
+        th15::sdl::g_data_dir = read(jDataDir);
+        th15::sdl::g_save_dir = read(jSaveDir);
+    }
+    // The patched Application.cpp probe runs in an upstream TU; the shared
+    // languages dir reaches it through the environment.
+    if (!overlay.empty()) {
+        ::setenv("TH15_OVERLAY_DIR", overlay.c_str(), 1);
+    }
 }
 
 JNIEXPORT void JNICALL

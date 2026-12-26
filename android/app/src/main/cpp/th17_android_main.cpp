@@ -10,6 +10,7 @@
 #include <atomic>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <memory>
 #include <mutex>
@@ -225,7 +226,8 @@ Java_org_touhou_android_Th17GameActivity_nativeSetPaths(
     JNIEnv* env,
     jclass,
     jstring jDataDir,
-    jstring jSaveDir
+    jstring jSaveDir,
+    jstring jOverlayDir
 ) {
     auto read = [&](jstring s) -> std::string {
         if (!s) return {};
@@ -234,9 +236,15 @@ Java_org_touhou_android_Th17GameActivity_nativeSetPaths(
         if (p) env->ReleaseStringUTFChars(s, p);
         return out;
     };
-    std::lock_guard<std::mutex> lock(th17::sdl::g_path_mutex);
-    th17::sdl::g_data_dir = read(jDataDir);
-    th17::sdl::g_save_dir = read(jSaveDir);
+    std::string overlay = read(jOverlayDir);
+    {
+        std::lock_guard<std::mutex> lock(th17::sdl::g_path_mutex);
+        th17::sdl::g_data_dir = read(jDataDir);
+        th17::sdl::g_save_dir = read(jSaveDir);
+    }
+    if (!overlay.empty()) {
+        ::setenv("TH17_OVERLAY_DIR", overlay.c_str(), 1);
+    }
 }
 
 JNIEXPORT void JNICALL

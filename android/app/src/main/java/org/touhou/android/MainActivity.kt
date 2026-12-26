@@ -19,6 +19,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import java.io.File
+import java.io.IOException
 import java.lang.ref.WeakReference
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -46,10 +47,13 @@ class MainActivity : ComponentActivity() {
     private lateinit var installPermissionLauncher: ActivityResultLauncher<Intent>
     // Issue #19: data folder picker
     private lateinit var dataFolderPicker: ActivityResultLauncher<Uri?>
-    /** Where an exported save archive is written, and the archive being exported. */
-    private var pendingSaveExport: List<SaveArchive.Entry> = emptyList()
-    private lateinit var saveExportPicker: ActivityResultLauncher<String>
     private lateinit var saveImportPicker: ActivityResultLauncher<Array<String>>
+    /** Backup zips found in the media backups folder, newest first. */
+    private var saveBackups by mutableStateOf<List<File>>(emptyList())
+    /** Whether the Save Manager dialog is showing. */
+    private var showSaveBackups by mutableStateOf(false)
+    /** Games that currently have saves to export, for per-game backup rows. */
+    private var saveExportGames by mutableStateOf<List<String>>(emptyList())
     // Developer mode overlay permission
     private lateinit var overlayPermissionLauncher: ActivityResultLauncher<Intent>
     private lateinit var diagnosticsExportPicker: ActivityResultLauncher<String>
@@ -139,10 +143,16 @@ class MainActivity : ComponentActivity() {
     private var th095Patched by mutableStateOf(false)
     /** Set while a translation is being downloaded and written. */
     private var translatingGame by mutableStateOf<String?>(null)
-    /** Languages discovered on the thcrap server. Empty until discovery runs. */
-    private var availableLanguages by mutableStateOf<List<String>>(emptyList())
-    /** Full patch manifests from discovery, keyed by patch id (e.g. lang_es -> its games/dependencies). */
-    private var discoveredPatches by mutableStateOf<Map<String, ThcrapPatch>>(emptyMap())
+    /** Language repository manifest (null until fetched or loaded from cache). */
+    private var languageManifest by mutableStateOf<LanguageRepository.Manifest?>(null)
+    /** Release base that served [languageManifest]; packages download from there. */
+    private var languageManifestBaseUrl by mutableStateOf(LanguageRepository.LATEST_RELEASE_BASE)
+    /** True when [languageManifest] is the on-device cache (repository unreachable). */
+    private var languageManifestStale by mutableStateOf(false)
+    /** Why discovery failed with nothing cached, shown in the language list. */
+    private var languageRepoError by mutableStateOf<String?>(null)
+    /** Last failed install per game, shown as "(language) failed to be fetched". */
+    private var translationFailures by mutableStateOf<Map<String, TranslationFailure>>(emptyMap())
     /** True while the language list is being discovered from the server. */
     private var isTranslationDiscoveryInProgress by mutableStateOf(false)
     /** True while a translation download is showing progress in the UI. */
@@ -245,6 +255,13 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         installCrashHandler()
+        // Copy legacy internal saves/language packs into the shared media
+        // layout (GameStorage). Off-thread, once per process, and the
+        // legacy copies are left in place.
+        GameStorage.migrateInBackground(
+            this,
+            listOf("th06", "th07", "th075", "th08", "th09", "th095", "th10", "th11", "th12", "th13", "th14", "th15", "th16", "th17", "th19", "th20"),
+        )
         pendingGame = savedInstanceState?.getString(STATE_PENDING_GAME)
         importingGame = activeImport
         // One folder, one pick. A real install already has the archives, music
@@ -280,20 +297,12 @@ class MainActivity : ComponentActivity() {
             // the search can see, and the screen must say which answer it got.
             startFontScan()
         }
-        // Save backup. The export picker asks for a file name and a place; the import
-        // picker takes any zip, because the check that matters is inside the archive
-        // (SaveArchive.safePathOf) rather than in the picker's MIME filter, which
+        // Save backup. Export writes the zip straight into the media backups
+        // folder (visible in any file manager, re-importable from there); the
+        // import picker takes any zip, because the check that matters is
+        // inside the archive (SaveArchive.safePathOf plus manifest CRC32
+        // verification) rather than in the picker's MIME filter, which
         // reports .zip as often nothing at all.
-        saveExportPicker = registerForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
-            if (uri != null) {
-                writeSaveArchive(uri)
-            } else {
-                // Backing out of the picker writes nothing; say so, because the
-                // alternative is a button that looks like it did nothing.
-                pendingSaveExport = emptyList()
-                announcement = "Export cancelled. Nothing was written."
-            }
-        }
         saveImportPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             if (uri != null) restoreSaveArchive(uri)
         }
@@ -367,7 +376,7 @@ class MainActivity : ComponentActivity() {
         listener = WeakReference(this)
         refreshGameStates()
         backfillFonts()
-        discoverTranslationLanguages()
+        refreshLanguageManifest()
         // No first-launch gate any more. The app ships a font, so a game always has
         // one to draw with, and MS Gothic -- which cannot be redistributed -- is a
         // preference rather than a requirement. The screen is still reachable from
@@ -505,10 +514,12 @@ class MainActivity : ComponentActivity() {
                         translationLanguage = lang
                         preferences.edit().putString(TouchPreferences.TRANSLATION_LANGUAGE, lang).apply()
                     },
-                    availableLanguages = availableLanguages,
-                    discoveredPatches = discoveredPatches,
+                    languageManifest = languageManifest,
+                    languageManifestStale = languageManifestStale,
+                    languageRepoError = languageRepoError,
+                    translationFailures = translationFailures,
                     isTranslationDiscoveryInProgress = isTranslationDiscoveryInProgress,
-                    onDiscoverLanguages = ::discoverTranslationLanguages,
+                    onDiscoverLanguages = ::refreshLanguageManifest,
                     isTranslating = isTranslating,
                     translationProgress = translationProgress,
                     translationProgressMessage = translationProgressMessage,
@@ -567,8 +578,20 @@ class MainActivity : ComponentActivity() {
                         touchLayout = changed
                         TouchPreferences.writeTouchLayout(preferences, changed)
                     },
-                    onExportSaves = { beginSaveExport() },
+                    onExportSaves = { beginSaveExport(null) },
                     onImportSaves = { saveImportPicker.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) },
+                    onManageBackups = {
+                        showSaveBackups = true
+                        refreshSaveBackups()
+                    },
+                    saveBackups = saveBackups,
+                    showSaveBackups = showSaveBackups,
+                    onDismissBackups = { showSaveBackups = false },
+                    saveExportGames = saveExportGames,
+                    onExportGameSaves = { gameId -> beginSaveExport(gameId) },
+                    onRestoreBackup = { file -> restoreBackupFile(file) },
+                    onDeleteBackup = { file -> deleteBackup(file) },
+                    onRenameBackup = { file, name -> renameBackup(file, name) },
                     // Developer mode
                     developerMode = developerMode,
                     developerTapCount = developerTapCount,
@@ -612,60 +635,78 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * The `saves/` directory, which is where every title keeps its progress.
+     * The `saves/` directory under the shared storage root, which is where
+     * every title keeps its progress (`GameStorage` media layout).
      *
-     * Not `games/`: that is the imported install, and a progress file left there is
-     * never read by the engine (see [SaveArchive.savesRoot]).
+     * Not `games/` and not the legacy internal `filesDir/saves/`: the
+     * engines write through the shared root since the storage migration,
+     * and an export that read the legacy root found nothing.
      */
-    private fun savesRoot(): File = SaveArchive.savesRoot(filesDir)
+    private fun savesRoot(): File = GameStorage.savesRoot(this)
+
+    /** The `backups/` directory export writes into and imports read from. */
+    private fun backupsRootFile(): File = GameStorage.backupsRoot(this)
 
     /**
-     * Starts an export: collects every title's saves first, so the picker is only
-     * opened when there is something to put in it.
+     * Exports saves automatically: one `.zip` (manifest.json v2, per-file
+     * CRC32) written straight into the shared media backups folder —
+     * visible in any file manager and re-importable from the Save Manager
+     * or the import picker. [gameId] exports one title; null exports all.
      */
-    private fun beginSaveExport() {
-        val entries = SaveArchive.collect(savesRoot())
-        if (entries.isEmpty()) {
-            announcement = "No saves to export yet: ${savesRoot().absolutePath} is empty. " +
-                "Play a game once and it keeps its score, profile and replays there."
-            return
-        }
-        pendingSaveExport = entries
-        saveExportPicker.launch(SaveArchive.archiveName(SaveArchive.titlesOf(entries), saveStamp()))
-    }
-
-    /** `20261211-1350`, so two exports on one day do not overwrite each other. */
-    private fun saveStamp(): String {
-        val now = java.util.Calendar.getInstance()
-        return "%04d%02d%02d-%02d%02d".format(
-            now.get(java.util.Calendar.YEAR),
-            now.get(java.util.Calendar.MONTH) + 1,
-            now.get(java.util.Calendar.DAY_OF_MONTH),
-            now.get(java.util.Calendar.HOUR_OF_DAY),
-            now.get(java.util.Calendar.MINUTE),
-        )
-    }
-
-    private fun writeSaveArchive(uri: Uri) {
-        val entries = pendingSaveExport
-        pendingSaveExport = emptyList()
-        announcement = "Writing ${entries.size} save files…"
+    private fun beginSaveExport(gameId: String?) {
+        val wanted = if (gameId == null) emptyList() else listOf(gameId)
+        val gamesLabel = gameId ?: "all titles"
+        announcement = "Exporting saves for $gamesLabel…"
         worker.submit {
             val result = runCatching {
-                contentResolver.openOutputStream(uri)?.use { SaveArchive.write(entries, it) }
-                    ?: error("that file could not be opened for writing")
+                val entries = SaveArchive.collect(savesRoot(), wanted)
+                if (entries.isEmpty()) {
+                    return@runCatching Triple(entries, null as File?, savesRoot())
+                }
+                val backups = backupsRootFile()
+                if (!backups.isDirectory && !backups.mkdirs()) {
+                    throw java.io.IOException("Could not create the backups folder ${backups.absolutePath}")
+                }
+                val target = File(
+                    backups,
+                    SaveArchive.archiveName(SaveArchive.titlesOf(entries), SaveArchive.nowStamp())
+                )
+                target.outputStream().use { out ->
+                    SaveArchive.write(entries, out, gameId = gameId)
+                }
+                Triple(entries, target, backups)
             }
             publish {
                 announcement = result.fold(
-                    onSuccess = {
-                        "Exported ${entries.size} save files from " +
-                            SaveArchive.titlesOf(entries).joinToString(", ") + "."
+                    onSuccess = { (entries, target, _) ->
+                        if (entries.isEmpty()) {
+                            "No saves to export yet for $gamesLabel: ${savesRoot().absolutePath} holds none. " +
+                                "Play a game once and it keeps its score, profile and replays there."
+                        } else {
+                            "Exported ${entries.size} save files from " +
+                                SaveArchive.titlesOf(entries).joinToString(", ") +
+                                " to ${target?.absolutePath}. Re-import it any time from Save backups."
+                        }
                     },
                     onFailure = { failure ->
-                        "Could not write the save archive: " +
+                        "Could not write the save backup: " +
                             (failure.message ?: failure.javaClass.simpleName)
                     },
                 )
+                refreshSaveBackups()
+            }
+        }
+    }
+
+    /** Re-reads the backups folder and the exportable-games list for the manager. */
+    private fun refreshSaveBackups() {
+        worker.submit {
+            val backups = SaveArchive.listBackups(backupsRootFile())
+            val games = SaveArchive.collect(savesRoot()).map { it.path.substringBefore('/') }
+                .distinct().sorted()
+            publish {
+                saveBackups = backups
+                saveExportGames = games
             }
         }
     }
@@ -676,31 +717,87 @@ class MainActivity : ComponentActivity() {
             val result = runCatching {
                 val contents = contentResolver.openInputStream(uri)?.use { SaveArchive.read(it) }
                     ?: error("that file could not be read")
-                val written = SaveArchive.restore(savesRoot(), contents)
-                // Refresh on the main thread below: this runs on the worker.
-                Triple(contents, written, SaveArchive.summary(contents))
+                val outcome = SaveArchive.restoreValidated(savesRoot(), backupsRootFile(), contents)
+                Triple(contents, outcome, null as String?)
+            }
+            publish { finishRestore(result, "the chosen file") }
+        }
+    }
+
+    /** Restores one backup zip from the media backups folder (validated). */
+    private fun restoreBackupFile(file: File) {
+        announcement = "Reading ${file.name}…"
+        worker.submit {
+            val result = runCatching {
+                if (!file.isFile) error("${file.name} is no longer there")
+                val contents = file.inputStream().use { SaveArchive.read(it) }
+                val outcome = SaveArchive.restoreValidated(savesRoot(), backupsRootFile(), contents)
+                Triple(contents, outcome, file.name)
+            }
+            publish { finishRestore(result, file.name) }
+        }
+    }
+
+    private fun finishRestore(
+        result: Result<Triple<SaveArchive.Contents, SaveArchive.RestoreOutcome, String?>>,
+        sourceLabel: String,
+    ) {
+        refreshGameStates()
+        announcement = result.fold(
+            onSuccess = { (contents, outcome, _) ->
+                val refused = if (contents.rejected.isEmpty()) {
+                    ""
+                } else {
+                    " ${contents.rejected.size} entries were refused because they do " +
+                        "not point at a title's own save files."
+                }
+                val safety = outcome.preRestoreBackup?.let {
+                    " Your previous saves were backed up to ${it.absolutePath} first."
+                }.orEmpty()
+                "Restored ${outcome.written} save files from $sourceLabel. " +
+                    "${SaveArchive.summary(contents)}$refused$safety"
+            },
+            onFailure = { failure ->
+                "Nothing was restored: " + (failure.message ?: failure.javaClass.simpleName)
+            },
+        )
+        refreshSaveBackups()
+    }
+
+    private fun deleteBackup(file: File) {
+        worker.submit {
+            val deleted = runCatching { file.isFile && file.delete() }.getOrDefault(false)
+            publish {
+                announcement = if (deleted) {
+                    "Deleted backup ${file.name}."
+                } else {
+                    "Could not delete ${file.name}."
+                }
+                refreshSaveBackups()
+            }
+        }
+    }
+
+    private fun renameBackup(file: File, requested: String) {
+        worker.submit {
+            val result = runCatching {
+                val cleaned = requested.trim().replace('\\', '/').substringAfterLast('/')
+                require(cleaned.isNotBlank()) { "the new name is blank" }
+                require(!cleaned.contains("..")) { "the new name is not valid" }
+                val finalName = if (cleaned.lowercase().endsWith(".zip")) cleaned else "$cleaned.zip"
+                val target = File(backupsRootFile(), finalName)
+                require(!target.exists()) { "$finalName already exists" }
+                require(file.renameTo(target)) { "the rename failed" }
+                target
             }
             publish {
-                refreshGameStates()
                 announcement = result.fold(
-                    onSuccess = { (contents, written, summary) ->
-                        val refused = if (contents.rejected.isEmpty()) {
-                            ""
-                        } else {
-                            " ${contents.rejected.size} entries were refused because they do " +
-                                "not point at a title's own save files."
-                        }
-                        if (written == 0) {
-                            "Nothing was restored. $summary$refused"
-                        } else {
-                            "Restored $written save files. $summary$refused"
-                        }
-                    },
+                    onSuccess = { "Renamed the backup to ${it.name}." },
                     onFailure = { failure ->
-                        "Could not read the save archive: " +
-                            (failure.message ?: failure.javaClass.simpleName)
+                        "Could not rename ${file.name}: " + (failure.message ?: failure.javaClass.simpleName)
                     },
                 )
+                refreshSaveBackups()
             }
         }
     }
@@ -842,7 +939,7 @@ class MainActivity : ComponentActivity() {
      * launch tried to do.
      */
     private fun reportCrashNote() {
-        val root = File(filesDir, Th06LaunchConfig.SAVE_RELATIVE_DIR)
+        val root = GameStorage.savesDirPath(GameStorage.roots(this), "th06")
         // Read before consume(), which deletes the marker along with the note.
         val sessionNeverEnded = LaunchCrashNote.sessionWasStarting(root)
         val note = LaunchCrashNote.consume(root)
@@ -916,7 +1013,7 @@ class MainActivity : ComponentActivity() {
         // directory and the engine log beside it (Issue #22).
         val storage = filesDir
         val dirSlug = slug ?: title.lowercase()
-        val saveRoot = File(storage, "saves/$dirSlug")
+        val saveRoot = GameStorage.savesDirPath(GameStorage.roots(this), dirSlug)
         val dataRoot = File(storage, "games/$dirSlug")
         val version = appVersion()
         val platform = platformSummary()
@@ -957,12 +1054,15 @@ class MainActivity : ComponentActivity() {
         val filesRoot = filesDir
         val version = appVersion()
         val platform = platformSummary()
-        Thread.setDefaultUncaughtExceptionHandler(CrashHandler(existing, filesRoot, version, platform))
+        Thread.setDefaultUncaughtExceptionHandler(
+            CrashHandler(existing, filesRoot, GameStorage.roots(this), version, platform)
+        )
     }
 
     private class CrashHandler(
         private val previous: Thread.UncaughtExceptionHandler?,
         private val filesDir: File,
+        private val storageRoots: GameStorage.Roots,
         private val appVersion: String,
         private val platform: String
     ) : Thread.UncaughtExceptionHandler {
@@ -980,10 +1080,10 @@ class MainActivity : ComponentActivity() {
                         appVersion = appVersion,
                         platform = platform,
                         dataDirectory = File(filesDir, "games"),
-                        saveDirectory = File(filesDir, "saves"),
-                        logs = LaunchReport.logsFor(File(filesDir, "saves/th06"), null) +
-                            LaunchReport.logsFor(File(filesDir, "saves/th07"), null) +
-                            LaunchReport.logsFor(File(filesDir, Th08LaunchConfig.SAVE_RELATIVE_DIR), null)
+                        saveDirectory = storageRoots.savesRoot,
+                        logs = LaunchReport.logsFor(GameStorage.savesDirPath(storageRoots, "th06"), null) +
+                            LaunchReport.logsFor(GameStorage.savesDirPath(storageRoots, "th07"), null) +
+                            LaunchReport.logsFor(GameStorage.savesDirPath(storageRoots, "th08"), null)
                     )
                 )
             }
@@ -1082,7 +1182,7 @@ class MainActivity : ComponentActivity() {
 
     /** Reports a startup or runtime failure written by the isolated `:th08` process. */
     private fun reportTh08Error() {
-        val saveDir = File(filesDir, Th08LaunchConfig.SAVE_RELATIVE_DIR)
+        val saveDir = GameStorage.savesDirPath(GameStorage.roots(this), "th08")
         val errorText = Th08LaunchConfig.consumeLastError(saveDir) ?: return
         val reason = Th08LaunchConfig.headline(errorText)
         publishLaunchReport(
@@ -1095,7 +1195,7 @@ class MainActivity : ComponentActivity() {
 
     /** Reports a startup or runtime failure written by the isolated `:th09` process. */
     private fun reportTh09Error() {
-        val saveDir = File(filesDir, Th09LaunchConfig.SAVE_RELATIVE_DIR)
+        val saveDir = GameStorage.savesDirPath(GameStorage.roots(this), "th09")
         val errorText = Th09LaunchConfig.consumeLastError(saveDir) ?: return
         val reason = Th09LaunchConfig.headline(errorText)
         publishLaunchReport(
@@ -1107,7 +1207,7 @@ class MainActivity : ComponentActivity() {
 
     /** Reports a startup or runtime failure written by the isolated `:th10` process. */
     private fun reportTh10Error() {
-        val saveDir = File(filesDir, Th10LaunchConfig.SAVE_RELATIVE_DIR)
+        val saveDir = GameStorage.savesDirPath(GameStorage.roots(this), "th10")
         val errorText = Th10LaunchConfig.consumeLastError(saveDir) ?: return
         val reason = Th10LaunchConfig.headline(errorText)
         publishLaunchReport(
@@ -1120,7 +1220,7 @@ class MainActivity : ComponentActivity() {
 
     /** Reports a startup or runtime failure written by the isolated `:th11` process. */
     private fun reportTh11Error() {
-        val saveDir = File(filesDir, Th11LaunchConfig.SAVE_RELATIVE_DIR)
+        val saveDir = GameStorage.savesDirPath(GameStorage.roots(this), "th11")
         val errorText = Th11LaunchConfig.consumeLastError(saveDir) ?: return
         val reason = Th11LaunchConfig.headline(errorText)
         publishLaunchReport(
@@ -1133,7 +1233,7 @@ class MainActivity : ComponentActivity() {
 
     /** Reports a startup or runtime failure written by the isolated `:th12` process. */
     private fun reportTh12Error() {
-        val saveDir = File(filesDir, Th12LaunchConfig.SAVE_RELATIVE_DIR)
+        val saveDir = GameStorage.savesDirPath(GameStorage.roots(this), "th12")
         val errorText = Th12LaunchConfig.consumeLastError(saveDir) ?: return
         val reason = Th12LaunchConfig.headline(errorText)
         publishLaunchReport(
@@ -1146,7 +1246,7 @@ class MainActivity : ComponentActivity() {
 
     /** Reports a startup or runtime failure written by the isolated `:th13` process. */
     private fun reportTh13Error() {
-        val saveDir = File(filesDir, Th13LaunchConfig.SAVE_RELATIVE_DIR)
+        val saveDir = GameStorage.savesDirPath(GameStorage.roots(this), "th13")
         val errorText = Th13LaunchConfig.consumeLastError(saveDir) ?: return
         val reason = Th13LaunchConfig.headline(errorText)
         publishLaunchReport(
@@ -1158,7 +1258,7 @@ class MainActivity : ComponentActivity() {
 
     /** Reports a startup or runtime failure written by the isolated `:th14` process. */
     private fun reportTh14Error() {
-        val saveDir = File(filesDir, Th14LaunchConfig.SAVE_RELATIVE_DIR)
+        val saveDir = GameStorage.savesDirPath(GameStorage.roots(this), "th14")
         val errorText = Th14LaunchConfig.consumeLastError(saveDir) ?: return
         val reason = Th14LaunchConfig.headline(errorText)
         publishLaunchReport(
@@ -1170,7 +1270,7 @@ class MainActivity : ComponentActivity() {
 
     /** Reports a startup or runtime failure written by the isolated `:th15` process. */
     private fun reportTh15Error() {
-        val saveDir = File(filesDir, Th15LaunchConfig.SAVE_RELATIVE_DIR)
+        val saveDir = GameStorage.savesDirPath(GameStorage.roots(this), "th15")
         val errorText = Th15LaunchConfig.consumeLastError(saveDir) ?: return
         val reason = Th15LaunchConfig.headline(errorText)
         publishLaunchReport(
@@ -1182,7 +1282,7 @@ class MainActivity : ComponentActivity() {
 
     /** Reports a startup or runtime failure written by the isolated `:th16` process. */
     private fun reportTh16Error() {
-        val saveDir = File(filesDir, Th16LaunchConfig.SAVE_RELATIVE_DIR)
+        val saveDir = GameStorage.savesDirPath(GameStorage.roots(this), "th16")
         val errorText = Th16LaunchConfig.consumeLastError(saveDir) ?: return
         val reason = Th16LaunchConfig.headline(errorText)
         publishLaunchReport(
@@ -1194,7 +1294,7 @@ class MainActivity : ComponentActivity() {
 
     /** Reports a startup or runtime failure written by the isolated `:th17` process. */
     private fun reportTh17Error() {
-        val saveDir = File(filesDir, Th17LaunchConfig.SAVE_RELATIVE_DIR)
+        val saveDir = GameStorage.savesDirPath(GameStorage.roots(this), "th17")
         val errorText = Th17LaunchConfig.consumeLastError(saveDir) ?: return
         val reason = Th17LaunchConfig.headline(errorText)
         publishLaunchReport(
@@ -1207,7 +1307,7 @@ class MainActivity : ComponentActivity() {
 
     /** Reports a startup or runtime failure written by the isolated `:th19` process. */
     private fun reportTh19Error() {
-        val saveDir = File(filesDir, Th19LaunchConfig.SAVE_RELATIVE_DIR)
+        val saveDir = GameStorage.savesDirPath(GameStorage.roots(this), "th19")
         val errorText = Th19LaunchConfig.consumeLastError(saveDir) ?: return
         val reason = Th19LaunchConfig.headline(errorText)
         publishLaunchReport(
@@ -1219,7 +1319,7 @@ class MainActivity : ComponentActivity() {
 
     /** Reports a startup or runtime failure written by the isolated `:th20` process. */
     private fun reportTh20Error() {
-        val saveDir = File(filesDir, Th20LaunchConfig.SAVE_RELATIVE_DIR)
+        val saveDir = GameStorage.savesDirPath(GameStorage.roots(this), "th20")
         val errorText = Th20LaunchConfig.consumeLastError(saveDir) ?: return
         val reason = Th20LaunchConfig.headline(errorText)
         publishLaunchReport(
@@ -1257,7 +1357,7 @@ class MainActivity : ComponentActivity() {
                 )
                 return
             }
-            val saveDir = File(filesDir, Th08LaunchConfig.SAVE_RELATIVE_DIR)
+            val saveDir = GameStorage.savesDirPath(GameStorage.roots(this), "th08")
             Th08LaunchConfig.clearLastError(saveDir)
             val gpuMode = when (TouchPreferences.gpuMode(preferences)) {
                 TouchPreferences.GPU_MODE_POWER_SAVER -> TouchPreferences.GPU_MODE_POWER_SAVER
@@ -1726,13 +1826,16 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * Installs the [language] patch for [gameId] from Touhou Patch Center (`srv.thpatch.net`).
+     * Installs the [language] patch for [gameId] from this launcher's own
+     * language repository (GitHub Release assets; see [LanguageRepository]).
      *
      * - TH08 with English runs `libth08.so`'s built-in `th08-thcrap` compiler via
-     *   [Th08PatchNative] and enables `game_text = en` in `saves/th08/port.cfg`. Every
-     *   other language, TH08 included, downloads the patch files.
-     * - The rest download translated textures, text diffs, and Music Room comments
-     *   into `<filesDir>/games/<gameId>/thpatch/`.
+     *   [Th08PatchNative] and enables `game_text = en` in `saves/th08/port.cfg`.
+     * - Everything else downloads the manifest's package for this game,
+     *   verifies its SHA-256, and installs the loadable entries into the
+     *   game's languages folder. A failed fetch or verification is shown
+     *   on the game's row as "(language) failed to be fetched" — never
+     *   silently, and never as a success.
      *
      * [language] is explicit on purpose. It used to default to whatever was stored in
      * preferences, and the settings screen called this with a *language code* where a
@@ -1753,15 +1856,16 @@ class MainActivity : ComponentActivity() {
         messageGame = gameId
         isTranslating = true
         translationProgress = 0f
+        translationFailures = translationFailures - gameId
         val languageName = TranslationLanguages.displayName(language)
-        translationProgressMessage = "Contacting Touhou Patch Center for $languageName…"
+        translationProgressMessage = "Contacting this launcher's language repository for $languageName…"
         val storage = filesDir
         worker.submit {
             val result = runCatching {
                 if (gameId == "th08" && language == TranslationLanguages.DEFAULT) {
                     val outcome = Th08PatchNative.installEnglish(
                         dataDir = File(storage, Th08LaunchConfig.DATA_RELATIVE_DIR),
-                        saveDir = File(storage, Th08LaunchConfig.SAVE_RELATIVE_DIR),
+                        saveDir = GameStorage.savesDir(this, "th08"),
                         onProgress = { line -> publish { translationProgressMessage = line } }
                     )
                     val pct = outcome.coveragePercent?.let { " (${it.toInt()}% translated)" }.orEmpty()
@@ -1769,22 +1873,27 @@ class MainActivity : ComponentActivity() {
                 } else {
                     val installer = TranslationInstaller(
                         File(storage, "games"),
-                        language = language
+                        GameStorage.languagesRoot(this),
                     )
-                    val offer = installer.offersFor(gameId).firstOrNull()
-                        ?: error("Touhou Patch Center lists no $languageName patch for ${titleName(gameId)}")
-                    val patch = installer.patch(offer.repository, offer.patchId)
-                    val names = installer.install(gameId, patch) { message, transferred, total ->
+                    val (manifest, baseUrl) = languageManifestAndBase()
+                    val pkg = manifest.packageFor(language, gameId)
+                        ?: error("This launcher's language repository lists no $languageName package for ${titleName(gameId)}")
+                    val outcome = installer.downloadAndInstallPackage(gameId, baseUrl, pkg, language) { message, transferred, total ->
                         val pct = if (total > 0) transferred.toFloat() / total else 0f
                         publish {
                             translationProgress = pct
                             translationProgressMessage = "$message for ${titleName(gameId)}"
                         }
                     }
-                    if (names.isEmpty()) {
-                        "The translation changed no files."
+                    val skippedNote = if (outcome.skippedUnsupported > 0) {
+                        " ${outcome.skippedUnsupported} further entries use thcrap patch formats this launcher cannot apply yet and were skipped."
                     } else {
-                        "$languageName patch installed for ${titleName(gameId)} (${names.size} files from Touhou Patch Center)."
+                        ""
+                    }
+                    if (outcome.installed.isEmpty()) {
+                        "The translation changed no files.$skippedNote"
+                    } else {
+                        "$languageName patch installed for ${titleName(gameId)} (${outcome.installed.size} files from this launcher's language repository).$skippedNote"
                     }
                 }
             }
@@ -1795,18 +1904,21 @@ class MainActivity : ComponentActivity() {
                 refreshGameStates()
                 result.fold(
                     onSuccess = { summary ->
+                        translationFailures = translationFailures - gameId
                         messageGame = gameId
                         announcement = summary
                     },
                     onFailure = { failure ->
                         val detail = failure.message ?: failure.javaClass.simpleName
+                        translationFailures = translationFailures +
+                            (gameId to TranslationFailure(language, detail))
                         publishLaunchReport(
                             title = gameId.uppercase(),
                             reason = "$language patch failed: $detail",
                             crashNote = failure.stackTraceToString()
                         )
                         messageGame = gameId
-                        announcement = "$language patch failed. See Error logs in Settings for details."
+                        announcement = "$languageName failed to be fetched. See Error logs in Settings for details."
                     }
                 )
             }
@@ -1814,32 +1926,76 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * Discovers which language patches exist on the thcrap server, then stores
-     * them in [availableLanguages]. Called once on startup and whenever the user
-     * taps "Discover translation languages".
+     * Fetches (or falls back to the cached copy of) the language
+     * repository manifest, which decides which languages the settings
+     * screen offers for which games. Called once on startup and whenever
+     * the user taps refresh. Failure is surfaced, never silent: with no
+     * cached manifest the language list shows the repository error while
+     * still offering the built-in catalogue names.
      */
-    private fun discoverTranslationLanguages() {
+    private fun refreshLanguageManifest() {
         if (isTranslationDiscoveryInProgress) return
         isTranslationDiscoveryInProgress = true
-        translationProgressMessage = "Discovering available languages…"
-        val installer = TranslationInstaller(File(filesDir, "games"))
-        installer.discoverAvailableLanguages { found ->
-            publish {
-                availableLanguages = found
-                isTranslationDiscoveryInProgress = false
-                translationProgressMessage = if (found.isEmpty()) "No languages found." else "${found.size} language(s) available."
-            }
-        }
-        // Same pass, richer answer: each published patch's own manifest says
-        // which games it covers. That metadata drives per-title availability
-        // in Game Languages; the code list above remains the offline fallback.
-        installer.discoverLanguageMetadata { patches ->
-            publish {
-                if (patches.isNotEmpty()) {
-                    discoveredPatches = patches.associateBy { it.id }
+        translationProgressMessage = "Asking the language repository which languages exist…"
+        worker.submit {
+            when (val result = newManifestFetcher().fetch()) {
+                is LanguageManifestFetcher.Result.Fresh -> publish {
+                    isTranslationDiscoveryInProgress = false
+                    applyManifest(result.manifest, result.baseUrl, stale = false)
+                    translationProgressMessage = "${result.manifest.languages.size} language(s) available."
+                }
+                is LanguageManifestFetcher.Result.Cached -> publish {
+                    isTranslationDiscoveryInProgress = false
+                    applyManifest(result.manifest, result.baseUrl, stale = true)
+                    translationProgressMessage = "Showing the cached language list."
+                }
+                is LanguageManifestFetcher.Result.Failed -> publish {
+                    isTranslationDiscoveryInProgress = false
+                    languageRepoError = result.detail
+                    translationProgressMessage = "Language repository unreachable."
                 }
             }
-            installer.shutdown()
+        }
+    }
+
+    private fun newManifestFetcher() = LanguageManifestFetcher(
+        cacheDir = File(filesDir, "language-repository"),
+    )
+
+    /** Applies a fetched/cached manifest to the observable state (UI thread). */
+    private fun applyManifest(
+        manifest: LanguageRepository.Manifest,
+        baseUrl: String,
+        stale: Boolean,
+    ) {
+        languageManifest = manifest
+        languageManifestBaseUrl = baseUrl
+        languageManifestStale = stale
+        languageRepoError = null
+    }
+
+    /**
+     * The manifest and release base an install downloads from, fetching
+     * fresh when nothing is loaded yet. Throws when the repository is
+     * unreachable and no cached manifest exists — installing without a
+     * manifest would mean trusting unverified bytes, which this launcher
+     * never does; the caller turns the throw into the row's
+     * "(language) failed to be fetched" subtitle. Runs on the worker.
+     */
+    private fun languageManifestAndBase(): Pair<LanguageRepository.Manifest, String> {
+        val loaded = languageManifest
+        if (loaded != null) return loaded to languageManifestBaseUrl
+        return when (val result = newManifestFetcher().fetch()) {
+            is LanguageManifestFetcher.Result.Fresh -> {
+                publish { applyManifest(result.manifest, result.baseUrl, stale = false) }
+                result.manifest to result.baseUrl
+            }
+            is LanguageManifestFetcher.Result.Cached -> {
+                publish { applyManifest(result.manifest, result.baseUrl, stale = true) }
+                result.manifest to result.baseUrl
+            }
+            is LanguageManifestFetcher.Result.Failed ->
+                throw IOException("Language repository unreachable: ${result.detail}")
         }
     }
 

@@ -1,0 +1,125 @@
+{
+  "schema": 1,
+  "status": "catalogue",
+  "generatedAt": "2026-12-19T00:00:00Z",
+  "source": {
+    "name": "Touhou Patch Center (thpatch)",
+    "patchServer": "https://srv.thpatch.net",
+    "documentation": "https://docs.thpatch.net/en/latest/",
+    "note": "Packages are verbatim copies of the published thcrap language patches, repackaged per game. Upstream patch content remains subject to its authors' terms; attribution is preserved here and in docs/localization.md."
+  },
+  "languages": [
+    {
+      "code": "lang_en",
+      "shortCode": "en",
+      "name": "English",
+      "patch": "lang_en",
+      "games": {}
+    },
+    {
+      "code": "lang_es",
+      "shortCode": "es",
+      "name": "Spanish",
+      "patch": "lang_es",
+      "games": {}
+    },
+    {
+      "code": "lang_fr",
+      "shortCode": "fr",
+      "name": "French",
+      "patch": "lang_fr",
+      "games": {}
+    },
+    {
+      "code": "lang_de",
+      "shortCode": "de",
+      "name": "German",
+      "patch": "lang_de",
+      "games": {}
+    },
+    {
+      "code": "lang_it",
+      "shortCode": "it",
+      "name": "Italian",
+      "patch": "lang_it",
+      "games": {}
+    },
+    {
+      "code": "lang_pt",
+      "shortCode": "pt",
+      "name": "Portuguese",
+      "patch": "lang_pt",
+      "games": {}
+    },
+    {
+      "code": "lang_nl",
+      "shortCode": "nl",
+      "name": "Dutch",
+      "patch": "lang_nl",
+      "games": {}
+    },
+    {
+      "code": "lang_pl",
+      "shortCode": "pl",
+      "name": "Polish",
+      "patch": "lang_pl",
+      "games": {}
+    },
+    {
+      "code": "lang_ru",
+      "shortCode": "ru",
+      "name": "Russian",
+      "patch": "lang_ru",
+      "games": {}
+    },
+    {
+      "code": "lang_uk",
+      "shortCode": "uk",
+      "name": "Ukrainian",
+      "patch": "lang_uk",
+      "games": {}
+    },
+    {
+      "code": "lang_zh",
+      "shortCode": "zh",
+      "name": "Chinese (Simplified)",
+      "patch": "lang_zh",
+      "games": {}
+    },
+    {
+      "code": "lang_ja",
+      "shortCode": "ja",
+      "name": "Japanese",
+      "patch": "lang_ja",
+      "games": {}
+    },
+    {
+      "code": "lang_ko",
+      "shortCode": "ko",
+      "name": "Korean",
+      "patch": "lang_ko",
+      "games": {}
+    },
+    {
+      "code": "lang_vi",
+      "shortCode": "vi",
+      "name": "Vietnamese",
+      "patch": "lang_vi",
+      "games": {}
+    },
+    {
+      "code": "lang_id",
+      "shortCode": "id",
+      "name": "Indonesian",
+      "patch": "lang_id",
+      "games": {}
+    },
+    {
+      "code": "lang_hu",
+      "shortCode": "hu",
+      "name": "Hungarian",
+      "patch": "lang_hu",
+      "games": {}
+    }
+  ]
+}

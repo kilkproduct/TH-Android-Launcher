@@ -103,10 +103,25 @@
     <string name="settings_game_languages_summary">Pamahalaan ang mga pagsasalin at setting ng wika</string>
         <string name="settings_translation_downloading">Dina-download ang %1$s patch…</string>
     <string name="settings_translation_not_for_game">Hindi saklaw ng %1$s patch ang %2$s, kaya hindi ito mai-install para rito.</string>
-    <string name="settings_translation_no_metadata">Hindi pa sumasagot ang Touhou Patch Center ng mga detalye ng patch. Ipinapakita ang mga wikang alam ng build na ito; sinusuri ang availability kapag nag-install.</string>
     <string name="diag_field_exception">Eksepsyon</string>
     <string name="diag_field_stage">Yugto ng paglunsad</string>
     <string name="diag_field_operation">Huling operasyon</string>
     <string name="diag_field_signal">Native signal</string>
     <string name="diag_field_confidence">Kumpiyansa</string>
+    <string name="settings_translation_scripts_only">%1$s for %2$s is dialogue/scripts only, which this launcher cannot apply yet — it cannot be installed.</string>
+    <string name="settings_translation_partial">Partial patch available: menus and images install; dialogue stays untranslated for now.</string>
+    <string name="settings_manage_backups">Save backups</string>
+    <string name="settings_backups_title">Save backups</string>
+    <string name="settings_backups_export_all">Export all saves now</string>
+    <string name="settings_backups_empty">No backups yet. Export creates a .zip in this folder you can re-import any time.</string>
+    <string name="settings_backups_restore">Restore</string>
+    <string name="settings_backups_delete">Delete</string>
+    <string name="settings_backups_rename">Rename</string>
+    <string name="settings_backups_export_game">Export %1$s saves</string>
+    <string name="settings_backups_close">Close</string>
+    <string name="settings_backups_rename_title">Rename backup</string>
+    <string name="settings_backups_one_title">Export one title:</string>
+    <string name="settings_translation_failed_to_fetch">%1$s failed to be fetched</string>
+    <string name="settings_translation_repo_error">The language repository could not be reached, and no cached language list is available yet. Check your connection, then refresh.</string>
+    <string name="settings_translation_repo_stale">Showing the cached language list — the repository could not be reached just now. Refresh to try again.</string>
 </resources>

@@ -94,7 +94,12 @@ jobs:
             scripts/test_ci_build_version.py \
             scripts/test_jni_native_contracts.py \
             scripts/test_th075_engine_contract.py \
-            scripts/test_th095_engine_contract.py
+            scripts/test_th095_engine_contract.py \
+            scripts/test_pacing_engine_contracts.py \
+            scripts/test_thpatch_overlay_contracts.py \
+            scripts/test_storage_contracts.py \
+            scripts/test_build_language_packages.py \
+            scripts/test_language_repository_contracts.py
 
       - name: Kotlin static precheck
         run: python3 scripts/kotlin_compilation_check.py
@@ -120,6 +125,167 @@ jobs:
           cmake -S native -B build-host -DCMAKE_BUILD_TYPE=Debug
           cmake --build build-host --parallel "$(nproc)"
           ctest --test-dir build-host --output-on-failure
+
+  # Builds this launcher's language packages from Touhou Patch Center and
+  # publishes them (with their SHA-256 manifest) to the rolling `languages`
+  # release, so phones download translations from this repository instead of
+  # depending on the upstream patch server at install time. Needs `release`
+  # only so a real version release can also carry the packages as assets;
+  # the rolling release is the app's primary source. Dry runs build and
+  # verify everything (including a real upstream fetch) but publish nothing.
+  languages:
+    name: Language packages
+    needs: [verify, release]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    # Bounded: a hung upstream must fail this job within the hour, not
+    # squat on the publish queue until the 6h default timeout.
+    timeout-minutes: 90
+    concurrency:
+      # Renamed once to bypass a stuck job squatting the old group during
+      # dry-run verification; restored to the canonical name right after.
+      group: language-packages-publish
+      cancel-in-progress: false
+    env:
+      DRY_RUN: ${{ inputs.dry_run || contains(github.ref_name, '-dryrun') }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Packaging script tests (fixture upstream, no network)
+        run: |
+          set -euo pipefail
+          python3 -m unittest -v \
+            scripts/test_build_language_packages.py \
+            scripts/test_language_repository_contracts.py
+
+      - name: Build language packages from Touhou Patch Center
+        run: |
+          set -uo pipefail
+          probe() { code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 "$1" || echo ERR); echo "::warning title=Upstream probe::$2 -> HTTP $code"; }
+          probe "https://srv.thpatch.net/lang_en/patch.js" "srv.thpatch.net lang_en patch.js"
+          probe "https://mirrors.thpatch.net/nmlgc/base_tsa/patch.js" "mirror base_tsa patch.js"
+          probe "https://srv.thpatch.net/lang_en/files.js" "srv.thpatch.net lang_en files.js"
+          probe "https://mirrors.thpatch.net/nmlgc/twenty_four_hour_clock/patch.js" "mirror twenty_four_hour_clock patch.js"
+          for v in 4 6; do code=$(curl -$v -s -o /dev/null -w '%{http_code}' --max-time 15 "https://mirrors.thpatch.net/nmlgc/twenty_four_hour_clock/patch.js" || echo ERR); echo "::warning title=Upstream probe::curl -$v twenty_four_hour_clock -> HTTP $code"; done
+          python3 - <<'PYEOF' || true
+          import urllib.request
+          try:
+              req = urllib.request.Request("https://mirrors.thpatch.net/nmlgc/twenty_four_hour_clock/patch.js", headers={"User-Agent": "Mozilla/5.0 (X11; Linux x86_64; rv:128.0) Gecko/20100101 Firefox/128.0 TH-Android-Launcher-Packager", "Accept-Encoding": "identity"})
+              with urllib.request.urlopen(req, timeout=15) as r:
+                  print(f"::warning title=Urllib probe::status {r.status} first bytes {{r.read()[:24]!r}}")
+          except Exception as e:
+              print(f"::warning title=Urllib probe::FAILED {type(e).__name__}: {e}")
+          PYEOF
+          first_bytes=$(curl -s --max-time 15 "https://mirrors.thpatch.net/nmlgc/twenty_four_hour_clock/patch.js" | head -c 24 | od -An -tx1 | tr -d ' \n')
+          echo "::warning title=Upstream probe::mirror twenty_four_hour_clock patch.js first bytes: $first_bytes"
+          if ! python3 -u scripts/build_language_packages.py \
+            --upstream https://srv.thpatch.net \
+            --mirror https://mirrors.thpatch.net/nmlgc \
+            --out dist-languages 2>&1 | tee "$RUNNER_TEMP/lang-build.log"; then
+            echo "::error title=Language package build failed::$(grep '^error:' "$RUNNER_TEMP/lang-build.log" | tail -n 1 | sed 's/%/%25/g' | cut -c1-400)"
+            exit 1
+          fi
+          python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json, pathlib
+          manifest = json.loads(pathlib.Path("dist-languages/manifest.json").read_text(encoding="utf-8"))
+          print("### Language packages")
+          print()
+          print("| Language | Games packaged |")
+          print("| --- | --- |")
+          for entry in manifest["languages"]:
+              games = entry["games"]
+              if games:
+                  print(f"| {entry['name']} (`{entry['code']}`) | {', '.join(sorted(games))} |")
+          PY
+
+      # Optional but recommended: sign manifest.json (RSA-2048, SHA-256) with
+      # the repo owner's key from the LANGUAGE_MANIFEST_SIGNING_KEY_PEM
+      # secret. The app verifies it against the public key pinned in
+      # LanguageRepository when one is set (docs/localization.md). Without
+      # the secret the step warns and the manifest stays unsigned.
+      - name: Sign the language manifest (when provisioned)
+        env:
+          LANGUAGE_MANIFEST_SIGNING_KEY_PEM: ${{ secrets.LANGUAGE_MANIFEST_SIGNING_KEY_PEM }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${LANGUAGE_MANIFEST_SIGNING_KEY_PEM:-}" ]]; then
+            echo "::warning title=Unsigned language manifest::LANGUAGE_MANIFEST_SIGNING_KEY_PEM secret is not set; publishing an unsigned manifest. See docs/localization.md to provision signing."
+            exit 0
+          fi
+          key="$RUNNER_TEMP/language-manifest-key.pem"
+          printf '%s\n' "$LANGUAGE_MANIFEST_SIGNING_KEY_PEM" > "$key"
+          chmod 600 "$key"
+          openssl dgst -sha256 -sign "$key" \
+            -out dist-languages/manifest.json.sig dist-languages/manifest.json
+          pubout="$RUNNER_TEMP/language-manifest-pubkey.pem"
+          openssl pkey -pubout -in "$key" -out "$pubout"
+          openssl dgst -sha256 -verify "$pubout" \
+            -signature dist-languages/manifest.json.sig dist-languages/manifest.json > /dev/null
+          echo "manifest.json signature self-check OK"
+          rm -f "$key" "$pubout"
+
+      - name: Upload language packages (run artifact)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: language-packages
+          path: dist-languages/
+          if-no-files-found: error
+
+      - name: Publish to the rolling languages release
+        if: ${{ env.DRY_RUN != 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          assets=(dist-languages/manifest.json dist-languages/*.zip)
+          if [[ -f dist-languages/manifest.json.sig ]]; then
+            assets+=(dist-languages/manifest.json.sig)
+          fi
+          echo "publishing ${#assets[@]} assets to the rolling 'languages' release"
+          if ! gh release view languages >/dev/null 2>&1; then
+            gh release create languages --prerelease \
+              --title "Language packages" \
+              --notes "Rolling language packages for TH-Android-Launcher, built from Touhou Patch Center by scripts/build_language_packages.py. The app verifies each package against manifest.json (SHA-256) before installing. See docs/localization.md."
+          fi
+          for attempt in 1 2 3 4 5; do
+            if gh release upload languages "${assets[@]}" --clobber; then
+              break
+            fi
+            if (( attempt == 5 )); then
+              echo "error: could not publish language packages" >&2
+              exit 1
+            fi
+            sleep $(( 2 ** attempt ))
+          done
+
+      # The same assets ride along on a real app release, so the app's
+      # `releases/latest/download` fallback finds them even if the rolling
+      # release is ever deleted. Runs after `release` (see needs), when the
+      # version release already exists.
+      - name: Attach language packages to this app release
+        if: ${{ env.DRY_RUN != 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          assets=(dist-languages/manifest.json dist-languages/*.zip)
+          if [[ -f dist-languages/manifest.json.sig ]]; then
+            assets+=(dist-languages/manifest.json.sig)
+          fi
+          for attempt in 1 2 3 4 5; do
+            if gh release upload "$TAG" "${assets[@]}" --clobber; then
+              break
+            fi
+            if (( attempt == 5 )); then
+              echo "error: could not attach language packages to $TAG" >&2
+              exit 1
+            fi
+            sleep $(( 2 ** attempt ))
+          done
 
   release:
     needs: [verify, native]
@@ -165,7 +331,9 @@ jobs:
             scripts/test_kotlin_java_constructors.py \
             scripts/test_jni_native_contracts.py \
             scripts/test_th075_engine_contract.py \
-            scripts/test_th095_engine_contract.py
+            scripts/test_th095_engine_contract.py \
+            scripts/test_build_language_packages.py \
+            scripts/test_language_repository_contracts.py
 
       # ── 1. Cache pinned submodule trees and their gitdirs ────────────────
       # The cache has to follow the pinned *commits*. They live in the tree's
@@ -305,10 +473,14 @@ jobs:
           test "$(git -C "$eagler" rev-parse HEAD)" = 5f6f3381d3a003490c80ef0d7e0f62db8d57cc7a
 
       # ── 5. Java toolchain ──
+      # Corretto rather than Temurin: api.adoptium.net went offline during an
+      # Adoptium-side security incident (dry-run 51654061618 died in this step
+      # with their "temporarily offline" page), and Adoptium asked CI users to
+      # pause retries against it. Same JDK 17 LTS line, different vendor API.
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with:
-          distribution: temurin
-          java-version: '17.0.16+8'
+          distribution: corretto
+          java-version: '17'
 
       # ── 6. Signing keystore ──
       - name: Load signing keystore from GitHub Secrets
