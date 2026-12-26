@@ -139,6 +139,9 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+    # Bounded: a hung upstream must fail this job within the hour, not
+    # squat on the publish queue until the 6h default timeout.
+    timeout-minutes: 90
     concurrency:
       group: language-packages
       cancel-in-progress: false
