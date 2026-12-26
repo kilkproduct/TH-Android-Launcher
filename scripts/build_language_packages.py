@@ -112,7 +112,7 @@ SOURCE_BLOCK = {
 
 MAX_ATTEMPTS = 3
 MAX_DOWNLOAD_SECONDS = 30
-DOWNLOAD_WORKERS = 8
+DOWNLOAD_WORKERS = 6
 
 
 class BuildError(Exception):
@@ -341,34 +341,50 @@ def parse_files_js(text: str) -> dict[str, Integrity | None]:
     return result
 
 
+def _patch_from_manifest(repo: str, patch_id: str, manifest: dict,
+                         files: dict[str, Integrity | None], prefix: str) -> Patch:
+    return Patch(
+        repo=repo,
+        patch_id=str(manifest.get("id") or patch_id),
+        title=str(manifest.get("title") or patch_id),
+        dependencies=[str(d) for d in manifest.get("dependencies", []) if str(d).strip()],
+        files=files,
+        prefix=prefix,
+    )
+
+
 def load_patch(source, repo: str, patch_id: str, cache: dict[str, Patch | None]) -> Patch | None:
     key = f"{repo}/{patch_id}"
     if key in cache:
         return cache[key]
+    fallback: Patch | None = None  # good patch.js, but no usable files.js anywhere
     for prefix in source.locations(repo, patch_id):
-        try:
-            manifest_bytes = source.read(prefix + "patch.js")
-        except FetchError:
-            continue
-        manifest = parse_jsonc(manifest_bytes.decode("utf-8", "replace"), f"{key}/patch.js")
-        files: dict[str, Integrity | None] = {}
-        try:
-            listing = source.read(prefix + "files.js")
-            files = parse_files_js(listing.decode("utf-8", "replace"))
-        except FetchError:
-            files = {}  # mirror has no listing: patch contributes no files
-        patch = Patch(
-            repo=repo,
-            patch_id=str(manifest.get("id") or patch_id),
-            title=str(manifest.get("title") or patch_id),
-            dependencies=[str(d) for d in manifest.get("dependencies", []) if str(d).strip()],
-            files=files,
-            prefix=prefix,
-        )
-        cache[key] = patch
-        return patch
-    cache[key] = None
-    return None
+        # A rate-limiting or spliced upstream response can arrive as an
+        # HTTP 200 with a non-JSON body; that is a bad *location*, not a
+        # bad build. Retry once per location (the pack itself may have
+        # only one), then fall through to the next server.
+        for _attempt in range(2):
+            try:
+                manifest_bytes = source.read(prefix + "patch.js")
+                manifest = parse_jsonc(
+                    manifest_bytes.decode("utf-8", "replace"), f"{key}/patch.js")
+            except FetchError:
+                break
+            except BuildError:
+                time.sleep(2)
+                continue
+            try:
+                listing = source.read(prefix + "files.js")
+                files = parse_files_js(listing.decode("utf-8", "replace"))
+            except (FetchError, BuildError):
+                if fallback is None:
+                    fallback = _patch_from_manifest(repo, patch_id, manifest, {}, prefix)
+                break
+            patch = _patch_from_manifest(repo, patch_id, manifest, files, prefix)
+            cache[key] = patch
+            return patch
+    cache[key] = fallback
+    return fallback
 
 
 def dependency_closure(source, repo: str, patch_id: str, cache) -> list[Patch]:

@@ -320,6 +320,58 @@ class ByteCacheTest(unittest.TestCase):
             self.assertEqual(len(attempts), 3)  # MAX_ATTEMPTS, then the build fails
 
 
+class GarbageResponseTest(unittest.TestCase):
+    """An HTTP 200 with a non-JSON body (rate-limit page, spliced reply)
+    must not kill the build: retry the location, then fall through."""
+
+    def test_garbage_files_js_is_retried_then_build_succeeds(self) -> None:
+        module = load_module()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            upstream = root / "upstream"
+            fixture_upstream(upstream)
+
+            class FlakySource(module.LocalSource):
+                def __init__(self, *a, **kw):
+                    super().__init__(*a, **kw)
+                    self.garbaged = False
+
+                def read(self, locator):
+                    if locator.endswith("lang_en/files.js") and not self.garbaged:
+                        self.garbaged = True
+                        return b"<html>rate limited</html>"
+                    return super().read(locator)
+
+            source = FlakySource(upstream)
+            manifest = module.build(source, root / "out",
+                                    [("lang_en", "en", "English")],
+                                    ["th06"], GENERATED_AT)
+            self.assertTrue(source.garbaged)  # the flake really fired
+            self.assertIn("th06", language(manifest, "lang_en")["games"])
+
+    def test_garbage_patch_js_falls_through_to_next_location(self) -> None:
+        module = load_module()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            upstream = root / "upstream"
+            mirror = root / "mirror"
+            write_patch(upstream, "lang_pl", {"th06/title02.png": b"PL-TITLE"},
+                        dependencies=["nmlgc/base_tsa"])
+            write_patch(upstream, "base_tsa", {"th06/base.png": b"BASE"})
+            # Mirror-first location serves garbage patch.js; the flat
+            # patch-server copy is good and must be used instead.
+            garbage_dir = mirror / "nmlgc" / "base_tsa"
+            garbage_dir.mkdir(parents=True)
+            (garbage_dir / "patch.js").write_bytes(b"not json at all")
+            source = module.make_source(str(upstream), str(mirror))
+            manifest = module.build(source, root / "out",
+                                    [("lang_pl", "pl", "Polish")],
+                                    ["th06"], GENERATED_AT)
+            entries = zip_entries(root / "out" / "lang_pl-th06.zip")
+            self.assertEqual(entries["th06/base.png"], b"BASE")
+            self.assertEqual(entries["th06/title02.png"], b"PL-TITLE")
+
+
 class ForeignRepoDepTest(unittest.TestCase):
     """Deps from third-party repos (lang_pl -> TRDario/unvertical) live on
     the mirror under <repo>/<patch>/, not on the patch server."""
