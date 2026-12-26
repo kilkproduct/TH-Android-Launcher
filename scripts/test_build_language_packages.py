@@ -296,6 +296,28 @@ class ClassifierTest(unittest.TestCase):
         self.assertTrue(data.startswith(b"PK\x05\x06"))
 
 
+class HttpSourceLocationsTest(unittest.TestCase):
+    """Mirror URLs are <mirror-root>/<repo>/<patch>/ - regression guard
+    for the doubled-segment bug (nmlgc/nmlgc) that made the mirror 404."""
+
+    def test_foreign_repos_resolve_on_the_mirror_first(self) -> None:
+        module = load_module()
+        source = module.HttpSource("https://srv.example", "https://mirrors.example")
+        self.assertEqual(
+            source.locations("nmlgc", "base_tsa")[0],
+            "https://mirrors.example/nmlgc/base_tsa/")
+        self.assertEqual(
+            source.locations("TRDario", "unvertical")[0],
+            "https://mirrors.example/TRDario/unvertical/")
+
+    def test_thpatch_packs_stay_canonical_on_the_patch_server(self) -> None:
+        module = load_module()
+        source = module.HttpSource("https://srv.example", "https://mirrors.example")
+        self.assertEqual(source.locations("", "lang_en")[0], "https://srv.example/lang_en/")
+        self.assertEqual(source.locations("thpatch", "lang_en")[0],
+                         "https://srv.example/lang_en/")
+
+
 class DiskCacheTest(unittest.TestCase):
     """CI persists verified payloads between runs; hits are re-verified."""
 

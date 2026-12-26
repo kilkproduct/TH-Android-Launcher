@@ -174,7 +174,7 @@ jobs:
           set -uo pipefail
           if ! python3 -u scripts/build_language_packages.py \
             --upstream https://srv.thpatch.net \
-            --mirror https://mirrors.thpatch.net/nmlgc \
+            --mirror https://mirrors.thpatch.net \
             --out dist-languages \
             --cache-dir .lang-bytes-cache 2>&1 | tee "$RUNNER_TEMP/lang-build.log"; then
             echo "::error title=Language package build failed::$(grep '^error:' "$RUNNER_TEMP/lang-build.log" | tail -n 1 | sed 's/%/%25/g' | cut -c1-400)"

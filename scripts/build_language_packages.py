@@ -741,8 +741,8 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--upstream", default="https://srv.thpatch.net",
                         help="thpatch base URL, or a local fixture directory")
-    parser.add_argument("--mirror", default="https://mirrors.thpatch.net/nmlgc",
-                        help="nmlgc dependency mirror base URL/directory")
+    parser.add_argument("--mirror", default="https://mirrors.thpatch.net",
+                        help="dependency mirror root URL/directory (repos live at <root>/<repo>/<patch>/)")
     parser.add_argument("--out", required=True, help="output directory for packages + manifest.json")
     parser.add_argument("--languages", default=None,
                         help="comma-separated short codes (default: whole catalogue)")
