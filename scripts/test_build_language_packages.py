@@ -363,7 +363,7 @@ class DiskCacheTest(unittest.TestCase):
 
 
 class ByteCacheTest(unittest.TestCase):
-    """Shared dependency files are downloaded once across languages."""
+    """Shared dependency files are downloaded once across languages (via the verified disk cache)."""
 
     def test_shared_files_read_once_and_mismatch_retried_thrice(self) -> None:
         module = load_module()
@@ -374,7 +374,8 @@ class ByteCacheTest(unittest.TestCase):
             source = module.LocalSource(upstream)
             module.build(source, root / "out",
                          [("lang_en", "en", "English"), ("lang_fr", "fr", "French")],
-                         ["th06"], GENERATED_AT)
+                         ["th06"], GENERATED_AT,
+                         disk_cache_dir=root / "cache")
             title_reads = [r for r in source.reads if r.endswith("lang_en/th06/title02.png")]
             self.assertEqual(len(title_reads), 1)  # fr reuses the en download
 

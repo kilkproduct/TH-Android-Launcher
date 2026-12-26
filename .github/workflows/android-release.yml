@@ -177,7 +177,7 @@ jobs:
             --mirror https://mirrors.thpatch.net \
             --out dist-languages \
             --cache-dir .lang-bytes-cache 2>&1 | tee "$RUNNER_TEMP/lang-build.log"; then
-            echo "::error title=Language package build failed::$(grep '^error:' "$RUNNER_TEMP/lang-build.log" | tail -n 1 | sed 's/%/%25/g' | cut -c1-400)"
+            echo "::error title=Language package build failed::$(tail -n 6 "$RUNNER_TEMP/lang-build.log" | tr '\n\t' '  ' | sed 's/%/%25/g' | cut -c1-600)"
             exit 1
           fi
           python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"

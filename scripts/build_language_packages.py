@@ -517,15 +517,10 @@ def _store_disk_cached(cache_dir: Path, prefix: str, path: str, data: bytes) -> 
 
 
 def fetch_verified(source, patch: Patch, path: str, integrity: Integrity,
-                   byte_cache: dict[tuple[str, str], bytes],
                    disk_cache_dir: Path | None = None) -> bytes:
-    key = (patch.prefix, path)
-    if key in byte_cache:
-        return byte_cache[key]
     if disk_cache_dir is not None:
         cached = _read_disk_cached(disk_cache_dir, patch.prefix, path, integrity)
         if cached is not None:
-            byte_cache[key] = cached
             return cached
     problem = "no attempt made"
     for attempt in range(1, MAX_ATTEMPTS + 1):
@@ -544,7 +539,6 @@ def fetch_verified(source, patch: Patch, path: str, integrity: Integrity,
                 f"{binascii.crc32(data) & 0xFFFF_FFFF}"
             )
         else:
-            byte_cache[key] = data
             if disk_cache_dir is not None:
                 _store_disk_cached(disk_cache_dir, patch.prefix, path, data)
             return data
@@ -580,20 +574,23 @@ def wanted_downloads(sources: dict[str, tuple[Patch, Integrity]],
 
 
 def prefetch(source, wanted: dict[str, tuple[Patch, Integrity]],
-             byte_cache: dict[tuple[str, str], bytes],
-             disk_cache_dir: Path | None = None) -> None:
-    """Download+verify every wanted file into the shared byte cache."""
+             disk_cache_dir: Path | None = None) -> dict[str, bytes]:
+    """Download+verify every wanted file; returns path -> bytes for this
+    language only (the disk cache, not RAM, is the cross-run store, so
+    peak memory stays at one language's corpus)."""
     if not wanted:
-        return
+        return {}
     print(f"  downloading {len(wanted)} files ({DOWNLOAD_WORKERS} workers)...")
+    fetched: dict[str, bytes] = {}
     with ThreadPoolExecutor(max_workers=DOWNLOAD_WORKERS) as pool:
-        futures = [
+        futures = {
             pool.submit(fetch_verified, source, patch, path, integrity,
-                        byte_cache, disk_cache_dir)
+                        disk_cache_dir): path
             for path, (patch, integrity) in wanted.items()
-        ]
+        }
         for future in as_completed(futures):
-            future.result()  # first BuildError aborts the build, as before
+            fetched[futures[future]] = future.result()  # BuildError aborts
+    return fetched
 
 
 # ---------------------------------------------------------------------------
@@ -684,7 +681,6 @@ def build(source, out_dir: Path, languages, games: list[str], generated_at: str,
           disk_cache_dir: Path | None = None) -> dict:
     out_dir.mkdir(parents=True, exist_ok=True)
     patch_cache: dict[str, Patch | None] = {}
-    byte_cache: dict[tuple[str, str], bytes] = {}
     manifest = catalogue_manifest(generated_at, "published")
     by_code = {entry["code"]: entry for entry in manifest["languages"]}
     total_files = 0
@@ -694,13 +690,10 @@ def build(source, out_dir: Path, languages, games: list[str], generated_at: str,
             closure = dependency_closure(source, "", code, patch_cache)
             sources = merged_language_sources(closure)
             wanted = wanted_downloads(sources, games)
-            prefetch(source, wanted, byte_cache, disk_cache_dir)
+            fetched = prefetch(source, wanted, disk_cache_dir)
             # build_package only reads bytes for included files; excluded
             # (.jdiff) paths keep a placeholder so their counts stay exact.
-            merged = {
-                path: byte_cache.get((patch.prefix, path), b"")
-                for path, (patch, _integrity) in sources.items()
-            }
+            merged = {path: fetched.get(path, b"") for path in sources}
             patches = [patch.display_id for patch in closure]
             for game_id in games:
                 built = build_package(game_id, merged)
