@@ -268,8 +268,8 @@ class TranslationInstallerTest {
 
         assertTrue(failure.isFailure)
         assertTrue(
-            failure.exceptionOrNull()!!.message!!.contains("truncated"),
             "was: ${failure.exceptionOrNull()!!.message}",
+            failure.exceptionOrNull()!!.message!!.contains("truncated"),
         )
         assertEquals("previous-logo", File(languages(root), "th07/th07logo.jpg").readText())
         assertFalse(File(languages(root), "th07/.lang-staging").exists())
