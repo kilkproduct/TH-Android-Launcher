@@ -50,6 +50,7 @@ from __future__ import annotations
 
 import argparse
 import binascii
+import gzip
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import hashlib
 import io
@@ -221,7 +222,7 @@ class HttpSource:
             attempt += 1
             try:
                 request = urllib.request.Request(
-                    locator, headers={"User-Agent": "Mozilla/5.0 (X11; Linux x86_64; rv:128.0) Gecko/20100101 Firefox/128.0 TH-Android-Launcher-Packager", "Accept": "*/*"}
+                    locator, headers={"User-Agent": "Mozilla/5.0 (X11; Linux x86_64; rv:128.0) Gecko/20100101 Firefox/128.0 TH-Android-Launcher-Packager", "Accept": "*/*", "Accept-Encoding": "identity"}
                 )
                 with urllib.request.urlopen(request, timeout=10) as response:
                     # Overall deadline: a socket timeout alone does not
@@ -238,7 +239,14 @@ class HttpSource:
                             raise FetchError(
                                 f"{locator}: exceeded {MAX_DOWNLOAD_SECONDS}s download deadline"
                             )
-                    return b"".join(chunks)
+                    body = b"".join(chunks)
+                    # Some mirror/proxy paths answer with a gzipped body
+                    # even unasked (urllib sends no Accept-Encoding);
+                    # transparently unwrap it instead of feeding binary
+                    # garbage to the JSON parser.
+                    if body[:2] == b"\x1f\x8b":
+                        body = gzip.decompress(body)
+                    return body
             except FetchError as error:
                 failure = error  # download-deadline breach: retryable
             except urllib.error.HTTPError as error:

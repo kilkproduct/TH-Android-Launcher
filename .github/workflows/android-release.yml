@@ -166,6 +166,9 @@ jobs:
           probe "https://srv.thpatch.net/lang_en/patch.js" "srv.thpatch.net lang_en patch.js"
           probe "https://mirrors.thpatch.net/nmlgc/base_tsa/patch.js" "mirror base_tsa patch.js"
           probe "https://srv.thpatch.net/lang_en/files.js" "srv.thpatch.net lang_en files.js"
+          probe "https://mirrors.thpatch.net/nmlgc/twenty_four_hour_clock/patch.js" "mirror twenty_four_hour_clock patch.js"
+          first_bytes=$(curl -s --max-time 15 "https://mirrors.thpatch.net/nmlgc/twenty_four_hour_clock/patch.js" | head -c 24 | od -An -tx1 | tr -d ' \n')
+          echo "::warning title=Upstream probe::mirror twenty_four_hour_clock patch.js first bytes: $first_bytes"
           if ! python3 -u scripts/build_language_packages.py \
             --upstream https://srv.thpatch.net \
             --mirror https://mirrors.thpatch.net/nmlgc \

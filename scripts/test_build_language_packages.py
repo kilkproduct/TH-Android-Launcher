@@ -13,6 +13,7 @@ computed here independently of the script's own code.
 from __future__ import annotations
 
 import binascii
+import gzip
 import hashlib
 import importlib.util
 import json
@@ -318,6 +319,37 @@ class ByteCacheTest(unittest.TestCase):
                              [("lang_en", "en", "English")], ["th06"], GENERATED_AT)
             attempts = [r for r in bad_source.reads if r.endswith("title02.png")]
             self.assertEqual(len(attempts), 3)  # MAX_ATTEMPTS, then the build fails
+
+
+class GzipUnwrapTest(unittest.TestCase):
+    """A proxy that gzips unasked must not feed binary garbage downstream."""
+
+    def test_gzipped_body_is_unwrapped(self) -> None:
+        module = load_module()
+        payload = gzip.compress(b'{"id": "patch"}')
+
+        class FakeResponse:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def read(self, _n=-1):
+                if getattr(self, "_done", False):
+                    return b""
+                self._done = True
+                return payload
+
+        original = module.urllib.request.urlopen
+        module.urllib.request.urlopen = lambda req, timeout=None: FakeResponse()
+        try:
+            body = module.HttpSource(
+                "https://srv.example", "https://mirror.example"
+            ).read("https://mirror.example/x/patch.js")
+        finally:
+            module.urllib.request.urlopen = original
+        self.assertEqual(body, b'{"id": "patch"}')
 
 
 class LoadPatchResilienceTest(unittest.TestCase):
