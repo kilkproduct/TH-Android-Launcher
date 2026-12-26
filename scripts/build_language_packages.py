@@ -112,7 +112,7 @@ SOURCE_BLOCK = {
 
 MAX_ATTEMPTS = 3
 MAX_DOWNLOAD_SECONDS = 30
-DOWNLOAD_WORKERS = 6
+DOWNLOAD_WORKERS = 4
 
 
 class BuildError(Exception):
@@ -123,10 +123,11 @@ class FetchError(Exception):
     def __init__(self, message: str, status: int | None = None) -> None:
         super().__init__(message)
         self.status = status
+        self.retry_after: int | None = None
 
     @property
     def retryable(self) -> bool:
-        return self.status is None or self.status == 429 or 500 <= self.status <= 599
+        return self.status is None or self.status in (403, 408, 429) or 500 <= self.status <= 599
 
 
 # ---------------------------------------------------------------------------
@@ -238,13 +239,19 @@ class HttpSource:
                                 f"{locator}: exceeded {MAX_DOWNLOAD_SECONDS}s download deadline"
                             )
                     return b"".join(chunks)
+            except FetchError as error:
+                failure = error  # download-deadline breach: retryable
             except urllib.error.HTTPError as error:
                 failure = FetchError(f"HTTP {error.code} for {locator}", status=error.code)
+                retry_after = error.headers.get("Retry-After") if error.headers else None
+                if retry_after and retry_after.isdigit():
+                    failure.retry_after = min(int(retry_after), 30)
             except (urllib.error.URLError, TimeoutError, OSError) as error:
                 failure = FetchError(f"{locator}: {error}")
             if attempt >= MAX_ATTEMPTS or not failure.retryable:
                 raise failure
-            time.sleep(0.5 * attempt)
+            delay = getattr(failure, "retry_after", None) or 0.5 * attempt
+            time.sleep(delay)
 
 
 class LocalSource:
@@ -358,7 +365,9 @@ def load_patch(source, repo: str, patch_id: str, cache: dict[str, Patch | None])
     if key in cache:
         return cache[key]
     fallback: Patch | None = None  # good patch.js, but no usable files.js anywhere
-    for prefix in source.locations(repo, patch_id):
+    prefixes = source.locations(repo, patch_id)
+    for pass_no in range(2):
+      for prefix in prefixes:
         # A rate-limiting or spliced upstream response can arrive as an
         # HTTP 200 with a non-JSON body; that is a bad *location*, not a
         # bad build. Retry once per location (the pack itself may have
@@ -383,6 +392,12 @@ def load_patch(source, repo: str, patch_id: str, cache: dict[str, Patch | None])
             patch = _patch_from_manifest(repo, patch_id, manifest, files, prefix)
             cache[key] = patch
             return patch
+      if fallback is not None or pass_no == 1:
+        break
+      # Nothing usable anywhere (e.g. the mirror refused a burst with
+      # 403s): give the upstream a few seconds and sweep once more
+      # before declaring the patch missing.
+      time.sleep(5)
     cache[key] = fallback
     return fallback
 

@@ -320,6 +320,48 @@ class ByteCacheTest(unittest.TestCase):
             self.assertEqual(len(attempts), 3)  # MAX_ATTEMPTS, then the build fails
 
 
+class LoadPatchResilienceTest(unittest.TestCase):
+    """Transient upstream refusals must not masquerade as missing patches."""
+
+    def test_retryable_statuses(self) -> None:
+        module = load_module()
+        for status, expected in [(None, True), (403, True), (408, True),
+                                 (429, True), (500, True), (503, True),
+                                 (400, False), (404, False)]:
+            self.assertEqual(module.FetchError("x", status=status).retryable,
+                             expected, f"status={status}")
+
+    def test_second_sweep_finds_patch_after_transient_refusals(self) -> None:
+        module = load_module()
+        import unittest.mock as mock
+
+        class RefusingThenServing:
+            """403s the first sweep, then serves patch.js + files.js."""
+
+            def __init__(self):
+                self.patch_reads = 0
+
+            def locations(self, repo, patch_id):
+                return ["https://mirror.example/repo/patch/"]
+
+            def read(self, locator):
+                if locator.endswith("patch.js"):
+                    self.patch_reads += 1
+                    if self.patch_reads == 1:
+                        raise module.FetchError("HTTP 403 (simulated)", status=403)
+                    return b'{"id": "patch", "title": "Patch"}'
+                if locator.endswith("files.js"):
+                    return b'{"th06/a.png": 305419896}'
+                raise module.FetchError("unexpected locator", status=404)
+
+        source = RefusingThenServing()
+        with mock.patch.object(module.time, "sleep", lambda *_a: None):
+            patch = module.load_patch(source, "repo", "patch", {})
+        self.assertIsNotNone(patch)
+        self.assertEqual(patch.files["th06/a.png"].crc32, 305419896)
+        self.assertEqual(source.patch_reads, 2)  # refused once, served on sweep 2
+
+
 class GarbageResponseTest(unittest.TestCase):
     """An HTTP 200 with a non-JSON body (rate-limit page, spliced reply)
     must not kill the build: retry the location, then fall through."""
