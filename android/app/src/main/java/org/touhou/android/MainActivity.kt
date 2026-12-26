@@ -19,6 +19,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import java.io.File
+import java.io.IOException
 import java.lang.ref.WeakReference
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -142,10 +143,16 @@ class MainActivity : ComponentActivity() {
     private var th095Patched by mutableStateOf(false)
     /** Set while a translation is being downloaded and written. */
     private var translatingGame by mutableStateOf<String?>(null)
-    /** Languages discovered on the thcrap server. Empty until discovery runs. */
-    private var availableLanguages by mutableStateOf<List<String>>(emptyList())
-    /** Full patch manifests from discovery, keyed by patch id (e.g. lang_es -> its games/dependencies). */
-    private var discoveredPatches by mutableStateOf<Map<String, ThcrapPatch>>(emptyMap())
+    /** Language repository manifest (null until fetched or loaded from cache). */
+    private var languageManifest by mutableStateOf<LanguageRepository.Manifest?>(null)
+    /** Release base that served [languageManifest]; packages download from there. */
+    private var languageManifestBaseUrl by mutableStateOf(LanguageRepository.LATEST_RELEASE_BASE)
+    /** True when [languageManifest] is the on-device cache (repository unreachable). */
+    private var languageManifestStale by mutableStateOf(false)
+    /** Why discovery failed with nothing cached, shown in the language list. */
+    private var languageRepoError by mutableStateOf<String?>(null)
+    /** Last failed install per game, shown as "(language) failed to be fetched". */
+    private var translationFailures by mutableStateOf<Map<String, TranslationFailure>>(emptyMap())
     /** True while the language list is being discovered from the server. */
     private var isTranslationDiscoveryInProgress by mutableStateOf(false)
     /** True while a translation download is showing progress in the UI. */
@@ -369,7 +376,7 @@ class MainActivity : ComponentActivity() {
         listener = WeakReference(this)
         refreshGameStates()
         backfillFonts()
-        discoverTranslationLanguages()
+        refreshLanguageManifest()
         // No first-launch gate any more. The app ships a font, so a game always has
         // one to draw with, and MS Gothic -- which cannot be redistributed -- is a
         // preference rather than a requirement. The screen is still reachable from
@@ -507,10 +514,12 @@ class MainActivity : ComponentActivity() {
                         translationLanguage = lang
                         preferences.edit().putString(TouchPreferences.TRANSLATION_LANGUAGE, lang).apply()
                     },
-                    availableLanguages = availableLanguages,
-                    discoveredPatches = discoveredPatches,
+                    languageManifest = languageManifest,
+                    languageManifestStale = languageManifestStale,
+                    languageRepoError = languageRepoError,
+                    translationFailures = translationFailures,
                     isTranslationDiscoveryInProgress = isTranslationDiscoveryInProgress,
-                    onDiscoverLanguages = ::discoverTranslationLanguages,
+                    onDiscoverLanguages = ::refreshLanguageManifest,
                     isTranslating = isTranslating,
                     translationProgress = translationProgress,
                     translationProgressMessage = translationProgressMessage,
@@ -1817,13 +1826,16 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * Installs the [language] patch for [gameId] from Touhou Patch Center (`srv.thpatch.net`).
+     * Installs the [language] patch for [gameId] from this launcher's own
+     * language repository (GitHub Release assets; see [LanguageRepository]).
      *
      * - TH08 with English runs `libth08.so`'s built-in `th08-thcrap` compiler via
-     *   [Th08PatchNative] and enables `game_text = en` in `saves/th08/port.cfg`. Every
-     *   other language, TH08 included, downloads the patch files.
-     * - The rest download translated textures, text diffs, and Music Room comments
-     *   into `<filesDir>/games/<gameId>/thpatch/`.
+     *   [Th08PatchNative] and enables `game_text = en` in `saves/th08/port.cfg`.
+     * - Everything else downloads the manifest's package for this game,
+     *   verifies its SHA-256, and installs the loadable entries into the
+     *   game's languages folder. A failed fetch or verification is shown
+     *   on the game's row as "(language) failed to be fetched" — never
+     *   silently, and never as a success.
      *
      * [language] is explicit on purpose. It used to default to whatever was stored in
      * preferences, and the settings screen called this with a *language code* where a
@@ -1844,8 +1856,9 @@ class MainActivity : ComponentActivity() {
         messageGame = gameId
         isTranslating = true
         translationProgress = 0f
+        translationFailures = translationFailures - gameId
         val languageName = TranslationLanguages.displayName(language)
-        translationProgressMessage = "Contacting Touhou Patch Center for $languageName…"
+        translationProgressMessage = "Contacting this launcher's language repository for $languageName…"
         val storage = filesDir
         worker.submit {
             val result = runCatching {
@@ -1861,12 +1874,11 @@ class MainActivity : ComponentActivity() {
                     val installer = TranslationInstaller(
                         File(storage, "games"),
                         GameStorage.languagesRoot(this),
-                        language = language
                     )
-                    val offer = installer.offersFor(gameId).firstOrNull()
-                        ?: error("Touhou Patch Center lists no $languageName patch for ${titleName(gameId)}")
-                    val patch = installer.patch(offer.repository, offer.patchId)
-                    val outcome = installer.install(gameId, patch) { message, transferred, total ->
+                    val (manifest, baseUrl) = languageManifestAndBase()
+                    val pkg = manifest.packageFor(language, gameId)
+                        ?: error("This launcher's language repository lists no $languageName package for ${titleName(gameId)}")
+                    val outcome = installer.downloadAndInstallPackage(gameId, baseUrl, pkg, language) { message, transferred, total ->
                         val pct = if (total > 0) transferred.toFloat() / total else 0f
                         publish {
                             translationProgress = pct
@@ -1881,7 +1893,7 @@ class MainActivity : ComponentActivity() {
                     if (outcome.installed.isEmpty()) {
                         "The translation changed no files.$skippedNote"
                     } else {
-                        "$languageName patch installed for ${titleName(gameId)} (${outcome.installed.size} files from Touhou Patch Center).$skippedNote"
+                        "$languageName patch installed for ${titleName(gameId)} (${outcome.installed.size} files from this launcher's language repository).$skippedNote"
                     }
                 }
             }
@@ -1892,18 +1904,21 @@ class MainActivity : ComponentActivity() {
                 refreshGameStates()
                 result.fold(
                     onSuccess = { summary ->
+                        translationFailures = translationFailures - gameId
                         messageGame = gameId
                         announcement = summary
                     },
                     onFailure = { failure ->
                         val detail = failure.message ?: failure.javaClass.simpleName
+                        translationFailures = translationFailures +
+                            (gameId to TranslationFailure(language, detail))
                         publishLaunchReport(
                             title = gameId.uppercase(),
                             reason = "$language patch failed: $detail",
                             crashNote = failure.stackTraceToString()
                         )
                         messageGame = gameId
-                        announcement = "$language patch failed. See Error logs in Settings for details."
+                        announcement = "$languageName failed to be fetched. See Error logs in Settings for details."
                     }
                 )
             }
@@ -1911,32 +1926,76 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * Discovers which language patches exist on the thcrap server, then stores
-     * them in [availableLanguages]. Called once on startup and whenever the user
-     * taps "Discover translation languages".
+     * Fetches (or falls back to the cached copy of) the language
+     * repository manifest, which decides which languages the settings
+     * screen offers for which games. Called once on startup and whenever
+     * the user taps refresh. Failure is surfaced, never silent: with no
+     * cached manifest the language list shows the repository error while
+     * still offering the built-in catalogue names.
      */
-    private fun discoverTranslationLanguages() {
+    private fun refreshLanguageManifest() {
         if (isTranslationDiscoveryInProgress) return
         isTranslationDiscoveryInProgress = true
-        translationProgressMessage = "Discovering available languages…"
-        val installer = TranslationInstaller(File(filesDir, "games"), GameStorage.languagesRoot(this))
-        installer.discoverAvailableLanguages { found, error ->
-            publish {
-                availableLanguages = found
-                isTranslationDiscoveryInProgress = false
-                translationProgressMessage = error ?: if (found.isEmpty()) "No languages found." else "${found.size} language(s) available."
-            }
-        }
-        // Same pass, richer answer: each published patch's own manifest says
-        // which games it covers. That metadata drives per-title availability
-        // in Game Languages; the code list above remains the offline fallback.
-        installer.discoverLanguageMetadata { patches ->
-            publish {
-                if (patches.isNotEmpty()) {
-                    discoveredPatches = patches.associateBy { it.id }
+        translationProgressMessage = "Asking the language repository which languages exist…"
+        worker.submit {
+            when (val result = newManifestFetcher().fetch()) {
+                is LanguageManifestFetcher.Result.Fresh -> publish {
+                    isTranslationDiscoveryInProgress = false
+                    applyManifest(result.manifest, result.baseUrl, stale = false)
+                    translationProgressMessage = "${result.manifest.languages.size} language(s) available."
+                }
+                is LanguageManifestFetcher.Result.Cached -> publish {
+                    isTranslationDiscoveryInProgress = false
+                    applyManifest(result.manifest, result.baseUrl, stale = true)
+                    translationProgressMessage = "Showing the cached language list."
+                }
+                is LanguageManifestFetcher.Result.Failed -> publish {
+                    isTranslationDiscoveryInProgress = false
+                    languageRepoError = result.detail
+                    translationProgressMessage = "Language repository unreachable."
                 }
             }
-            installer.shutdown()
+        }
+    }
+
+    private fun newManifestFetcher() = LanguageManifestFetcher(
+        cacheDir = File(filesDir, "language-repository"),
+    )
+
+    /** Applies a fetched/cached manifest to the observable state (UI thread). */
+    private fun applyManifest(
+        manifest: LanguageRepository.Manifest,
+        baseUrl: String,
+        stale: Boolean,
+    ) {
+        languageManifest = manifest
+        languageManifestBaseUrl = baseUrl
+        languageManifestStale = stale
+        languageRepoError = null
+    }
+
+    /**
+     * The manifest and release base an install downloads from, fetching
+     * fresh when nothing is loaded yet. Throws when the repository is
+     * unreachable and no cached manifest exists — installing without a
+     * manifest would mean trusting unverified bytes, which this launcher
+     * never does; the caller turns the throw into the row's
+     * "(language) failed to be fetched" subtitle. Runs on the worker.
+     */
+    private fun languageManifestAndBase(): Pair<LanguageRepository.Manifest, String> {
+        val loaded = languageManifest
+        if (loaded != null) return loaded to languageManifestBaseUrl
+        return when (val result = newManifestFetcher().fetch()) {
+            is LanguageManifestFetcher.Result.Fresh -> {
+                publish { applyManifest(result.manifest, result.baseUrl, stale = false) }
+                result.manifest to result.baseUrl
+            }
+            is LanguageManifestFetcher.Result.Cached -> {
+                publish { applyManifest(result.manifest, result.baseUrl, stale = true) }
+                result.manifest to result.baseUrl
+            }
+            is LanguageManifestFetcher.Result.Failed ->
+                throw IOException("Language repository unreachable: ${result.detail}")
         }
     }
 

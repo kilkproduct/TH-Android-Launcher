@@ -105,7 +105,6 @@
     <string name="settings_game_languages_summary">Gestionar traducciones y ajustes de idioma</string>
         <string name="settings_translation_downloading">Descargando el parche %1$s…</string>
     <string name="settings_translation_not_for_game">El parche %1$s no cubre %2$s, así que no puede instalarse para él.</string>
-    <string name="settings_translation_no_metadata">Touhou Patch Center aún no respondió con los detalles del parche. Se muestran los idiomas que conoce esta build; la disponibilidad se comprueba al instalar.</string>
     <string name="diag_field_exception">Excepción</string>
     <string name="diag_field_stage">Fase de inicio</string>
     <string name="diag_field_operation">Última operación</string>
@@ -124,4 +123,7 @@
     <string name="settings_backups_close">Close</string>
     <string name="settings_backups_rename_title">Rename backup</string>
     <string name="settings_backups_one_title">Export one title:</string>
+    <string name="settings_translation_failed_to_fetch">%1$s failed to be fetched</string>
+    <string name="settings_translation_repo_error">The language repository could not be reached, and no cached language list is available yet. Check your connection, then refresh.</string>
+    <string name="settings_translation_repo_stale">Showing the cached language list — the repository could not be reached just now. Refresh to try again.</string>
 </resources>

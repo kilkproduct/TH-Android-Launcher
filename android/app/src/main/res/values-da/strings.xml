@@ -103,7 +103,6 @@
     <string name="settings_game_languages_summary">Administrer oversættelser og sprogindstillinger</string>
         <string name="settings_translation_downloading">Downloader %1$s-rettelsen…</string>
     <string name="settings_translation_not_for_game">%1$s-rettelsen dækker ikke %2$s, så den kan ikke installeres til det.</string>
-    <string name="settings_translation_no_metadata">Touhou Patch Center har endnu ikke svaret med rettelsesdetaljer. Viser de sprog, denne build kender; tilgængelighed tjekkes ved installation.</string>
     <string name="diag_field_exception">Undtagelse</string>
     <string name="diag_field_stage">Opstartstrin</string>
     <string name="diag_field_operation">Sidste handling</string>
@@ -122,4 +121,7 @@
     <string name="settings_backups_close">Close</string>
     <string name="settings_backups_rename_title">Rename backup</string>
     <string name="settings_backups_one_title">Export one title:</string>
+    <string name="settings_translation_failed_to_fetch">%1$s failed to be fetched</string>
+    <string name="settings_translation_repo_error">The language repository could not be reached, and no cached language list is available yet. Check your connection, then refresh.</string>
+    <string name="settings_translation_repo_stale">Showing the cached language list — the repository could not be reached just now. Refresh to try again.</string>
 </resources>

@@ -320,7 +320,10 @@ internal fun TouhouApp(
     // Issue #16: translation language (all thcrap languages, with download progress)
     translationLanguage: String = TouchPreferences.TRANSLATION_LANGUAGE_DEFAULT,
     onTranslationLanguageChanged: (String) -> Unit = {},
-    availableLanguages: List<String> = emptyList(),
+    languageManifest: LanguageRepository.Manifest? = null,
+    languageManifestStale: Boolean = false,
+    languageRepoError: String? = null,
+    translationFailures: Map<String, TranslationFailure> = emptyMap(),
     isTranslationDiscoveryInProgress: Boolean = false,
     onDiscoverLanguages: () -> Unit = {},
     isTranslating: Boolean = false,
@@ -369,7 +372,6 @@ internal fun TouhouApp(
     diagnosticIncidents: List<DiagnosticIncident> = emptyList(),
     onExportDiagnostics: () -> Unit = {},
     onClearDiagnostics: () -> Unit = {},
-    discoveredPatches: Map<String, ThcrapPatch> = emptyMap(),
 ) {
     if (fontSetup?.visible == true) {
         FontSetupScreen(
@@ -530,7 +532,10 @@ internal fun TouhouApp(
                     onCheckForUpdates = onCheckForUpdates,
                     translationLanguage = translationLanguage,
                     onTranslationLanguageChanged = onTranslationLanguageChanged,
-                    availableLanguages = availableLanguages,
+                    languageManifest = languageManifest,
+                    languageManifestStale = languageManifestStale,
+                    languageRepoError = languageRepoError,
+                    translationFailures = translationFailures,
                     isTranslationDiscoveryInProgress = isTranslationDiscoveryInProgress,
                     onDiscoverLanguages = onDiscoverLanguages,
                     isTranslating = isTranslating,
@@ -574,7 +579,6 @@ internal fun TouhouApp(
                     diagnosticIncidents = diagnosticIncidents,
                     onExportDiagnostics = onExportDiagnostics,
                     onClearDiagnostics = onClearDiagnostics,
-                    discoveredPatches = discoveredPatches,
                 )
             }
             LauncherRoute.Credits -> {
@@ -1449,7 +1453,10 @@ private fun SettingsScreen(
     // Issue #16: translation language
     translationLanguage: String = TouchPreferences.TRANSLATION_LANGUAGE_DEFAULT,
     onTranslationLanguageChanged: (String) -> Unit = {},
-    availableLanguages: List<String> = emptyList(),
+    languageManifest: LanguageRepository.Manifest? = null,
+    languageManifestStale: Boolean = false,
+    languageRepoError: String? = null,
+    translationFailures: Map<String, TranslationFailure> = emptyMap(),
     isTranslationDiscoveryInProgress: Boolean = false,
     onDiscoverLanguages: () -> Unit = {},
     isTranslating: Boolean = false,
@@ -1505,7 +1512,6 @@ private fun SettingsScreen(
     diagnosticIncidents: List<DiagnosticIncident> = emptyList(),
     onExportDiagnostics: () -> Unit = {},
     onClearDiagnostics: () -> Unit = {},
-    discoveredPatches: Map<String, ThcrapPatch> = emptyMap(),
 ) {
     val palette = LocalTouhouPalette.current
     val uriHandler = LocalUriHandler.current
@@ -1877,7 +1883,7 @@ private fun SettingsScreen(
             // 5. Translations: the language, then a row per imported title
             // The built-in names come first so the list is usable before the server
             // answers; discovery only adds languages this build has not heard of.
-            val languages = (availableLanguages + TranslationLanguages.catalogue).distinct()
+            val languages = (languageManifest?.codes().orEmpty() + TranslationLanguages.catalogue).distinct()
             SettingsSection(title = stringResource(R.string.settings_game_languages_title)) {
                 SettingsExpandRow(
                     label = stringResource(R.string.settings_game_languages_title),
@@ -1961,9 +1967,15 @@ private fun SettingsScreen(
                                     }
                                 }
                             }
-                            if (discoveredPatches.isEmpty()) {
+                            if (languageManifest == null && languageRepoError != null) {
                                 Text(
-                                    text = stringResource(R.string.settings_translation_no_metadata),
+                                    text = stringResource(R.string.settings_translation_repo_error),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error,
+                                )
+                            } else if (languageManifest != null && languageManifestStale) {
+                                Text(
+                                    text = stringResource(R.string.settings_translation_repo_stale),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -2012,7 +2024,7 @@ private fun SettingsScreen(
                 ),
             ) {
                 val anyAvailable = patchableTitles.any { candidate ->
-                    TranslationLanguages.availability(candidate.id, translationLanguage, discoveredPatches) ==
+                    TranslationLanguages.availability(candidate.id, translationLanguage, languageManifest) ==
                         TranslationLanguages.Availability.AVAILABLE
                 }
                 if (patchableTitles.isEmpty() || !anyAvailable) {
@@ -2039,8 +2051,9 @@ private fun SettingsScreen(
                                 val patched = patchedMap[title.id] == true
                                 val busy = translatingGame == title.id
                                 val availability = TranslationLanguages.availability(
-                                    title.id, translationLanguage, discoveredPatches
+                                    title.id, translationLanguage, languageManifest
                                 )
+                                val failure = translationFailures[title.id]
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -2063,6 +2076,11 @@ private fun SettingsScreen(
                                         )
                                         Text(
                                             text = when {
+                                                failure != null ->
+                                                    stringResource(
+                                                        R.string.settings_translation_failed_to_fetch,
+                                                        TranslationLanguages.displayName(failure.languageCode),
+                                                    )
                                                 availability == TranslationLanguages.Availability.PATCH_DOES_NOT_COVER_TITLE ||
                                                     availability == TranslationLanguages.Availability.ENGLISH_ONLY_TITLE ->
                                                     stringResource(
@@ -2077,19 +2095,28 @@ private fun SettingsScreen(
                                                         title.code,
                                                     )
                                                 TranslationLanguages.coverage(
-                                                    title.id, translationLanguage, discoveredPatches,
+                                                    title.id, translationLanguage, languageManifest,
                                                 ) == PatchInstallPlan.Coverage.PARTIAL ->
                                                     stringResource(R.string.settings_translation_partial)
                                                 patched -> stringResource(R.string.settings_patch_installed)
                                                 else -> stringResource(R.string.settings_no_patch)
                                             },
                                             style = MaterialTheme.typography.bodySmall,
-                                            color = if (patched) {
+                                            color = if (failure != null) {
+                                                MaterialTheme.colorScheme.error
+                                            } else if (patched) {
                                                 palette.readyContent
                                             } else {
                                                 MaterialTheme.colorScheme.onSurfaceVariant
                                             },
                                         )
+                                        if (failure != null) {
+                                            Text(
+                                                text = failure.detail,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.error,
+                                            )
+                                        }
                                     }
                                     FilledTonalButton(
                                         onClick = { onInstallTranslation(title.id, translationLanguage) },

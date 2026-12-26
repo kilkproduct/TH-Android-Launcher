@@ -249,6 +249,19 @@ th20_patch_replace(TH20_SDL_CPP
     "want.freq = freq; want.channels = Uint8(channels); want.samples = 4096;"
     "SdlImports.cpp Android audio buffer cushion"
 )
+# 6d. The Android host paces frames itself (fixed-step accumulator in
+#     th20_android_main.cpp), so vsync must not pace a second time. The
+#     upstream host relies on SDL_GL_SwapWindow blocking on vsync as its
+#     ONLY pacer; when the module requests a swap interval of 1 on a
+#     90/120 Hz panel, every presented frame slides to the next refresh
+#     boundary after our 60 Hz step, producing uneven frame repeats
+#     (judder — the same fighting-pacers disease TH075 had). Forcing
+#     interval 0 leaves exactly one pacer.
+th20_patch_replace(TH20_SDL_CPP
+    "std::uint32_t w2c_env_SDL_GL_SetSwapInterval(struct w2c_env*, std::uint32_t interval) { return SDL_GL_SetSwapInterval(int(interval)) == 0; }"
+    "std::uint32_t w2c_env_SDL_GL_SetSwapInterval(struct w2c_env*, std::uint32_t) { return SDL_GL_SetSwapInterval(0) == 0; }"
+    "SdlImports.cpp Android host owns pacing (swap interval 0)"
+)
 file(WRITE "${TH20_PATCHED_DIR}/native/SdlImports.cpp" "${TH20_SDL_CPP}")
 
 # 6b. Patch Wasi.cpp: read-only opens of data files prefer the overlay —

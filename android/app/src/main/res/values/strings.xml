@@ -54,9 +54,12 @@
     <string name="settings_button_size">Button size</string>
     <string name="settings_button_opacity">Button opacity</string>
     <string name="settings_joystick_dead_zone">Joystick dead zone</string>
-    <string name="settings_translation_discovering">Asking Touhou Patch Center which languages exist…</string>
-    <string name="settings_translation_refresh">Refresh the list from Touhou Patch Center</string>
+    <string name="settings_translation_discovering">Asking the language repository which languages exist…</string>
+    <string name="settings_translation_refresh">Refresh the language list</string>
     <string name="settings_translation_no_titles">No imported title can take a language patch yet. Import a game first.</string>
+    <string name="settings_translation_failed_to_fetch">%1$s failed to be fetched</string>
+    <string name="settings_translation_repo_error">The language repository could not be reached, and no cached language list is available yet. Check your connection, then refresh.</string>
+    <string name="settings_translation_repo_stale">Showing the cached language list — the repository could not be reached just now. Refresh to try again.</string>
     <string name="settings_patch_installed">Patch installed</string>
     <string name="settings_no_patch">No patch installed</string>
     <string name="settings_action_installing">Installing…</string>
@@ -141,7 +144,6 @@
     <string name="settings_backups_close">Close</string>
     <string name="settings_backups_rename_title">Rename backup</string>
     <string name="settings_backups_one_title">Export one title:</string>
-    <string name="settings_translation_no_metadata">Touhou Patch Center did not answer with patch details yet. Showing the languages this build knows; reachability is checked when you install.</string>
     <string name="diag_field_exception">Exception</string>
     <string name="diag_field_stage">Launch stage</string>
     <string name="diag_field_operation">Last operation</string>

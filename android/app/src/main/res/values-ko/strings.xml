@@ -105,7 +105,6 @@
     <string name="settings_game_languages_summary">번역 및 언어 설정 관리</string>
         <string name="settings_translation_downloading">%1$s 패치 다운로드 중…</string>
     <string name="settings_translation_not_for_game">%1$s 패치는 %2$s를 지원하지 않아 설치할 수 없습니다.</string>
-    <string name="settings_translation_no_metadata">Touhou Patch Center에서 아직 패치 상세 정보를 받지 못했습니다. 이 빌드가 아는 언어를 표시합니다. 사용 가능 여부는 설치 시 확인됩니다.</string>
     <string name="diag_field_exception">예외</string>
     <string name="diag_field_stage">실행 단계</string>
     <string name="diag_field_operation">마지막 작업</string>
@@ -124,4 +123,7 @@
     <string name="settings_backups_close">Close</string>
     <string name="settings_backups_rename_title">Rename backup</string>
     <string name="settings_backups_one_title">Export one title:</string>
+    <string name="settings_translation_failed_to_fetch">%1$s failed to be fetched</string>
+    <string name="settings_translation_repo_error">The language repository could not be reached, and no cached language list is available yet. Check your connection, then refresh.</string>
+    <string name="settings_translation_repo_stale">Showing the cached language list — the repository could not be reached just now. Refresh to try again.</string>
 </resources>

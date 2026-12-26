@@ -103,7 +103,6 @@
     <string name="settings_game_languages_summary">Керувати перекладами та мовними налаштуваннями</string>
         <string name="settings_translation_downloading">Завантаження патчу %1$s…</string>
     <string name="settings_translation_not_for_game">Патч %1$s не охоплює %2$s, тому його не можна встановити для неї.</string>
-    <string name="settings_translation_no_metadata">Touhou Patch Center ще не відповів із деталями патчу. Показуємо мови, відомі цій збірці; доступність перевіряється під час встановлення.</string>
     <string name="diag_field_exception">Виняток</string>
     <string name="diag_field_stage">Етап запуску</string>
     <string name="diag_field_operation">Остання операція</string>
@@ -122,4 +121,7 @@
     <string name="settings_backups_close">Close</string>
     <string name="settings_backups_rename_title">Rename backup</string>
     <string name="settings_backups_one_title">Export one title:</string>
+    <string name="settings_translation_failed_to_fetch">%1$s failed to be fetched</string>
+    <string name="settings_translation_repo_error">The language repository could not be reached, and no cached language list is available yet. Check your connection, then refresh.</string>
+    <string name="settings_translation_repo_stale">Showing the cached language list — the repository could not be reached just now. Refresh to try again.</string>
 </resources>

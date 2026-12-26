@@ -103,7 +103,6 @@
     <string name="settings_game_languages_summary">Hallitse käännöksiä ja kieliasetuksia</string>
         <string name="settings_translation_downloading">Ladataan %1$s-korjaustiedostoa…</string>
     <string name="settings_translation_not_for_game">%1$s-korjaustiedosto ei kata peliä %2$s, joten sitä ei voi asentaa sille.</string>
-    <string name="settings_translation_no_metadata">Touhou Patch Center ei ole vielä vastannut korjaustiedoilla. Näytetään kielet, jotka tämä kooste tuntee; saatavuus tarkistetaan asennuksessa.</string>
     <string name="diag_field_exception">Poikkeus</string>
     <string name="diag_field_stage">Käynnistysvaihe</string>
     <string name="diag_field_operation">Viimeinen toiminto</string>
@@ -122,4 +121,7 @@
     <string name="settings_backups_close">Close</string>
     <string name="settings_backups_rename_title">Rename backup</string>
     <string name="settings_backups_one_title">Export one title:</string>
+    <string name="settings_translation_failed_to_fetch">%1$s failed to be fetched</string>
+    <string name="settings_translation_repo_error">The language repository could not be reached, and no cached language list is available yet. Check your connection, then refresh.</string>
+    <string name="settings_translation_repo_stale">Showing the cached language list — the repository could not be reached just now. Refresh to try again.</string>
 </resources>

@@ -103,7 +103,6 @@
     <string name="settings_game_languages_summary">Urus terjemahan dan tetapan bahasa</string>
         <string name="settings_translation_downloading">Memuat turun patch %1$s…</string>
     <string name="settings_translation_not_for_game">Patch %1$s tidak meliputi %2$s, jadi ia tidak boleh dipasang untuknya.</string>
-    <string name="settings_translation_no_metadata">Touhou Patch Center belum menjawab dengan butiran patch. Menunjukkan bahasa yang diketahui binaan ini; ketersediaan disemak semasa pemasangan.</string>
     <string name="diag_field_exception">Pengecualian</string>
     <string name="diag_field_stage">Peringkat pelancaran</string>
     <string name="diag_field_operation">Operasi terakhir</string>
@@ -122,4 +121,7 @@
     <string name="settings_backups_close">Close</string>
     <string name="settings_backups_rename_title">Rename backup</string>
     <string name="settings_backups_one_title">Export one title:</string>
+    <string name="settings_translation_failed_to_fetch">%1$s failed to be fetched</string>
+    <string name="settings_translation_repo_error">The language repository could not be reached, and no cached language list is available yet. Check your connection, then refresh.</string>
+    <string name="settings_translation_repo_stale">Showing the cached language list — the repository could not be reached just now. Refresh to try again.</string>
 </resources>

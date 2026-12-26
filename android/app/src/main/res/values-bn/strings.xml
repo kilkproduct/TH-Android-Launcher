@@ -103,7 +103,6 @@
     <string name="settings_game_languages_summary">অনুবাদ ও ভাষা সেটিংস পরিচালনা করুন</string>
         <string name="settings_translation_downloading">%1$s প্যাচ ডাউনলোড করা হচ্ছে…</string>
     <string name="settings_translation_not_for_game">%1$s প্যাচ %2$s কভার করে না, তাই এর জন্য ইনস্টল করা যাবে না।</string>
-    <string name="settings_translation_no_metadata">Touhou Patch Center এখনো প্যাচের বিবরণ নিয়ে উত্তর দেয়নি। এই বিল্ড যে ভাষাগুলো জানে সেগুলো দেখানো হচ্ছে; ইনস্টল করার সময় উপলব্ধতা পরীক্ষা করা হয়।</string>
     <string name="diag_field_exception">ব্যতিক্রম</string>
     <string name="diag_field_stage">লঞ্চ ধাপ</string>
     <string name="diag_field_operation">শেষ অপারেশন</string>
@@ -122,4 +121,7 @@
     <string name="settings_backups_close">Close</string>
     <string name="settings_backups_rename_title">Rename backup</string>
     <string name="settings_backups_one_title">Export one title:</string>
+    <string name="settings_translation_failed_to_fetch">%1$s failed to be fetched</string>
+    <string name="settings_translation_repo_error">The language repository could not be reached, and no cached language list is available yet. Check your connection, then refresh.</string>
+    <string name="settings_translation_repo_stale">Showing the cached language list — the repository could not be reached just now. Refresh to try again.</string>
 </resources>
