@@ -169,6 +169,15 @@ th17_patch_replace(TH17_APP_CPP
  if(has_language_pack&&]=]
     "Application.cpp thpatch overlay read"
 )
+# Bound the memoization cache (upstream 2 sites + 4 overlay sites above):
+# upstream never evicts, so every small file ever read stays resident all
+# session. The cache is pure memoization (read() returns copies), so
+# clearing it is always safe; entries are re-read on their next request.
+th17_patch_replace(TH17_APP_CPP
+    "resource_cache.emplace(name,bytes)"
+    "(resource_cache.size()>256?resource_cache.clear():(void)0,resource_cache.emplace(name,bytes))"
+    "Application.cpp bound resource cache"
+)
 file(WRITE "${TH17_PATCHED_DIR}/web/cpp/sdl/Application.cpp" "${TH17_APP_CPP}")
 
 # 2. Collect TH17 sources (matching th17-upstream/CMakeLists.txt, swapping main.cpp & Renderer.cpp).

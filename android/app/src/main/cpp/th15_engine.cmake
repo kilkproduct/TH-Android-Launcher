@@ -163,6 +163,15 @@ th15_patch_replace(TH15_APP_CPP
  if(!archive_bytes.empty()){const auto entry=archive_names.find(base);]=]
     "Application.cpp thpatch overlay read"
 )
+# Bound the memoization cache (upstream 2 sites + 4 overlay sites above):
+# upstream never evicts, so every small file ever read stays resident all
+# session. The cache is pure memoization (read() returns copies), so
+# clearing it is always safe; entries are re-read on their next request.
+th15_patch_replace(TH15_APP_CPP
+    "resource_cache.emplace(base,bytes)"
+    "(resource_cache.size()>256?resource_cache.clear():(void)0,resource_cache.emplace(base,bytes))"
+    "Application.cpp bound resource cache"
+)
 file(WRITE "${TH15_PATCHED_DIR}/src/Application.cpp" "${TH15_APP_CPP}")
 
 # 3. Collect TH15 sources (replacing main.cpp, FontBaker.cpp, and Renderer.cpp).

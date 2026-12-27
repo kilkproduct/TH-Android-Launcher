@@ -565,6 +565,17 @@ th19_patch_replace(TH19_APP_CPP
     "Application.cpp world-capture render size"
 )
 
+# Bound the font texture cache: upstream never evicts g_font_cache, so every
+# distinct dialogue line / spell name ever shown keeps its CPU pixels and GPU
+# texture for the whole session. Evicting at frame start (render()) is safe:
+# the previous frame was presented and flush_draw() consumed its commands, so
+# no draw command still references these handles.
+th19_patch_replace(TH19_APP_CPP
+    "    if(!g_skip_present)gfx.clear(0xff000000);\n    g_draw.clear();"
+    "    if(!g_skip_present)gfx.clear(0xff000000);\n    if(g_font_cache.size()>256){for(auto&kv:g_font_cache)if(kv.second.tex.handle)gfx.destroy(kv.second.tex.handle);g_font_cache.clear();}\n    g_draw.clear();"
+    "Application.cpp bound font texture cache"
+)
+
 file(WRITE "${TH19_STAGE_SDL_DIR}/Application.cpp" "${TH19_APP_CPP}")
 
 # ---------------------------------------------------------------------------
