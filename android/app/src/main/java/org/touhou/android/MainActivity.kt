@@ -146,7 +146,7 @@ class MainActivity : ComponentActivity() {
     /** Language repository manifest (null until fetched or loaded from cache). */
     private var languageManifest by mutableStateOf<LanguageRepository.Manifest?>(null)
     /** Release base that served [languageManifest]; packages download from there. */
-    private var languageManifestBaseUrl by mutableStateOf(LanguageRepository.LATEST_RELEASE_BASE)
+    private var languageManifestBaseUrl by mutableStateOf(LanguageRepository.REPOSITORY_BASE)
     /** True when [languageManifest] is the on-device cache (repository unreachable). */
     private var languageManifestStale by mutableStateOf(false)
     /** Why discovery failed with nothing cached, shown in the language list. */

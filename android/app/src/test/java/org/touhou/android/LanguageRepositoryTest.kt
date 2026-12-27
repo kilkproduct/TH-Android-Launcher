@@ -171,13 +171,12 @@ class LanguageRepositoryTest {
     private fun http404(url: String): Nothing = throw IOException("HTTP 404 for $url")
 
     @Test
-    fun `fetch falls back to the latest release and caches the manifest for offline use`() {
+    fun `fetch reads the repository data branch and caches the manifest for offline use`() {
         val cacheDir = temporary.newFolder("repo-cache")
         val manifestBytes = manifestJson().toByteArray()
         val remote = FakeRemote { url ->
             when {
-                url.startsWith(LanguageRepository.ROLLING_RELEASE_BASE) -> http404(url)
-                url == "${LanguageRepository.LATEST_RELEASE_BASE}/manifest.json" -> manifestBytes
+                url == "${LanguageRepository.REPOSITORY_BASE}/manifest.json" -> manifestBytes
                 else -> http404(url)
             }
         }
@@ -186,7 +185,7 @@ class LanguageRepositoryTest {
 
         assertTrue(fresh is LanguageManifestFetcher.Result.Fresh)
         fresh as LanguageManifestFetcher.Result.Fresh
-        assertEquals(LanguageRepository.LATEST_RELEASE_BASE, fresh.baseUrl)
+        assertEquals(LanguageRepository.REPOSITORY_BASE, fresh.baseUrl)
         assertEquals(listOf("lang_en"), fresh.manifest.codes())
         assertTrue(File(cacheDir, "manifest.json").isFile)
 
@@ -195,7 +194,7 @@ class LanguageRepositoryTest {
         val cached = LanguageManifestFetcher(cacheDir, offline::open).fetch()
         assertTrue(cached is LanguageManifestFetcher.Result.Cached)
         cached as LanguageManifestFetcher.Result.Cached
-        assertEquals(LanguageRepository.LATEST_RELEASE_BASE, cached.baseUrl)
+        assertEquals(LanguageRepository.REPOSITORY_BASE, cached.baseUrl)
         assertEquals(listOf("lang_en"), cached.manifest.codes())
     }
 
@@ -208,31 +207,25 @@ class LanguageRepositoryTest {
 
         assertTrue(result is LanguageManifestFetcher.Result.Failed)
         assertTrue((result as LanguageManifestFetcher.Result.Failed).detail.isNotBlank())
-        // Both bases were tried before giving up.
-        assertTrue(remote.requested.any { it.startsWith(LanguageRepository.ROLLING_RELEASE_BASE) })
-        assertTrue(remote.requested.any { it.startsWith(LanguageRepository.LATEST_RELEASE_BASE) })
+        // The one distribution home was tried before giving up.
+        assertTrue(remote.requested.any { it.startsWith(LanguageRepository.REPOSITORY_BASE) })
     }
 
     @Test
-    fun `an invalid manifest at the rolling release falls through to the next`() {
-        val cacheDir = temporary.newFolder("repo-cache-fallthrough")
+    fun `an invalid manifest at the repository is refused honestly`() {
+        val cacheDir = temporary.newFolder("repo-cache-invalid")
         val remote = FakeRemote { url ->
             when {
-                url == "${LanguageRepository.ROLLING_RELEASE_BASE}/manifest.json" ->
+                url == "${LanguageRepository.REPOSITORY_BASE}/manifest.json" ->
                     "this is not a manifest".toByteArray()
-                url == "${LanguageRepository.LATEST_RELEASE_BASE}/manifest.json" ->
-                    manifestJson().toByteArray()
                 else -> http404(url)
             }
         }
 
         val result = LanguageManifestFetcher(cacheDir, remote::open).fetch()
 
-        assertTrue(result is LanguageManifestFetcher.Result.Fresh)
-        assertEquals(
-            LanguageRepository.LATEST_RELEASE_BASE,
-            (result as LanguageManifestFetcher.Result.Fresh).baseUrl,
-        )
+        assertTrue(result is LanguageManifestFetcher.Result.Failed)
+        assertFalse(File(cacheDir, "manifest.json").exists())
     }
 
     @Test
@@ -245,15 +238,15 @@ class LanguageRepositoryTest {
 
         val signedRemote = FakeRemote { url ->
             when {
-                url == "${LanguageRepository.ROLLING_RELEASE_BASE}/manifest.json" -> manifestBytes
-                url == "${LanguageRepository.ROLLING_RELEASE_BASE}/manifest.json.sig" -> signature
+                url == "${LanguageRepository.REPOSITORY_BASE}/manifest.json" -> manifestBytes
+                url == "${LanguageRepository.REPOSITORY_BASE}/manifest.json.sig" -> signature
                 else -> http404(url)
             }
         }
         val first = LanguageManifestFetcher(cacheDir, signedRemote::open, publicKeySpkiBase64 = pin).fetch()
         assertTrue(first is LanguageManifestFetcher.Result.Fresh)
 
-        // The release is compromised afterwards: manifest served unsigned.
+        // The data branch is compromised afterwards: manifest served unsigned.
         // The fetcher must NOT accept it fresh — only the cached copy counts.
         val unsignedRemote = FakeRemote { url ->
             when {
@@ -277,8 +270,8 @@ class LanguageRepositoryTest {
         val forged = sign(other.private, manifestBytes) // signed by the wrong key
         val remote = FakeRemote { url ->
             when {
-                url == "${LanguageRepository.ROLLING_RELEASE_BASE}/manifest.json" -> manifestBytes
-                url == "${LanguageRepository.ROLLING_RELEASE_BASE}/manifest.json.sig" -> forged
+                url == "${LanguageRepository.REPOSITORY_BASE}/manifest.json" -> manifestBytes
+                url == "${LanguageRepository.REPOSITORY_BASE}/manifest.json.sig" -> forged
                 else -> http404(url)
             }
         }

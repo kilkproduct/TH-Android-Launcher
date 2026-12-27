@@ -110,11 +110,11 @@ class TranslationInstallerTest {
         val installer = TranslationInstaller(root, languages(root), open = server::open)
 
         val outcome = installer.downloadAndInstallPackage(
-            "th07", LanguageRepository.ROLLING_RELEASE_BASE, pkg, "lang_en",
+            "th07", LanguageRepository.REPOSITORY_BASE, pkg, "lang_en",
         )
 
         assertEquals(
-            "https://github.com/kilkproduct/TH-Android-Launcher/releases/download/languages/lang_en-package.zip",
+            "https://raw.githubusercontent.com/kilkproduct/TH-Android-Launcher/language-data/languages/lang_en-package.zip",
             server.requested.single(),
         )
         assertEquals(listOf("th07logo.jpg", "musiccmt.js"), outcome.installed)
@@ -176,7 +176,7 @@ class TranslationInstallerTest {
 
         val failure = runCatching {
             installer.downloadAndInstallPackage(
-                "th07", LanguageRepository.ROLLING_RELEASE_BASE, pkg, "lang_en",
+                "th07", LanguageRepository.REPOSITORY_BASE, pkg, "lang_en",
             )
         }
 
@@ -216,7 +216,7 @@ class TranslationInstallerTest {
         val installer = TranslationInstaller(root, languages(root), open = server::open, retryDelayMs = 0)
 
         val outcome = installer.downloadAndInstallPackage(
-            "th07", LanguageRepository.ROLLING_RELEASE_BASE, pkg, "lang_en",
+            "th07", LanguageRepository.REPOSITORY_BASE, pkg, "lang_en",
         )
 
         assertEquals(listOf("th07logo.jpg"), outcome.installed)
@@ -236,7 +236,7 @@ class TranslationInstallerTest {
 
         val failure = runCatching {
             installer.downloadAndInstallPackage(
-                "th07", LanguageRepository.ROLLING_RELEASE_BASE, pkg, "lang_en",
+                "th07", LanguageRepository.REPOSITORY_BASE, pkg, "lang_en",
             )
         }
 
@@ -262,7 +262,7 @@ class TranslationInstallerTest {
 
         val failure = runCatching {
             installer.downloadAndInstallPackage(
-                "th07", LanguageRepository.ROLLING_RELEASE_BASE, pkg, "lang_en",
+                "th07", LanguageRepository.REPOSITORY_BASE, pkg, "lang_en",
             )
         }
 
@@ -341,7 +341,7 @@ class TranslationInstallerTest {
 
         val failure = runCatching {
             installer.downloadAndInstallPackage(
-                "th06", LanguageRepository.ROLLING_RELEASE_BASE, pkg, "lang_en",
+                "th06", LanguageRepository.REPOSITORY_BASE, pkg, "lang_en",
             )
         }
 
@@ -401,7 +401,7 @@ class TranslationInstallerTest {
         val reports = mutableListOf<Triple<String, Long, Long>>()
 
         installer.downloadAndInstallPackage(
-            "th07", LanguageRepository.ROLLING_RELEASE_BASE, pkg, "lang_en",
+            "th07", LanguageRepository.REPOSITORY_BASE, pkg, "lang_en",
         ) { message, transferred, total -> reports += Triple(message, transferred, total) }
 
         val downloads = reports.filter { it.first.startsWith("Downloading") }

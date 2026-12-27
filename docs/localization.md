@@ -57,17 +57,17 @@ Japanese DDC text, or the reverse.
 
 Separate from the launcher UI: **Settings → Game Languages** installs a thcrap
 language pack built from Touhou Patch Center's published patches and distributed
-from this launcher's own language repository (GitHub Release assets of this
-repository; see *Language repository* below). The installed pack lives under the
+from this launcher's own language repository (the `languages/` folder on
+this repository's `language-data` branch; see *Language repository* below). The installed pack lives under the
 shared storage root's `languages/<id>/` — resolved by `GameStorage` to the
 app's own `Android/media/org.touhou.android/` directory on API 29+
 (fallbacks: app-specific external files, then internal storage; the same
 root's `saves/<id>/` holds every game's saves). `TranslationInstaller` owns
 the on-device pipeline:
 
-1. **Discovery** fetches `manifest.json` from this repository's releases
-   (rolling `languages` release first, then the latest app release; the
-   on-device cache of the last good manifest is the fallback). The manifest
+1. **Discovery** fetches `manifest.json` from this repository's
+   `language-data` branch (`languages/manifest.json`, served raw by
+   GitHub; the on-device cache of the last good manifest is the fallback). The manifest
    — not a probe — says which languages exist and which games each ships a
    package for, with the package's SHA-256. When a signing key is pinned in
    the app, the manifest's signature is verified first (see *Language
@@ -205,9 +205,10 @@ below are relative to whichever root is being checked:
 
 Game translations are **not** downloaded from Touhou Patch Center at install
 time. CI repackages the upstream thcrap patches into per-(language, game)
-zips, publishes them as GitHub Release assets of this repository together
-with a `manifest.json`, and the app discovers, verifies (SHA-256) and
-installs from there. The upstream server is a build-time input only, so a
+zips, verifies them, and commits them to the **`language-data` branch** of
+this repository under `languages/`, together with `manifest.json`. The app
+discovers languages from that manifest and downloads/installs from there —
+never from thpatch, a GitHub Release, or a CI artifact. The upstream server is a build-time input only, so a
 thpatch outage no longer breaks installs. (TH08's native English pack,
 compiled by `libth08.so` from upstream, is the one engine-internal
 exception — it cannot be an overlay zip.)
@@ -234,11 +235,12 @@ In git: `languages/manifest.json` — the catalogue skeleton (schema,
 attribution, the 16 languages; `games` empty, `"status": "catalogue"`).
 It is documentation and a sync starting point; the app never reads it.
 
-Published (Release assets): `manifest.json` (`"status": "published"`), one
-`lang_<code>-<game>.zip` per package, and optionally `manifest.json.sig`.
-The rolling **`languages`** release (a prerelease, so `latest` stays the
-app release) is the primary source; real app releases carry the same
-assets as the fallback.
+Published (branch `language-data`, folder `languages/`): `manifest.json`
+(`"status": "published"`), one `lang_<code>-<game>.zip` per package, and
+optionally `manifest.json.sig`. The branch is the only distribution home.
+It is created by the first real (non-dry) publish; until then the app
+honestly reports the repository as unreachable (catalogue names only).
+The main/source branch never carries translation binaries.
 
 ```json
 {
@@ -299,9 +301,12 @@ cached byte is re-verified against the upstream integrity before use, so a
 refused run resumes where it left off instead of starting over.
 
 The workflow's `languages` job runs the script's tests, builds from the
-live upstream, uploads a run artifact, and — on non-dry runs — publishes
-to the rolling `languages` release and attaches the same assets to the
-app release. Dry runs publish nothing (but still exercise the real fetch).
+live upstream, re-verifies the built set (`scripts/verify_language_packages.py`:
+every manifest entry resolves to a zip with matching size/SHA-256/counts —
+any mismatch stops the publish), signs when provisioned, and — on non-dry
+runs only — commits the set to `language-data/languages/`, replacing the
+previous set wholesale. Dry runs publish nothing (but still exercise the
+real fetch and verification).
 
 ### Signing (one-time owner setup)
 
@@ -313,22 +318,22 @@ the manifest itself takes one owner action:
    rsa_keygen_bits:2048`).
 2. Add the private key as the `LANGUAGE_MANIFEST_SIGNING_KEY_PEM`
    repository secret. CI signs `manifest.json` when the secret exists
-   (`manifest.json.sig`, SHA256withRSA) and self-verifies before upload.
+   (`manifest.json.sig`, SHA256withRSA) and self-verifies before publishing.
 3. Paste the public key (SPKI, base64) into
    `LanguageRepository.MANIFEST_PUBLIC_KEY_SPKI_BASE64` and ship a release.
 
 App behaviour meanwhile: with no pin set, manifests are accepted over
 HTTPS only (the bootstrap window). Once a valid signature has been seen,
 the app persists that fact and refuses unsigned or badly-signed manifests
-afterwards — a later compromise of the release assets alone cannot
+afterwards — a later compromise of the data branch alone cannot
 downgrade installs. To rotate the key, ship the new pin in a release
-while the old key still signs that release's manifest, then switch the
+while the old key still signs the branch's manifest, then switch the
 secret.
 
 ### Runtime flow in the app
 
 1. On startup (and on Refresh in Settings), `LanguageManifestFetcher`
-   tries the rolling release, then `latest`, validates the manifest
+   fetches the manifest from the `language-data` branch, validates it
    (+ signature when pinned), and atomically caches bytes + metadata
    (base URL, fetch time, signature-ever) under
    `filesDir/language-repository/`.
@@ -368,7 +373,7 @@ per package — the same order as the storage budgets elsewhere.
 
 | Symptom | Likely cause | Fix |
 | --- | --- | --- |
-| "failed to be fetched" (network/HTTP) | offline, captive portal, GitHub asset missing | check connection; for a missing asset, republish via the workflow |
+| "failed to be fetched" (network/HTTP) | offline, captive portal, package missing on the data branch | check connection; a missing package means that language/game is not published yet — the next real release republishes the whole set |
 | "failed to be fetched" (Checksum mismatch) | corrupted download in transit | retry; a persistent mismatch means a bad publish — rebuild |
 | Repository error banner, catalogue only | manifest unreachable and no cache yet | reconnect and Refresh; the first success seeds the cache |
 | "cached language list" banner | repository unreachable right now | transient; Refresh when back online |
@@ -427,8 +432,9 @@ Live saves stay per game under `<shared>/saves/<game-id>/`. Backups are plain
 
 Done: the mechanism, the picker, the system integration, and the tests that keep a
 translation honest. Game translations are distributed from this launcher's own
-language repository (GitHub Release packages verified against a SHA-256
-manifest) instead of being downloaded from Touhou Patch Center at install
+language repository (packages committed to this repository's
+`language-data` branch, verified against a SHA-256 manifest) instead of
+being downloaded from Touhou Patch Center at install
 time; see *Language repository* above.
 
 Extracted so far — each one a whole unit, with Japanese and Simplified Chinese:

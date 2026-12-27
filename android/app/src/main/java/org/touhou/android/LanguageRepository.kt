@@ -18,12 +18,14 @@ import java.util.Base64
  * translation packages exist, and the checks that make their bytes trusted.
  *
  * Packages are built by `scripts/build_language_packages.py` from Touhou
- * Patch Center's published thcrap patches and published as GitHub Release
- * assets of THIS repository (see docs/localization.md). The app therefore
- * never downloads patch files from a third-party server at install time:
+ * Patch Center's published thcrap patches and committed to the
+ * `language-data` branch of THIS repository under `languages/` (see
+ * docs/localization.md). The app therefore never downloads patch files
+ * from a third-party server, a release asset, or a CI artifact at
+ * install time:
  *
- * 1. Fetch `manifest.json` (rolling `languages` release first, the latest
- *    app release second, the on-device cache last).
+ * 1. Fetch `manifest.json` from the repository's `language-data` branch
+ *    (the on-device cache is the last resort).
  * 2. When a signing public key is pinned below, verify the manifest's
  *    RSA signature (`manifest.json.sig`); once any signature has verified,
  *    unsigned manifests are refused from then on.
@@ -39,16 +41,19 @@ internal object LanguageRepository {
     /** Manifest schema this build understands. Newer schemas are refused. */
     const val SUPPORTED_SCHEMA = 1
 
-    /** Rolling release that always carries the current language packages. */
-    const val ROLLING_RELEASE_BASE =
-        "https://github.com/kilkproduct/TH-Android-Launcher/releases/download/languages"
+    /** Branch of this repository that carries the published packages. */
+    const val DATA_BRANCH = "language-data"
 
-    /** Fallback: the same assets attached to the latest app release. */
-    const val LATEST_RELEASE_BASE =
-        "https://github.com/kilkproduct/TH-Android-Launcher/releases/latest/download"
+    /**
+     * The one distribution home: `languages/` on the [DATA_BRANCH] branch,
+     * served as raw files by GitHub. Packages and `manifest.json` live
+     * there and nowhere else (no release assets, no CI artifacts).
+     */
+    const val REPOSITORY_BASE =
+        "https://raw.githubusercontent.com/kilkproduct/TH-Android-Launcher/$DATA_BRANCH/languages"
 
-    /** Manifest locations in trust order. */
-    val BASES: List<String> = listOf(ROLLING_RELEASE_BASE, LATEST_RELEASE_BASE)
+    /** Manifest locations in trust order (currently exactly one). */
+    val BASES: List<String> = listOf(REPOSITORY_BASE)
 
     /**
      * RSA-2048 public key (SubjectPublicKeyInfo, base64) pinning manifest
@@ -57,11 +62,12 @@ internal object LanguageRepository {
      * Provisioning (one-time, repository owner; docs/localization.md): add
      * the private key as the `LANGUAGE_MANIFEST_SIGNING_KEY_PEM` CI secret
      * and paste the matching public key here. While this is empty the app
-     * accepts manifests over HTTPS from this repository's releases only —
-     * the documented bootstrap window. As soon as a valid signature is
-     * seen, [LanguageManifestFetcher] persists that fact and refuses
-     * unsigned manifests afterwards, so a later compromise of the release
-     * assets alone (without the signing key) cannot downgrade the client.
+     * accepts manifests over HTTPS from this repository's data branch
+     * only — the documented bootstrap window. As soon as a valid
+     * signature is seen, [LanguageManifestFetcher] persists that fact
+     * and refuses unsigned manifests afterwards, so a later compromise
+     * of the data branch alone (without the signing key) cannot
+     * downgrade the client.
      */
     const val MANIFEST_PUBLIC_KEY_SPKI_BASE64 = ""
 
@@ -252,7 +258,7 @@ internal object LanguageRepository {
 }
 
 /**
- * Fetches the language manifest from this repository's releases, verifies
+ * Fetches the language manifest from this repository's data branch, verifies
  * it (including the pinned signature when provisioned), caches the last
  * good copy, and degrades honestly: fresh manifest, cached manifest
  * (marked stale by the caller), or a failure — never an empty list
@@ -358,7 +364,7 @@ internal class LanguageManifestFetcher(
         val meta = readMeta()
         return Result.Cached(
             manifest = manifest,
-            baseUrl = meta?.baseUrl ?: LanguageRepository.LATEST_RELEASE_BASE,
+            baseUrl = meta?.baseUrl ?: LanguageRepository.REPOSITORY_BASE,
             fetchedAtMs = meta?.fetchedAtMs ?: 0L,
         )
     }
@@ -371,9 +377,15 @@ internal class LanguageManifestFetcher(
             val split = line.indexOf('=')
             if (split <= 0) null else line.substring(0, split) to line.substring(split + 1)
         }.toMap()
+        // A cached base from an older distribution home (release assets)
+        // is remapped: package URLs must follow the one current base.
+        val storedBase = values["baseUrl"]
         return CacheMeta(
-            baseUrl = values["baseUrl"]?.takeIf { it.isNotBlank() }
-                ?: LanguageRepository.LATEST_RELEASE_BASE,
+            baseUrl = if (storedBase != null && storedBase in LanguageRepository.BASES) {
+                storedBase
+            } else {
+                LanguageRepository.REPOSITORY_BASE
+            },
             fetchedAtMs = values["fetchedAtMs"]?.toLongOrNull() ?: 0L,
             signatureVerified = values["signatureVerified"] == "true",
         )
@@ -415,19 +427,13 @@ internal class LanguageManifestFetcher(
 /**
  * Shared bounded-download plumbing for the language repository: capped
  * reads that refuse truncated bodies, retry classification, and an HTTPS
- * opener that only follows redirects to this repository's own release
- * hosts (GitHub serves release assets from a CDN host after a redirect).
+ * opener that only follows redirects to this repository's raw-content
+ * host.
  */
 internal object BoundedDownloads {
 
     /** Hosts a language-repository download may ever touch. */
-    val TRUSTED_HOSTS: Set<String> = setOf(
-        "github.com",
-        "api.github.com",
-        "objects.githubusercontent.com",
-        "release-assets.githubusercontent.com",
-        "github-releases.githubusercontent.com",
-    )
+    val TRUSTED_HOSTS: Set<String> = setOf("raw.githubusercontent.com")
 
     private const val MAX_REDIRECTS = 5
 
@@ -488,7 +494,7 @@ internal object BoundedDownloads {
     /**
      * Opens [url] for reading over HTTPS. Redirects are followed manually
      * (at most [MAX_REDIRECTS]) and every hop — including the first — must
-     * be HTTPS on a trusted host, so a release URL can never bounce the
+     * be HTTPS on a trusted host, so a crafted redirect can never bounce the
      * download to an arbitrary server.
      */
     fun openHttpsUrl(url: String): TranslationInstaller.Fetched {

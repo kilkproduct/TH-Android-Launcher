@@ -62,16 +62,21 @@ class WorkflowLanguageJobTest(unittest.TestCase):
         start = self.workflow.index("  languages:\n")
         self.job = self.workflow[start:self.workflow.index("  release:\n", start)]
 
-    def test_languages_job_builds_and_publishes_packages(self) -> None:
+    def test_languages_job_builds_verifies_and_commits_to_the_data_branch(self) -> None:
         self.assertIn("build_language_packages.py", self.job)
         self.assertIn("dist-languages", self.job)
-        self.assertIn("gh release upload languages", self.job)
+        self.assertIn("verify_language_packages.py", self.job)
+        self.assertIn("git push origin language-data", self.job)
         self.assertIn("needs: [verify, release]", self.job)
+        # Packs live in the repo's data-branch folder only: never as CI
+        # artifacts, never as release assets.
+        self.assertNotIn("upload-artifact", self.job)
+        self.assertNotIn("gh release upload", self.job)
 
     def test_publishes_are_dry_run_gated(self) -> None:
-        # Rolling publish + attach-to-app-release; an ungated publish step
-        # would push packages from a dry-run tag.
-        self.assertGreaterEqual(self.job.count("env.DRY_RUN != 'true'"), 2)
+        # The data-branch commit is the only publish; an ungated publish
+        # step would push packages from a dry-run tag.
+        self.assertEqual(self.job.count("env.DRY_RUN != 'true'"), 1)
 
     def test_manifest_signing_is_provisioned_not_required(self) -> None:
         self.assertIn("LANGUAGE_MANIFEST_SIGNING_KEY_PEM", self.job)
@@ -80,10 +85,14 @@ class WorkflowLanguageJobTest(unittest.TestCase):
 
 
 class AppRepositoryTest(unittest.TestCase):
-    def test_repository_client_reads_own_releases_and_verifies_sha256(self) -> None:
+    def test_repository_client_reads_the_data_branch_and_verifies_sha256(self) -> None:
         client = read(JAVA / "LanguageRepository.kt")
-        self.assertIn("releases/download/languages", client)
-        self.assertIn("releases/latest/download", client)
+        self.assertIn('DATA_BRANCH = "language-data"', client)
+        self.assertIn("raw.githubusercontent.com/kilkproduct/TH-Android-Launcher", client)
+        self.assertIn("/$DATA_BRANCH/languages", client)
+        self.assertIn("raw.githubusercontent.com", client)  # trusted host
+        self.assertNotIn("releases/download/languages", client)
+        self.assertNotIn("releases/latest/download", client)
         self.assertIn("MessageDigest", client)
         self.assertIn("SHA-256", client)
         self.assertIn("manifest.json.sig", client)
