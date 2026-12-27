@@ -26,7 +26,7 @@
 
 ---
 
-# Overview
+## Overview
 
 **TH Android Launcher** is a project that aims to make all Windows Touhou games playable on Android.
 This project brings Touhou 6-20 to Android.
