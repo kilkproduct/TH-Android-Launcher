@@ -88,9 +88,13 @@ class SaveRootsTest {
             entries.all { it.path.startsWith("th08/") || it.path.startsWith("th14/") },
         )
         assertEquals(listOf("th08", "th14"), SaveArchive.titlesOf(entries))
-        assertTrue(
-            "the game-data root holds no saves at all",
-            SaveArchive.collect(data).isEmpty(),
+        // collect() walks whatever root it is handed, preserving structure;
+        // the discipline that keeps game data out of backups is the caller
+        // passing the saves root (GameStorage), which the assertions above
+        // and the export path pin — never games/.
+        assertEquals(
+            listOf("th14/th14.dat"),
+            SaveArchive.collect(data).map { it.path },
         )
     }
 

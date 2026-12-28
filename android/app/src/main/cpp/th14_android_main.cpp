@@ -59,6 +59,7 @@ struct ScheduledWork {
 std::mutex g_paths_mutex;
 std::string g_data_dir;
 std::string g_save_dir;
+std::string g_overlay_dir;
 
 std::mutex g_sched_mutex;
 std::vector<ScheduledWork> g_scheduled;
@@ -334,16 +335,19 @@ extern "C" int th14_android_request_frames(AsyncFrame callback, void* data) {
 
 extern "C" JNIEXPORT void JNICALL
 Java_org_touhou_android_Th14GameActivity_nativeSetPaths(
-    JNIEnv* env, jclass, jstring data_dir, jstring save_dir) {
+    JNIEnv* env, jclass, jstring data_dir, jstring save_dir, jstring overlay_dir) {
     const char* d = data_dir ? env->GetStringUTFChars(data_dir, nullptr) : nullptr;
     const char* s = save_dir ? env->GetStringUTFChars(save_dir, nullptr) : nullptr;
+    const char* o = overlay_dir ? env->GetStringUTFChars(overlay_dir, nullptr) : nullptr;
     {
         std::lock_guard<std::mutex> lock(g_paths_mutex);
         g_data_dir = d ? d : "";
         g_save_dir = s ? s : "";
+        g_overlay_dir = o ? o : "";
     }
     if (d) env->ReleaseStringUTFChars(data_dir, d);
     if (s) env->ReleaseStringUTFChars(save_dir, s);
+    if (o) env->ReleaseStringUTFChars(overlay_dir, o);
     if (s) {
         int used = 0;
         for (const char* p = s; *p && used < 480; ++p) g_crash_dir[used++] = *p;
@@ -401,10 +405,12 @@ int main(int argc, char** argv) {
 
     std::string data_dir;
     std::string save_dir;
+    std::string overlay_dir;
     {
         std::lock_guard<std::mutex> lock(g_paths_mutex);
         data_dir = g_data_dir;
         save_dir = g_save_dir;
+        overlay_dir = g_overlay_dir;
     }
     ensure_dir(save_dir);
     ensure_dir(save_dir + "/replay");
@@ -418,7 +424,13 @@ int main(int argc, char** argv) {
 
     ::setenv("TH14_DAT_PATH", dat_path.c_str(), 1);
     ::setenv("TH14_SAVE_DIR", save_dir.c_str(), 1);
-    const std::string thpatch_dir = data_dir + "/thpatch";
+    // The env root is single-valued upstream, so it names the shared
+    // languages dir only when an install marker is present there; a legacy
+    // <data>/thpatch/ install (pre-migration) still resolves.
+    const std::string thpatch_dir =
+        !overlay_dir.empty() && file_exists(overlay_dir + "/.installed")
+            ? overlay_dir
+            : data_dir + "/thpatch";
     ::setenv("TH14_THPATCH_DIR", thpatch_dir.c_str(), 1);
 
     const std::string bgm_path = find_file_case_insensitive(data_dir, "thbgm.dat");

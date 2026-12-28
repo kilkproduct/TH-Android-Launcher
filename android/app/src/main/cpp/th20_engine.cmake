@@ -237,7 +237,76 @@ th20_patch_replace(TH20_SDL_CPP
     "void set_audio_suspended(bool paused) { for (auto& [id, s] : streams) if (s.device) SDL_PauseAudioDevice(s.device, paused ? 1 : 0); }\nvoid push_event(const std::uint8_t (&event)[128])"
     "SdlImports.cpp audio suspend helper"
 )
+# 6c. Android has no dedicated audio thread to hide behind: the wasm game
+#     thread both renders and pushes audio (SDL_QueueAudio). Upstream's
+#     1024-sample device buffer (~23 ms at 44.1 kHz) starves whenever one
+#     frame costs more than that — the audible glitch/crackle reported on
+#     device. 4096 samples (~93 ms) gives the pump a real cushion for a
+#     modest latency cost. Paired with the host's fixed-step accumulator
+#     (th20_android_main.cpp), pushes arrive at a steady 60 Hz cadence.
+th20_patch_replace(TH20_SDL_CPP
+    "want.freq = freq; want.channels = Uint8(channels); want.samples = 1024;"
+    "want.freq = freq; want.channels = Uint8(channels); want.samples = 4096;"
+    "SdlImports.cpp Android audio buffer cushion"
+)
+# 6d. The Android host paces frames itself (fixed-step accumulator in
+#     th20_android_main.cpp), so vsync must not pace a second time. The
+#     upstream host relies on SDL_GL_SwapWindow blocking on vsync as its
+#     ONLY pacer; when the module requests a swap interval of 1 on a
+#     90/120 Hz panel, every presented frame slides to the next refresh
+#     boundary after our 60 Hz step, producing uneven frame repeats
+#     (judder — the same fighting-pacers disease TH075 had). Forcing
+#     interval 0 leaves exactly one pacer.
+th20_patch_replace(TH20_SDL_CPP
+    "std::uint32_t w2c_env_SDL_GL_SetSwapInterval(struct w2c_env*, std::uint32_t interval) { return SDL_GL_SetSwapInterval(int(interval)) == 0; }"
+    "std::uint32_t w2c_env_SDL_GL_SetSwapInterval(struct w2c_env*, std::uint32_t) { return SDL_GL_SetSwapInterval(0) == 0; }"
+    "SdlImports.cpp Android host owns pacing (swap interval 0)"
+)
 file(WRITE "${TH20_PATCHED_DIR}/native/SdlImports.cpp" "${TH20_SDL_CPP}")
+
+# 6b. Patch Wasi.cpp: read-only opens of data files prefer the overlay —
+#     shared languages dir (TH20_OVERLAY_DIR) first, legacy <data>/thpatch/ second.
+file(READ "${TH20_PATCHED_DIR}/native/Wasi.cpp" TH20_WASI_CPP)
+th20_patch_replace(TH20_WASI_CPP
+    "#include <cstdio>"
+    "#include <cstdio>\n#include <cstdlib>"
+    "Wasi.cpp cstdlib include"
+)
+th20_patch_replace(TH20_WASI_CPP
+    "struct Entry { std::string name; std::uint8_t type; };"
+    [=[std::string overlay_candidate(const std::string& host) {
+    const std::string& data = paths().data;
+    if (data.empty() || host.size() <= data.size() + 1) return host;
+    if (host.compare(0, data.size(), data) != 0 || host[data.size()] != '/') return host;
+    const std::string rel = host.substr(data.size() + 1);
+    struct stat st {};
+    if (const char* ov = std::getenv("TH20_OVERLAY_DIR"); ov && *ov) {
+        const std::string cand = std::string(ov) + "/" + rel;
+        if (::stat(cand.c_str(), &st) == 0 && S_ISREG(st.st_mode)) return cand;
+    }
+    const std::string cand = data + "/thpatch/" + rel;
+    if (::stat(cand.c_str(), &st) == 0 && S_ISREG(st.st_mode)) return cand;
+    return host;
+}
+struct Entry { std::string name; std::uint8_t type; };]=]
+    "Wasi.cpp thpatch overlay candidate"
+)
+th20_patch_replace(TH20_WASI_CPP
+    [=[    const std::string host = host_path(relative);
+    auto h = std::make_unique<Handle>(); h->path = relative;]=]
+    [=[    const bool want_write = (rights & (1ull << 6)) || (oflags & 1) || (oflags & 8);
+    const std::string host = want_write ? host_path(relative) : overlay_candidate(host_path(relative));
+    auto h = std::make_unique<Handle>(); h->path = relative;]=]
+    "Wasi.cpp path_open thpatch overlay"
+)
+th20_patch_replace(TH20_WASI_CPP
+    [=[    struct stat st {};
+    if (::stat(host_path(relative).c_str(), &st) != 0) return errno_to_wasi(errno);]=]
+    [=[    struct stat st {};
+    if (::stat(overlay_candidate(host_path(relative)).c_str(), &st) != 0) return errno_to_wasi(errno);]=]
+    "Wasi.cpp path_filestat_get thpatch overlay"
+)
+file(WRITE "${TH20_PATCHED_DIR}/native/Wasi.cpp" "${TH20_WASI_CPP}")
 
 # 7. Build wasm2c C module + runtime as an OBJECT library.
 file(GLOB TH20_WASM2C_SOURCES CONFIGURE_DEPENDS "${TH20_GEN_DIR}/th20_*.c")

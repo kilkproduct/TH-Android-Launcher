@@ -112,10 +112,25 @@
     <string name="settings_game_languages_summary">管理翻译与语言设置</string>
         <string name="settings_translation_downloading">正在下载 %1$s 补丁…</string>
     <string name="settings_translation_not_for_game">%1$s 补丁不涵盖 %2$s，因此无法为其安装。</string>
-    <string name="settings_translation_no_metadata">Touhou Patch Center 尚未返回补丁详情。显示此版本已知的语言；安装时会检查可用性。</string>
     <string name="diag_field_exception">异常</string>
     <string name="diag_field_stage">启动阶段</string>
     <string name="diag_field_operation">上一个操作</string>
     <string name="diag_field_signal">原生信号</string>
     <string name="diag_field_confidence">置信度</string>
+    <string name="settings_translation_scripts_only">%1$s for %2$s is dialogue/scripts only, which this launcher cannot apply yet — it cannot be installed.</string>
+    <string name="settings_translation_partial">Partial patch available: menus and images install; dialogue stays untranslated for now.</string>
+    <string name="settings_manage_backups">Save backups</string>
+    <string name="settings_backups_title">Save backups</string>
+    <string name="settings_backups_export_all">Export all saves now</string>
+    <string name="settings_backups_empty">No backups yet. Export creates a .zip in this folder you can re-import any time.</string>
+    <string name="settings_backups_restore">Restore</string>
+    <string name="settings_backups_delete">Delete</string>
+    <string name="settings_backups_rename">Rename</string>
+    <string name="settings_backups_export_game">Export %1$s saves</string>
+    <string name="settings_backups_close">Close</string>
+    <string name="settings_backups_rename_title">Rename backup</string>
+    <string name="settings_backups_one_title">Export one title:</string>
+    <string name="settings_translation_failed_to_fetch">%1$s failed to be fetched</string>
+    <string name="settings_translation_repo_error">The language repository could not be reached, and no cached language list is available yet. Check your connection, then refresh.</string>
+    <string name="settings_translation_repo_stale">Showing the cached language list — the repository could not be reached just now. Refresh to try again.</string>
 </resources>

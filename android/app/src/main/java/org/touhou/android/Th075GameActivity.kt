@@ -21,7 +21,7 @@ import org.libsdl.app.sdl2.SDLActivity
  */
 class Th075GameActivity : SDLActivity() {
 
-    private val saveRoot: File by lazy { File(filesDir, "saves/th075") }
+    private val saveRoot: File by lazy { GameStorage.savesDir(this, "th075") }
 
     override fun onCreate(savedInstanceState: android.os.Bundle?) {
         val failure = prepare()

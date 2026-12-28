@@ -248,15 +248,16 @@ class Th075CMakeContractTest(unittest.TestCase):
 
     def test_th075_patch_anchors_are_bracket_arguments(self):
         # The literal form: [[...]] needs no escaping at all, so a quote or
-        # newline in the C++ cannot shift the call's arguments. All four
-        # TH07.5 anchors are written this way and must stay that way.
+        # newline in the C++ cannot shift the call's arguments. All five
+        # TH07.5 anchors are written this way and must stay that way (the
+        # fifth is the non-blocking-swap patch in Renderer.cpp).
         text = CMAKE.read_text()
         calls = re.findall(r"th075_patch_replace\(.*?\n    \)", text, re.S)
-        self.assertEqual(len(calls), 4, "the four Android patches")
+        self.assertEqual(len(calls), 5, "the five Android patches")
         for call in calls:
             args = _cmake_split_args(call[len("th075_patch_replace("):-1])
             self.assertEqual(len(args), 4)
-            self.assertTrue(args[1].startswith("#") or args[1].startswith(" "),
+            self.assertTrue(args[1].startswith(("#", " ", "SDL_GL_SetSwapInterval")),
                             f"anchor should be bracketed literal text, got {args[1]!r}")
         # and the ladder this replaced is gone for good
         self.assertNotIn('\\\\\\"', text.replace("[=[", "").replace("]]", ""),

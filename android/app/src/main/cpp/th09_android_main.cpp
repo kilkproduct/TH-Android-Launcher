@@ -42,6 +42,7 @@ namespace {
 std::mutex g_paths_mutex;
 std::string g_data_dir;
 std::string g_save_dir;
+std::string g_overlay_dir;
 
 std::string trim_trailing_slash(std::string value) {
     while (value.size() > 1 && value.back() == '/') {
@@ -64,10 +65,12 @@ void ensure_default_paths() {
 
 } // namespace
 
-void set_paths(const std::string& data_dir, const std::string& save_dir) {
+void set_paths(const std::string& data_dir, const std::string& save_dir,
+               const std::string& overlay_dir) {
     std::lock_guard<std::mutex> lock(g_paths_mutex);
     if (!data_dir.empty()) g_data_dir = trim_trailing_slash(data_dir);
     if (!save_dir.empty()) g_save_dir = trim_trailing_slash(save_dir);
+    if (!overlay_dir.empty()) g_overlay_dir = trim_trailing_slash(overlay_dir);
 }
 
 std::string data_dir() {
@@ -82,6 +85,11 @@ std::string save_dir() {
     return g_save_dir;
 }
 
+std::string overlay_dir() {
+    std::lock_guard<std::mutex> lock(g_paths_mutex);
+    return g_overlay_dir;
+}
+
 std::string data_path(const char* relative) {
     const std::string root = data_dir();
     if (!relative || !*relative) return root;
@@ -92,6 +100,13 @@ std::string data_path(const char* relative) {
 std::string save_path(const char* relative) {
     const std::string root = save_dir();
     if (!relative || !*relative) return root;
+    if (relative[0] == '/') return root + relative;
+    return root + "/" + relative;
+}
+
+std::string overlay_path(const char* relative) {
+    const std::string root = overlay_dir();
+    if (root.empty() || !relative || !*relative) return {};
     if (relative[0] == '/') return root + relative;
     return root + "/" + relative;
 }
@@ -1295,7 +1310,7 @@ int main(int, char**) {
 
 extern "C" JNIEXPORT void JNICALL
 Java_org_touhou_android_Th09GameActivity_nativeSetPaths(
-    JNIEnv* env, jobject activity, jstring dataDir, jstring saveDir) {
+    JNIEnv* env, jobject activity, jstring dataDir, jstring saveDir, jstring overlayDir) {
     if (env && g_jvm == nullptr) {
         env->GetJavaVM(&g_jvm);
     }
@@ -1319,6 +1334,7 @@ Java_org_touhou_android_Th09GameActivity_nativeSetPaths(
 
     std::string data;
     std::string save;
+    std::string overlay;
     if (dataDir) {
         if (const char* utf = env->GetStringUTFChars(dataDir, nullptr)) {
             data = utf;
@@ -1331,7 +1347,13 @@ Java_org_touhou_android_Th09GameActivity_nativeSetPaths(
             env->ReleaseStringUTFChars(saveDir, utf);
         }
     }
-    th09::android::set_paths(data, save);
+    if (overlayDir) {
+        if (const char* utf = env->GetStringUTFChars(overlayDir, nullptr)) {
+            overlay = utf;
+            env->ReleaseStringUTFChars(overlayDir, utf);
+        }
+    }
+    th09::android::set_paths(data, save, overlay);
 }
 
 extern "C" JNIEXPORT void JNICALL

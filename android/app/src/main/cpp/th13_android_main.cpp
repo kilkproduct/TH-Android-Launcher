@@ -40,6 +40,7 @@ constexpr const char* kLogTag = "TH13";
 std::mutex g_paths_mutex;
 std::string g_data_dir;
 std::string g_save_dir;
+std::string g_overlay_dir;
 
 std::mutex g_archive_mutex;
 touhou::tha1::ArchiveReader g_archive;
@@ -258,17 +259,26 @@ extern "C" bool th13_android_read_asset(const char* base, std::vector<std::uint8
     out.clear();
     if (!base || !*base) return false;
     std::string data_dir;
+    std::string overlay_dir;
     {
         std::lock_guard<std::mutex> lock(g_paths_mutex);
         data_dir = g_data_dir;
+        overlay_dir = g_overlay_dir;
     }
-    // Check optional Touhou Patch Center loose overlay before th13.dat.
-    if (!data_dir.empty()) {
+    // Check optional Touhou Patch Center loose overlay before th13.dat:
+    // shared languages dir first, legacy <data>/thpatch/ second.
+    if (!overlay_dir.empty() || !data_dir.empty()) {
         const std::string key(base);
-        const std::string p1 = data_dir + "/thpatch/" + key;
-        if (read_disk_file(p1, out, 64u * 1024u * 1024u)) return true;
-        const std::string p2 = data_dir + "/thpatch/" + to_lower_copy(key);
-        if (p2 != p1 && read_disk_file(p2, out, 64u * 1024u * 1024u)) return true;
+        const std::string lower_key = to_lower_copy(key);
+        if (!overlay_dir.empty()) {
+            if (read_disk_file(overlay_dir + "/" + key, out, 64u * 1024u * 1024u)) return true;
+            if (lower_key != key && read_disk_file(overlay_dir + "/" + lower_key, out, 64u * 1024u * 1024u)) return true;
+        }
+        if (!data_dir.empty()) {
+            const std::string p1 = data_dir + "/thpatch/" + key;
+            if (read_disk_file(p1, out, 64u * 1024u * 1024u)) return true;
+            if (lower_key != key && read_disk_file(data_dir + "/thpatch/" + lower_key, out, 64u * 1024u * 1024u)) return true;
+        }
     }
     std::lock_guard<std::mutex> lock(g_archive_mutex);
     return g_archive.read_entry(base, out);
@@ -309,16 +319,19 @@ std::string th13_android_replay_path(int slot) {
 
 extern "C" JNIEXPORT void JNICALL
 Java_org_touhou_android_Th13GameActivity_nativeSetPaths(
-    JNIEnv* env, jclass, jstring data_dir, jstring save_dir) {
+    JNIEnv* env, jclass, jstring data_dir, jstring save_dir, jstring overlay_dir) {
     const char* d = data_dir ? env->GetStringUTFChars(data_dir, nullptr) : nullptr;
     const char* s = save_dir ? env->GetStringUTFChars(save_dir, nullptr) : nullptr;
+    const char* o = overlay_dir ? env->GetStringUTFChars(overlay_dir, nullptr) : nullptr;
     {
         std::lock_guard<std::mutex> lock(g_paths_mutex);
         g_data_dir = d ? d : "";
         g_save_dir = s ? s : "";
+        g_overlay_dir = o ? o : "";
     }
     if (d) env->ReleaseStringUTFChars(data_dir, d);
     if (s) env->ReleaseStringUTFChars(save_dir, s);
+    if (o) env->ReleaseStringUTFChars(overlay_dir, o);
 }
 
 extern "C" JNIEXPORT void JNICALL

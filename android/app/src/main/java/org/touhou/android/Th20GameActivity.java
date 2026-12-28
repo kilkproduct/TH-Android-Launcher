@@ -38,7 +38,7 @@ public final class Th20GameActivity extends SDLActivity {
                 }
             };
 
-    private static native void nativeSetPaths(String dataDir, String saveDir);
+    private static native void nativeSetPaths(String dataDir, String saveDir, String overlayDir);
     private static native void nativeSetAudioFocus(boolean focused);
     private static native void nativeSetTouchVector(float x, float y);
     /** Issue #23: GPU-aware render density (1x or 2x). */
@@ -70,7 +70,8 @@ public final class Th20GameActivity extends SDLActivity {
     @Override
     protected void onCreate(Bundle state) {
         File dataDir = new File(getFilesDir(), Th20LaunchConfig.DATA_RELATIVE_DIR);
-        File saveDir = new File(getFilesDir(), Th20LaunchConfig.SAVE_RELATIVE_DIR);
+        File saveDir = GameStorage.saveDirPath(this, "th20");
+        File overlayDir = GameStorage.languageDirPath(this, "th20");
 
         FontStore.INSTANCE.installInto("th20", getFilesDir());
         BundledFont.INSTANCE.installInto("th20", BundledFont.TH20_NAME, getAssets(), getFilesDir());
@@ -82,7 +83,7 @@ public final class Th20GameActivity extends SDLActivity {
         try {
             System.loadLibrary("SDL2");
             System.loadLibrary("th20");
-            nativeSetPaths(dataDir.getAbsolutePath(), saveDir.getAbsolutePath());
+            nativeSetPaths(dataDir.getAbsolutePath(), saveDir.getAbsolutePath(), overlayDir.getAbsolutePath());
         } catch (UnsatisfiedLinkError e) {
             Log.e(TAG, "Failed to load TH20 native libraries", e);
         }

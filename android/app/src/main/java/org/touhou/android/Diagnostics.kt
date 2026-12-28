@@ -36,6 +36,7 @@ internal enum class IncidentCategory {
     JNI_FAILURE,
     RESOURCE_LOADING_FAILURE,
     UPDATE_CHECK_FAILURE,
+    STORAGE_FAILURE,
     UNKNOWN_FAILURE,
 }
 
@@ -90,7 +91,8 @@ internal data class DiagnosticIncident(
             IncidentCategory.GAME_LAUNCH_FAILURE -> 1
             IncidentCategory.GRAPHICS_INITIALIZATION_FAILURE,
             IncidentCategory.JNI_FAILURE,
-            IncidentCategory.RESOURCE_LOADING_FAILURE -> 2
+            IncidentCategory.RESOURCE_LOADING_FAILURE,
+            IncidentCategory.STORAGE_FAILURE -> 2
             IncidentCategory.GAME_PROCESS_TERMINATED -> 3
             else -> 4
         }

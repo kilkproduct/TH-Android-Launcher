@@ -20,6 +20,10 @@ struct FontDevice::Impl {
     };
     std::map<i32, TTF_Font*> faces;
     std::map<std::pair<i32, u16>, Glyph> glyphs;
+    // Total coverage bytes retained in `glyphs`. The cache is process-lifetime
+    // and heights accumulate over a session, so it is cleared wholesale once
+    // it grows past a fixed budget (see glyph()).
+    std::size_t glyph_bytes = 0;
     std::vector<u8> encoding;
     std::vector<u8> blend;
     std::string font_path;
@@ -57,6 +61,15 @@ struct FontDevice::Impl {
         const auto known = glyphs.find(key);
         if (known != glyphs.end()) {
             return &known->second;
+        }
+        // Bound the cache: retained coverage otherwise grows with every new
+        // (height, codepoint) pair drawn for the whole session. Clearing is
+        // safe here — std::map nodes are stable across inserts, no caller
+        // holds a Glyph* across a glyph() call (draw() uses it within one
+        // iteration, prewarm discards it), and misses simply re-render.
+        if (glyph_bytes > 16u * 1024u * 1024u) {
+            glyphs.clear();
+            glyph_bytes = 0;
         }
         auto& font = faces[height];
         if (!font) {
@@ -96,6 +109,7 @@ struct FontDevice::Impl {
             }
         }
         SDL_DestroySurface(rgba);
+        glyph_bytes += g.coverage.size();
         return &glyphs.emplace(key, std::move(g)).first->second;
     }
 

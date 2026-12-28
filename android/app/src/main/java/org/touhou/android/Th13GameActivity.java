@@ -40,7 +40,7 @@ public class Th13GameActivity extends SDLActivity {
                 }
             };
 
-    private static native void nativeSetPaths(String dataDir, String saveDir);
+    private static native void nativeSetPaths(String dataDir, String saveDir, String overlayDir);
     private static native void nativeSetAudioFocus(boolean focused);
     private static native void nativeSetTouchVector(float x, float y);
     private static native boolean nativeIsInPauseMenu();
@@ -76,7 +76,8 @@ public class Th13GameActivity extends SDLActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         File dataDir = new File(getFilesDir(), Th13LaunchConfig.DATA_RELATIVE_DIR);
-        File saveDir = new File(getFilesDir(), Th13LaunchConfig.SAVE_RELATIVE_DIR);
+        File saveDir = GameStorage.saveDirPath(this, "th13");
+        File overlayDir = GameStorage.languageDirPath(this, "th13");
         FontStore.INSTANCE.installInto("th13", getFilesDir());
         BundledFont.INSTANCE.installInto("th13", BundledFont.TH13_NAME, getAssets(), getFilesDir());
         if (!saveDir.isDirectory()) {
@@ -86,7 +87,7 @@ public class Th13GameActivity extends SDLActivity {
         try {
             System.loadLibrary("SDL3");
             System.loadLibrary("th13");
-            nativeSetPaths(dataDir.getAbsolutePath(), saveDir.getAbsolutePath());
+            nativeSetPaths(dataDir.getAbsolutePath(), saveDir.getAbsolutePath(), overlayDir.getAbsolutePath());
         } catch (UnsatisfiedLinkError ignored) {
         }
 

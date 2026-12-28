@@ -40,7 +40,7 @@ public class Th14GameActivity extends SDLActivity {
                 }
             };
 
-    private static native void nativeSetPaths(String dataDir, String saveDir);
+    private static native void nativeSetPaths(String dataDir, String saveDir, String overlayDir);
     private static native void nativeSetAudioFocus(boolean focused);
     private static native void nativeSetTouchVector(float x, float y);
     private static native boolean nativeIsInPauseMenu();
@@ -76,7 +76,8 @@ public class Th14GameActivity extends SDLActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         File dataDir = new File(getFilesDir(), Th14LaunchConfig.DATA_RELATIVE_DIR);
-        File saveDir = new File(getFilesDir(), Th14LaunchConfig.SAVE_RELATIVE_DIR);
+        File saveDir = GameStorage.saveDirPath(this, "th14");
+        File overlayDir = GameStorage.languageDirPath(this, "th14");
         FontStore.INSTANCE.installInto("th14", getFilesDir());
         BundledFont.INSTANCE.installInto("th14", BundledFont.TH14_NAME, getAssets(), getFilesDir());
         Th09Cp932Table.INSTANCE.ensureGenerated(dataDir);
@@ -88,7 +89,7 @@ public class Th14GameActivity extends SDLActivity {
             System.loadLibrary("SDL3");
             System.loadLibrary("SDL3_ttf");
             System.loadLibrary("th14");
-            nativeSetPaths(dataDir.getAbsolutePath(), saveDir.getAbsolutePath());
+            nativeSetPaths(dataDir.getAbsolutePath(), saveDir.getAbsolutePath(), overlayDir.getAbsolutePath());
         } catch (UnsatisfiedLinkError ignored) {
         }
 

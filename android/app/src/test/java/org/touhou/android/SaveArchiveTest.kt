@@ -2,22 +2,28 @@ package org.touhou.android
 
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 /**
- * Pins what leaves and re-enters the app when a player exports their saves.
+ * Pins what leaves and re-enters the app when a player exports or restores saves.
  *
- * Two things matter here and neither is cosmetic: the archive must not carry the game
- * data (it cannot be redistributed and it dwarfs the saves), and a file written by
- * someone else must not be able to land anywhere but a title's own directory.
+ * The rules that matter: an archive is a per-game (or export-all) zip with a
+ * `manifest.json` declaring every file's size and CRC32; restoring verifies
+ * before it writes, parks a pre-restore backup, and confines every write to
+ * the owning game's own save directory; and a file written by someone else
+ * must never land outside a title's directory. Legacy `manifest.txt`
+ * archives (v1, no checksums) still import.
  */
 class SaveArchiveTest {
 
@@ -25,11 +31,11 @@ class SaveArchiveTest {
     @JvmField
     val temp = TemporaryFolder()
 
-    private fun game(name: String, contents: String = "x"): java.io.File {
-        val file = temp.newFile(name)
-        file.writeText(contents)
-        return file
-    }
+    private fun writeFile(root: File, rel: String, contents: String): File =
+        File(root, rel).apply {
+            parentFile?.mkdirs()
+            writeText(contents)
+        }
 
     @Test
     fun `scores replays and profiles are saves and the game archive is not`() {
@@ -45,22 +51,25 @@ class SaveArchiveTest {
     }
 
     @Test
-    fun `collect walks each title and its replay folder and skips everything else`() {
-        val root = temp.newFolder("games")
-        val th08 = java.io.File(root, "th08").apply { mkdirs() }
-        java.io.File(th08, "scoreth08.dat").writeText("score")
-        java.io.File(th08, "th08.cfg").writeText("cfg")
-        java.io.File(th08, "th08.dat").writeText("game data")
-        java.io.File(th08, "thbgm.dat").writeText("music")
-        val replays = java.io.File(th08, "replay").apply { mkdirs() }
-        java.io.File(replays, "th8_01.rpy").writeText("rpy")
-        val th06 = java.io.File(root, "th06").apply { mkdirs() }
-        java.io.File(th06, "scoreth06.dat").writeText("score")
+    fun `collect preserves names and directory structures verbatim`() {
+        // The engine decides what progress looks like (score files, unlock
+        // blobs, nested replay folders); the backup must carry whatever is
+        // there, in place — minus diagnostics litter the engine rewrites.
+        val root = temp.newFolder("saves")
+        writeFile(root, "th08/scoreth08.dat", "score")
+        writeFile(root, "th08/th08.cfg", "cfg")
+        writeFile(root, "th08/replay/th8_01.rpy", "rpy")
+        writeFile(root, "th08/data/unlock_blob.bin", "blob")
+        writeFile(root, "th08/last_error.txt", "diagnostics, not progress")
+        writeFile(root, "th08/half.migrating", "temp")
+        writeFile(root, "th06/scoreth06.dat", "score")
+        writeFile(root, "notes/readme.txt", "not a game directory")
 
         val entries = SaveArchive.collect(root)
         assertEquals(
             listOf(
                 "th06/scoreth06.dat",
+                "th08/data/unlock_blob.bin",
                 "th08/replay/th8_01.rpy",
                 "th08/scoreth08.dat",
                 "th08/th08.cfg",
@@ -68,45 +77,60 @@ class SaveArchiveTest {
             entries.map { it.path }.sorted()
         )
         assertEquals(listOf("th06", "th08"), SaveArchive.titlesOf(entries))
+
+        // Per-game narrowing for single-title backups.
+        assertEquals(
+            listOf("th08/data/unlock_blob.bin", "th08/replay/th8_01.rpy", "th08/scoreth08.dat", "th08/th08.cfg"),
+            SaveArchive.collect(root, listOf("th08")).map { it.path }.sorted()
+        )
     }
 
     @Test
-    fun `an archive round trips back to the same bytes under the same paths`() {
-        val score = game("scoreth08.dat", "high score 1234")
-        val replay = game("th8_01.rpy", "replay bytes")
-        val entries = listOf(
-            SaveArchive.Entry("th08/scoreth08.dat", score),
-            SaveArchive.Entry("th08/replay/th8_01.rpy", replay),
-        )
+    fun `a v2 archive round trips with its manifest`() {
+        val root = temp.newFolder("saves")
+        writeFile(root, "th08/scoreth08.dat", "high score 1234")
+        writeFile(root, "th08/replay/th8_01.rpy", "replay bytes")
+        val entries = SaveArchive.collect(root, listOf("th08"))
         val out = ByteArrayOutputStream()
-        SaveArchive.write(entries, out)
+        SaveArchive.write(entries, out, gameId = "th08", createdAt = "2026-12-19T12:00:00Z")
 
         val contents = SaveArchive.read(ByteArrayInputStream(out.toByteArray()))
         assertTrue(contents.rejected.isEmpty())
+        assertTrue(contents.checksumFailures.isEmpty())
+        assertTrue(contents.missingDeclared.isEmpty())
         assertEquals(2, contents.files.size)
         assertEquals("high score 1234", String(contents.files.first { it.first == "th08/scoreth08.dat" }.second))
-        assertEquals("replay bytes", String(contents.files.first { it.first == "th08/replay/th8_01.rpy" }.second))
+        val manifest = contents.manifest
+        assertNotNull(manifest)
+        assertEquals(2, manifest!!.formatVersion)
+        assertEquals("th08", manifest.gameId)
+        assertEquals("2026-12-19T12:00:00Z", manifest.createdAt)
+        assertEquals(listOf("th08"), manifest.titles)
+        assertFalse(manifest.legacy)
     }
 
     @Test
-    fun `a hand made archive cannot write outside a title directory`() {
-        // The archive is a plain zip, so anyone can build one. These are the paths that
-        // must not be honoured: out of the games tree, into another app directory, or
-        // over the game data itself.
+    fun `a hand made archive cannot write outside a title save directory`() {
+        // The archive is a plain zip, so anyone can build one. These paths
+        // must not be honoured: out of the saves tree, into another app
+        // directory, under an unknown title, or at the manifest itself.
         for (path in listOf(
             "../shared_prefs/org.touhou.android.xml",
             "/data/data/org.touhou.android/files/evil.dat",
             "th08/../../shared_prefs/x.xml",
-            "th08/th08.dat",
-            "th08/sub/scoreth08.dat",
             "unknown/scoreth08.dat",
             "th08/replay/../scoreth08.dat",
+            "th08/manifest.json",
+            "th08/last_error.txt",
             "",
         )) {
             assertNull("$path must be refused", SaveArchive.safePathOf(path))
         }
         assertEquals("th08/scoreth08.dat", SaveArchive.safePathOf("th08/scoreth08.dat"))
         assertEquals("th08/scoreth08.dat", SaveArchive.safePathOf("/th08/scoreth08.dat"))
+        // Structure below the title is preserved; the replay folder is
+        // canonicalised to the lowercase name engines open.
+        assertEquals("th08/sub/deep/file.bin", SaveArchive.safePathOf("th08/sub/deep/file.bin"))
         assertEquals("th08/replay/th8_01.rpy", SaveArchive.safePathOf("th08/Replay/th8_01.rpy"))
     }
 
@@ -114,6 +138,9 @@ class SaveArchiveTest {
     fun `read reports what it refused and restore writes only the rest`() {
         val zip = ByteArrayOutputStream()
         ZipOutputStream(zip).use { out ->
+            out.putNextEntry(ZipEntry("manifest.txt"))
+            out.write("touhou-launcher-saves=1\ntitles=th08\nfiles=1\n".toByteArray())
+            out.closeEntry()
             out.putNextEntry(ZipEntry("th08/scoreth08.dat"))
             out.write("score".toByteArray())
             out.closeEntry()
@@ -124,11 +151,109 @@ class SaveArchiveTest {
         val contents = SaveArchive.read(ByteArrayInputStream(zip.toByteArray()))
         assertEquals(1, contents.files.size)
         assertEquals(listOf("../../shared_prefs/evil.xml"), contents.rejected)
+        assertTrue(contents.manifest!!.legacy)
 
         val root = temp.newFolder("restore")
         assertEquals(1, SaveArchive.restore(root, contents))
-        assertEquals("score", java.io.File(root, "th08/scoreth08.dat").readText())
-        assertFalse(java.io.File(root, "../../shared_prefs/evil.xml").exists())
+        assertEquals("score", File(root, "th08/scoreth08.dat").readText())
+        assertFalse(File(root, "../../shared_prefs/evil.xml").exists())
+    }
+
+    @Test
+    fun `a tampered archive fails verification and restores nothing`() {
+        // Declared CRC is for "good", the zip carries "bad!": same length,
+        // wrong bytes. The validated restore must refuse wholesale.
+        val zip = ByteArrayOutputStream()
+        ZipOutputStream(zip).use { out ->
+            val manifest = """{"format":"touhou-launcher-saves","formatVersion":2,"gameId":"th08","createdAt":"2026-12-19T00:00:00Z","titles":["th08"],"files":[{"path":"th08/scoreth08.dat","size":4,"crc32":${SaveArchive.crc32Of("good".toByteArray())}}]}"""
+            out.putNextEntry(ZipEntry("manifest.json"))
+            out.write(manifest.toByteArray())
+            out.closeEntry()
+            out.putNextEntry(ZipEntry("th08/scoreth08.dat"))
+            out.write("bad!".toByteArray())
+            out.closeEntry()
+        }
+        val contents = SaveArchive.read(ByteArrayInputStream(zip.toByteArray()))
+        assertEquals(listOf("th08/scoreth08.dat"), contents.checksumFailures)
+
+        val saves = temp.newFolder("saves")
+        writeFile(saves, "th08/scoreth08.dat", "live-score")
+        val failure = runCatching {
+            SaveArchive.restoreValidated(saves, temp.newFolder("backups"), contents, "20261219-1200")
+        }
+        assertTrue(failure.isFailure)
+        assertTrue(failure.exceptionOrNull()!!.message!!.contains("did not verify"))
+        assertEquals("live-score", File(saves, "th08/scoreth08.dat").readText())
+    }
+
+    @Test
+    fun `a manifest declaring files the zip lacks refuses the restore`() {
+        val zip = ByteArrayOutputStream()
+        ZipOutputStream(zip).use { out ->
+            val manifest = """{"format":"touhou-launcher-saves","formatVersion":2,"gameId":null,"createdAt":"2026-12-19T00:00:00Z","titles":["th08"],"files":[{"path":"th08/scoreth08.dat","size":4,"crc32":${SaveArchive.crc32Of("good".toByteArray())}},{"path":"th08/th08.cfg","size":3,"crc32":123}]}"""
+            out.putNextEntry(ZipEntry("manifest.json"))
+            out.write(manifest.toByteArray())
+            out.closeEntry()
+            out.putNextEntry(ZipEntry("th08/scoreth08.dat"))
+            out.write("good".toByteArray())
+            out.closeEntry()
+        }
+        val contents = SaveArchive.read(ByteArrayInputStream(zip.toByteArray()))
+        assertEquals(listOf("th08/th08.cfg"), contents.missingDeclared)
+
+        val saves = temp.newFolder("saves")
+        val failure = runCatching {
+            SaveArchive.restoreValidated(saves, temp.newFolder("backups"), contents, "20261219-1200")
+        }
+        assertTrue(failure.isFailure)
+        assertFalse(File(saves, "th08/scoreth08.dat").exists())
+    }
+
+    @Test
+    fun `an archive without a manifest is not a save backup`() {
+        val zip = ByteArrayOutputStream()
+        ZipOutputStream(zip).use { out ->
+            out.putNextEntry(ZipEntry("th08/scoreth08.dat"))
+            out.write("score".toByteArray())
+            out.closeEntry()
+        }
+        val contents = SaveArchive.read(ByteArrayInputStream(zip.toByteArray()))
+        assertNull(contents.manifest)
+        val failure = runCatching {
+            SaveArchive.restoreValidated(temp.newFolder("saves"), temp.newFolder("backups"), contents, "s")
+        }
+        assertTrue(failure.isFailure)
+        assertTrue(failure.exceptionOrNull()!!.message!!.contains("no manifest"))
+    }
+
+    @Test
+    fun `validated restore parks a pre restore backup and stays per game`() {
+        val saves = temp.newFolder("saves")
+        val backups = temp.newFolder("backups")
+        writeFile(saves, "th08/scoreth08.dat", "old-score")
+        writeFile(saves, "th06/scoreth06.dat", "th06-score")
+
+        val source = temp.newFolder("source")
+        writeFile(source, "th08/scoreth08.dat", "new-score")
+        writeFile(source, "th08/th08.cfg", "new-cfg")
+        val out = ByteArrayOutputStream()
+        SaveArchive.write(SaveArchive.collect(source), out, gameId = "th08")
+        val contents = SaveArchive.read(ByteArrayInputStream(out.toByteArray()))
+
+        val outcome = SaveArchive.restoreValidated(saves, backups, contents, "20261219-1200")
+
+        assertEquals(2, outcome.written)
+        assertEquals("new-score", File(saves, "th08/scoreth08.dat").readText())
+        assertEquals("new-cfg", File(saves, "th08/th08.cfg").readText())
+        // The other game's saves are untouched by a th08 backup.
+        assertEquals("th06-score", File(saves, "th06/scoreth06.dat").readText())
+        // The pre-restore backup holds exactly what was replaced.
+        val safety = outcome.preRestoreBackup
+        assertNotNull(safety)
+        assertEquals("pre-restore-20261219-1200.zip", safety!!.name)
+        val safetyContents = safety.inputStream().use { SaveArchive.read(it) }
+        assertEquals("old-score", String(safetyContents.files.first { it.first == "th08/scoreth08.dat" }.second))
+        assertEquals(listOf("th08"), safetyContents.titles())
     }
 
     @Test
@@ -142,6 +267,10 @@ class SaveArchiveTest {
         val contents = SaveArchive.read(ByteArrayInputStream(out.toByteArray()))
         assertTrue(contents.isEmpty)
         assertEquals("The file holds no saves.", SaveArchive.summary(contents))
+        val failure = runCatching {
+            SaveArchive.restoreValidated(root, temp.newFolder("backups"), contents, "s")
+        }
+        assertTrue(failure.isFailure)
     }
 
     @Test
@@ -162,5 +291,32 @@ class SaveArchiveTest {
             rejected = emptyList(),
         )
         assertEquals("Ready to restore: th06 (1), th08 (2).", SaveArchive.summary(contents))
+    }
+
+    @Test
+    fun `backups listing is newest first zips only`() {
+        val backups = temp.newFolder("backups")
+        val older = writeFile(backups, "th08-saves-20261218-1200.zip", "x")
+        val newer = writeFile(backups, "th08-saves-20261219-1200.zip", "y")
+        writeFile(backups, "notes.txt", "not a backup")
+        older.setLastModified(1_000L)
+        newer.setLastModified(2_000L)
+        assertEquals(listOf(newer, older), SaveArchive.listBackups(backups))
+    }
+
+    @Test
+    fun `restore refuses a newer format version`() {
+        val zip = ByteArrayOutputStream()
+        ZipOutputStream(zip).use { out ->
+            out.putNextEntry(ZipEntry("manifest.json"))
+            out.write("""{"format":"touhou-launcher-saves","formatVersion":99,"titles":[],"files":[]}""".toByteArray())
+            out.closeEntry()
+        }
+        try {
+            SaveArchive.read(ByteArrayInputStream(zip.toByteArray()))
+            fail("a future format must be refused, not half-read")
+        } catch (expected: java.io.IOException) {
+            assertTrue(expected.message!!.contains("newer"))
+        }
     }
 }

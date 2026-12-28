@@ -42,7 +42,7 @@ internal object Th06Native {
      * which SDLActivity does on its own thread, so this is invoked from
      * [Th06GameActivity.onCreate] before the SDL thread starts.
      */
-    external fun setStoragePaths(dataRoot: String, saveRoot: String)
+    external fun setStoragePaths(dataRoot: String, saveRoot: String, overlayRoot: String)
 
     /**
      * The first required game file that failed to open this launch, or an empty

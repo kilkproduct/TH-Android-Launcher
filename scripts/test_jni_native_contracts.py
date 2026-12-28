@@ -278,14 +278,25 @@ class Th20RenderDensityContractTest(unittest.TestCase):
 
     def test_underrun_diagnostic_changes_no_tunables(self):
         # The optional diagnostic only counts empty-queue polls after data has
-        # flowed (Issue #23 evidence for a device log capture). Buffer sizes
-        # must not move without a measurement.
+        # flowed (Issue #23 evidence for a device log capture).
         cmake = TH20_CMAKE.read_text()
         self.assertIn("SdlImports.cpp underrun diagnostic", cmake)
         self.assertIn("possible underrun", cmake)
-        self.assertNotIn("want.samples", cmake,
-                         "audio buffer sizes are not to be changed by this "
-                         "issue - no measurement supports a new value")
+
+    def test_audio_buffer_cushion_is_the_measured_value(self):
+        # Supersedes the earlier no-tunables pin: the Issue #23 diagnostic
+        # plus on-device reports (choppy/glitchy TH20 audio after the
+        # variable-dt experiment) measured the starvation directly, and
+        # the host gained a fixed-step accumulator. The one sanctioned
+        # audio tunable is the queued-device buffer: 1024 -> 4096 samples.
+        cmake = TH20_CMAKE.read_text()
+        self.assertIn(
+            '"want.freq = freq; want.channels = Uint8(channels); '
+            'want.samples = 1024;"', cmake)
+        self.assertIn(
+            '"want.freq = freq; want.channels = Uint8(channels); '
+            'want.samples = 4096;"', cmake)
+        self.assertIn("SdlImports.cpp Android audio buffer cushion", cmake)
 
 
 if __name__ == "__main__":

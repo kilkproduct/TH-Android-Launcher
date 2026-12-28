@@ -339,6 +339,11 @@ th19_patch_replace(TH19_APP_CPP
         const char* font_env = std::getenv("TH_FONT_PATH");
         if (font_env && *font_env && read_file(font_env, out)) return true;
     }
+    const char* overlay_dir = std::getenv("TH19_OVERLAY_DIR");
+    if (overlay_dir && *overlay_dir) {
+        std::string overlay_path = std::string(overlay_dir) + "/" + rel;
+        if (read_file(overlay_path.c_str(), out)) return true;
+    }
     const char* data_dir = std::getenv("TH19_DATA_DIR");
     if (data_dir && *data_dir) {
         std::string patch_path = std::string(data_dir) + "/thpatch/" + rel;
@@ -558,6 +563,17 @@ th19_patch_replace(TH19_APP_CPP
     "        if(!g_world_capture.handle){std::vector<u8> pixels(1280*960*4);g_world_capture=gfx.create_raw(1280,960,pixels.data());}"
     "        if(!g_world_capture.handle){int capW = 1280, capH = 960; th19_render::dims(capW, capH); std::vector<u8> pixels(capW * capH * 4); g_world_capture = gfx.create_raw(capW, capH, pixels.data());}"
     "Application.cpp world-capture render size"
+)
+
+# Bound the font texture cache: upstream never evicts g_font_cache, so every
+# distinct dialogue line / spell name ever shown keeps its CPU pixels and GPU
+# texture for the whole session. Evicting at frame start (render()) is safe:
+# the previous frame was presented and flush_draw() consumed its commands, so
+# no draw command still references these handles.
+th19_patch_replace(TH19_APP_CPP
+    "    if(!g_skip_present)gfx.clear(0xff000000);\n    g_draw.clear();"
+    "    if(!g_skip_present)gfx.clear(0xff000000);\n    if(g_font_cache.size()>256){for(auto&kv:g_font_cache)if(kv.second.tex.handle)gfx.destroy(kv.second.tex.handle);g_font_cache.clear();}\n    g_draw.clear();"
+    "Application.cpp bound font texture cache"
 )
 
 file(WRITE "${TH19_STAGE_SDL_DIR}/Application.cpp" "${TH19_APP_CPP}")

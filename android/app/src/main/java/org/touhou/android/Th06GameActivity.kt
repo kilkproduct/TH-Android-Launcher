@@ -19,7 +19,7 @@ import org.libsdl.app.sdl2.SDLActivity
  */
 class Th06GameActivity : SDLActivity() {
 
-    private val saveRoot: File by lazy { File(filesDir, Th06LaunchConfig.SAVE_RELATIVE_DIR) }
+    private val saveRoot: File by lazy { GameStorage.savesDir(this, "th06") }
 
     override fun onCreate(savedInstanceState: android.os.Bundle?) {
         // The libraries that implement Th06Native are loaded here, first, rather
@@ -164,7 +164,8 @@ class Th06GameActivity : SDLActivity() {
         val storageFailure = runCatching {
             Th06Native.setStoragePaths(
                 File(filesDir, Th06LaunchConfig.DATA_RELATIVE_DIR).absolutePath,
-                saveRoot.absolutePath
+                saveRoot.absolutePath,
+                GameStorage.languagesDir(this, "th06").absolutePath
             )
         }.exceptionOrNull()
         if (storageFailure != null) {

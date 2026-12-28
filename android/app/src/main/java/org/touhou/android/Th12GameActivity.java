@@ -47,7 +47,8 @@ public final class Th12GameActivity extends SDLActivity {
     @Override
     protected void onCreate(Bundle state) {
         File dataDir = new File(getFilesDir(), Th12LaunchConfig.DATA_RELATIVE_DIR);
-        File saveDir = new File(getFilesDir(), Th12LaunchConfig.SAVE_RELATIVE_DIR);
+        File saveDir = GameStorage.saveDirPath(this, "th12");
+        File overlayDir = GameStorage.languageDirPath(this, "th12");
 
         // User-supplied msgothic.ttc takes priority; otherwise install bundled M PLUS 1p.
         FontStore.INSTANCE.installInto("th12", getFilesDir());
@@ -62,7 +63,7 @@ public final class Th12GameActivity extends SDLActivity {
         try {
             System.loadLibrary("SDL2");
             System.loadLibrary("th12");
-            nativeSetPaths(dataDir.getAbsolutePath(), saveDir.getAbsolutePath());
+            nativeSetPaths(dataDir.getAbsolutePath(), saveDir.getAbsolutePath(), overlayDir.getAbsolutePath());
         } catch (UnsatisfiedLinkError ignored) {
             // SDLActivity reports missing native libraries cleanly.
         }
@@ -241,7 +242,7 @@ public final class Th12GameActivity extends SDLActivity {
         }
     }
 
-    private static native void nativeSetPaths(String dataDir, String saveDir);
+    private static native void nativeSetPaths(String dataDir, String saveDir, String overlayDir);
     private static native void nativeSetAudioFocus(boolean focused);
     private static native void nativeSetTouchVector(float x, float y);
     private static native boolean nativeIsInPauseMenu();

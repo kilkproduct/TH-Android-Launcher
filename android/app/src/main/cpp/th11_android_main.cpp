@@ -40,7 +40,8 @@
 #include <vector>
 
 namespace th11::host {
-void set_android_paths(const std::string& data_dir, const std::string& save_dir);
+void set_android_paths(const std::string& data_dir, const std::string& save_dir,
+                       const std::string& overlay_dir);
 void shutdown_logging();
 void record_last_error(const std::string& message);
 void clear_last_error();
@@ -879,9 +880,10 @@ void fatal_exit(const std::string& message) {
 
 extern "C" JNIEXPORT void JNICALL
 Java_org_touhou_android_Th11GameActivity_nativeSetPaths(
-    JNIEnv* env, jclass, jstring data_dir, jstring save_dir) {
+    JNIEnv* env, jclass, jstring data_dir, jstring save_dir, jstring overlay_dir) {
     std::string data;
     std::string save;
+    std::string overlay;
     if (data_dir != nullptr) {
         if (const char* utf = env->GetStringUTFChars(data_dir, nullptr)) {
             data = utf;
@@ -894,7 +896,13 @@ Java_org_touhou_android_Th11GameActivity_nativeSetPaths(
             env->ReleaseStringUTFChars(save_dir, utf);
         }
     }
-    th11::host::set_android_paths(data, save);
+    if (overlay_dir != nullptr) {
+        if (const char* utf = env->GetStringUTFChars(overlay_dir, nullptr)) {
+            overlay = utf;
+            env->ReleaseStringUTFChars(overlay_dir, utf);
+        }
+    }
+    th11::host::set_android_paths(data, save, overlay);
 }
 
 extern "C" JNIEXPORT void JNICALL

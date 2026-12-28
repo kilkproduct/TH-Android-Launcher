@@ -219,6 +219,30 @@ th13_patch_replace(TH13_APP_CPP
         return required ? fail("Missing game asset: " + base) : false;]=]
     "Application.cpp th13.dat asset loader"
 )
+# Bound the memoization cache: upstream never evicts, so every small file
+# ever read (scripts, configs, message files) stays resident all session.
+# The cache is pure memoization (read() returns copies), so clearing it is
+# always safe; evicted entries are simply re-read on their next request.
+th13_patch_replace(TH13_APP_CPP
+    [=[            if (bytes.size() <= 1024 * 1024 && base.size() >= 4 && base.substr(base.size() - 4) != ".wav" &&
+                base.substr(base.size() - 4) != ".anm")
+                resource_cache.emplace(base, bytes);]=]
+    [=[            if (resource_cache.size() > 256) resource_cache.clear();
+            if (bytes.size() <= 1024 * 1024 && base.size() >= 4 && base.substr(base.size() - 4) != ".wav" &&
+                base.substr(base.size() - 4) != ".anm")
+                resource_cache.emplace(base, bytes);]=]
+    "Application.cpp bound resource cache (language path)"
+)
+th13_patch_replace(TH13_APP_CPP
+    [=[    if (bytes.size() <= 1024 * 1024 && base.size() >= 4 && base.substr(base.size() - 4) != ".wav" &&
+        base.substr(base.size() - 4) != ".anm")
+        resource_cache.emplace(base, bytes);]=]
+    [=[    if (resource_cache.size() > 256) resource_cache.clear();
+    if (bytes.size() <= 1024 * 1024 && base.size() >= 4 && base.substr(base.size() - 4) != ".wav" &&
+        base.substr(base.size() - 4) != ".anm")
+        resource_cache.emplace(base, bytes);]=]
+    "Application.cpp bound resource cache (archive path)"
+)
 file(WRITE "${TH13_STAGE_SDL_DIR}/Application.cpp" "${TH13_APP_CPP}")
 
 # 4. Patch ApplicationGame.cpp: save replays under <saveDir>/replay/th13_NN.rpy with overwrite.

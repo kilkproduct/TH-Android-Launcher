@@ -116,11 +116,12 @@ th12_patch_replace(TH12_GAME_CPP
 )
 file(WRITE "${TH12_PATCHED_DIR}/src/Game.cpp" "${TH12_GAME_CPP}")
 
-# 3. Patch Archive.cpp: check `<data>/thpatch/<basename>` loose English overlay ahead of th12.dat.
+# 3. Patch Archive.cpp: check the shared languages dir (TH12_OVERLAY_DIR),
+#    then the legacy `<data>/thpatch/<name>` loose English overlay, ahead of th12.dat.
 file(READ "${TH12_UPSTREAM_DIR}/src/Archive.cpp" TH12_ARCHIVE_CPP)
 th12_patch_replace(TH12_ARCHIVE_CPP
     "#include \"Archive.hpp\""
-    "#include \"Archive.hpp\"\n#include \"Platform.hpp\""
+    "#include \"Archive.hpp\"\n#include \"Platform.hpp\"\n#include <cstdlib>"
     "Archive.cpp Platform include"
 )
 th12_patch_replace(TH12_ARCHIVE_CPP
@@ -129,6 +130,16 @@ th12_patch_replace(TH12_ARCHIVE_CPP
     output.clear();
     {
         std::string key=name;const auto slash=key.find_last_of("/\\");if(slash!=std::string::npos)key.erase(0,slash+1);
+        if(const char* ov=std::getenv("TH12_OVERLAY_DIR"); ov && *ov){
+            const std::string ovr(ov);
+            if(host::read_file(ovr+"/"+name,output,64*1024*1024)){return true;}
+            const std::string o_path=ovr+"/"+key;
+            if(host::read_file(o_path,output,64*1024*1024)){return true;}
+            const std::string o_lower=ovr+"/"+lower(key);
+            if(o_lower!=o_path&&host::read_file(o_lower,output,64*1024*1024)){return true;}
+        }
+        const std::string patch_full=host::paths().data_file(("thpatch/"+name).c_str());
+        if(host::read_file(patch_full,output,64*1024*1024)){return true;}
         const std::string patch_path=host::paths().data_file(("thpatch/"+key).c_str());
         if(host::read_file(patch_path,output,64*1024*1024)){return true;}
         const std::string patch_lower=host::paths().data_file(("thpatch/"+lower(key)).c_str());

@@ -5,6 +5,7 @@
 #include "th07-upstream/src/FileSystem.hpp"
 
 #include <SDL3/SDL.h>
+#include <jni.h>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
@@ -20,6 +21,13 @@
 u32 g_LastFileSize;
 
 namespace {
+// Roots injected by Th07GameActivity before SDL_main (shared saves/languages
+// layout). Empty until set; lookups then fall back to the legacy app-private
+// layout, which keeps host tests and any pre-set call working.
+std::filesystem::path g_dataRoot;
+std::filesystem::path g_saveRoot;
+std::filesystem::path g_overlayRoot;
+
 std::filesystem::path privateRoot() {
     const char* path = SDL_GetAndroidInternalStoragePath();
     if (path == nullptr || path[0] == '\0') return {};
@@ -33,26 +41,45 @@ bool safeRelative(const std::filesystem::path& path) {
 std::string assetPath(const char* filename) {
     const std::filesystem::path relative(filename);
     if (!safeRelative(relative)) return {};
-    const std::filesystem::path privatePath = privateRoot();
-    if (privatePath.empty()) return {};
-    const std::filesystem::path root = privatePath / "games" / "th07";
+    std::filesystem::path root = g_dataRoot;
+    if (root.empty()) {
+        const std::filesystem::path privatePath = privateRoot();
+        if (privatePath.empty()) return {};
+        root = privatePath / "games" / "th07";
+    }
     return (root / relative).lexically_normal().string();
 }
 u8* readPatchOverride(std::string_view entry) {
-    const std::filesystem::path privatePath = privateRoot();
-    if (privatePath.empty() || entry.empty()) return nullptr;
-    const std::filesystem::path patchRoot = privatePath / "games" / "th07" / "thpatch";
-    const std::filesystem::path rel(entry);
-    std::filesystem::path candidates[2];
-    int count = 0;
-    if (safeRelative(rel)) {
-        candidates[count++] = (patchRoot / rel).lexically_normal();
+    if (entry.empty()) return nullptr;
+    // Shared languages dir first, legacy <data>/thpatch/ second; within a
+    // root the full engine-relative name wins over the basename.
+    std::filesystem::path roots[2];
+    int rootCount = 0;
+    if (!g_overlayRoot.empty()) {
+        roots[rootCount++] = g_overlayRoot;
     }
-    const std::filesystem::path base = rel.filename();
-    if (!base.empty() && safeRelative(base)) {
-        const std::filesystem::path byBase = (patchRoot / base).lexically_normal();
-        if (count == 0 || byBase != candidates[0]) {
-            candidates[count++] = byBase;
+    const std::filesystem::path privatePath = privateRoot();
+    if (!privatePath.empty()) {
+        roots[rootCount++] = privatePath / "games" / "th07" / "thpatch";
+    }
+    if (rootCount == 0) return nullptr;
+    const std::filesystem::path rel(entry);
+    std::filesystem::path candidates[4];
+    int count = 0;
+    for (int r = 0; r < rootCount; ++r) {
+        if (safeRelative(rel)) {
+            candidates[count++] = (roots[r] / rel).lexically_normal();
+        }
+        const std::filesystem::path base = rel.filename();
+        if (!base.empty() && safeRelative(base)) {
+            const std::filesystem::path byBase = (roots[r] / base).lexically_normal();
+            bool duplicate = false;
+            for (int i = 0; i < count; ++i) {
+                if (candidates[i] == byBase) duplicate = true;
+            }
+            if (!duplicate) {
+                candidates[count++] = byBase;
+            }
         }
     }
     for (int i = 0; i < count; ++i) {
@@ -87,9 +114,12 @@ u8* readPatchOverride(std::string_view entry) {
 std::string savePath(const char* filename) {
     const std::filesystem::path relative(filename == nullptr ? "" : filename);
     if (!safeRelative(relative)) return {};
-    const std::filesystem::path privatePath = privateRoot();
-    if (privatePath.empty()) return {};
-    const std::filesystem::path root = privatePath / "saves" / "th07";
+    std::filesystem::path root = g_saveRoot;
+    if (root.empty()) {
+        const std::filesystem::path privatePath = privateRoot();
+        if (privatePath.empty()) return {};
+        root = privatePath / "saves" / "th07";
+    }
     const std::filesystem::path path = (root / relative).lexically_normal();
     std::error_code error;
     std::filesystem::create_directories(path.parent_path(), error);
@@ -180,3 +210,23 @@ std::string GetPrefPath(const char* filename) {
     return savePath(filename);
 }
 } // namespace FileSystem
+
+// Declared in Th07GameActivity. SDLActivity loads the library first, so this
+// runs before SDL_main touches any path.
+extern "C" JNIEXPORT void JNICALL
+Java_org_touhou_android_Th07GameActivity_nativeSetPaths(JNIEnv* env, jclass, jstring dataDir, jstring saveDir, jstring overlayDir) {
+    auto read = [env](jstring value) {
+        std::filesystem::path out;
+        if (value != nullptr) {
+            const char* utf = env->GetStringUTFChars(value, nullptr);
+            if (utf != nullptr) {
+                out = utf;
+                env->ReleaseStringUTFChars(value, utf);
+            }
+        }
+        return out;
+    };
+    g_dataRoot = read(dataDir);
+    g_saveRoot = read(saveDir);
+    g_overlayRoot = read(overlayDir);
+}

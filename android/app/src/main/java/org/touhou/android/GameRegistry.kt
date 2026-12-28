@@ -5,6 +5,7 @@ import java.io.File
 
 /** Registration is derived from atomically installed private game directories, never external paths. */
 internal class GameRegistry(context: Context) {
+    private val appContext = context.applicationContext
     private val filesDir = context.filesDir
     private val root = File(filesDir, "games")
     fun isImported(gameId: String): Boolean = when (gameId) {
@@ -119,11 +120,19 @@ internal class GameRegistry(context: Context) {
 
     /** Whether an English patch from Touhou Patch Center has been installed for [gameId]. */
     fun hasEnglishPatch(gameId: String): Boolean = when (gameId) {
-        "th08" -> Th08PatchNative.hasEnglishPack(File(filesDir, Th08LaunchConfig.SAVE_RELATIVE_DIR))
-        "th06", "th07", "th09", "th10", "th11", "th12", "th13", "th14", "th15", "th16", "th17", "th19", "th20" -> File(
-            File(File(root, gameId), TranslationInstaller.OVERLAY_DIR_NAME),
-            TranslationInstaller.INSTALLED_MARKER
-        ).isFile
+        "th08" -> Th08PatchNative.hasEnglishPack(
+            GameStorage.savesDirPath(GameStorage.roots(appContext), gameId)
+        )
+        "th06", "th07", "th09", "th10", "th11", "th12", "th13", "th14", "th15", "th16", "th17", "th19", "th20" ->
+            // Current home first (languages/<id>/.installed); the legacy
+            // marker under the game folder counts until migration copies it.
+            File(
+                GameStorage.languagesDirPath(GameStorage.roots(appContext), gameId),
+                TranslationInstaller.INSTALLED_MARKER
+            ).isFile || File(
+                File(File(root, gameId), TranslationInstaller.OVERLAY_DIR_NAME),
+                TranslationInstaller.INSTALLED_MARKER
+            ).isFile
         else -> false
     }
 }
