@@ -121,7 +121,7 @@ file(WRITE "${TH12_PATCHED_DIR}/src/Game.cpp" "${TH12_GAME_CPP}")
 file(READ "${TH12_UPSTREAM_DIR}/src/Archive.cpp" TH12_ARCHIVE_CPP)
 th12_patch_replace(TH12_ARCHIVE_CPP
     "#include \"Archive.hpp\""
-    "#include \"Archive.hpp\"\n#include \"Platform.hpp\"\n#include <cstdlib>"
+    "#include \"Archive.hpp\"\n#include \"Platform.hpp\"\n#include <cstdlib>\n#include <cstdint>\nextern \"C\" bool th12_android_jdiff_overlay(const char* name);\nextern \"C\" void th12_android_apply_jdiff(const char* name, std::vector<std::uint8_t>& output);"
     "Archive.cpp Platform include"
 )
 th12_patch_replace(TH12_ARCHIVE_CPP
@@ -144,8 +144,18 @@ th12_patch_replace(TH12_ARCHIVE_CPP
         if(host::read_file(patch_path,output,64*1024*1024)){return true;}
         const std::string patch_lower=host::paths().data_file(("thpatch/"+lower(key)).c_str());
         if(patch_lower!=patch_path&&host::read_file(patch_lower,output,64*1024*1024)){return true;}
+    }
+    {
+        static thread_local bool th12_jdiff_guard=false;
+        if(!th12_jdiff_guard&&th12_android_jdiff_overlay(name.c_str())){
+            th12_jdiff_guard=true;
+            const bool ok=read(name,output);
+            th12_jdiff_guard=false;
+            if(ok)th12_android_apply_jdiff(name.c_str(),output);
+            return ok;
+        }
     }]=]
-    "Archive.cpp thpatch overlay read"
+    "Archive.cpp thpatch overlay read + jdiff apply"
 )
 file(WRITE "${TH12_PATCHED_DIR}/src/Archive.cpp" "${TH12_ARCHIVE_CPP}")
 

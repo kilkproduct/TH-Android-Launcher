@@ -28,6 +28,7 @@
 #include <string>
 #include <vector>
 
+#include "msg_jdiff.hpp"
 #include "pbg3/Pbg3Archive.hpp"
 #include "th06_android_storage_extra.hpp"
 #include "utils.hpp"
@@ -573,6 +574,79 @@ void FileSystem::CreateDir(const char *path)
     std::filesystem::create_directories(resolved, ignored);
 }
 
+namespace
+{
+// Applies an overlay THPatch dialogue .jdiff (same roots/probe order as the
+// loose overlay above) to freshly loaded bytes. On success returns a newly
+// malloc'd buffer (the input is freed) and updates [size]; on any failure
+// the input buffer is returned unchanged.
+u8 *ApplyOverlayJdiff(const char *filepath, const char *entryname, u8 *data, size_t size,
+                      size_t &newSize)
+{
+    newSize = size;
+    if (data == nullptr || size == 0 || g_dataRoot.empty())
+    {
+        return data;
+    }
+    const std::filesystem::path roots[] = {g_overlayRoot, g_dataRoot / "thpatch"};
+    auto readOverlay = [&](const std::string &rel) -> std::optional<std::vector<std::uint8_t>>
+    {
+        std::error_code ec;
+        for (const std::filesystem::path &root : roots)
+        {
+            if (root.empty())
+            {
+                continue;
+            }
+            std::filesystem::path path = Resolve(root, rel.c_str());
+            if (path.empty() || !std::filesystem::is_regular_file(path, ec))
+            {
+                continue;
+            }
+            FILE *f = std::fopen(path.string().c_str(), "rb");
+            if (f == nullptr)
+            {
+                continue;
+            }
+            std::vector<std::uint8_t> bytes;
+            std::uint8_t buf[8192];
+            size_t n = 0;
+            bool ok = true;
+            while ((n = std::fread(buf, 1, sizeof(buf), f)) > 0)
+            {
+                if (bytes.size() + n > 16u * 1024u * 1024u)
+                {
+                    ok = false;
+                    break;
+                }
+                bytes.insert(bytes.end(), buf, buf + n);
+            }
+            std::fclose(f);
+            if (ok)
+            {
+                return bytes;
+            }
+        }
+        return std::nullopt;
+    };
+    std::vector<std::uint8_t> vec(data, data + size);
+    if (!msg_jdiff::apply_jdiff_if_present(
+            "th06", entryname != nullptr ? entryname : filepath, vec, readOverlay))
+    {
+        return data;
+    }
+    u8 *out = static_cast<u8 *>(std::malloc(vec.size()));
+    if (out == nullptr)
+    {
+        return data;
+    }
+    std::memcpy(out, vec.data(), vec.size());
+    std::free(data);
+    newSize = vec.size();
+    return out;
+}
+} // namespace
+
 u8 *FileSystem::OpenPath(const char *filepath, int isExternalResource)
 {
     u8 *data = nullptr;
@@ -630,8 +704,11 @@ u8 *FileSystem::OpenPath(const char *filepath, int isExternalResource)
                         if (patchData != nullptr && std::fread(patchData, 1, patchSize, patchFile) == patchSize)
                         {
                             std::fclose(patchFile);
-                            g_LastFileSize = static_cast<u32>(patchSize);
-                            return patchData;
+                            size_t patchedSize = patchSize;
+                            u8 *patchedData =
+                                ApplyOverlayJdiff(filepath, entryname, patchData, patchSize, patchedSize);
+                            g_LastFileSize = static_cast<u32>(patchedSize);
+                            return patchedData;
                         }
                         std::free(patchData);
                     }
@@ -660,7 +737,12 @@ u8 *FileSystem::OpenPath(const char *filepath, int isExternalResource)
     {
         utils::DebugPrint2("%s Decode ... \n", entryname);
         data = g_Pbg3Archives[pbg3Idx]->ReadDecompressEntry(entryIdx, entryname);
-        g_LastFileSize = g_Pbg3Archives[pbg3Idx]->GetEntrySize(entryIdx);
+        {
+            const size_t entrySize = static_cast<size_t>(g_Pbg3Archives[pbg3Idx]->GetEntrySize(entryIdx));
+            size_t patchedSize = entrySize;
+            data = ApplyOverlayJdiff(filepath, entryname, data, entrySize, patchedSize);
+            g_LastFileSize = static_cast<u32>(patchedSize);
+        }
         return data;
     }
 

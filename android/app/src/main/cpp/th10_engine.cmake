@@ -146,8 +146,13 @@ th10_patch_replace(TH10_ARCHIVE_CAT_CPP
     "#include \"ArchiveCatalog.hpp\""
     [=[#include "ArchiveCatalog.hpp"
 #include <cstdint>
+#include <cstring>
+#include <vector>
 extern "C" std::uint32_t th10_android_thpatch_size(const char* name);
-extern "C" bool th10_android_thpatch_read(const char* name, std::uint8_t* out, std::uint32_t capacity);]=]
+extern "C" bool th10_android_thpatch_read(const char* name, std::uint8_t* out, std::uint32_t capacity);
+extern "C" bool th10_android_jdiff_overlay(const char* name);
+extern "C" bool th10_android_jdiff_cached(const char* name, std::vector<std::uint8_t>& out);
+extern "C" bool th10_android_jdiff_store(const char* name, const std::uint8_t* base, std::uint32_t base_size, std::uint32_t& patched_size);]=]
     "ArchiveCatalog.cpp thpatch externs"
 )
 th10_patch_replace(TH10_ARCHIVE_CAT_CPP
@@ -161,13 +166,38 @@ th10_patch_replace(TH10_ARCHIVE_CAT_CPP
             if(buf&&th10_android_thpatch_read(name,buf,patch_len))return buf;
             if(buf&&buf!=output)env.streams->release_bytes(buf);
         }
+        {
+            std::vector<std::uint8_t> cached;
+            if(th10_android_jdiff_cached(name,cached)){
+                u8* buf=output?output:(env.streams?env.streams->allocate_bytes(u32(cached.size())):nullptr);
+                if(buf){std::memcpy(buf,cached.data(),cached.size());return buf;}
+            }else if(th10_android_jdiff_overlay(name)){
+                if(auto* archive=find(name)){
+                    const u32 base_size=env.archive_size(*archive,basename(name));
+                    std::vector<std::uint8_t> tmpv;
+                    u8* tmp=env.streams?env.streams->allocate_bytes(base_size):nullptr;
+                    const bool heap_tmp=tmp!=nullptr;
+                    if(!tmp){tmpv.resize(base_size);tmp=tmpv.data();}
+                    if(tmp){
+                        u8* raw=env.read_archive(*archive,basename(name),tmp);
+                        u32 patched_size=0;
+                        const bool ok=raw&&th10_android_jdiff_store(name,raw,base_size,patched_size);
+                        if(heap_tmp&&env.streams)env.streams->release_bytes(tmp);
+                        if(ok&&th10_android_jdiff_cached(name,cached)){
+                            u8* buf=output?output:(env.streams?env.streams->allocate_bytes(patched_size):nullptr);
+                            if(buf){std::memcpy(buf,cached.data(),patched_size);return buf;}
+                        }
+                    }
+                }
+            }
+        }
     }
     if(auto* archive=find(name))return env.read_archive(*archive,basename(name),output);]=]
     "ArchiveCatalog.cpp thpatch read"
 )
 th10_patch_replace(TH10_ARCHIVE_CAT_CPP
     "u32 ArchiveCatalog::size(const char* name){auto& env=environment;if(auto* archive=find(name))return env.archive_size(*archive,basename(name));"
-    [=[u32 ArchiveCatalog::size(const char* name){auto& env=environment;if(name){if(const u32 patch_len=th10_android_thpatch_size(name);patch_len>0)return patch_len;}if(auto* archive=find(name))return env.archive_size(*archive,basename(name));]=]
+    [=[u32 ArchiveCatalog::size(const char* name){auto& env=environment;if(name){if(const u32 patch_len=th10_android_thpatch_size(name);patch_len>0)return patch_len;{std::vector<std::uint8_t> cached;if(th10_android_jdiff_cached(name,cached))return u32(cached.size());if(env.streams&&th10_android_jdiff_overlay(name)){if(auto* archive=find(name)){const u32 base_size=env.archive_size(*archive,basename(name));if(u8* tmp=env.streams->allocate_bytes(base_size)){u8* buf=env.read_archive(*archive,basename(name),tmp);u32 patched_size=0;const bool ok=buf&&th10_android_jdiff_store(name,buf,base_size,patched_size);env.streams->release_bytes(tmp);if(ok)return patched_size;}}}}}if(auto* archive=find(name))return env.archive_size(*archive,basename(name));]=]
     "ArchiveCatalog.cpp thpatch size"
 )
 file(WRITE "${TH10_STAGE_DIR}/game/ArchiveCatalog.cpp" "${TH10_ARCHIVE_CAT_CPP}")

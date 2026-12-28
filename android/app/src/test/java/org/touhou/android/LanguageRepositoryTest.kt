@@ -33,12 +33,13 @@ class LanguageRepositoryTest {
         size: Long = 1234,
         files: Int = 3,
         verbatim: Int = 2,
+        diff: Int = 0,
         unsupported: Int = 1,
         jdiff: Int = 0,
     ): String = """
         {"file":"$file","sha256":"$sha","sizeBytes":$size,
          "patches":["nmlgc/base_tsa","lang_en"],
-         "files":$files,"verbatim":$verbatim,"unsupported":$unsupported,"jdiffExcluded":$jdiff}
+         "files":$files,"verbatim":$verbatim,"diff":$diff,"unsupported":$unsupported,"jdiffExcluded":$jdiff}
     """.trimIndent()
 
     private fun manifestJson(
@@ -67,6 +68,32 @@ class LanguageRepositoryTest {
         assertNull(manifest.packageFor("lang_en", "th07"))
         assertNull(manifest.packageFor("lang_pt", "th06"))
         assertEquals("Touhou Patch Center (thpatch)", manifest.sourceName)
+    }
+
+    @Test
+    fun `dialogue diff counts parse and must reconcile with files`() {
+        // Current shape: files = verbatim + diff + unsupported.
+        val withDiff = LanguageRepository.parse(
+            manifestJson(games = "\"th06\": ${pkgJson(files = 5, verbatim = 2, diff = 2, unsupported = 1)}")
+        )!!
+        val pkg = withDiff.packageFor("lang_en", "th06")!!
+        assertEquals(2, pkg.diff)
+        assertEquals(5, pkg.files)
+        // A count that does not reconcile poisons the manifest.
+        assertNull(
+            LanguageRepository.parse(
+                manifestJson(games = "\"th06\": ${pkgJson(files = 5, verbatim = 2, diff = 1, unsupported = 1)}")
+            )
+        )
+        // Pre-diff manifests (no "diff" key, jdiffExcluded carried instead)
+        // still parse: diff defaults to 0 and the old split reconciles.
+        val legacyGames = "\"th06\": {\"file\":\"lang_en-th06.zip\",\"sha256\":\"" +
+            "a".repeat(64) +
+            "\",\"sizeBytes\":1234,\"patches\":[],\"files\":3,\"verbatim\":2," +
+            "\"unsupported\":1,\"jdiffExcluded\":4}"
+        val legacy = LanguageRepository.parse(manifestJson(games = legacyGames))!!
+        assertEquals(0, legacy.packageFor("lang_en", "th06")!!.diff)
+        assertEquals(4, legacy.packageFor("lang_en", "th06")!!.jdiffExcluded)
     }
 
     @Test

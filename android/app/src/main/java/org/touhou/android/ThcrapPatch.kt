@@ -209,21 +209,36 @@ internal object PatchInstallPlan {
      *
      * The classic thcrap file set mixes three kinds of entry. Verbatim
      * replacements (images, text, message files) load through the engines'
-     * `thpatch/` probes. `.jdiff` dialogue diffs and `.js` scripts are data
-     * for thcrap's hook engine — per-game patches that rewrite message
-     * files on the fly — which none of the launcher's engines implement, so
-     * installing them verbatim changes nothing on screen. They are
-     * classified UNSUPPORTED and skipped (counted for the install report)
-     * rather than written as dead files. `musiccmt.js` is the one script
-     * with a launcher-side consumer: the installer converts it to the
-     * `musiccmt.txt` TH06/TH07 read.
+     * `thpatch/` probes. Dialogue `.jdiff` diffs in the families thcrap
+     * hooks implement (`*.msg.jdiff`, `msg*.dat.jdiff`, `*.end.jdiff`) are
+     * DIFF entries: installed into the overlay like verbatim files and
+     * applied by the engine hosts at file load (`msg_jdiff.hpp`, a port of
+     * thcrap-tsa's message patcher). The remaining `.jdiff` payloads
+     * (`.anm`/`.ecl` header diffs) and `.js` scripts have no launcher-side
+     * consumer, so they are classified UNSUPPORTED and skipped (counted
+     * for the install report) rather than written as dead files.
+     * `musiccmt.js` is the one script with a launcher-side consumer: the
+     * installer converts it to the `musiccmt.txt` TH06/TH07 read.
      */
     enum class OverlayKind {
         VERBATIM,
+        DIFF,
         UNSUPPORTED,
     }
 
-    /** Whether [rel] (an [overlayRelativePath] result) installs verbatim for [gameId]. */
+    /**
+     * Whether a lowercase overlay-relative `.jdiff` path belongs to a family
+     * the engine hosts apply at load time — mirrors `msg_jdiff.hpp`'s
+     * `jdiff_kind_for_basename` and the Python packager's `_appliable_jdiff`.
+     */
+    fun isAppliableJdiff(lowerRel: String): Boolean {
+        val base = lowerRel.substringAfterLast('/')
+        return base.endsWith(".msg.jdiff") ||
+            base.endsWith(".end.jdiff") ||
+            (base.endsWith(".dat.jdiff") && base.startsWith("msg"))
+    }
+
+    /** Whether [rel] (an [overlayRelativePath] result) installs for [gameId]. */
     fun overlayKindOf(gameId: String, rel: String): OverlayKind {
         val lower = rel.lowercase(Locale.ROOT)
         // musiccmt.js converts to the musiccmt.txt TH06/TH07 read. On later
@@ -233,7 +248,8 @@ internal object PatchInstallPlan {
         val convertibleMusicCmt = rel.equals("musiccmt.js", ignoreCase = true) &&
             gameId.lowercase(Locale.ROOT) in setOf("th06", "th07")
         return when {
-            lower.endsWith(".jdiff") -> OverlayKind.UNSUPPORTED
+            lower.endsWith(".jdiff") ->
+                if (isAppliableJdiff(lower)) OverlayKind.DIFF else OverlayKind.UNSUPPORTED
             lower.endsWith(".js") && !convertibleMusicCmt -> OverlayKind.UNSUPPORTED
             else -> OverlayKind.VERBATIM
         }
@@ -271,9 +287,10 @@ internal object PatchInstallPlan {
      * Patch file paths that should be installed for [gameId].
      *
      * Matches TH06 archive `.dat` roles as well as per-game loose overlay files under
-     * `<gameId>/...` that an engine can load verbatim. `.jdiff` diffs and thcrap
-     * scripts are excluded (see [unsupportedFiles]); `musiccmt.js` stays because
-     * the installer converts it to `musiccmt.txt`.
+     * `<gameId>/...` that an engine can load verbatim or apply as a dialogue
+     * diff. Non-appliable `.jdiff` diffs and thcrap scripts are excluded (see
+     * [unsupportedFiles]); `musiccmt.js` stays because the installer converts
+     * it to `musiccmt.txt`.
      */
     fun installableFiles(gameId: String, patch: ThcrapPatch): List<String> {
         val id = gameId.lowercase(Locale.ROOT)
@@ -281,14 +298,15 @@ internal object PatchInstallPlan {
         val files = patch.files ?: return emptyList()
         return files.filter { path ->
             (id == "th06" && roleOfArchive(path) != null) ||
-                (overlayRelativePath(id, path)?.let { overlayKindOf(id, it) } == OverlayKind.VERBATIM)
+                (overlayRelativePath(id, path)?.let { overlayKindOf(id, it) }
+                    ?.let { it != OverlayKind.UNSUPPORTED } == true)
         }
     }
 
     /**
-     * Overlay entries this launcher cannot apply for [gameId] (`.jdiff` diffs
-     * and thcrap scripts). Installation skips them; the count is surfaced so
-     * the user is never told a partial patch was complete.
+     * Overlay entries this launcher cannot apply for [gameId] (non-appliable
+     * `.jdiff` diffs and thcrap scripts). Installation skips them; the count
+     * is surfaced so the user is never told a partial patch was complete.
      */
     fun unsupportedFiles(gameId: String, patch: ThcrapPatch): List<String> {
         val id = gameId.lowercase(Locale.ROOT)
@@ -309,7 +327,7 @@ internal object PatchInstallPlan {
         /** Every listed entry for the game can be applied by this launcher. */
         FULL,
 
-        /** Some entries load; the rest are `.jdiff`/`.js` this launcher cannot apply. */
+        /** Some entries load; the rest are `.js` scripts / unhandled diffs. */
         PARTIAL,
 
         /** Entries exist but none can be applied (dialogue diffs/scripts only). */
@@ -338,7 +356,7 @@ internal object PatchInstallPlan {
                 continue
             }
             val rel = overlayRelativePath(id, path) ?: continue
-            if (overlayKindOf(id, rel) == OverlayKind.VERBATIM) loadable++ else unsupported++
+            if (overlayKindOf(id, rel) != OverlayKind.UNSUPPORTED) loadable++ else unsupported++
         }
         return when {
             loadable > 0 && unsupported == 0 -> Coverage.FULL

@@ -163,8 +163,12 @@ sensibly.) Portuguese is ONE upstream pack (`lang_pt`, European +
     /**
      * How much of THIS launcher's translation story one manifest package
      * covers for one game, from the package counts the packager derived
-     * from upstream's own listing (jdiff exclusions count as blocked, so
-     * a package whose dialogue stays Japanese is PARTIAL, never FULL).
+     * from upstream's own listing (thcrap scripts and non-appliable diffs
+     * count as blocked; appliable dialogue diffs are loadable, since the
+     * engines apply them at file load). The `files - verbatim - diff`
+     * remainder is the unsupported count under both the current manifest
+     * shape and the pre-diff one (where `jdiffExcluded` carried the
+     * excluded dialogue diffs instead).
      * Without a manifest (offline, nothing cached) this is
      * [PatchInstallPlan.Coverage.NONE] and availability falls back to the
      * structural rules.
@@ -175,8 +179,8 @@ sensibly.) Portuguese is ONE upstream pack (`lang_pt`, European +
         manifest: LanguageRepository.Manifest?,
     ): PatchInstallPlan.Coverage {
         val pkg = manifest?.packageFor(language, gameId) ?: return PatchInstallPlan.Coverage.NONE
-        val loadable = pkg.verbatim
-        val blocked = pkg.unsupported + pkg.jdiffExcluded
+        val loadable = pkg.verbatim + pkg.diff
+        val blocked = pkg.files - pkg.verbatim - pkg.diff + pkg.jdiffExcluded
         return when {
             loadable > 0 && blocked == 0 -> PatchInstallPlan.Coverage.FULL
             loadable > 0 -> PatchInstallPlan.Coverage.PARTIAL

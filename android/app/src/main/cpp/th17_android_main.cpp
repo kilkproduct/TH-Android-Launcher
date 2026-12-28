@@ -15,10 +15,41 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <vector>
+
+#include "msg_jdiff.hpp"
 
 #define TH17_LOG_TAG "TH17Android"
 #define TH17_LOGI(...) __android_log_print(ANDROID_LOG_INFO, TH17_LOG_TAG, __VA_ARGS__)
 #define TH17_LOGE(...) __android_log_print(ANDROID_LOG_ERROR, TH17_LOG_TAG, __VA_ARGS__)
+
+// Applies a THPatch dialogue .jdiff from the overlay roots (the same roots
+// the staged Application.cpp overlay probes) to freshly loaded bytes.
+// Failures leave [bytes] untouched.
+void th17_android_apply_jdiff(const std::string& name, std::vector<std::uint8_t>& bytes) {
+    if (name.empty() || bytes.empty()) return;
+    auto read_overlay = [](const std::string& rel) -> std::optional<std::vector<std::uint8_t>> {
+        std::vector<std::uint8_t> out;
+        std::string base = rel;
+        if (const auto slash = rel.find_last_of("/\\"); slash != std::string::npos) {
+            base = rel.substr(slash + 1);
+        }
+        auto probe = [&](const std::string& path) {
+            out.clear();
+            return th17::host::read_file(path, out, 16ull * 1024ull * 1024ull);
+        };
+        if (const char* ov = std::getenv("TH17_OVERLAY_DIR"); ov && *ov) {
+            const std::string root = std::string(ov) + "/";
+            if (probe(root + rel)) return out;
+            if (base != rel && probe(root + base)) return out;
+        }
+        const std::string legacy = th17::host::paths().data + "/thpatch/";
+        if (probe(legacy + rel)) return out;
+        if (base != rel && probe(legacy + base)) return out;
+        return std::nullopt;
+    };
+    msg_jdiff::apply_jdiff_if_present("th17", name, bytes, read_overlay);
+}
 
 namespace th17::sdl {
 namespace {

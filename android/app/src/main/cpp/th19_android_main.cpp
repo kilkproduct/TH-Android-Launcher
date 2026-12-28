@@ -11,7 +11,9 @@
 #include <cstring>
 #include <ctime>
 #include <string>
+#include <vector>
 
+#include "msg_jdiff.hpp"
 #include "th19_render_config.hpp"
 
 #define TH19_LOG_TAG "TH19Android"
@@ -31,6 +33,41 @@ void th19_android_set_stick(float x, float y);
 int th19_android_is_in_pause_menu();
 int th19_android_is_in_gameplay();
 void th19_android_set_audio_suspended(int suspended);
+}
+
+static bool th19_read_file_capped(const std::string& path, std::vector<std::uint8_t>& out) {
+    std::FILE* f = std::fopen(path.c_str(), "rb");
+    if (!f) return false;
+    out.clear();
+    std::uint8_t buf[8192];
+    std::size_t n = 0;
+    while ((n = std::fread(buf, 1, sizeof(buf), f)) > 0) {
+        if (out.size() + n > 16u * 1024u * 1024u) {
+            std::fclose(f);
+            return false;
+        }
+        out.insert(out.end(), buf, buf + n);
+    }
+    std::fclose(f);
+    return true;
+}
+
+// Applies a THPatch dialogue .jdiff from the overlay roots (the same env
+// roots read_asset probes) to [out]. Called by staged Application.cpp
+// read_asset after any successful load. Failures leave [out] untouched.
+extern "C" void th19_android_apply_jdiff(const char* name, std::vector<std::uint8_t>& out) {
+    if (!name || !*name || out.empty()) return;
+    auto read_overlay = [](const std::string& rel) -> std::optional<std::vector<std::uint8_t>> {
+        std::vector<std::uint8_t> bytes;
+        if (const char* ov = std::getenv("TH19_OVERLAY_DIR"); ov && *ov) {
+            if (th19_read_file_capped(std::string(ov) + "/" + rel, bytes)) return bytes;
+        }
+        if (const char* dd = std::getenv("TH19_DATA_DIR"); dd && *dd) {
+            if (th19_read_file_capped(std::string(dd) + "/thpatch/" + rel, bytes)) return bytes;
+        }
+        return std::nullopt;
+    };
+    msg_jdiff::apply_jdiff_if_present("th19", name, out, read_overlay);
 }
 
 namespace {

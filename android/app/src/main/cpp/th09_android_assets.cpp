@@ -1,4 +1,5 @@
 #include "Assets.hpp"
+#include "msg_jdiff.hpp"
 #include "ResourceCrypt.hpp"
 #include "th09_android_paths.hpp"
 
@@ -78,21 +79,19 @@ bool Assets::read(const char* name, std::vector<u8>& out) {
             short_name = p + 1;
         }
     }
+    bool ok = false;
     if (prepared_ready && prepared_name == short_name) {
         out = std::move(prepared_bytes);
         cancel_prepare();
-        return true;
-    }
-    const auto found = cache.find(short_name);
-    if (found != cache.end()) {
+        ok = true;
+    } else if (const auto found = cache.find(short_name); found != cache.end()) {
         out = found->second;
-        return true;
-    }
-    // Check optional English translation overlay: the shared languages dir
-    // first, then the legacy `<dataDir>/thpatch/`. Installs write nested
-    // paths (data/...), so the full engine-relative name is probed before
-    // the basename fallback within each root.
-    {
+        ok = true;
+    } else {
+        // Check optional English translation overlay: the shared languages dir
+        // first, then the legacy `<dataDir>/thpatch/`. Installs write nested
+        // paths (data/...), so the full engine-relative name is probed before
+        // the basename fallback within each root.
         const std::string candidates[4] = {
             th09::android::overlay_path(name),
             th09::android::overlay_path(short_name),
@@ -105,19 +104,48 @@ bool Assets::read(const char* name, std::vector<u8>& out) {
                     cached += u32(out.size());
                     cache.emplace(short_name, out);
                 }
-                return true;
+                ok = true;
+                break;
             }
         }
-    }
-    if (archive.read(short_name, out)) {
-        if (out.size() <= 512 * 1024 && cached + out.size() <= 12 * 1024 * 1024) {
-            cached += u32(out.size());
-            cache.emplace(short_name, out);
+        if (!ok && archive.read(short_name, out)) {
+            if (out.size() <= 512 * 1024 && cached + out.size() <= 12 * 1024 * 1024) {
+                cached += u32(out.size());
+                cache.emplace(short_name, out);
+            }
+            ok = true;
         }
-        return true;
     }
-    error = std::string("Missing TH09 resource: ") + short_name;
-    return false;
+    if (!ok) {
+        error = std::string("Missing TH09 resource: ") + short_name;
+        return false;
+    }
+    // THPatch dialogue .jdiff from the same overlay roots (the cache above
+    // keeps the pristine bytes, so re-applying per read is deterministic).
+    // Any failure leaves [out] untouched.
+    {
+        auto read_overlay = [](const std::string& rel) -> std::optional<std::vector<std::uint8_t>> {
+            std::string base = rel;
+            const std::size_t slash = rel.find_last_of("/\\");
+            if (slash != std::string::npos) base = rel.substr(slash + 1);
+            const std::string candidates[4] = {
+                th09::android::overlay_path(rel.c_str()),
+                th09::android::overlay_path(base.c_str()),
+                th09::android::data_path((std::string("thpatch/") + rel).c_str()),
+                th09::android::data_path((std::string("thpatch/") + base).c_str()),
+            };
+            std::vector<std::uint8_t> bytes;
+            for (const std::string& overlay : candidates) {
+                if (!overlay.empty() && read_file(overlay.c_str(), bytes) &&
+                    bytes.size() <= 16u * 1024u * 1024u) {
+                    return bytes;
+                }
+            }
+            return std::nullopt;
+        };
+        msg_jdiff::apply_jdiff_if_present("th09", name, out, read_overlay);
+    }
+    return true;
 }
 
 void Assets::cancel_prepare() {

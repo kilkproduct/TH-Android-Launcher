@@ -2,6 +2,7 @@
 // The engine's original FileSystem.cpp selects public external storage under
 // TH_EXTERNAL_ASSETS. This implementation keeps imported assets and mutable
 // saves inside this app's private files directory instead.
+#include "msg_jdiff.hpp"
 #include "th07-upstream/src/FileSystem.hpp"
 
 #include <SDL3/SDL.h>
@@ -111,6 +112,34 @@ u8* readPatchOverride(std::string_view entry) {
     }
     return nullptr;
 }
+// Applies an overlay THPatch dialogue .jdiff to freshly loaded bytes (the
+// .jdiff itself is fetched through the same override probe). On success
+// returns a newly malloc'd buffer (input freed) and updates g_LastFileSize;
+// on any failure the input buffer is returned unchanged. The reader probe
+// clobbers g_LastFileSize as a side effect, so it is saved/restored.
+u8* applyOverlayJdiff(std::string_view entry, u8* data, u32 size) {
+    if (data == nullptr || size == 0) return data;
+    const u32 savedSize = g_LastFileSize;
+    std::vector<std::uint8_t> vec(data, data + size);
+    auto reader = [](const std::string& rel) -> std::optional<std::vector<std::uint8_t>> {
+        u8* bytes = readPatchOverride(rel);
+        if (bytes == nullptr) return std::nullopt;
+        std::vector<std::uint8_t> out(bytes, bytes + g_LastFileSize);
+        std::free(bytes);
+        return out;
+    };
+    const bool applied =
+        msg_jdiff::apply_jdiff_if_present("th07", std::string(entry), vec, reader);
+    g_LastFileSize = savedSize;
+    if (!applied) return data;
+    u8* out = static_cast<u8*>(std::malloc(vec.size()));
+    if (out == nullptr) return data;
+    std::memcpy(out, vec.data(), vec.size());
+    std::free(data);
+    g_LastFileSize = static_cast<u32>(vec.size());
+    return out;
+}
+
 std::string savePath(const char* filename) {
     const std::filesystem::path relative(filename == nullptr ? "" : filename);
     if (!safeRelative(relative)) return {};
@@ -142,7 +171,7 @@ u8* OpenFile(const char* filepath, ZunBool isExternalResource) {
     if (!isExternalResource) {
         const std::string_view entry = th07::android_filesystem::archive_entry_name(filepath);
         if (u8* patched = readPatchOverride(entry); patched != nullptr) {
-            return patched;
+            return applyOverlayJdiff(entry, patched, g_LastFileSize);
         }
         const std::string filename(entry);
         const u32 size = g_Pbg4Archive.GetEntrySize(filename.c_str());
@@ -158,7 +187,7 @@ u8* OpenFile(const char* filepath, ZunBool isExternalResource) {
             std::free(buffer);
             return nullptr;
         }
-        return decoded;
+        return applyOverlayJdiff(entry, decoded, size);
     }
 
     SDL_IOStream* stream = SDL_IOFromFile(filepath, "rb");

@@ -59,7 +59,7 @@ class VerifyTest(unittest.TestCase):
             "files": 2,
             "verbatim": 1,
             "unsupported": 1,
-            "jdiffExcluded": 0,
+            "diff": 0,
         }
         pkg.update(pkg_overrides)
         manifest = {

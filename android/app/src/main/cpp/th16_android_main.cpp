@@ -7,6 +7,7 @@
 // and SDL3 gamepad support.
 
 #include "Application.hpp"
+#include "msg_jdiff.hpp"
 
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
@@ -153,6 +154,36 @@ extern "C" bool th16_android_read_overlay(const char* name, std::vector<std::uin
         if (lower_key != key && read_disk_file(data_dir + "/thpatch/" + lower_key, output, 64u * 1024u * 1024u)) return true;
     }
     return false;
+}
+
+// Applies a THPatch dialogue .jdiff from the overlay roots to [output]
+// (the archive bytes the engine just decoded). Any failure leaves the
+// bytes untouched.
+extern "C" void th16_android_apply_jdiff(const char* name, std::vector<std::uint8_t>& output) {
+    if (!name || !*name || output.empty()) return;
+    std::string data_dir;
+    std::string overlay_dir;
+    {
+        std::lock_guard<std::mutex> lock(g_paths_mutex);
+        data_dir = g_data_dir;
+        overlay_dir = g_overlay_dir;
+    }
+    if (data_dir.empty() && overlay_dir.empty()) return;
+    auto read_overlay = [&](const std::string& rel) -> std::optional<std::vector<std::uint8_t>> {
+        std::vector<std::uint8_t> bytes;
+        const std::string lower = to_lower_copy(rel);
+        if (!overlay_dir.empty()) {
+            if (read_disk_file(overlay_dir + "/" + rel, bytes, 16u * 1024u * 1024u)) return bytes;
+            if (lower != rel && read_disk_file(overlay_dir + "/" + lower, bytes, 16u * 1024u * 1024u)) return bytes;
+        }
+        if (!data_dir.empty()) {
+            const std::string root = data_dir + "/thpatch";
+            if (read_disk_file(root + "/" + rel, bytes, 16u * 1024u * 1024u)) return bytes;
+            if (lower != rel && read_disk_file(root + "/" + lower, bytes, 16u * 1024u * 1024u)) return bytes;
+        }
+        return std::nullopt;
+    };
+    msg_jdiff::apply_jdiff_if_present("th16", name, output, read_overlay);
 }
 
 extern "C" bool th16_android_get_stick(float* out_x, float* out_y) {

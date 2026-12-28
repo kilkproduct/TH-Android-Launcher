@@ -269,7 +269,8 @@ file(READ "${TH16_STAGE_GAME_DIR}/Archive.hpp" TH16_ARCHIVE_HPP)
 th16_patch_replace(TH16_ARCHIVE_HPP
     "#include \"ResourceCrypt.hpp\""
     [=[#include "ResourceCrypt.hpp"
-extern "C" bool th16_android_read_overlay(const char* name, std::vector<std::uint8_t>& output);]=]
+extern "C" bool th16_android_read_overlay(const char* name, std::vector<std::uint8_t>& output);
+extern "C" void th16_android_apply_jdiff(const char* name, std::vector<std::uint8_t>& output);]=]
     "Archive.hpp overlay decl"
 )
 th16_patch_replace(TH16_ARCHIVE_HPP
@@ -282,9 +283,11 @@ th16_patch_replace(TH16_ARCHIVE_HPP
         if (th16_android_read_overlay(name, output)) return true;
         const i32 index = find(name);
         if (index < 0) { error = std::string("missing entry: ") + name; return false; }
-        return read(u32(index), output);
+        if (!read(u32(index), output)) return false;
+        th16_android_apply_jdiff(name, output);
+        return true;
     }]=]
-    "Archive.hpp thpatch overlay hook"
+    "Archive.hpp thpatch overlay hook + jdiff apply"
 )
 file(WRITE "${TH16_STAGE_GAME_DIR}/Archive.hpp" "${TH16_ARCHIVE_HPP}")
 

@@ -335,33 +335,47 @@ th19_patch_replace(TH19_APP_CPP
 [=[bool read_asset(const char* name, std::vector<u8>& out) {
     if (!name) return false;
     const char* rel = (name[0] == '/') ? (name + 1) : name;
+    bool loaded = false;
     if (std::strcmp(rel, "msgothic.ttc") == 0 || std::strcmp(rel, "msgothic.ttf") == 0) {
         const char* font_env = std::getenv("TH_FONT_PATH");
-        if (font_env && *font_env && read_file(font_env, out)) return true;
+        if (font_env && *font_env && read_file(font_env, out)) loaded = true;
     }
     const char* overlay_dir = std::getenv("TH19_OVERLAY_DIR");
-    if (overlay_dir && *overlay_dir) {
+    if (!loaded && overlay_dir && *overlay_dir) {
         std::string overlay_path = std::string(overlay_dir) + "/" + rel;
-        if (read_file(overlay_path.c_str(), out)) return true;
+        if (read_file(overlay_path.c_str(), out)) loaded = true;
     }
     const char* data_dir = std::getenv("TH19_DATA_DIR");
-    if (data_dir && *data_dir) {
+    if (!loaded && data_dir && *data_dir) {
         std::string patch_path = std::string(data_dir) + "/thpatch/" + rel;
-        if (read_file(patch_path.c_str(), out)) return true;
-        std::string loose_path = std::string(data_dir) + "/" + rel;
-        if (read_file(loose_path.c_str(), out)) return true;
+        if (read_file(patch_path.c_str(), out)) loaded = true;
+        if (!loaded) {
+            std::string loose_path = std::string(data_dir) + "/" + rel;
+            if (read_file(loose_path.c_str(), out)) loaded = true;
+        }
     }
-    if (read_file(name, out)) return true;
-    if (!g_dat_open) {
-        const char* dat_env = std::getenv("TH19_DAT_PATH");
-        const char* dat_path = (dat_env && *dat_env) ? dat_env : "/th19.dat";
-        if (!read_file(dat_path, g_dat_bytes)) return false;
-        if (!g_dat.open(g_dat_bytes.data(), u32(g_dat_bytes.size()))) return false;
-        g_dat_open = true;
+    if (!loaded && read_file(name, out)) loaded = true;
+    if (!loaded) {
+        if (!g_dat_open) {
+            const char* dat_env = std::getenv("TH19_DAT_PATH");
+            const char* dat_path = (dat_env && *dat_env) ? dat_env : "/th19.dat";
+            if (!read_file(dat_path, g_dat_bytes)) return false;
+            if (!g_dat.open(g_dat_bytes.data(), u32(g_dat_bytes.size()))) return false;
+            g_dat_open = true;
+        }
+        loaded = g_dat.read(rel, out, true);
     }
-    return g_dat.read(rel, out, true);
+    if (loaded) th19_android_apply_jdiff(rel, out);
+    return loaded;
 }]=]
     "Application.cpp Android read_asset paths"
+)
+
+th19_patch_replace(TH19_APP_CPP
+    "#include \"GlobalRank.hpp\""
+    [=[#include "GlobalRank.hpp"
+extern "C" void th19_android_apply_jdiff(const char* name, std::vector<std::uint8_t>& out);]=]
+    "Application.cpp jdiff decl"
 )
 
 th19_patch_replace(TH19_APP_CPP

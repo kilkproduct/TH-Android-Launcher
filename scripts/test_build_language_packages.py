@@ -158,10 +158,10 @@ class PackagingBuildTest(unittest.TestCase):
 
     def test_english_th06_package_merges_dependencies(self) -> None:
         pkg = language(self.manifest, "lang_en")["games"]["th06"]
-        self.assertEqual(pkg["files"], 6)
+        self.assertEqual(pkg["files"], 7)
         self.assertEqual(pkg["verbatim"], 4)
+        self.assertEqual(pkg["diff"], 1)
         self.assertEqual(pkg["unsupported"], 2)
-        self.assertEqual(pkg["jdiffExcluded"], 1)
         self.assertEqual(
             pkg["patches"],
             ["nmlgc/base_tsa", "nmlgc/base_tasofro", "nmlgc/script_latin", "lang_en"],
@@ -170,12 +170,12 @@ class PackagingBuildTest(unittest.TestCase):
         self.assertEqual(entries["th06/base.png"], b"BASE")          # from base_tsa
         self.assertEqual(entries["th06/title02.png"], b"EN-TITLE")   # root patch wins
         self.assertEqual(entries["KOUMAKYO_TL.dat"], b"EN-ARCHIVE")
-        self.assertNotIn("th06/msg1.dat.jdiff", entries)             # jdiff excluded
+        self.assertEqual(entries["th06/msg1.dat.jdiff"], b"DIFF06")  # dialogue diff packaged
 
     def test_english_th14_package_counts(self) -> None:
         pkg = language(self.manifest, "lang_en")["games"]["th14"]
-        self.assertEqual((pkg["files"], pkg["verbatim"], pkg["unsupported"],
-                          pkg["jdiffExcluded"]), (3, 2, 1, 1))
+        self.assertEqual((pkg["files"], pkg["verbatim"], pkg["diff"],
+                          pkg["unsupported"]), (4, 2, 1, 1))
         entries = zip_entries(self.out / pkg["file"])
         self.assertEqual(entries["th14/latin.png"], b"LATIN")        # via script_latin
         self.assertEqual(entries["th14/st01.msg"], b"EN-ST01")
@@ -200,10 +200,11 @@ class PackagingBuildTest(unittest.TestCase):
         self.assertEqual(pkg["patches"][-1], "lang_fr")
         self.assertIn("lang_en", pkg["patches"])
 
-    def test_jdiff_only_package_is_empty_but_present(self) -> None:
+    def test_jdiff_only_package_holds_only_the_diff(self) -> None:
         pkg = language(self.manifest, "lang_pt")["games"]["th15"]
-        self.assertEqual((pkg["files"], pkg["verbatim"], pkg["jdiffExcluded"]), (0, 0, 1))
-        self.assertEqual(zip_entries(self.out / pkg["file"]), {})
+        self.assertEqual((pkg["files"], pkg["verbatim"], pkg["diff"]), (1, 0, 1))
+        self.assertEqual(zip_entries(self.out / pkg["file"]),
+                         {"th15/st01.msg.jdiff": b"PTDIFF"})
         self.assertEqual(pkg["patches"], ["nmlgc/base_tsa", "lang_pt"])
 
     def test_every_package_hash_and_size_matches_disk(self) -> None:
@@ -286,7 +287,12 @@ class ClassifierTest(unittest.TestCase):
 
     def test_jdiff_and_verbatim_kinds(self) -> None:
         classify = self.module.classify
-        self.assertEqual(classify("th06", "th06/msg1.dat.jdiff"), "jdiff")
+        self.assertEqual(classify("th06", "th06/msg1.dat.jdiff"), "diff")
+        self.assertEqual(classify("th10", "th10/st01.msg.jdiff"), "diff")
+        self.assertEqual(classify("th10", "th10/e01.msg.jdiff"), "diff")
+        self.assertEqual(classify("th06", "th06/end1.end.jdiff"), "diff")
+        self.assertEqual(classify("th10", "th10/text.anm.jdiff"), "unsupported")
+        self.assertEqual(classify("th10", "th10/ecl1.ecl.jdiff"), "unsupported")
         self.assertEqual(classify("th06", "th06/notes.txt"), "verbatim")
         self.assertEqual(classify("th10", "th10/img.png"), "verbatim")
 
@@ -620,9 +626,9 @@ class ForeignRepoDepTest(unittest.TestCase):
 
 
 class DownloadEconomyTest(unittest.TestCase):
-    """Excluded payloads must never be downloaded (classify before fetch)."""
+    """Only paths no packaging game claims are skipped before fetch."""
 
-    def test_jdiff_payloads_are_not_downloaded_but_still_counted(self) -> None:
+    def test_jdiff_payloads_are_downloaded_and_counted_as_diff(self) -> None:
         module = load_module()
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -632,12 +638,14 @@ class DownloadEconomyTest(unittest.TestCase):
             manifest = module.build(source, root / "out",
                          [("lang_en", "en", "English")],
                          ["th06", "th14"], GENERATED_AT)
-            jdiff_reads = [r for r in source.reads if r.endswith(".jdiff")]
-            self.assertEqual(jdiff_reads, [])
-            # ...while the manifest still reports them as excluded.
+            jdiff_reads = sorted(r for r in source.reads if r.endswith(".jdiff"))
+            self.assertEqual(len(jdiff_reads), 2)
+            self.assertTrue(any(r.endswith("lang_en/th06/msg1.dat.jdiff") for r in jdiff_reads))
+            self.assertTrue(any(r.endswith("lang_en/th14/st01.msg.jdiff") for r in jdiff_reads))
+            # ...and the manifest counts them as packaged dialogue diffs.
             en = language(manifest, "lang_en")
-            self.assertEqual(en["games"]["th14"]["jdiffExcluded"], 1)
-            self.assertEqual(en["games"]["th06"]["jdiffExcluded"], 1)
+            self.assertEqual(en["games"]["th14"]["diff"], 1)
+            self.assertEqual(en["games"]["th06"]["diff"], 1)
 
 
 if __name__ == "__main__":

@@ -2,6 +2,7 @@
 // Replaces src/Platform.cpp from saekaze/th11-switch with Android private
 // storage paths, logcat + file logging, and crash/error handoff to MainActivity.
 #include "Platform.hpp"
+#include "msg_jdiff.hpp"
 #include <SDL.h>
 #include <android/log.h>
 #include <cstdarg>
@@ -196,4 +197,55 @@ extern "C" bool th11_android_try_read_thpatch(const char* name, std::vector<std:
         }
     }
     return false;
+}
+
+namespace {
+
+// First existing overlay candidate for an engine-relative name (full path,
+// then basename; shared languages dir, then <data>/thpatch/), or empty.
+std::string th11_find_overlay(const std::string& rel) {
+    const auto& data_dir = th11::host::paths().data;
+    const std::string& overlay_dir = th11::host::overlay_dir();
+    if (data_dir.empty() && overlay_dir.empty()) return {};
+    std::string base = rel;
+    const std::size_t slash = rel.find_last_of("/\\");
+    if (slash != std::string::npos) base = rel.substr(slash + 1);
+    if (base.empty()) return {};
+    const std::string candidates[4] = {
+        overlay_dir.empty() ? std::string() : overlay_dir + "/" + rel,
+        overlay_dir.empty() ? std::string() : overlay_dir + "/" + base,
+        data_dir.empty() ? std::string() : data_dir + "/thpatch/" + rel,
+        data_dir.empty() ? std::string() : data_dir + "/thpatch/" + base,
+    };
+    for (const std::string& candidate : candidates) {
+        if (!candidate.empty() && th11::host::exists(candidate)) return candidate;
+    }
+    return {};
+}
+
+std::optional<std::vector<std::uint8_t>> th11_read_overlay_file(const std::string& rel) {
+    const std::string path = th11_find_overlay(rel);
+    if (path.empty()) return std::nullopt;
+    std::vector<std::uint8_t> bytes;
+    if (th11::host::read_file(path, bytes, 16ULL * 1024ULL * 1024ULL)) return bytes;
+    return std::nullopt;
+}
+
+} // namespace
+
+// Whether the overlay carries a .jdiff for [name] (engine Archive::read
+// uses this to decide on the guarded recursive re-read that produces the
+// unpatched archive bytes for the applier).
+extern "C" bool th11_android_jdiff_overlay(const char* name) {
+    if (name == nullptr || *name == '\0') return false;
+    return !th11_find_overlay(std::string(name) + ".jdiff").empty();
+}
+
+// Applies the overlay dialogue diff for [name] to the archive bytes in
+// [out]. Any failure leaves the bytes untouched.
+extern "C" void th11_android_apply_jdiff(const char* name, std::vector<std::uint8_t>& out) {
+    if (name == nullptr || *name == '\0' || out.empty()) return;
+    msg_jdiff::apply_jdiff_if_present(
+        "th11", name, out,
+        [](const std::string& rel) { return th11_read_overlay_file(rel); });
 }

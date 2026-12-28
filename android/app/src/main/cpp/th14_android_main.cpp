@@ -14,6 +14,8 @@
 #include <jni.h>
 #include <signal.h>
 #include <sys/stat.h>
+
+#include "msg_jdiff.hpp"
 #include <ucontext.h>
 #include <unistd.h>
 
@@ -80,6 +82,23 @@ constexpr double kTargetFrameMs = 1000.0 / 60.0;
 bool file_exists(const std::string& path) {
     struct stat st {};
     return ::stat(path.c_str(), &st) == 0 && S_ISREG(st.st_mode) && st.st_size > 0;
+}
+
+bool read_file_capped(const std::string& path, std::vector<std::uint8_t>& out, std::size_t max_bytes) {
+    std::FILE* f = std::fopen(path.c_str(), "rb");
+    if (!f) return false;
+    out.clear();
+    std::uint8_t buf[8192];
+    std::size_t n = 0;
+    while ((n = std::fread(buf, 1, sizeof(buf), f)) > 0) {
+        if (out.size() + n > max_bytes) {
+            std::fclose(f);
+            return false;
+        }
+        out.insert(out.end(), buf, buf + n);
+    }
+    std::fclose(f);
+    return true;
 }
 
 void ensure_dir(const std::string& path) {
@@ -331,6 +350,35 @@ extern "C" int th14_android_request_frames(AsyncFrame callback, void* data) {
     g_frame_cb = callback;
     g_frame_user = data;
     return 1;
+}
+
+// Applies a THPatch dialogue .jdiff from the single overlay root (the same
+// choice as the TH14_THPATCH_DIR env at launch) to [data]. Any failure
+// leaves the bytes untouched. Called by staged GameResources::read.
+extern "C" void th14_android_apply_jdiff(const char* name, std::vector<std::uint8_t>& data) {
+    if (!name || !*name || data.empty()) return;
+    std::string data_dir;
+    std::string overlay_dir;
+    {
+        std::lock_guard<std::mutex> lock(g_paths_mutex);
+        data_dir = g_data_dir;
+        overlay_dir = g_overlay_dir;
+    }
+    std::string root;
+    if (!overlay_dir.empty() && file_exists(overlay_dir + "/.installed")) {
+        root = overlay_dir;
+    } else if (!data_dir.empty()) {
+        root = data_dir + "/thpatch";
+    }
+    if (root.empty()) return;
+    auto read_overlay = [&](const std::string& rel) -> std::optional<std::vector<std::uint8_t>> {
+        std::vector<std::uint8_t> bytes;
+        if (read_file_capped(root + "/" + rel, bytes, 16u * 1024u * 1024u)) return bytes;
+        const std::string lower = to_lower_copy(rel);
+        if (lower != rel && read_file_capped(root + "/" + lower, bytes, 16u * 1024u * 1024u)) return bytes;
+        return std::nullopt;
+    };
+    msg_jdiff::apply_jdiff_if_present("th14", name, data, read_overlay);
 }
 
 extern "C" JNIEXPORT void JNICALL

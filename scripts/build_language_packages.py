@@ -19,18 +19,21 @@ repository (see ``docs/localization.md``):
 - Files are merged per game (dependencies first, root patch last; an
   upstream deletion entry removes an earlier file) and classified with the
   SAME rules the Android installer applies
-  (``PatchInstallPlan`` in ``ThcrapPatch.kt``): verbatim overlay files and
-  TH06 ``.dat`` archive replacements go in; thcrap ``.js`` scripts are
-  packaged but counted unsupported; ``.jdiff`` dialogue diffs are EXCLUDED
-  (no launcher engine can apply them) and counted separately so coverage
-  stays honest.
+  (``PatchInstallPlan`` in ``ThcrapPatch.kt``): verbatim overlay files, TH06
+  ``.dat`` archive replacements and the ``diff`` family go in; thcrap ``.js``
+  scripts are packaged but counted unsupported. Dialogue ``.jdiff`` diffs in
+  the families thcrap hooks implement (``*.msg.jdiff``, ``msg*.dat.jdiff``,
+  ``*.end.jdiff``) are packaged as ``diff`` — the engines apply them at file
+  load (``msg_jdiff.hpp``). Other ``.jdiff`` payloads (``.anm``/``.ecl``
+  header diffs) are packaged but counted unsupported, so coverage stays
+  honest.
 - TH08 is not packaged: its English pack is compiled by the native
   ``th08-thcrap`` engine from upstream directly, not an overlay.
 - Output is deterministic: zip entries sorted by name with the DOS epoch
   timestamp and fixed attributes, so the same upstream state always
   produces byte-identical packages (and therefore identical SHA-256s).
 - Writes ``manifest.json`` describing every package: file name, SHA-256,
-  size, included/verbatim/unsupported counts and excluded jdiffs. The
+  size, and included/verbatim/diff/unsupported counts. The
   launcher verifies downloads against this manifest before installing.
 
 ``--catalogue-only`` writes just the catalogue skeleton (no downloads) —
@@ -188,8 +191,18 @@ def role_of_archive(name: str) -> str | None:
     return None
 
 
+def _appliable_jdiff(rel: str) -> bool:
+    """True for the .jdiff families the launcher engines apply at load time
+    (mirrors msg_jdiff.hpp's jdiff_kind_for_basename / thcrap_tsa hooks):
+    ``<anything>.msg.jdiff``, ``msg<...>.dat.jdiff``, ``<anything>.end.jdiff``."""
+    base = rel.rsplit("/", 1)[-1].lower()
+    if base.endswith(".msg.jdiff") or base.endswith(".end.jdiff"):
+        return True
+    return base.endswith(".dat.jdiff") and base.startswith("msg")
+
+
 def classify(game_id: str, path: str) -> str | None:
-    """'verbatim', 'unsupported', 'jdiff', or None (not this game's file)."""
+    """'verbatim', 'diff', 'unsupported', or None (not this game's file)."""
     if game_id == "th06" and role_of_archive(path) is not None:
         return "verbatim"
     rel = overlay_relative(game_id, path)
@@ -197,7 +210,7 @@ def classify(game_id: str, path: str) -> str | None:
         return None
     lower = rel.lower()
     if lower.endswith(".jdiff"):
-        return "jdiff"
+        return "diff" if _appliable_jdiff(rel) else "unsupported"
     convertible = rel.lower() == "musiccmt.js" and game_id in ("th06", "th07")
     if lower.endswith(".js") and not convertible:
         return "unsupported"
@@ -562,9 +575,8 @@ def merged_language_sources(closure: list[Patch]) -> dict[str, tuple[Patch, Inte
     """path -> (owning patch, integrity) after stacking and deletions.
 
     No bytes are fetched here: classification is a pure function of the
-    path, so the caller can decide what is worth downloading (``.jdiff``
-    payloads — the bulk of upstream dialogue packs — are excluded at
-    packaging and must not be fetched at all).
+    path, so the caller can decide what is worth downloading (only paths no
+    packaging game claims are skipped).
     """
     merged: dict[str, tuple[Patch, Integrity]] = {}
     for patch in closure:
@@ -581,7 +593,7 @@ def wanted_downloads(sources: dict[str, tuple[Patch, Integrity]],
     """Entries at least one packaging game will actually include."""
     wanted: dict[str, tuple[Patch, Integrity]] = {}
     for path, owner in sources.items():
-        if any(classify(game_id, path) not in (None, "jdiff") for game_id in games):
+        if any(classify(game_id, path) is not None for game_id in games):
             wanted[path] = owner
     return wanted
 
@@ -625,7 +637,7 @@ def deterministic_zip(entries: dict[str, bytes]) -> bytes:
 def build_package(game_id: str, merged: dict[str, bytes]):
     """(zip_bytes, counts) or None when upstream ships nothing for this game."""
     entries: dict[str, bytes] = {}
-    verbatim = unsupported = jdiff = 0
+    verbatim = unsupported = diff = 0
     game_specific = 0
     for path, data in merged.items():
         kind = classify(game_id, path)
@@ -641,12 +653,11 @@ def build_package(game_id: str, merged: dict[str, bytes]):
         )
         if specific:
             game_specific += 1
-        if kind == "jdiff":
-            jdiff += 1
-            continue  # excluded: no launcher engine can apply dialogue diffs
         entries[path] = data
         if kind == "verbatim":
             verbatim += 1
+        elif kind == "diff":
+            diff += 1
         else:
             unsupported += 1
     if game_specific == 0:
@@ -654,8 +665,8 @@ def build_package(game_id: str, merged: dict[str, bytes]):
     counts = {
         "files": len(entries),
         "verbatim": verbatim,
+        "diff": diff,
         "unsupported": unsupported,
-        "jdiffExcluded": jdiff,
     }
     return deterministic_zip(entries), counts
 
@@ -704,8 +715,8 @@ def build(source, out_dir: Path, languages, games: list[str], generated_at: str,
             sources = merged_language_sources(closure)
             wanted = wanted_downloads(sources, games)
             fetched = prefetch(source, wanted, disk_cache_dir)
-            # build_package only reads bytes for included files; excluded
-            # (.jdiff) paths keep a placeholder so their counts stay exact.
+            # build_package only reads bytes for included files; paths no
+            # packaging game claims keep a placeholder so merges stay exact.
             merged = {path: fetched.get(path, b"") for path in sources}
             patches = [patch.display_id for patch in closure]
             for game_id in games:
@@ -718,8 +729,8 @@ def build(source, out_dir: Path, languages, games: list[str], generated_at: str,
                 total_files += 1
                 print(
                     f"{filename}: {counts['files']} files "
-                    f"({counts['verbatim']} verbatim, {counts['unsupported']} unsupported, "
-                    f"{counts['jdiffExcluded']} jdiff excluded), "
+                    f"({counts['verbatim']} verbatim, {counts['diff']} dialogue diffs, "
+                    f"{counts['unsupported']} unsupported), "
                     f"{len(zip_bytes)} bytes, sha256 {hashlib.sha256(zip_bytes).hexdigest()[:12]}…"
                 )
                 by_code[code]["games"][game_id] = {
