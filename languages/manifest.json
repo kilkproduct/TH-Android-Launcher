@@ -1,0 +1,3260 @@
+{
+  "schema": 1,
+  "status": "published",
+  "generatedAt": "2026-12-28T09:50:35Z",
+  "source": {
+    "name": "Touhou Patch Center (thpatch)",
+    "patchServer": "https://srv.thpatch.net",
+    "documentation": "https://docs.thpatch.net/en/latest/",
+    "note": "Packages are verbatim copies of the published thcrap language patches, repackaged per game. Upstream patch content remains subject to its authors' terms; attribution is preserved here and in docs/localization.md."
+  },
+  "languages": [
+    {
+      "code": "lang_en",
+      "shortCode": "en",
+      "name": "English",
+      "patch": "lang_en",
+      "games": {
+        "th06": {
+          "file": "lang_en-th06.zip",
+          "sha256": "d3829c41ad77c8d0dd0fb88145c82e3029c1e91390e3e705cea0076be9d1918d",
+          "sizeBytes": 984146,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_en"
+          ],
+          "files": 41,
+          "verbatim": 37,
+          "unsupported": 4,
+          "jdiffExcluded": 13
+        },
+        "th07": {
+          "file": "lang_en-th07.zip",
+          "sha256": "a64fb7138c3d4a0b240f135d5b0bf73ecfdb6b211039905373041cdaccc93bbf",
+          "sizeBytes": 2101300,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_en"
+          ],
+          "files": 36,
+          "verbatim": 33,
+          "unsupported": 3,
+          "jdiffExcluded": 17
+        },
+        "th09": {
+          "file": "lang_en-th09.zip",
+          "sha256": "9df5ae5ac740159ef6b7f332de3649d452ccaca5512d89701be55d496a4363a0",
+          "sizeBytes": 5925126,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_en"
+          ],
+          "files": 71,
+          "verbatim": 66,
+          "unsupported": 5,
+          "jdiffExcluded": 44
+        },
+        "th10": {
+          "file": "lang_en-th10.zip",
+          "sha256": "4a976154df62144deb350f795e83fb7e8d818e9e7e87d10d1100d429111decd3",
+          "sizeBytes": 2782895,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_en"
+          ],
+          "files": 43,
+          "verbatim": 37,
+          "unsupported": 6,
+          "jdiffExcluded": 27
+        },
+        "th11": {
+          "file": "lang_en-th11.zip",
+          "sha256": "71049f1695b941fb2dad69b6fa0e41109649d9a19b9627eeb1b48a8da0737bc5",
+          "sizeBytes": 4727298,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_en"
+          ],
+          "files": 53,
+          "verbatim": 47,
+          "unsupported": 6,
+          "jdiffExcluded": 54
+        },
+        "th12": {
+          "file": "lang_en-th12.zip",
+          "sha256": "2195cf78ddfbe790e9f01a1c1e5b4ec15b530cd2625029476857451be64a7805",
+          "sizeBytes": 2222377,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_en"
+          ],
+          "files": 62,
+          "verbatim": 56,
+          "unsupported": 6,
+          "jdiffExcluded": 54
+        },
+        "th13": {
+          "file": "lang_en-th13.zip",
+          "sha256": "710c0e7fd0b8a3f86c1467c88239c275c267223db2f1eea59bd863838ef26163",
+          "sizeBytes": 6602395,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_en"
+          ],
+          "files": 72,
+          "verbatim": 66,
+          "unsupported": 6,
+          "jdiffExcluded": 41
+        },
+        "th14": {
+          "file": "lang_en-th14.zip",
+          "sha256": "1305a339d2ac115dd129c24489ecf47c51a2653d3ee62bcc97fa8f3c2533bdae",
+          "sizeBytes": 8979782,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_en"
+          ],
+          "files": 77,
+          "verbatim": 68,
+          "unsupported": 9,
+          "jdiffExcluded": 55
+        },
+        "th15": {
+          "file": "lang_en-th15.zip",
+          "sha256": "b7f1335caaa9e28e5e74dc1f66f881bae3225691d55941fecd602d1640756c46",
+          "sizeBytes": 13701398,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_en"
+          ],
+          "files": 84,
+          "verbatim": 76,
+          "unsupported": 8,
+          "jdiffExcluded": 37
+        },
+        "th16": {
+          "file": "lang_en-th16.zip",
+          "sha256": "ad2378d7d0725be6587f4ce037f508be21573eb1243270083864d027b0e593b8",
+          "sizeBytes": 10834216,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_en"
+          ],
+          "files": 85,
+          "verbatim": 78,
+          "unsupported": 7,
+          "jdiffExcluded": 38
+        },
+        "th17": {
+          "file": "lang_en-th17.zip",
+          "sha256": "b733499b1ef31fc5c9e5400c02ec3df159c1962db74ec6512eecd3e2f82fa788",
+          "sizeBytes": 15167081,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_en"
+          ],
+          "files": 95,
+          "verbatim": 86,
+          "unsupported": 9,
+          "jdiffExcluded": 78
+        },
+        "th19": {
+          "file": "lang_en-th19.zip",
+          "sha256": "c9da5d9e54017a13183a29681a5935cd19c0ee8327d6f309da0031aaa25ea479",
+          "sizeBytes": 46380974,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_en"
+          ],
+          "files": 123,
+          "verbatim": 109,
+          "unsupported": 14,
+          "jdiffExcluded": 98
+        },
+        "th20": {
+          "file": "lang_en-th20.zip",
+          "sha256": "b9774591f5c354488bc8e3272653ed7a7af5783620870a92df8c02737f6bb8aa",
+          "sizeBytes": 58388767,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_en"
+          ],
+          "files": 113,
+          "verbatim": 103,
+          "unsupported": 10,
+          "jdiffExcluded": 82
+        }
+      }
+    },
+    {
+      "code": "lang_es",
+      "shortCode": "es",
+      "name": "Spanish",
+      "patch": "lang_es",
+      "games": {
+        "th06": {
+          "file": "lang_es-th06.zip",
+          "sha256": "597d367392f05edba118b228edc1572a721f1a8bac34ac8b4edac65dca8dfd06",
+          "sizeBytes": 1776787,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_es"
+          ],
+          "files": 44,
+          "verbatim": 40,
+          "unsupported": 4,
+          "jdiffExcluded": 13
+        },
+        "th07": {
+          "file": "lang_es-th07.zip",
+          "sha256": "0494e56e7535fc269006d773942666e385ba9f7d319d0a12341ecd058bc26aad",
+          "sizeBytes": 2782618,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_es"
+          ],
+          "files": 36,
+          "verbatim": 33,
+          "unsupported": 3,
+          "jdiffExcluded": 17
+        },
+        "th09": {
+          "file": "lang_es-th09.zip",
+          "sha256": "293f082d2e5e18b5022ecd7dd6bc04c369c6d7668df52a4b42a272f23311126a",
+          "sizeBytes": 7231684,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_es"
+          ],
+          "files": 74,
+          "verbatim": 69,
+          "unsupported": 5,
+          "jdiffExcluded": 21
+        },
+        "th10": {
+          "file": "lang_es-th10.zip",
+          "sha256": "3e007cc553af692ae6e0632088eef34b8a17172b47374a0307325a5afc4a80c8",
+          "sizeBytes": 2431464,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_es"
+          ],
+          "files": 46,
+          "verbatim": 40,
+          "unsupported": 6,
+          "jdiffExcluded": 27
+        },
+        "th11": {
+          "file": "lang_es-th11.zip",
+          "sha256": "93e77d7ca727ed760269967ec5e014ccd6f8bf27bcd85c621e758219bf0ab821",
+          "sizeBytes": 3793559,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_es"
+          ],
+          "files": 55,
+          "verbatim": 49,
+          "unsupported": 6,
+          "jdiffExcluded": 54
+        },
+        "th12": {
+          "file": "lang_es-th12.zip",
+          "sha256": "9fdebf413be696877e11b82a1300eb9426e53e2c73891639f5f7bd1ca9462096",
+          "sizeBytes": 1843400,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_es"
+          ],
+          "files": 62,
+          "verbatim": 56,
+          "unsupported": 6,
+          "jdiffExcluded": 54
+        },
+        "th13": {
+          "file": "lang_es-th13.zip",
+          "sha256": "b070073728a87af0486532f27050744f83d31faafdc6a40d4837891de8997220",
+          "sizeBytes": 6404052,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_es"
+          ],
+          "files": 71,
+          "verbatim": 65,
+          "unsupported": 6,
+          "jdiffExcluded": 41
+        },
+        "th14": {
+          "file": "lang_es-th14.zip",
+          "sha256": "8eca08e5fb1f7751ee223531338af4e9ab240d959ca404f8e375e9dc1623763a",
+          "sizeBytes": 7019983,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_es"
+          ],
+          "files": 80,
+          "verbatim": 71,
+          "unsupported": 9,
+          "jdiffExcluded": 55
+        },
+        "th15": {
+          "file": "lang_es-th15.zip",
+          "sha256": "77b5e51db0c8a064b91ffca881fc70fde926f155e8a94f5b95c49364efce6ee9",
+          "sizeBytes": 5491594,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_es"
+          ],
+          "files": 62,
+          "verbatim": 54,
+          "unsupported": 8,
+          "jdiffExcluded": 31
+        },
+        "th16": {
+          "file": "lang_es-th16.zip",
+          "sha256": "88648759e5d964a6509cfe580353833f65d0cb3d878a281f260b6df623ed7946",
+          "sizeBytes": 10140995,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_es"
+          ],
+          "files": 80,
+          "verbatim": 73,
+          "unsupported": 7,
+          "jdiffExcluded": 38
+        },
+        "th17": {
+          "file": "lang_es-th17.zip",
+          "sha256": "e635af4077c4c70c81b4bbe2140c9cabe50d3aaa1ab4a750bf66ba1f0acd7658",
+          "sizeBytes": 12436725,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_es"
+          ],
+          "files": 97,
+          "verbatim": 88,
+          "unsupported": 9,
+          "jdiffExcluded": 78
+        },
+        "th19": {
+          "file": "lang_es-th19.zip",
+          "sha256": "9df33cef2b75431bfd633ef89aad16bf6a157fdead0685a8daa9216519d8ea9f",
+          "sizeBytes": 2232391,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_es"
+          ],
+          "files": 20,
+          "verbatim": 7,
+          "unsupported": 13,
+          "jdiffExcluded": 56
+        },
+        "th20": {
+          "file": "lang_es-th20.zip",
+          "sha256": "67b4174c13cb0b3b219d2286245b7025ed6a3ef49de902ba5c309c67417fa5ae",
+          "sizeBytes": 8868365,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_es"
+          ],
+          "files": 69,
+          "verbatim": 59,
+          "unsupported": 10,
+          "jdiffExcluded": 59
+        }
+      }
+    },
+    {
+      "code": "lang_fr",
+      "shortCode": "fr",
+      "name": "French",
+      "patch": "lang_fr",
+      "games": {
+        "th06": {
+          "file": "lang_fr-th06.zip",
+          "sha256": "d6461ef78142d5b06191030cf2157b7469d77ca9e5998a7e60558c0bb81eaee4",
+          "sizeBytes": 1900512,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_en",
+            "lang_fr"
+          ],
+          "files": 47,
+          "verbatim": 43,
+          "unsupported": 4,
+          "jdiffExcluded": 13
+        },
+        "th07": {
+          "file": "lang_fr-th07.zip",
+          "sha256": "cda854a1698a502370206aa53e6698b1858a75d93856091efcd6cc4c7e035e1e",
+          "sizeBytes": 2962033,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_en",
+            "lang_fr"
+          ],
+          "files": 38,
+          "verbatim": 35,
+          "unsupported": 3,
+          "jdiffExcluded": 18
+        },
+        "th09": {
+          "file": "lang_fr-th09.zip",
+          "sha256": "e9383be6b859a669b0ea7f89f3a20da26f320afcc53abbae5a9e50db736deee9",
+          "sizeBytes": 7875512,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_en",
+            "lang_fr"
+          ],
+          "files": 74,
+          "verbatim": 69,
+          "unsupported": 5,
+          "jdiffExcluded": 44
+        },
+        "th10": {
+          "file": "lang_fr-th10.zip",
+          "sha256": "d54e9c2a108894d790bd215cf5f79633630a8e3d3884125b0b0444fc719cd362",
+          "sizeBytes": 4123175,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_en",
+            "lang_fr"
+          ],
+          "files": 47,
+          "verbatim": 41,
+          "unsupported": 6,
+          "jdiffExcluded": 27
+        },
+        "th11": {
+          "file": "lang_fr-th11.zip",
+          "sha256": "d14292f6be820fec1cc32e205644f41699fb3161c5b7985599c8aa5325fb69e8",
+          "sizeBytes": 4726654,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_en",
+            "lang_fr"
+          ],
+          "files": 53,
+          "verbatim": 47,
+          "unsupported": 6,
+          "jdiffExcluded": 54
+        },
+        "th12": {
+          "file": "lang_fr-th12.zip",
+          "sha256": "ba78521e8ea0d925f70615be49f8671844a8cb687e20ad6f7de1b923419a88e8",
+          "sizeBytes": 3012712,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_en",
+            "lang_fr"
+          ],
+          "files": 63,
+          "verbatim": 57,
+          "unsupported": 6,
+          "jdiffExcluded": 54
+        },
+        "th13": {
+          "file": "lang_fr-th13.zip",
+          "sha256": "b38111576d1b1473bef8810fe618ea76d0efc8f5a86e110c2e050eb65aed933e",
+          "sizeBytes": 6905866,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_en",
+            "lang_fr"
+          ],
+          "files": 74,
+          "verbatim": 68,
+          "unsupported": 6,
+          "jdiffExcluded": 41
+        },
+        "th14": {
+          "file": "lang_fr-th14.zip",
+          "sha256": "d9f0a34c2c84df7f0d7be02bd7359ea437faaae49c6d3dc97521f181ba363d41",
+          "sizeBytes": 9389348,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_en",
+            "lang_fr"
+          ],
+          "files": 78,
+          "verbatim": 69,
+          "unsupported": 9,
+          "jdiffExcluded": 55
+        },
+        "th15": {
+          "file": "lang_fr-th15.zip",
+          "sha256": "476c8bb7f9b1ab435c624ab5a4000fc15d781a867ad75de1170d5912552a017c",
+          "sizeBytes": 16042611,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_en",
+            "lang_fr"
+          ],
+          "files": 91,
+          "verbatim": 83,
+          "unsupported": 8,
+          "jdiffExcluded": 37
+        },
+        "th16": {
+          "file": "lang_fr-th16.zip",
+          "sha256": "576f6277c08cab7097ea1fc9cef3966894ff38ef06ad513ba9860f4426f9c89b",
+          "sizeBytes": 13688991,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_en",
+            "lang_fr"
+          ],
+          "files": 90,
+          "verbatim": 83,
+          "unsupported": 7,
+          "jdiffExcluded": 38
+        },
+        "th17": {
+          "file": "lang_fr-th17.zip",
+          "sha256": "295a02dc8192669b23c96d5a5b36466962c11ea519fdb282a745e455eb5c1c35",
+          "sizeBytes": 18345911,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_en",
+            "lang_fr"
+          ],
+          "files": 98,
+          "verbatim": 89,
+          "unsupported": 9,
+          "jdiffExcluded": 78
+        },
+        "th19": {
+          "file": "lang_fr-th19.zip",
+          "sha256": "ae9ddda49b3bdbd7c7a8db87fd95ef230c09ecedd3f49dce20cbd83aace331e2",
+          "sizeBytes": 53432812,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_en",
+            "lang_fr"
+          ],
+          "files": 131,
+          "verbatim": 117,
+          "unsupported": 14,
+          "jdiffExcluded": 98
+        },
+        "th20": {
+          "file": "lang_fr-th20.zip",
+          "sha256": "04b67177cb8c1a9f4393af4aea9ebd89d0371f63d2b42ea2872c9c68589bdbc8",
+          "sizeBytes": 58700006,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_en",
+            "lang_fr"
+          ],
+          "files": 117,
+          "verbatim": 107,
+          "unsupported": 10,
+          "jdiffExcluded": 82
+        }
+      }
+    },
+    {
+      "code": "lang_de",
+      "shortCode": "de",
+      "name": "German",
+      "patch": "lang_de",
+      "games": {
+        "th06": {
+          "file": "lang_de-th06.zip",
+          "sha256": "2227a1a9090accecb2d6890b0cd9ca55a282b9a74e543704128703b60f02b8ce",
+          "sizeBytes": 1693753,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_en",
+            "lang_de"
+          ],
+          "files": 52,
+          "verbatim": 48,
+          "unsupported": 4,
+          "jdiffExcluded": 13
+        },
+        "th07": {
+          "file": "lang_de-th07.zip",
+          "sha256": "61ec09e779c1de3dd8f97a55262f0053c3501bed81d74d7aad71d90c2c318c95",
+          "sizeBytes": 2674455,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_en",
+            "lang_de"
+          ],
+          "files": 46,
+          "verbatim": 43,
+          "unsupported": 3,
+          "jdiffExcluded": 17
+        },
+        "th09": {
+          "file": "lang_de-th09.zip",
+          "sha256": "76d6171239499b38b28871dc54a667a71a630990627b12f82a444b5a8c703775",
+          "sizeBytes": 6488010,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_en",
+            "lang_de"
+          ],
+          "files": 85,
+          "verbatim": 80,
+          "unsupported": 5,
+          "jdiffExcluded": 44
+        },
+        "th10": {
+          "file": "lang_de-th10.zip",
+          "sha256": "34c8bdb84d251b2590d73b69a5dd24fa501753270f8b9de83126131c65ba9682",
+          "sizeBytes": 3363294,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_en",
+            "lang_de"
+          ],
+          "files": 45,
+          "verbatim": 39,
+          "unsupported": 6,
+          "jdiffExcluded": 27
+        },
+        "th11": {
+          "file": "lang_de-th11.zip",
+          "sha256": "b13b844dae6f8c1f1a95f4f7abf9cfce6dcdedfb289cecdc6c0ae96dd50aa8b3",
+          "sizeBytes": 4913724,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_en",
+            "lang_de"
+          ],
+          "files": 56,
+          "verbatim": 50,
+          "unsupported": 6,
+          "jdiffExcluded": 54
+        },
+        "th12": {
+          "file": "lang_de-th12.zip",
+          "sha256": "1bead32df33db1a4ab877acec7c7505739e2c7e0750d58c3019e08b943d5e351",
+          "sizeBytes": 2290147,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_en",
+            "lang_de"
+          ],
+          "files": 62,
+          "verbatim": 56,
+          "unsupported": 6,
+          "jdiffExcluded": 54
+        },
+        "th13": {
+          "file": "lang_de-th13.zip",
+          "sha256": "060ded328ef95bfd9ab0b3efc5e5627751018ebdc3e2dc32c977c0b7dc7f9dc7",
+          "sizeBytes": 8744407,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_en",
+            "lang_de"
+          ],
+          "files": 75,
+          "verbatim": 69,
+          "unsupported": 6,
+          "jdiffExcluded": 41
+        },
+        "th14": {
+          "file": "lang_de-th14.zip",
+          "sha256": "0b143dd6bfc42052ebea0a1a4b24446d55452ba7a432990b286a25ad82107b89",
+          "sizeBytes": 9056165,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_en",
+            "lang_de"
+          ],
+          "files": 79,
+          "verbatim": 70,
+          "unsupported": 9,
+          "jdiffExcluded": 55
+        },
+        "th15": {
+          "file": "lang_de-th15.zip",
+          "sha256": "46a97ac5604401dc4cb053f51f145dbdf34cd81e2b6f3709646dce4028dfda17",
+          "sizeBytes": 14491010,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_en",
+            "lang_de"
+          ],
+          "files": 87,
+          "verbatim": 79,
+          "unsupported": 8,
+          "jdiffExcluded": 37
+        },
+        "th16": {
+          "file": "lang_de-th16.zip",
+          "sha256": "61c878b0c23ad00856d4ec3ddd4c880dfdede7452f3af3ca95675df1c09d4428",
+          "sizeBytes": 11331152,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_en",
+            "lang_de"
+          ],
+          "files": 86,
+          "verbatim": 79,
+          "unsupported": 7,
+          "jdiffExcluded": 38
+        },
+        "th17": {
+          "file": "lang_de-th17.zip",
+          "sha256": "b7beaf257058f369fdeade2f669bf380713e01fab7e22c2a8da514f2811a16bf",
+          "sizeBytes": 15660847,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_en",
+            "lang_de"
+          ],
+          "files": 98,
+          "verbatim": 89,
+          "unsupported": 9,
+          "jdiffExcluded": 78
+        },
+        "th19": {
+          "file": "lang_de-th19.zip",
+          "sha256": "c28ab726234d7abdd419b0be49a281ed88b29238bac7ac3140ee6d49bd068d81",
+          "sizeBytes": 44763904,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_en",
+            "lang_de"
+          ],
+          "files": 131,
+          "verbatim": 117,
+          "unsupported": 14,
+          "jdiffExcluded": 98
+        },
+        "th20": {
+          "file": "lang_de-th20.zip",
+          "sha256": "7a58959cbac5c1851da28c70b6cc5651824d0ca9d33b28f35cd8405086108036",
+          "sizeBytes": 58803897,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_en",
+            "lang_de"
+          ],
+          "files": 113,
+          "verbatim": 103,
+          "unsupported": 10,
+          "jdiffExcluded": 82
+        }
+      }
+    },
+    {
+      "code": "lang_it",
+      "shortCode": "it",
+      "name": "Italian",
+      "patch": "lang_it",
+      "games": {
+        "th06": {
+          "file": "lang_it-th06.zip",
+          "sha256": "0e65e67c600ee118586a7b618f7326c43dc98e3b2ca25e93d0c47abe233dcac9",
+          "sizeBytes": 1200635,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_it"
+          ],
+          "files": 48,
+          "verbatim": 44,
+          "unsupported": 4,
+          "jdiffExcluded": 13
+        },
+        "th07": {
+          "file": "lang_it-th07.zip",
+          "sha256": "1502c6c986040412d79e47f908ad97e1f3e5265014239bc528fd482b07be1a2d",
+          "sizeBytes": 627745,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_it"
+          ],
+          "files": 14,
+          "verbatim": 11,
+          "unsupported": 3,
+          "jdiffExcluded": 8
+        },
+        "th09": {
+          "file": "lang_it-th09.zip",
+          "sha256": "b1c3cbc79607c404f1b5ef288c15c308d2b2ee15578fdc68e26b93d15713951d",
+          "sizeBytes": 15914,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_it"
+          ],
+          "files": 5,
+          "verbatim": 1,
+          "unsupported": 4,
+          "jdiffExcluded": 17
+        },
+        "th10": {
+          "file": "lang_it-th10.zip",
+          "sha256": "876fc8b42325070fe8cd0513421bf8070072a1d54278b11cd612db95de60dfbc",
+          "sizeBytes": 24495,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_it"
+          ],
+          "files": 10,
+          "verbatim": 4,
+          "unsupported": 6,
+          "jdiffExcluded": 27
+        },
+        "th11": {
+          "file": "lang_it-th11.zip",
+          "sha256": "fe1ca35b7d2de0eb228da47752e8d3c40114ed1967e59a940b6da3a5813b79f5",
+          "sizeBytes": 22315,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_it"
+          ],
+          "files": 10,
+          "verbatim": 4,
+          "unsupported": 6,
+          "jdiffExcluded": 54
+        },
+        "th12": {
+          "file": "lang_it-th12.zip",
+          "sha256": "79ddd354d7fd85dcd73cecb77873b1a7064d1cec04e3129cc54713567d0ba9d0",
+          "sizeBytes": 20976,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_it"
+          ],
+          "files": 9,
+          "verbatim": 3,
+          "unsupported": 6,
+          "jdiffExcluded": 54
+        },
+        "th13": {
+          "file": "lang_it-th13.zip",
+          "sha256": "2331fd6af15e2c7cdfdd2c3b1267d79572a03a92251893b154e444a75634fd2f",
+          "sizeBytes": 21497,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_it"
+          ],
+          "files": 9,
+          "verbatim": 3,
+          "unsupported": 6,
+          "jdiffExcluded": 41
+        },
+        "th14": {
+          "file": "lang_it-th14.zip",
+          "sha256": "9a83cbb770d028481c5da570bc7225b4d55a55e35d9c12374f649adfb6023a9a",
+          "sizeBytes": 9503274,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_it"
+          ],
+          "files": 78,
+          "verbatim": 69,
+          "unsupported": 9,
+          "jdiffExcluded": 55
+        },
+        "th15": {
+          "file": "lang_it-th15.zip",
+          "sha256": "91afc94e37971e7fe5751a2e57162e9f971646fc63ff58c634d9bc2cfeca93d2",
+          "sizeBytes": 14995076,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_it"
+          ],
+          "files": 86,
+          "verbatim": 78,
+          "unsupported": 8,
+          "jdiffExcluded": 37
+        },
+        "th16": {
+          "file": "lang_it-th16.zip",
+          "sha256": "0e4da8e98e627bbb48352e4ab99e5ec2c3a47ae8b1ccbed1c3510ec9b83d1f84",
+          "sizeBytes": 13115753,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_it"
+          ],
+          "files": 90,
+          "verbatim": 83,
+          "unsupported": 7,
+          "jdiffExcluded": 38
+        },
+        "th17": {
+          "file": "lang_it-th17.zip",
+          "sha256": "cbc260399b76f19079f2eed0325dd0780547446e66d9f6c3132dcbc4d12afb23",
+          "sizeBytes": 16122576,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_it"
+          ],
+          "files": 93,
+          "verbatim": 84,
+          "unsupported": 9,
+          "jdiffExcluded": 78
+        },
+        "th19": {
+          "file": "lang_it-th19.zip",
+          "sha256": "e198da1b71e62acd75af40d8dfb42f215d6a46bd0caf1303632eebb347df031d",
+          "sizeBytes": 44340541,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_it"
+          ],
+          "files": 128,
+          "verbatim": 115,
+          "unsupported": 13,
+          "jdiffExcluded": 67
+        },
+        "th20": {
+          "file": "lang_it-th20.zip",
+          "sha256": "81da25401a7938275682b8d48d9f2bdfd3e11829ad0d8e807233a76ef94fe858",
+          "sizeBytes": 64640776,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_it"
+          ],
+          "files": 117,
+          "verbatim": 107,
+          "unsupported": 10,
+          "jdiffExcluded": 82
+        }
+      }
+    },
+    {
+      "code": "lang_pt",
+      "shortCode": "pt",
+      "name": "Portuguese",
+      "patch": "lang_pt",
+      "games": {
+        "th06": {
+          "file": "lang_pt-th06.zip",
+          "sha256": "31dcf2d3558ef677eeeee556c283e81716b9b98754fab4843cd0c88bef3416b2",
+          "sizeBytes": 1597536,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_pt"
+          ],
+          "files": 39,
+          "verbatim": 35,
+          "unsupported": 4,
+          "jdiffExcluded": 13
+        },
+        "th07": {
+          "file": "lang_pt-th07.zip",
+          "sha256": "05a9b19f2552a323e2fcb1693aa651439692c74d63affd1a32de97bfbeb12a91",
+          "sizeBytes": 631409,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_pt"
+          ],
+          "files": 9,
+          "verbatim": 6,
+          "unsupported": 3,
+          "jdiffExcluded": 8
+        },
+        "th09": {
+          "file": "lang_pt-th09.zip",
+          "sha256": "ca612fd11b666318bf9f0296020519c86734e2a1c85f983b5f5320eeaf8eb498",
+          "sizeBytes": 7816,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_pt"
+          ],
+          "files": 4,
+          "verbatim": 1,
+          "unsupported": 3,
+          "jdiffExcluded": 0
+        },
+        "th10": {
+          "file": "lang_pt-th10.zip",
+          "sha256": "a19abc63cd2fd03853d5dd343647d6eef07b4d9ee9d3e49bc256f78315d381b9",
+          "sizeBytes": 1020095,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_pt"
+          ],
+          "files": 16,
+          "verbatim": 10,
+          "unsupported": 6,
+          "jdiffExcluded": 27
+        },
+        "th11": {
+          "file": "lang_pt-th11.zip",
+          "sha256": "fcd7cbb747a586f837f4cd387a722600d0fde420cc6097737ebbc0f318255459",
+          "sizeBytes": 13208,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_pt"
+          ],
+          "files": 8,
+          "verbatim": 4,
+          "unsupported": 4,
+          "jdiffExcluded": 0
+        },
+        "th12": {
+          "file": "lang_pt-th12.zip",
+          "sha256": "49843eb9246a75d1483ba59d9ec83c27ab46d50cce2fb1af5bd6155d09d9b40c",
+          "sizeBytes": 11937,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_pt"
+          ],
+          "files": 7,
+          "verbatim": 3,
+          "unsupported": 4,
+          "jdiffExcluded": 9
+        },
+        "th13": {
+          "file": "lang_pt-th13.zip",
+          "sha256": "1e15f615775202201ac2dff37ed6576aadd56bc8085034df26ff25dfcc577c8e",
+          "sizeBytes": 1593763,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_pt"
+          ],
+          "files": 30,
+          "verbatim": 24,
+          "unsupported": 6,
+          "jdiffExcluded": 41
+        },
+        "th14": {
+          "file": "lang_pt-th14.zip",
+          "sha256": "9b63e4d15b113d191eb36b99447965fb6f7e71a6cb841695f07467ba9fbfab5f",
+          "sizeBytes": 7170398,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_pt"
+          ],
+          "files": 75,
+          "verbatim": 66,
+          "unsupported": 9,
+          "jdiffExcluded": 55
+        },
+        "th15": {
+          "file": "lang_pt-th15.zip",
+          "sha256": "dd2fbeac3931f28330b9bce974ca9781f5ee42ea5fe87fa28ab234274d097d78",
+          "sizeBytes": 32634,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_pt"
+          ],
+          "files": 13,
+          "verbatim": 7,
+          "unsupported": 6,
+          "jdiffExcluded": 10
+        },
+        "th16": {
+          "file": "lang_pt-th16.zip",
+          "sha256": "d00c2f2725388b15e69c5a4a6cf7b0fe43b7c034fd74bfd74b2d4a69b9b8020a",
+          "sizeBytes": 42683,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_pt"
+          ],
+          "files": 12,
+          "verbatim": 5,
+          "unsupported": 7,
+          "jdiffExcluded": 12
+        },
+        "th17": {
+          "file": "lang_pt-th17.zip",
+          "sha256": "ca74ff6ce642baa5768664fa1ac1d12586a38e1844d5e43c3bec590a00eeb705",
+          "sizeBytes": 3192498,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_pt"
+          ],
+          "files": 53,
+          "verbatim": 44,
+          "unsupported": 9,
+          "jdiffExcluded": 17
+        },
+        "th19": {
+          "file": "lang_pt-th19.zip",
+          "sha256": "f161a1e28669b7aea40382c2c0c5984267d0470743cb7b6db30caa778a5a6d1b",
+          "sizeBytes": 10799,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_pt"
+          ],
+          "files": 7,
+          "verbatim": 0,
+          "unsupported": 7,
+          "jdiffExcluded": 0
+        },
+        "th20": {
+          "file": "lang_pt-th20.zip",
+          "sha256": "0ea09c301ba894f8bec8081a8d94c9c3d711adefd803ab6b9944c8d590b79226",
+          "sizeBytes": 37727,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_pt"
+          ],
+          "files": 13,
+          "verbatim": 5,
+          "unsupported": 8,
+          "jdiffExcluded": 0
+        }
+      }
+    },
+    {
+      "code": "lang_nl",
+      "shortCode": "nl",
+      "name": "Dutch",
+      "patch": "lang_nl",
+      "games": {
+        "th06": {
+          "file": "lang_nl-th06.zip",
+          "sha256": "ada6bf3c6d21cb36ec34f3c167e0d8778e7c024f458276f3ff1099e6fcfac927",
+          "sizeBytes": 12480,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_nl"
+          ],
+          "files": 14,
+          "verbatim": 10,
+          "unsupported": 4,
+          "jdiffExcluded": 8
+        },
+        "th07": {
+          "file": "lang_nl-th07.zip",
+          "sha256": "ca67b4efc909de34982ec9ff79aa77957a452ba3e638c36cf50320cf0efa76ef",
+          "sizeBytes": 12104,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_nl"
+          ],
+          "files": 5,
+          "verbatim": 2,
+          "unsupported": 3,
+          "jdiffExcluded": 8
+        },
+        "th09": {
+          "file": "lang_nl-th09.zip",
+          "sha256": "247cf659dae92cbb90c0599787615aa578624eccffdcdce8c1a3b33324a8f201",
+          "sizeBytes": 7028,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_nl"
+          ],
+          "files": 4,
+          "verbatim": 1,
+          "unsupported": 3,
+          "jdiffExcluded": 0
+        },
+        "th10": {
+          "file": "lang_nl-th10.zip",
+          "sha256": "bcbaa85838273554ec20ea694aa0125f13a95717cb18b4a87698656c783d8973",
+          "sizeBytes": 14753,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_nl"
+          ],
+          "files": 9,
+          "verbatim": 4,
+          "unsupported": 5,
+          "jdiffExcluded": 5
+        },
+        "th11": {
+          "file": "lang_nl-th11.zip",
+          "sha256": "d1ad9720c866aef59cf20db3c53d35b927f0aa651dbef259023705427231607d",
+          "sizeBytes": 14085,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_nl"
+          ],
+          "files": 9,
+          "verbatim": 4,
+          "unsupported": 5,
+          "jdiffExcluded": 4
+        },
+        "th12": {
+          "file": "lang_nl-th12.zip",
+          "sha256": "dee5bb8ccb7414a4e057d8da24a6fa9993e979a2da829769694ba292fd7f9f61",
+          "sizeBytes": 11740,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_nl"
+          ],
+          "files": 8,
+          "verbatim": 3,
+          "unsupported": 5,
+          "jdiffExcluded": 5
+        },
+        "th13": {
+          "file": "lang_nl-th13.zip",
+          "sha256": "4fc75c27be57fe7f84dcd00468af5cabf2ddba25c72c8057230d4e02a43de119",
+          "sizeBytes": 12720,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_nl"
+          ],
+          "files": 8,
+          "verbatim": 3,
+          "unsupported": 5,
+          "jdiffExcluded": 5
+        },
+        "th14": {
+          "file": "lang_nl-th14.zip",
+          "sha256": "c7b7d1c5eb71aa70cdbd3ffc002390cc7bd0c4cb859df470e729c03bf1afa16c",
+          "sizeBytes": 849865,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_nl"
+          ],
+          "files": 23,
+          "verbatim": 14,
+          "unsupported": 9,
+          "jdiffExcluded": 22
+        },
+        "th15": {
+          "file": "lang_nl-th15.zip",
+          "sha256": "d104e9c7d7e9e357675611d13f57aa314eb0436659c1de5f11f7c61651cf19fb",
+          "sizeBytes": 33045,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_nl"
+          ],
+          "files": 14,
+          "verbatim": 7,
+          "unsupported": 7,
+          "jdiffExcluded": 5
+        },
+        "th16": {
+          "file": "lang_nl-th16.zip",
+          "sha256": "5afeef99ae97000ed85d8aaad01c7f90ffcd651ebd047504e5bcbe3c0ddca574",
+          "sizeBytes": 40360,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_nl"
+          ],
+          "files": 10,
+          "verbatim": 5,
+          "unsupported": 5,
+          "jdiffExcluded": 2
+        },
+        "th17": {
+          "file": "lang_nl-th17.zip",
+          "sha256": "cfae4e44d60c28cec4150981bce8423a39b354d0d4250556d95478d4f7c8347d",
+          "sizeBytes": 51321,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_nl"
+          ],
+          "files": 11,
+          "verbatim": 6,
+          "unsupported": 5,
+          "jdiffExcluded": 6
+        },
+        "th19": {
+          "file": "lang_nl-th19.zip",
+          "sha256": "05c4800f5545188c1da07806e81b1cabb699e9684803da4f3bbef46da67af8d8",
+          "sizeBytes": 10011,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_nl"
+          ],
+          "files": 7,
+          "verbatim": 0,
+          "unsupported": 7,
+          "jdiffExcluded": 0
+        },
+        "th20": {
+          "file": "lang_nl-th20.zip",
+          "sha256": "dc9024e452d102dee346c9196c2cb981b0af0c9a600f34c30d849a64d0406735",
+          "sizeBytes": 32496,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_nl"
+          ],
+          "files": 11,
+          "verbatim": 5,
+          "unsupported": 6,
+          "jdiffExcluded": 0
+        }
+      }
+    },
+    {
+      "code": "lang_pl",
+      "shortCode": "pl",
+      "name": "Polish",
+      "patch": "lang_pl",
+      "games": {
+        "th06": {
+          "file": "lang_pl-th06.zip",
+          "sha256": "3630f1adcffe71b8cc56a9c799eab6df2d08632e7a1ffb5ffd9ca7ea5a6096b1",
+          "sizeBytes": 1618266,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "nmlgc/twenty_four_hour_clock",
+            "TRDario/unvertical",
+            "lang_pl"
+          ],
+          "files": 50,
+          "verbatim": 45,
+          "unsupported": 5,
+          "jdiffExcluded": 13
+        },
+        "th07": {
+          "file": "lang_pl-th07.zip",
+          "sha256": "eba1df33038bc9e9b794c76de14799604dceeddbfbc373cf949c407687ea9dd7",
+          "sizeBytes": 3800257,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "nmlgc/twenty_four_hour_clock",
+            "TRDario/unvertical",
+            "lang_pl"
+          ],
+          "files": 51,
+          "verbatim": 48,
+          "unsupported": 3,
+          "jdiffExcluded": 17
+        },
+        "th09": {
+          "file": "lang_pl-th09.zip",
+          "sha256": "d1ad55fd0cde1680a72a737470fcd10752e4b49352891d9ef0e7c011e1935271",
+          "sizeBytes": 30938313,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "nmlgc/twenty_four_hour_clock",
+            "TRDario/unvertical",
+            "lang_pl"
+          ],
+          "files": 98,
+          "verbatim": 91,
+          "unsupported": 7,
+          "jdiffExcluded": 44
+        },
+        "th10": {
+          "file": "lang_pl-th10.zip",
+          "sha256": "df512b8318e87bf3e7e86d4c30322caf5045d7653955be89f5fa6bcc7274f8af",
+          "sizeBytes": 4669104,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "nmlgc/twenty_four_hour_clock",
+            "TRDario/unvertical",
+            "lang_pl"
+          ],
+          "files": 48,
+          "verbatim": 42,
+          "unsupported": 6,
+          "jdiffExcluded": 27
+        },
+        "th11": {
+          "file": "lang_pl-th11.zip",
+          "sha256": "d55302fdcba30ebe4f82a3a028412d3d6f4d6576c195daad31cf68d986f184bf",
+          "sizeBytes": 5804141,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "nmlgc/twenty_four_hour_clock",
+            "TRDario/unvertical",
+            "lang_pl"
+          ],
+          "files": 58,
+          "verbatim": 52,
+          "unsupported": 6,
+          "jdiffExcluded": 54
+        },
+        "th12": {
+          "file": "lang_pl-th12.zip",
+          "sha256": "efaa079de08769a52b5688d7c405eb00f287ae647a17d1b9293f96b7af06178b",
+          "sizeBytes": 6074806,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "nmlgc/twenty_four_hour_clock",
+            "TRDario/unvertical",
+            "lang_pl"
+          ],
+          "files": 66,
+          "verbatim": 60,
+          "unsupported": 6,
+          "jdiffExcluded": 54
+        },
+        "th13": {
+          "file": "lang_pl-th13.zip",
+          "sha256": "c684053debbad9cfb962bf73f4ada1ab7295582ec44430f64a543fd4eb000dda",
+          "sizeBytes": 11206091,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "nmlgc/twenty_four_hour_clock",
+            "TRDario/unvertical",
+            "lang_pl"
+          ],
+          "files": 77,
+          "verbatim": 71,
+          "unsupported": 6,
+          "jdiffExcluded": 41
+        },
+        "th14": {
+          "file": "lang_pl-th14.zip",
+          "sha256": "4152c7699d19b3dc1f41474bd195b63b60b7e57d16af41f0d0ab6f1570bbb34d",
+          "sizeBytes": 11243862,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "nmlgc/twenty_four_hour_clock",
+            "TRDario/unvertical",
+            "lang_pl"
+          ],
+          "files": 81,
+          "verbatim": 72,
+          "unsupported": 9,
+          "jdiffExcluded": 55
+        },
+        "th15": {
+          "file": "lang_pl-th15.zip",
+          "sha256": "70c8e0af538438f0ebb6f01a2cbd547835770650d08e7ee64497d03af1bd3d5c",
+          "sizeBytes": 17221137,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "nmlgc/twenty_four_hour_clock",
+            "TRDario/unvertical",
+            "lang_pl"
+          ],
+          "files": 92,
+          "verbatim": 84,
+          "unsupported": 8,
+          "jdiffExcluded": 37
+        },
+        "th16": {
+          "file": "lang_pl-th16.zip",
+          "sha256": "26877bf83d9f1fa848bdbc1006a78b2abc024a72029c9bd390109fc159882389",
+          "sizeBytes": 13540102,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "nmlgc/twenty_four_hour_clock",
+            "TRDario/unvertical",
+            "lang_pl"
+          ],
+          "files": 90,
+          "verbatim": 83,
+          "unsupported": 7,
+          "jdiffExcluded": 38
+        },
+        "th17": {
+          "file": "lang_pl-th17.zip",
+          "sha256": "10d3ee8b5d09e131e01d8771ff03161877d1a648c25c3991bca56ecb71e86ec4",
+          "sizeBytes": 63454,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "nmlgc/twenty_four_hour_clock",
+            "TRDario/unvertical",
+            "lang_pl"
+          ],
+          "files": 14,
+          "verbatim": 6,
+          "unsupported": 8,
+          "jdiffExcluded": 78
+        },
+        "th19": {
+          "file": "lang_pl-th19.zip",
+          "sha256": "15f2fec107356cab7518565419f46cf38ae63b12d365c629f56005e5b87a8e9e",
+          "sizeBytes": 16267,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "nmlgc/twenty_four_hour_clock",
+            "TRDario/unvertical",
+            "lang_pl"
+          ],
+          "files": 8,
+          "verbatim": 0,
+          "unsupported": 8,
+          "jdiffExcluded": 1
+        },
+        "th20": {
+          "file": "lang_pl-th20.zip",
+          "sha256": "7a5837ef90800e1cda0cad7a9ee341d8d94c8919c66dc9706e9d90cc10b2ab78",
+          "sizeBytes": 5043720,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "nmlgc/twenty_four_hour_clock",
+            "TRDario/unvertical",
+            "lang_pl"
+          ],
+          "files": 41,
+          "verbatim": 35,
+          "unsupported": 6,
+          "jdiffExcluded": 30
+        }
+      }
+    },
+    {
+      "code": "lang_ru",
+      "shortCode": "ru",
+      "name": "Russian",
+      "patch": "lang_ru",
+      "games": {
+        "th06": {
+          "file": "lang_ru-th06.zip",
+          "sha256": "a3431a77cb69c749e6908082ed3a780fa81db64a0dbe32fb0c69615f28339353",
+          "sizeBytes": 1591324,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_ru"
+          ],
+          "files": 52,
+          "verbatim": 48,
+          "unsupported": 4,
+          "jdiffExcluded": 13
+        },
+        "th07": {
+          "file": "lang_ru-th07.zip",
+          "sha256": "d0ad78e66ea4707467b3eadff188267bc03fae42caef67f12a8866a320bd5401",
+          "sizeBytes": 2500994,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_ru"
+          ],
+          "files": 49,
+          "verbatim": 46,
+          "unsupported": 3,
+          "jdiffExcluded": 17
+        },
+        "th09": {
+          "file": "lang_ru-th09.zip",
+          "sha256": "54ba43ca1e97f31c2dd1f6c012e8e530504fcae5848a80dead108af44790c24b",
+          "sizeBytes": 7328459,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_ru"
+          ],
+          "files": 85,
+          "verbatim": 80,
+          "unsupported": 5,
+          "jdiffExcluded": 44
+        },
+        "th10": {
+          "file": "lang_ru-th10.zip",
+          "sha256": "cb216d5e89185473be8b5f473e4b7b86afd3388742aaab815dcabec6bd2d0ec2",
+          "sizeBytes": 4018300,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_ru"
+          ],
+          "files": 48,
+          "verbatim": 42,
+          "unsupported": 6,
+          "jdiffExcluded": 27
+        },
+        "th11": {
+          "file": "lang_ru-th11.zip",
+          "sha256": "17d597f592c491c4f758dbd04d838b8e85541b8dfc59d020be078482751a3c44",
+          "sizeBytes": 5283882,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_ru"
+          ],
+          "files": 58,
+          "verbatim": 52,
+          "unsupported": 6,
+          "jdiffExcluded": 54
+        },
+        "th12": {
+          "file": "lang_ru-th12.zip",
+          "sha256": "6f92bcfeab8f58779c04ce25c592cf48782f4a3a3e6b3630085e02b9735cb4d0",
+          "sizeBytes": 3007152,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_ru"
+          ],
+          "files": 64,
+          "verbatim": 58,
+          "unsupported": 6,
+          "jdiffExcluded": 54
+        },
+        "th13": {
+          "file": "lang_ru-th13.zip",
+          "sha256": "f0398166768f299969e03485a9acc150abc41ea72ca1a20dc2dcf2ba7d84cf4b",
+          "sizeBytes": 9302881,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_ru"
+          ],
+          "files": 77,
+          "verbatim": 71,
+          "unsupported": 6,
+          "jdiffExcluded": 41
+        },
+        "th14": {
+          "file": "lang_ru-th14.zip",
+          "sha256": "cdcf3c51f13d8b603bb8809c933680040cce6358afac1003eb2267d7280ca6fd",
+          "sizeBytes": 13521702,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_ru"
+          ],
+          "files": 81,
+          "verbatim": 72,
+          "unsupported": 9,
+          "jdiffExcluded": 55
+        },
+        "th15": {
+          "file": "lang_ru-th15.zip",
+          "sha256": "1071b4c7581bc9fa9dab99ec621dfeccdd97d7c15cf0c0a50c2557124c0959de",
+          "sizeBytes": 16546364,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_ru"
+          ],
+          "files": 92,
+          "verbatim": 84,
+          "unsupported": 8,
+          "jdiffExcluded": 37
+        },
+        "th16": {
+          "file": "lang_ru-th16.zip",
+          "sha256": "812057a74432cc8c37a66bc6382551ea392b31293f22bd56f8866d8b9d626106",
+          "sizeBytes": 13529158,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_ru"
+          ],
+          "files": 91,
+          "verbatim": 84,
+          "unsupported": 7,
+          "jdiffExcluded": 38
+        },
+        "th17": {
+          "file": "lang_ru-th17.zip",
+          "sha256": "d7ca9d85db312fead4e88df69bb473585bba2b2189e30ebf8e3e1011e4bd5ac3",
+          "sizeBytes": 15325889,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_ru"
+          ],
+          "files": 101,
+          "verbatim": 92,
+          "unsupported": 9,
+          "jdiffExcluded": 78
+        },
+        "th19": {
+          "file": "lang_ru-th19.zip",
+          "sha256": "e814c33f1321fa3fff82d8ee73a54552112bc63cd2f2957ed957f05304452d87",
+          "sizeBytes": 53516924,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_ru"
+          ],
+          "files": 148,
+          "verbatim": 134,
+          "unsupported": 14,
+          "jdiffExcluded": 68
+        },
+        "th20": {
+          "file": "lang_ru-th20.zip",
+          "sha256": "7f4f4077cb89e931a17eacfb188aca3081e39576f9ca0eb8e5727c7ad81b9b63",
+          "sizeBytes": 19348430,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_ru"
+          ],
+          "files": 119,
+          "verbatim": 109,
+          "unsupported": 10,
+          "jdiffExcluded": 82
+        }
+      }
+    },
+    {
+      "code": "lang_uk",
+      "shortCode": "uk",
+      "name": "Ukrainian",
+      "patch": "lang_uk",
+      "games": {
+        "th06": {
+          "file": "lang_uk-th06.zip",
+          "sha256": "27bd8a9108536a8fc8a4c01cbab6cc39b0abd29fce045e90ce568c265d56b1ef",
+          "sizeBytes": 1109067,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_uk"
+          ],
+          "files": 42,
+          "verbatim": 38,
+          "unsupported": 4,
+          "jdiffExcluded": 13
+        },
+        "th07": {
+          "file": "lang_uk-th07.zip",
+          "sha256": "418e911bdff9721dac945f46df4282b1ce8832ab333e4bdeb3cb066ee98a9230",
+          "sizeBytes": 10435660,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_uk"
+          ],
+          "files": 64,
+          "verbatim": 61,
+          "unsupported": 3,
+          "jdiffExcluded": 17
+        },
+        "th09": {
+          "file": "lang_uk-th09.zip",
+          "sha256": "fcdcade3adfcb65dd3c608f311a79bfcfc5439b4b539c1947ffe246de92422c2",
+          "sizeBytes": 8144677,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_uk"
+          ],
+          "files": 82,
+          "verbatim": 77,
+          "unsupported": 5,
+          "jdiffExcluded": 44
+        },
+        "th10": {
+          "file": "lang_uk-th10.zip",
+          "sha256": "b006736b7837fd916b9b8e34f1efd818b128af8a388434e41ff7b2deba6bc8c1",
+          "sizeBytes": 12140327,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_uk"
+          ],
+          "files": 83,
+          "verbatim": 77,
+          "unsupported": 6,
+          "jdiffExcluded": 27
+        },
+        "th11": {
+          "file": "lang_uk-th11.zip",
+          "sha256": "b625666e194a8b6460731fc523b4e557b10c6c33900cb1af514f4ec066390b22",
+          "sizeBytes": 4850437,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_uk"
+          ],
+          "files": 57,
+          "verbatim": 51,
+          "unsupported": 6,
+          "jdiffExcluded": 54
+        },
+        "th12": {
+          "file": "lang_uk-th12.zip",
+          "sha256": "0bcbd4672945863f4b593fb9f14fc5d88e58c8140340dc09b013a6a0145512c9",
+          "sizeBytes": 3354247,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_uk"
+          ],
+          "files": 64,
+          "verbatim": 58,
+          "unsupported": 6,
+          "jdiffExcluded": 54
+        },
+        "th13": {
+          "file": "lang_uk-th13.zip",
+          "sha256": "329fa2ee8175c138a00d5c3997a159adebbd5861c7a9edac650390ffdaa00071",
+          "sizeBytes": 9744996,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_uk"
+          ],
+          "files": 77,
+          "verbatim": 71,
+          "unsupported": 6,
+          "jdiffExcluded": 41
+        },
+        "th14": {
+          "file": "lang_uk-th14.zip",
+          "sha256": "3be43da38160d6d5fbe85b3ff85270fe177129af00175cda6c79657692852b4e",
+          "sizeBytes": 7452682,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_uk"
+          ],
+          "files": 79,
+          "verbatim": 70,
+          "unsupported": 9,
+          "jdiffExcluded": 55
+        },
+        "th15": {
+          "file": "lang_uk-th15.zip",
+          "sha256": "789067685fcbc41d336ed24f0ac1610a9052b40470a682348800755725e81e89",
+          "sizeBytes": 26297303,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_uk"
+          ],
+          "files": 104,
+          "verbatim": 96,
+          "unsupported": 8,
+          "jdiffExcluded": 37
+        },
+        "th16": {
+          "file": "lang_uk-th16.zip",
+          "sha256": "553d63a39ee947c69c431f64cab97a54223081b0c7c3097a25b4a526bde01d92",
+          "sizeBytes": 20301709,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_uk"
+          ],
+          "files": 101,
+          "verbatim": 94,
+          "unsupported": 7,
+          "jdiffExcluded": 38
+        },
+        "th17": {
+          "file": "lang_uk-th17.zip",
+          "sha256": "f2c7b0c2b60d1a7621d02be830c143817fb3f791e89ec49c2294ff82048e21b1",
+          "sizeBytes": 23665039,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_uk"
+          ],
+          "files": 112,
+          "verbatim": 103,
+          "unsupported": 9,
+          "jdiffExcluded": 78
+        },
+        "th19": {
+          "file": "lang_uk-th19.zip",
+          "sha256": "fb2fc467fe588587f8e6f3d9fabe56d9ab7ef845fb7c3fd327a43690e72deafd",
+          "sizeBytes": 21182,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_uk"
+          ],
+          "files": 13,
+          "verbatim": 0,
+          "unsupported": 13,
+          "jdiffExcluded": 18
+        },
+        "th20": {
+          "file": "lang_uk-th20.zip",
+          "sha256": "16ce4ca40298ffcfb342b85ae3069bb1d2fb33f7a7115a340f43fa8b03e7edf2",
+          "sizeBytes": 39648,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_uk"
+          ],
+          "files": 13,
+          "verbatim": 5,
+          "unsupported": 8,
+          "jdiffExcluded": 2
+        }
+      }
+    },
+    {
+      "code": "lang_zh",
+      "shortCode": "zh",
+      "name": "Chinese (Simplified)",
+      "patch": "lang_zh",
+      "games": {}
+    },
+    {
+      "code": "lang_ja",
+      "shortCode": "ja",
+      "name": "Japanese",
+      "patch": "lang_ja",
+      "games": {
+        "th06": {
+          "file": "lang_ja-th06.zip",
+          "sha256": "12b7dbe43357e642b5b2010db4d2bb25bd910f2fd3efd75a013bb0739e067ed2",
+          "sizeBytes": 290534,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "lang_ja"
+          ],
+          "files": 23,
+          "verbatim": 19,
+          "unsupported": 4,
+          "jdiffExcluded": 13
+        },
+        "th07": {
+          "file": "lang_ja-th07.zip",
+          "sha256": "93a625a2fa2e5dce5e02c7d6baf56d802626b8631bcb7b1c967434bc6ad2fa65",
+          "sizeBytes": 571169,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "lang_ja"
+          ],
+          "files": 16,
+          "verbatim": 14,
+          "unsupported": 2,
+          "jdiffExcluded": 17
+        },
+        "th09": {
+          "file": "lang_ja-th09.zip",
+          "sha256": "df3fe6801d19e81fbebc85f405b4cd3f524ccac0d1d562c9ef6b5e3aad139ebb",
+          "sizeBytes": 85498,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "lang_ja"
+          ],
+          "files": 8,
+          "verbatim": 3,
+          "unsupported": 5,
+          "jdiffExcluded": 44
+        },
+        "th10": {
+          "file": "lang_ja-th10.zip",
+          "sha256": "5c513014eef587055c47d4c6fcb521dbf5b0085c437e5a01b500a0bd9ed84845",
+          "sizeBytes": 96577,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "lang_ja"
+          ],
+          "files": 11,
+          "verbatim": 5,
+          "unsupported": 6,
+          "jdiffExcluded": 27
+        },
+        "th11": {
+          "file": "lang_ja-th11.zip",
+          "sha256": "2df260c6d866687af54d7eac048db79d16c09aac5165500607ff2cd0efaa10b7",
+          "sizeBytes": 186288,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "lang_ja"
+          ],
+          "files": 20,
+          "verbatim": 15,
+          "unsupported": 5,
+          "jdiffExcluded": 54
+        },
+        "th12": {
+          "file": "lang_ja-th12.zip",
+          "sha256": "8cbf93d839766e1024f7e9100d5f4d4a8023fd935bd2b472147a9f3935cafab8",
+          "sizeBytes": 108609,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "lang_ja"
+          ],
+          "files": 11,
+          "verbatim": 5,
+          "unsupported": 6,
+          "jdiffExcluded": 54
+        },
+        "th13": {
+          "file": "lang_ja-th13.zip",
+          "sha256": "83bab4101294826045687afc0f817b9da42255404cf861f370d64cd433ea1693",
+          "sizeBytes": 155441,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "lang_ja"
+          ],
+          "files": 12,
+          "verbatim": 7,
+          "unsupported": 5,
+          "jdiffExcluded": 41
+        },
+        "th14": {
+          "file": "lang_ja-th14.zip",
+          "sha256": "ce93ed32f37265415751c18c97e3e9d50d54fd5473a2149917b37b9fa2cb67bd",
+          "sizeBytes": 183100,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "lang_ja"
+          ],
+          "files": 12,
+          "verbatim": 6,
+          "unsupported": 6,
+          "jdiffExcluded": 55
+        },
+        "th15": {
+          "file": "lang_ja-th15.zip",
+          "sha256": "49113a6ca318971959e04f952fbe61e53736c6ecebaf6fb643404b89389e4fa5",
+          "sizeBytes": 34079,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "lang_ja"
+          ],
+          "files": 11,
+          "verbatim": 3,
+          "unsupported": 8,
+          "jdiffExcluded": 37
+        },
+        "th16": {
+          "file": "lang_ja-th16.zip",
+          "sha256": "e2174f75254079a60818b6c43b3d8bf349a52fd6483a0a67f862689c0d394795",
+          "sizeBytes": 28218,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "lang_ja"
+          ],
+          "files": 8,
+          "verbatim": 1,
+          "unsupported": 7,
+          "jdiffExcluded": 38
+        },
+        "th17": {
+          "file": "lang_ja-th17.zip",
+          "sha256": "653eacad8c5c2c2c5be7f7176c673e72c2f6c805949b98d1267cb5dc9e3dc94c",
+          "sizeBytes": 182688,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "lang_ja"
+          ],
+          "files": 12,
+          "verbatim": 3,
+          "unsupported": 9,
+          "jdiffExcluded": 78
+        },
+        "th19": {
+          "file": "lang_ja-th19.zip",
+          "sha256": "664cacba288c1220fa8cc167d39bd7c82e741d45f40c2268a69f292b0c293f7f",
+          "sizeBytes": 30847,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "lang_ja"
+          ],
+          "files": 14,
+          "verbatim": 0,
+          "unsupported": 14,
+          "jdiffExcluded": 106
+        },
+        "th20": {
+          "file": "lang_ja-th20.zip",
+          "sha256": "4fbdf3ddafe49f2b0dcbcb298a88e91d91cc0e11d0329c25d457ed7b5cc3c687",
+          "sizeBytes": 29920,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "lang_ja"
+          ],
+          "files": 10,
+          "verbatim": 0,
+          "unsupported": 10,
+          "jdiffExcluded": 82
+        }
+      }
+    },
+    {
+      "code": "lang_ko",
+      "shortCode": "ko",
+      "name": "Korean",
+      "patch": "lang_ko",
+      "games": {
+        "th06": {
+          "file": "lang_ko-th06.zip",
+          "sha256": "abad74fc4ad7c18142d909f48aba325bb1aaed530efaf9681bf905566505bc05",
+          "sizeBytes": 1203180,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "lang_ko"
+          ],
+          "files": 43,
+          "verbatim": 39,
+          "unsupported": 4,
+          "jdiffExcluded": 13
+        },
+        "th07": {
+          "file": "lang_ko-th07.zip",
+          "sha256": "55e15937ba10ebe6b935f547f3df88ac39aa1c1ec80af93b2a0dfccd9e035818",
+          "sizeBytes": 2115630,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "lang_ko"
+          ],
+          "files": 39,
+          "verbatim": 36,
+          "unsupported": 3,
+          "jdiffExcluded": 17
+        },
+        "th09": {
+          "file": "lang_ko-th09.zip",
+          "sha256": "93f7436d3bba3590359302fab7f46719095a28e94c9de36cb1101a09d15e12fb",
+          "sizeBytes": 7912180,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "lang_ko"
+          ],
+          "files": 75,
+          "verbatim": 70,
+          "unsupported": 5,
+          "jdiffExcluded": 44
+        },
+        "th10": {
+          "file": "lang_ko-th10.zip",
+          "sha256": "b8db777bf71366a1e831b5cf666c3ab1e2c41cf9bf0ae78f048a421017dc8168",
+          "sizeBytes": 2716200,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "lang_ko"
+          ],
+          "files": 44,
+          "verbatim": 38,
+          "unsupported": 6,
+          "jdiffExcluded": 27
+        },
+        "th11": {
+          "file": "lang_ko-th11.zip",
+          "sha256": "8c0b1100f6704fcf9e123ea85b74274df868310fea92e5ef96baba5d20e0fa1b",
+          "sizeBytes": 5800024,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "lang_ko"
+          ],
+          "files": 55,
+          "verbatim": 49,
+          "unsupported": 6,
+          "jdiffExcluded": 54
+        },
+        "th12": {
+          "file": "lang_ko-th12.zip",
+          "sha256": "9234aaa1363789ef27c1db0b4c42232ac28af6d351cf9c54b44ed3776a44b297",
+          "sizeBytes": 2806310,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "lang_ko"
+          ],
+          "files": 61,
+          "verbatim": 55,
+          "unsupported": 6,
+          "jdiffExcluded": 54
+        },
+        "th13": {
+          "file": "lang_ko-th13.zip",
+          "sha256": "9706c2666338b9eb9a70c602ef73fc62b6bfed7497de89e7cd107d858f382fda",
+          "sizeBytes": 12329900,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "lang_ko"
+          ],
+          "files": 83,
+          "verbatim": 77,
+          "unsupported": 6,
+          "jdiffExcluded": 41
+        },
+        "th14": {
+          "file": "lang_ko-th14.zip",
+          "sha256": "9b6b3f8bc462e6a12474b73802f75e09a0ab9ff6b3336048b18aba610b648afa",
+          "sizeBytes": 29999370,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "lang_ko"
+          ],
+          "files": 97,
+          "verbatim": 88,
+          "unsupported": 9,
+          "jdiffExcluded": 55
+        },
+        "th15": {
+          "file": "lang_ko-th15.zip",
+          "sha256": "5be0d35ea09997b4adc7883a489a185348987d3fc3b91d579e2414936bd458d6",
+          "sizeBytes": 18750610,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "lang_ko"
+          ],
+          "files": 92,
+          "verbatim": 84,
+          "unsupported": 8,
+          "jdiffExcluded": 37
+        },
+        "th16": {
+          "file": "lang_ko-th16.zip",
+          "sha256": "c55a32f739c53bd5ab21b0691cb3b15dc5c45154199e69e106ea888acb828409",
+          "sizeBytes": 20847302,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "lang_ko"
+          ],
+          "files": 95,
+          "verbatim": 88,
+          "unsupported": 7,
+          "jdiffExcluded": 38
+        },
+        "th17": {
+          "file": "lang_ko-th17.zip",
+          "sha256": "9901a9d13cfdb96013d0f9df674443ee3b9d441bd2f9b6a088fd98fd3d427a47",
+          "sizeBytes": 21146366,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "lang_ko"
+          ],
+          "files": 104,
+          "verbatim": 95,
+          "unsupported": 9,
+          "jdiffExcluded": 78
+        },
+        "th19": {
+          "file": "lang_ko-th19.zip",
+          "sha256": "ed51b715b560c43238a4fbe16182780724df46f8e5e2d0e48fa9a6a77fb32b4c",
+          "sizeBytes": 41293921,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "lang_ko"
+          ],
+          "files": 122,
+          "verbatim": 109,
+          "unsupported": 13,
+          "jdiffExcluded": 72
+        },
+        "th20": {
+          "file": "lang_ko-th20.zip",
+          "sha256": "6d0adcf4fc77eeee7d00c4b6bab4b1f5354623e276d0ea09966ddadfa569e600",
+          "sizeBytes": 54465286,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "lang_ko"
+          ],
+          "files": 111,
+          "verbatim": 101,
+          "unsupported": 10,
+          "jdiffExcluded": 82
+        }
+      }
+    },
+    {
+      "code": "lang_vi",
+      "shortCode": "vi",
+      "name": "Vietnamese",
+      "patch": "lang_vi",
+      "games": {
+        "th06": {
+          "file": "lang_vi-th06.zip",
+          "sha256": "ca03d1f7000789d05a7aabf71909213451f89ab4491478d504a60d52c8e4f68b",
+          "sizeBytes": 1317653,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "lang_vi"
+          ],
+          "files": 47,
+          "verbatim": 43,
+          "unsupported": 4,
+          "jdiffExcluded": 13
+        },
+        "th07": {
+          "file": "lang_vi-th07.zip",
+          "sha256": "f260ea21a54e7f581b73925a5d3634538a5a3c4a8a9dc41116cc7ee6a595194f",
+          "sizeBytes": 2796295,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "lang_vi"
+          ],
+          "files": 46,
+          "verbatim": 43,
+          "unsupported": 3,
+          "jdiffExcluded": 17
+        },
+        "th09": {
+          "file": "lang_vi-th09.zip",
+          "sha256": "f5041efe3f42cda26fff31b7d56c1e8a3c10432a77576fc7cd7490df5e890f28",
+          "sizeBytes": 7273852,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "lang_vi"
+          ],
+          "files": 73,
+          "verbatim": 68,
+          "unsupported": 5,
+          "jdiffExcluded": 19
+        },
+        "th10": {
+          "file": "lang_vi-th10.zip",
+          "sha256": "d4d4329c2b349f8b037bb553d530dba4aeef70ad577698522159b34829888637",
+          "sizeBytes": 3634276,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "lang_vi"
+          ],
+          "files": 44,
+          "verbatim": 38,
+          "unsupported": 6,
+          "jdiffExcluded": 27
+        },
+        "th11": {
+          "file": "lang_vi-th11.zip",
+          "sha256": "561a942796f29fca14a7d8148c7b07cf028a08970f95ba2ab9ffc03d8a9269e0",
+          "sizeBytes": 5233974,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "lang_vi"
+          ],
+          "files": 54,
+          "verbatim": 48,
+          "unsupported": 6,
+          "jdiffExcluded": 54
+        },
+        "th12": {
+          "file": "lang_vi-th12.zip",
+          "sha256": "6e91e67d55d185ae1206c7f471b73ff75f4ea0fa3303ad79c32846c5b29e4cd2",
+          "sizeBytes": 2274805,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "lang_vi"
+          ],
+          "files": 61,
+          "verbatim": 55,
+          "unsupported": 6,
+          "jdiffExcluded": 54
+        },
+        "th13": {
+          "file": "lang_vi-th13.zip",
+          "sha256": "a644d548d0aecf0edf187a30958c61e9500b780ed82f1dd2ccc07521702e9020",
+          "sizeBytes": 8851155,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "lang_vi"
+          ],
+          "files": 74,
+          "verbatim": 68,
+          "unsupported": 6,
+          "jdiffExcluded": 41
+        },
+        "th14": {
+          "file": "lang_vi-th14.zip",
+          "sha256": "da3e71b672ed13ba9840fd71adbd1e0cbce20df5eda1787894c025e50b6025c8",
+          "sizeBytes": 7727437,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "lang_vi"
+          ],
+          "files": 73,
+          "verbatim": 64,
+          "unsupported": 9,
+          "jdiffExcluded": 55
+        },
+        "th15": {
+          "file": "lang_vi-th15.zip",
+          "sha256": "d570b61a5850954f476f2709d121d51b455954a73e09ef83bfcef550b0bbfee5",
+          "sizeBytes": 13535360,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "lang_vi"
+          ],
+          "files": 81,
+          "verbatim": 73,
+          "unsupported": 8,
+          "jdiffExcluded": 37
+        },
+        "th16": {
+          "file": "lang_vi-th16.zip",
+          "sha256": "23731b7328d72a4aadd1e90fb277d20c58ee7c471e50badb6ffa2d0233cc4e26",
+          "sizeBytes": 10745090,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "lang_vi"
+          ],
+          "files": 83,
+          "verbatim": 76,
+          "unsupported": 7,
+          "jdiffExcluded": 38
+        },
+        "th17": {
+          "file": "lang_vi-th17.zip",
+          "sha256": "cdbb5789bc4f73aed0c19d488c55dd6c89b3ca64cdd55e5365abee4a2933aaa8",
+          "sizeBytes": 15748693,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "lang_vi"
+          ],
+          "files": 97,
+          "verbatim": 88,
+          "unsupported": 9,
+          "jdiffExcluded": 78
+        },
+        "th19": {
+          "file": "lang_vi-th19.zip",
+          "sha256": "e6b2ddc4130548c1a6edca409697d5fddaf0ae9007954fa6a8311a24c802851a",
+          "sizeBytes": 46761041,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "lang_vi"
+          ],
+          "files": 119,
+          "verbatim": 106,
+          "unsupported": 13,
+          "jdiffExcluded": 63
+        },
+        "th20": {
+          "file": "lang_vi-th20.zip",
+          "sha256": "746ae809de1715532b429c7e1489a624e25b298a72b4566c90d3f4a44fb09d96",
+          "sizeBytes": 54120111,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "lang_vi"
+          ],
+          "files": 114,
+          "verbatim": 104,
+          "unsupported": 10,
+          "jdiffExcluded": 82
+        }
+      }
+    },
+    {
+      "code": "lang_id",
+      "shortCode": "id",
+      "name": "Indonesian",
+      "patch": "lang_id",
+      "games": {
+        "th06": {
+          "file": "lang_id-th06.zip",
+          "sha256": "7bf68447b15e72617755a8b1b4685ece0668ae8b2c52c963beafcebd989d600b",
+          "sizeBytes": 1066818,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_id"
+          ],
+          "files": 42,
+          "verbatim": 38,
+          "unsupported": 4,
+          "jdiffExcluded": 7
+        },
+        "th07": {
+          "file": "lang_id-th07.zip",
+          "sha256": "8bcfeb92a809c63cfd5b158c33eecf891a1d786c790423dada04bca2d1740b17",
+          "sizeBytes": 3543908,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_id"
+          ],
+          "files": 35,
+          "verbatim": 32,
+          "unsupported": 3,
+          "jdiffExcluded": 8
+        },
+        "th09": {
+          "file": "lang_id-th09.zip",
+          "sha256": "3f1fd4b403c0435500b302121139f5a8648e51ed1ce520072b5aa3f9df15c8e6",
+          "sizeBytes": 6974764,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_id"
+          ],
+          "files": 78,
+          "verbatim": 73,
+          "unsupported": 5,
+          "jdiffExcluded": 26
+        },
+        "th10": {
+          "file": "lang_id-th10.zip",
+          "sha256": "f1ad0c96f6e2c51215d422818e7bb4d909965ab20c5c168a1082f618d7a4f00f",
+          "sizeBytes": 2928204,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_id"
+          ],
+          "files": 47,
+          "verbatim": 41,
+          "unsupported": 6,
+          "jdiffExcluded": 27
+        },
+        "th11": {
+          "file": "lang_id-th11.zip",
+          "sha256": "bd6a65920d2213d7aea500990c0b3bc78f988a347d9400195892df29072a6f28",
+          "sizeBytes": 5245502,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_id"
+          ],
+          "files": 54,
+          "verbatim": 48,
+          "unsupported": 6,
+          "jdiffExcluded": 54
+        },
+        "th12": {
+          "file": "lang_id-th12.zip",
+          "sha256": "d1373ecde6e1a1f57e4556cf7cb975c26a59fee938883adec1b8c443a2493d2b",
+          "sizeBytes": 2433066,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_id"
+          ],
+          "files": 60,
+          "verbatim": 55,
+          "unsupported": 5,
+          "jdiffExcluded": 54
+        },
+        "th13": {
+          "file": "lang_id-th13.zip",
+          "sha256": "3b81e17859b775e313baa2afeffa6273f4adb8b8505f40cdf84f7e8fc5e89aca",
+          "sizeBytes": 8454993,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_id"
+          ],
+          "files": 71,
+          "verbatim": 65,
+          "unsupported": 6,
+          "jdiffExcluded": 41
+        },
+        "th14": {
+          "file": "lang_id-th14.zip",
+          "sha256": "9eb048a56b163afd814ff0a6bfb981d6d2fa40185e6ad6d3b0b0be8a5604bcc1",
+          "sizeBytes": 8483847,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_id"
+          ],
+          "files": 75,
+          "verbatim": 66,
+          "unsupported": 9,
+          "jdiffExcluded": 55
+        },
+        "th15": {
+          "file": "lang_id-th15.zip",
+          "sha256": "5a22489d851315832e4d7e98e8c8249d4fd6ae1f0e4486d483891e36a329b6f2",
+          "sizeBytes": 3189543,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_id"
+          ],
+          "files": 55,
+          "verbatim": 47,
+          "unsupported": 8,
+          "jdiffExcluded": 37
+        },
+        "th16": {
+          "file": "lang_id-th16.zip",
+          "sha256": "4add2846f138b3b69f72d85a6946ae43bf2d9f7b4a5191d4afab96005f5c00ce",
+          "sizeBytes": 11696090,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_id"
+          ],
+          "files": 86,
+          "verbatim": 79,
+          "unsupported": 7,
+          "jdiffExcluded": 38
+        },
+        "th17": {
+          "file": "lang_id-th17.zip",
+          "sha256": "4f90cc14d1e4e2aa15fa4a34e9339de40f77daf989d24ba00d779c84b97d96ac",
+          "sizeBytes": 13170259,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_id"
+          ],
+          "files": 91,
+          "verbatim": 82,
+          "unsupported": 9,
+          "jdiffExcluded": 78
+        },
+        "th19": {
+          "file": "lang_id-th19.zip",
+          "sha256": "4697a97cce250fc73bc144740e9f7cb2e7fec8c2ad07792f5a4e4cdfd871b7fb",
+          "sizeBytes": 2307449,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_id"
+          ],
+          "files": 18,
+          "verbatim": 6,
+          "unsupported": 12,
+          "jdiffExcluded": 18
+        },
+        "th20": {
+          "file": "lang_id-th20.zip",
+          "sha256": "ab0fdc486843f6732128940e1abab79ee4afede4b2af4a629c17264eabc7cbe1",
+          "sizeBytes": 3302649,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/western_name_order",
+            "lang_id"
+          ],
+          "files": 35,
+          "verbatim": 26,
+          "unsupported": 9,
+          "jdiffExcluded": 80
+        }
+      }
+    },
+    {
+      "code": "lang_hu",
+      "shortCode": "hu",
+      "name": "Hungarian",
+      "patch": "lang_hu",
+      "games": {
+        "th06": {
+          "file": "lang_hu-th06.zip",
+          "sha256": "0838511c53285ba2ceb750c458a1530265ac0fa5c031603907b59afb1ba961aa",
+          "sizeBytes": 1799873,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/eastern_name_order_hepburn",
+            "lang_hu"
+          ],
+          "files": 54,
+          "verbatim": 50,
+          "unsupported": 4,
+          "jdiffExcluded": 13
+        },
+        "th07": {
+          "file": "lang_hu-th07.zip",
+          "sha256": "e2403a9c75ad60e77063638ec67f91da4380b32c89a0f36cb42e8f58c3b2254a",
+          "sizeBytes": 12874947,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/eastern_name_order_hepburn",
+            "lang_hu"
+          ],
+          "files": 70,
+          "verbatim": 67,
+          "unsupported": 3,
+          "jdiffExcluded": 17
+        },
+        "th09": {
+          "file": "lang_hu-th09.zip",
+          "sha256": "fbd3b5adc5bcde826250e41ea1970b538e774bf3003d7f248d762d651bb9b36e",
+          "sizeBytes": 22390690,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/eastern_name_order_hepburn",
+            "lang_hu"
+          ],
+          "files": 120,
+          "verbatim": 115,
+          "unsupported": 5,
+          "jdiffExcluded": 44
+        },
+        "th10": {
+          "file": "lang_hu-th10.zip",
+          "sha256": "61da02868d3f58c5d5f42d630ebadcf3526056df0a4114c71062cd205bdb81ff",
+          "sizeBytes": 10151024,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/eastern_name_order_hepburn",
+            "lang_hu"
+          ],
+          "files": 82,
+          "verbatim": 76,
+          "unsupported": 6,
+          "jdiffExcluded": 27
+        },
+        "th11": {
+          "file": "lang_hu-th11.zip",
+          "sha256": "712e0353dc7099ad362c4a27f830ef8ab7e005b28be2b45c17d87530d6a0aa2c",
+          "sizeBytes": 8670531,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/eastern_name_order_hepburn",
+            "lang_hu"
+          ],
+          "files": 67,
+          "verbatim": 61,
+          "unsupported": 6,
+          "jdiffExcluded": 54
+        },
+        "th12": {
+          "file": "lang_hu-th12.zip",
+          "sha256": "e165551d8910234edbb056c6240ee18eb1c913d46ffe65981536f04bcc55a18c",
+          "sizeBytes": 3177398,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/eastern_name_order_hepburn",
+            "lang_hu"
+          ],
+          "files": 63,
+          "verbatim": 57,
+          "unsupported": 6,
+          "jdiffExcluded": 54
+        },
+        "th13": {
+          "file": "lang_hu-th13.zip",
+          "sha256": "0d026f3d19fdaf2bd5bbabc3082ac5b9e2e347f8201b978bbd52d3375c75cc87",
+          "sizeBytes": 12020734,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/eastern_name_order_hepburn",
+            "lang_hu"
+          ],
+          "files": 84,
+          "verbatim": 78,
+          "unsupported": 6,
+          "jdiffExcluded": 41
+        },
+        "th14": {
+          "file": "lang_hu-th14.zip",
+          "sha256": "af768a99bd1f8d0624033d0a91221fb23d287a7a1bf4930665634cb137a9a0e8",
+          "sizeBytes": 33950733,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/eastern_name_order_hepburn",
+            "lang_hu"
+          ],
+          "files": 102,
+          "verbatim": 93,
+          "unsupported": 9,
+          "jdiffExcluded": 55
+        },
+        "th15": {
+          "file": "lang_hu-th15.zip",
+          "sha256": "433af76e8521803914932ee068c63f19cf3d3198df965717f4986168bdbddc06",
+          "sizeBytes": 23275970,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/eastern_name_order_hepburn",
+            "lang_hu"
+          ],
+          "files": 102,
+          "verbatim": 94,
+          "unsupported": 8,
+          "jdiffExcluded": 37
+        },
+        "th16": {
+          "file": "lang_hu-th16.zip",
+          "sha256": "63751454fcd10bd96a82572a235dacb0b0c48fcf369bb7f41682ecaf5231df0c",
+          "sizeBytes": 18748695,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/eastern_name_order_hepburn",
+            "lang_hu"
+          ],
+          "files": 105,
+          "verbatim": 98,
+          "unsupported": 7,
+          "jdiffExcluded": 38
+        },
+        "th17": {
+          "file": "lang_hu-th17.zip",
+          "sha256": "367540c1fc4f972796cd5bfabe151e4964940a65f51023a41dc43a63af198884",
+          "sizeBytes": 21109814,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/eastern_name_order_hepburn",
+            "lang_hu"
+          ],
+          "files": 110,
+          "verbatim": 101,
+          "unsupported": 9,
+          "jdiffExcluded": 78
+        },
+        "th19": {
+          "file": "lang_hu-th19.zip",
+          "sha256": "9ee0bf708e29f1d1e2f27c4d54de4d8db20f31dbb3e53e16b062ca91618bde5b",
+          "sizeBytes": 3971844,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/eastern_name_order_hepburn",
+            "lang_hu"
+          ],
+          "files": 37,
+          "verbatim": 25,
+          "unsupported": 12,
+          "jdiffExcluded": 4
+        },
+        "th20": {
+          "file": "lang_hu-th20.zip",
+          "sha256": "ddbc7eb27558ed57511091bf36200dc2c9efce9b3e5fdb8df14f3f281d2c1b27",
+          "sizeBytes": 56583,
+          "patches": [
+            "nmlgc/base_tsa",
+            "nmlgc/base_tasofro",
+            "nmlgc/script_latin",
+            "nmlgc/eastern_name_order_hepburn",
+            "lang_hu"
+          ],
+          "files": 10,
+          "verbatim": 5,
+          "unsupported": 5,
+          "jdiffExcluded": 13
+        }
+      }
+    }
+  ]
+}
