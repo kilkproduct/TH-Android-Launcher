@@ -58,7 +58,7 @@
     <string name="settings_translation_refresh">Refresh the language list</string>
     <string name="settings_translation_no_titles">No imported title can take a language patch yet. Import a game first.</string>
     <string name="settings_translation_failed_to_fetch">%1$s failed to be fetched</string>
-    <string name="settings_translation_repo_error">The language repository could not be reached, and no cached language list is available yet. Check your connection, then refresh.</string>
+    <string name="settings_translation_repo_error">Could not load the language list. Check your connection and refresh — if this persists, the language repository may not have published yet.</string>
     <string name="settings_translation_repo_stale">Showing the cached language list — the repository could not be reached just now. Refresh to try again.</string>
     <string name="settings_patch_installed">Patch installed</string>
     <string name="settings_no_patch">No patch installed</string>

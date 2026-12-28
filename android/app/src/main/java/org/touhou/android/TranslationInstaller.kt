@@ -16,7 +16,7 @@ import java.util.zip.ZipFile
  * Touhou Patch Center (thpatch) thcrap pack for that game, repackaged by
  * CI with its dependency closure merged in. This installer:
  *
- * - downloads the package from this repository's GitHub Release assets,
+ * - downloads the package from this repository's `language-data` branch,
  *   bounded by the exact size the manifest declared;
  * - verifies the SHA-256 of the downloaded bytes against the manifest
  *   before a single entry is extracted (a mismatch is retried like a

@@ -342,7 +342,16 @@ internal class LanguageManifestFetcher(
                 writeCache(bytes, meta)
                 return Result.Fresh(manifest, base)
             } catch (failure: Exception) {
-                firstFailure = firstFailure ?: (failure.message ?: failure.javaClass.simpleName)
+                val message = failure.message ?: failure.javaClass.simpleName
+                // A 404 on manifest.json means the repository has no
+                // published catalogue (yet) — an honest, very different
+                // failure from a flaky connection, and the user-facing
+                // wording must not blame the user's internet for it.
+                firstFailure = firstFailure ?: if (message.startsWith("HTTP 404")) {
+                    "HTTP 404: the language repository has not published its catalogue yet"
+                } else {
+                    message
+                }
             }
         }
         val cached = readCache()

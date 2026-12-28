@@ -212,6 +212,22 @@ class LanguageRepositoryTest {
     }
 
     @Test
+    fun `a 404 manifest means the repository is not published yet`() {
+        // Before the first real publish the language-data branch does not
+        // exist, so manifest.json answers 404. That must be reported as
+        // "not published yet", never as the user's connection failing.
+        val cacheDir = temporary.newFolder("repo-cache-unpublished")
+        val remote = FakeRemote { url -> http404(url) }
+
+        val result = LanguageManifestFetcher(cacheDir, remote::open).fetch()
+
+        assertTrue(result is LanguageManifestFetcher.Result.Failed)
+        assertTrue(
+            (result as LanguageManifestFetcher.Result.Failed).detail.contains("not published")
+        )
+    }
+
+    @Test
     fun `an invalid manifest at the repository is refused honestly`() {
         val cacheDir = temporary.newFolder("repo-cache-invalid")
         val remote = FakeRemote { url ->
