@@ -84,13 +84,23 @@ internal object LanguageRepository {
         val sizeBytes: Long,
         /** Upstream patch ids merged into the zip, dependencies first. */
         val patches: List<String>,
-        /** Entries packaged (verbatim + unsupported scripts). */
+        /** Entries packaged (verbatim + diff + unsupported). */
         val files: Int,
         /** Entries the launcher can load verbatim (incl. TH06 archives). */
         val verbatim: Int,
-        /** Packaged entries skipped at install (thcrap scripts). */
+        /**
+         * Packaged dialogue `.jdiff` diffs (msg/end families) that the
+         * engines apply to the base message files at load time. Absent
+         * (0) in manifests published before diff packaging.
+         */
+        val diff: Int,
+        /** Packaged entries skipped at install (thcrap scripts, other diffs). */
         val unsupported: Int,
-        /** Upstream `.jdiff` dialogue diffs excluded from the zip. */
+        /**
+         * Dialogue diffs excluded from the zip. Only manifests published
+         * before diff packaging carry a non-zero value; current ones omit
+         * the key entirely.
+         */
         val jdiffExcluded: Int,
     )
 
@@ -182,10 +192,11 @@ internal object LanguageRepository {
         if (sizeBytes <= 0L) return null
         val files = json.optInt("files", -1)
         val verbatim = json.optInt("verbatim", -1)
+        val diff = json.optInt("diff", 0)
         val unsupported = json.optInt("unsupported", -1)
-        val jdiffExcluded = json.optInt("jdiffExcluded", -1)
-        if (files < 0 || verbatim < 0 || unsupported < 0 || jdiffExcluded < 0) return null
-        if (verbatim + unsupported != files) return null
+        val jdiffExcluded = json.optInt("jdiffExcluded", 0)
+        if (files < 0 || verbatim < 0 || diff < 0 || unsupported < 0 || jdiffExcluded < 0) return null
+        if (verbatim + diff + unsupported != files) return null
         val patches = mutableListOf<String>()
         json.optJSONArray("patches")?.let { array ->
             for (i in 0 until array.length()) {
@@ -199,6 +210,7 @@ internal object LanguageRepository {
             patches = patches,
             files = files,
             verbatim = verbatim,
+            diff = diff,
             unsupported = unsupported,
             jdiffExcluded = jdiffExcluded,
         )

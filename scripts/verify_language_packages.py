@@ -4,7 +4,7 @@
 CI runs this after ``build_language_packages.py`` and before committing
 the result to the ``language-data`` branch: every manifest entry must
 resolve to a real zip whose size and SHA-256 match the manifest, whose
-entry count matches the declared verbatim+unsupported split, and which
+entry count matches the declared verbatim+diff+unsupported split, which
 opens cleanly — and the directory must not contain unlisted zips.
 Any mismatch exits non-zero and the publish step must not run, so an
 incomplete or corrupted set can never reach the data branch.
@@ -67,9 +67,9 @@ def verify(dist: Path) -> list[str]:
             if digest != pkg.get("sha256"):
                 problems.append(f"{label}: SHA-256 mismatch for {filename}")
             files = pkg.get("files")
-            split = (pkg.get("verbatim") or 0) + (pkg.get("unsupported") or 0)
+            split = (pkg.get("verbatim") or 0) + (pkg.get("diff") or 0) + (pkg.get("unsupported") or 0)
             if files != split:
-                problems.append(f"{label}: files ({files}) != verbatim+unsupported ({split})")
+                problems.append(f"{label}: files ({files}) != verbatim+diff+unsupported ({split})")
             try:
                 with zipfile.ZipFile(path) as archive:
                     bad = archive.testzip()

@@ -404,6 +404,35 @@ th14_patch_replace(TH14_LOC_CPP
 )
 file(WRITE "${TH14_STAGE_GAME_DIR}/Localization.cpp" "${TH14_LOC_CPP}")
 
+# 2b. Patch GameResources.cpp: apply THPatch dialogue .jdiff after load
+#     (both the loose-overlay override and the archive fallback).
+file(READ "${TH14_STAGE_GAME_DIR}/GameResources.cpp" TH14_GAMERES_CPP)
+th14_patch_replace(TH14_GAMERES_CPP
+    "#include \"GameResources.hpp\""
+    [=[#include "GameResources.hpp"
+extern "C" void th14_android_apply_jdiff(const char* name, std::vector<std::uint8_t>& data);]=]
+    "GameResources.cpp jdiff decl"
+)
+th14_patch_replace(TH14_GAMERES_CPP
+    [=[            data.assign(begin, begin + length);
+            SDL_free(bytes);
+            return true;]=]
+    [=[            data.assign(begin, begin + length);
+            SDL_free(bytes);
+            th14_android_apply_jdiff(name.c_str(), data);
+            return true;]=]
+    "GameResources.cpp jdiff apply (overlay)"
+)
+th14_patch_replace(TH14_GAMERES_CPP
+    [=[    if (!archive.read(found->second, data)) return fail("resource decode failed");
+    return true;]=]
+    [=[    if (!archive.read(found->second, data)) return fail("resource decode failed");
+    th14_android_apply_jdiff(name.c_str(), data);
+    return true;]=]
+    "GameResources.cpp jdiff apply (archive)"
+)
+file(WRITE "${TH14_STAGE_GAME_DIR}/GameResources.cpp" "${TH14_GAMERES_CPP}")
+
 # 3. Patch FontDevice.cpp: resolve cp932.bin and fonts from Android private dirs.
 file(READ "${TH14_STAGE_SDL_DIR}/FontDevice.cpp" TH14_FONT_CPP)
 th14_patch_replace(TH14_FONT_CPP

@@ -183,14 +183,14 @@ class ThcrapPatchTest {
               ]
             }""".trimIndent()
         )!!
-        // stringdefs.js and the .jdiff are NOT installable: no engine here
-        // applies thcrap scripts/diffs (see unsupportedFiles below).
+        // stringdefs.js is NOT installable (thcrap script data); the .jdiff
+        // IS: engine hosts apply dialogue diffs at load time.
         assertEquals(
-            listOf("th06/title02.png"),
+            listOf("th06/title02.png", "th06/msg1.dat.jdiff"),
             PatchInstallPlan.installableFiles("th06", patch)
         )
         assertEquals(
-            listOf("stringdefs.js", "th06/msg1.dat.jdiff"),
+            listOf("stringdefs.js"),
             PatchInstallPlan.unsupportedFiles("th06", patch)
         )
         assertEquals(
@@ -226,22 +226,22 @@ class ThcrapPatchTest {
     }
 
     @Test
-    fun `jdiff dialogue and scripts are unsupported but images still install`() {
+    fun `jdiff dialogue installs as diffs while scripts stay unsupported`() {
         // Modern games carry most dialogue as .jdiff (thcrap hook data) and
-        // the rest as verbatim images. The images must install; the diffs
-        // and scripts must be reported unsupported instead of landing as
-        // inert files under a success marker.
+        // the rest as verbatim images. Images and appliable dialogue diffs
+        // must install; scripts must be reported unsupported instead of
+        // landing as inert files under a success marker.
         val patch = ThcrapPatch.parse(
             "",
             "lang_en",
             """{"id":"lang_en","files":["th19/pl00st.msg.jdiff","th19/title/title_logo.png","th19/trophy.js","th19/end00.msg.jdiff"]}"""
         )!!
         assertEquals(
-            listOf("th19/title/title_logo.png"),
+            listOf("th19/pl00st.msg.jdiff", "th19/title/title_logo.png", "th19/end00.msg.jdiff"),
             PatchInstallPlan.installableFiles("th19", patch)
         )
         assertEquals(
-            listOf("th19/pl00st.msg.jdiff", "th19/trophy.js", "th19/end00.msg.jdiff"),
+            listOf("th19/trophy.js"),
             PatchInstallPlan.unsupportedFiles("th19", patch)
         )
     }
@@ -270,10 +270,19 @@ class ThcrapPatchTest {
     }
 
     @Test
-    fun `coverage is partial when dialogue diffs ride along`() {
-        // The verified lang_pt shape for TH14: menu images load, ~30 msg/e
-        // jdiffs cannot be applied by this launcher yet.
+    fun `coverage is full when dialogue diffs ride along`() {
+        // The verified lang_pt shape for TH14: menu images load and the
+        // ~30 msg/e jdiffs are appliable dialogue diffs, so nothing the
+        // listing carries is refused.
         val patch = patchWithFiles("th14/title.png", "th14/st01.msg.jdiff", "th14/e00.end.jdiff")
+        assertEquals(PatchInstallPlan.Coverage.FULL, PatchInstallPlan.coverage("th14", patch))
+    }
+
+    @Test
+    fun `coverage is partial when an unhandled diff rides along`() {
+        // ANM header diffs have no launcher-side applier: they stay
+        // unsupported, so the patch reports PARTIAL, never FULL.
+        val patch = patchWithFiles("th14/title.png", "th14/text.anm.jdiff")
         assertEquals(PatchInstallPlan.Coverage.PARTIAL, PatchInstallPlan.coverage("th14", patch))
     }
 

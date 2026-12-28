@@ -50,6 +50,13 @@ target_compile_features(th10_archive_validator_test PRIVATE cxx_std_17)
 target_compile_options(th10_archive_validator_test PRIVATE -Wall -Wextra -Werror -Wconversion -Wsign-conversion -UNDEBUG)
 add_test(NAME th10_archive_validator COMMAND th10_archive_validator_test)
 
+add_executable(msg_jdiff_test
+    ../android/app/src/main/cpp/msg_jdiff_test.cpp)
+target_include_directories(msg_jdiff_test PRIVATE ../android/app/src/main/cpp)
+target_compile_features(msg_jdiff_test PRIVATE cxx_std_17)
+target_compile_options(msg_jdiff_test PRIVATE -Wall -Wextra -Werror -Wconversion -Wsign-conversion -UNDEBUG)
+add_test(NAME msg_jdiff COMMAND msg_jdiff_test)
+
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../android/app/src/main/cpp/th10-upstream/game/ArchiveLifecycle.cpp")
     add_executable(th10_engine_host_test
         ../android/app/src/main/cpp/th10_engine_host_test.cpp

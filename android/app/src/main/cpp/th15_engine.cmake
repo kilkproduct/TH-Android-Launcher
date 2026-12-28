@@ -172,6 +172,46 @@ th15_patch_replace(TH15_APP_CPP
     "(resource_cache.size()>256?resource_cache.clear():(void)0,resource_cache.emplace(base,bytes))"
     "Application.cpp bound resource cache"
 )
+th15_patch_replace(TH15_APP_CPP
+    "#include \"ApplicationState.hpp\""
+    "#include \"ApplicationState.hpp\"\n#include <cstdint>\nvoid th15_android_apply_jdiff(const std::string& name, std::vector<std::uint8_t>& bytes);"
+    "Application.cpp jdiff decl"
+)
+th15_patch_replace(TH15_APP_CPP
+    "const auto found=resource_cache.find(base);if(found!=resource_cache.end()){bytes=found->second;return true;}"
+    "const auto found=resource_cache.find(base);if(found!=resource_cache.end()){bytes=found->second;th15_android_apply_jdiff(name,bytes);return true;}"
+    "Application.cpp jdiff cache hit"
+)
+th15_patch_replace(TH15_APP_CPP
+    "if(host::read_file(od+name,bytes,64*1024*1024)){if(bytes.size()<=1024*1024)(resource_cache.size()>256?resource_cache.clear():(void)0,resource_cache.emplace(base,bytes));return true;}"
+    "if(host::read_file(od+name,bytes,64*1024*1024)){if(bytes.size()<=1024*1024)(resource_cache.size()>256?resource_cache.clear():(void)0,resource_cache.emplace(base,bytes));th15_android_apply_jdiff(name,bytes);return true;}"
+    "Application.cpp jdiff overlay env name"
+)
+th15_patch_replace(TH15_APP_CPP
+    "if(base!=name&&host::read_file(od+base,bytes,64*1024*1024)){if(bytes.size()<=1024*1024)(resource_cache.size()>256?resource_cache.clear():(void)0,resource_cache.emplace(base,bytes));return true;}"
+    "if(base!=name&&host::read_file(od+base,bytes,64*1024*1024)){if(bytes.size()<=1024*1024)(resource_cache.size()>256?resource_cache.clear():(void)0,resource_cache.emplace(base,bytes));th15_android_apply_jdiff(name,bytes);return true;}"
+    "Application.cpp jdiff overlay env base"
+)
+th15_patch_replace(TH15_APP_CPP
+    "if(host::read_file(overlay_dir+name,bytes,64*1024*1024)){if(bytes.size()<=1024*1024)(resource_cache.size()>256?resource_cache.clear():(void)0,resource_cache.emplace(base,bytes));return true;}"
+    "if(host::read_file(overlay_dir+name,bytes,64*1024*1024)){if(bytes.size()<=1024*1024)(resource_cache.size()>256?resource_cache.clear():(void)0,resource_cache.emplace(base,bytes));th15_android_apply_jdiff(name,bytes);return true;}"
+    "Application.cpp jdiff overlay legacy name"
+)
+th15_patch_replace(TH15_APP_CPP
+    "if(base!=name&&host::read_file(overlay_dir+base,bytes,64*1024*1024)){if(bytes.size()<=1024*1024)(resource_cache.size()>256?resource_cache.clear():(void)0,resource_cache.emplace(base,bytes));return true;}"
+    "if(base!=name&&host::read_file(overlay_dir+base,bytes,64*1024*1024)){if(bytes.size()<=1024*1024)(resource_cache.size()>256?resource_cache.clear():(void)0,resource_cache.emplace(base,bytes));th15_android_apply_jdiff(name,bytes);return true;}"
+    "Application.cpp jdiff overlay legacy base"
+)
+th15_patch_replace(TH15_APP_CPP
+    "(resource_cache.size()>256?resource_cache.clear():(void)0,resource_cache.emplace(base,bytes));return true;}\n size_t size=0;"
+    "(resource_cache.size()>256?resource_cache.clear():(void)0,resource_cache.emplace(base,bytes));th15_android_apply_jdiff(name,bytes);return true;}\n size_t size=0;"
+    "Application.cpp jdiff archive read"
+)
+th15_patch_replace(TH15_APP_CPP
+    "bytes.assign(data,data+size);SDL_free(data);if(bytes.size()<=1024*1024&&base.size()>=4&&base.substr(base.size()-4)!=\".wav\"&&base.substr(base.size()-4)!=\".anm\")(resource_cache.size()>256?resource_cache.clear():(void)0,resource_cache.emplace(base,bytes));return true;"
+    "bytes.assign(data,data+size);SDL_free(data);if(bytes.size()<=1024*1024&&base.size()>=4&&base.substr(base.size()-4)!=\".wav\"&&base.substr(base.size()-4)!=\".anm\")(resource_cache.size()>256?resource_cache.clear():(void)0,resource_cache.emplace(base,bytes));th15_android_apply_jdiff(name,bytes);return true;"
+    "Application.cpp jdiff loose read"
+)
 file(WRITE "${TH15_PATCHED_DIR}/src/Application.cpp" "${TH15_APP_CPP}")
 
 # 3. Collect TH15 sources (replacing main.cpp, FontBaker.cpp, and Renderer.cpp).

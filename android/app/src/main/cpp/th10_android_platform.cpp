@@ -2,6 +2,8 @@
 // Replaces src/Platform.cpp from saekaze/th10-switch with Android private
 // storage paths, logcat + file logging, and crash/error handoff to MainActivity.
 #include "Platform.hpp"
+#include "msg_jdiff.hpp"
+#include <map>
 #include <SDL.h>
 #include <android/log.h>
 #include <cstdarg>
@@ -218,4 +220,51 @@ extern "C" bool th10_android_thpatch_read(const char* name, std::uint8_t* out, s
     const bool ok = std::fread(out, 1, capacity, f) == capacity;
     std::fclose(f);
     return ok;
+}
+
+namespace {
+
+std::mutex g_jdiff_mutex;
+std::map<std::string, std::vector<std::uint8_t>> g_jdiff_cache;
+
+std::optional<std::vector<std::uint8_t>> th10_read_jdiff_candidate(const std::string& rel) {
+    const std::string path = th10_thpatch_candidate(rel.c_str());
+    if (path.empty()) return std::nullopt;
+    std::vector<std::uint8_t> bytes;
+    if (th10::host::read_file(path, bytes, 16u * 1024u * 1024u)) return bytes;
+    return std::nullopt;
+}
+
+} // namespace
+
+extern "C" bool th10_android_jdiff_overlay(const char* name) {
+    if (name == nullptr || *name == '\0') return false;
+    return !th10_thpatch_candidate((std::string(name) + ".jdiff").c_str()).empty();
+}
+
+extern "C" bool th10_android_jdiff_cached(const char* name, std::vector<std::uint8_t>& out) {
+    if (name == nullptr || *name == '\0') return false;
+    std::lock_guard<std::mutex> lock(g_jdiff_mutex);
+    const auto it = g_jdiff_cache.find(name);
+    if (it == g_jdiff_cache.end()) return false;
+    out = it->second;
+    return true;
+}
+
+// Applies the overlay dialogue diff for [name] to the given archive base
+// bytes and caches the patched result for size()/read() serving. Returns
+// false (caller keeps the original bytes) when no diff applies.
+extern "C" bool th10_android_jdiff_store(const char* name, const std::uint8_t* base,
+                                         std::uint32_t base_size, std::uint32_t& patched_size) {
+    if (name == nullptr || *name == '\0' || base == nullptr || base_size == 0) return false;
+    std::vector<std::uint8_t> data(base, base + base_size);
+    const bool applied = msg_jdiff::apply_jdiff_if_present(
+        "th10", name, data,
+        [](const std::string& rel) { return th10_read_jdiff_candidate(rel); });
+    if (!applied) return false;
+    std::lock_guard<std::mutex> lock(g_jdiff_mutex);
+    if (g_jdiff_cache.size() > 256) g_jdiff_cache.clear();
+    patched_size = static_cast<std::uint32_t>(data.size());
+    g_jdiff_cache[name] = std::move(data);
+    return true;
 }

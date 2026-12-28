@@ -274,19 +274,68 @@ th20_patch_replace(TH20_WASI_CPP
 )
 th20_patch_replace(TH20_WASI_CPP
     "struct Entry { std::string name; std::uint8_t type; };"
-    [=[std::string overlay_candidate(const std::string& host) {
+    [=[bool read_small_file(const std::string& path, std::vector<std::uint8_t>& out) {
+    FILE* f = std::fopen(path.c_str(), "rb");
+    if (!f) return false;
+    out.clear();
+    std::uint8_t buf[8192];
+    std::size_t n = 0;
+    bool ok = true;
+    while ((n = std::fread(buf, 1, sizeof(buf), f)) > 0) {
+        if (out.size() + n > 16u * 1024u * 1024u) { ok = false; break; }
+        out.insert(out.end(), buf, buf + n);
+    }
+    std::fclose(f);
+    return ok;
+}
+// If an overlay THPatch dialogue .jdiff applies to [chosen], materializes
+// the patched bytes under <data>/.jdiff_cache/<rel> and returns that path
+// (rewritten on every open, so it is always fresh). Any failure returns
+// [chosen] unchanged.
+std::string jdiff_materialize(const std::string& chosen, const std::string& rel) {
+    const std::string& data = paths().data;
+    if (data.empty()) return chosen;
+    const std::size_t slash = rel.find_last_of("/\\");
+    std::string base = slash == std::string::npos ? rel : rel.substr(slash + 1);
+    for (char& c : base) { if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a'); }
+    if (msg_jdiff::jdiff_kind_for_basename(base) == msg_jdiff::JdiffKind::None) return chosen;
+    std::vector<std::uint8_t> bytes;
+    if (!read_small_file(chosen, bytes) || bytes.empty()) return chosen;
+    auto read_overlay = [&data](const std::string& r) -> std::optional<std::vector<std::uint8_t>> {
+        std::vector<std::uint8_t> b;
+        if (const char* ov = std::getenv("TH20_OVERLAY_DIR"); ov && *ov) {
+            if (read_small_file(std::string(ov) + "/" + r, b)) return b;
+        }
+        if (read_small_file(data + "/thpatch/" + r, b)) return b;
+        return std::nullopt;
+    };
+    if (!msg_jdiff::apply_jdiff_if_present("th20", rel, bytes, read_overlay)) return chosen;
+    const std::string tmp = data + "/.jdiff_cache/" + rel;
+    for (std::size_t i = data.size() + 1; i < tmp.size(); ++i) {
+        if (tmp[i] == '/') ::mkdir(tmp.substr(0, i).c_str(), 0755);
+    }
+    FILE* o = std::fopen(tmp.c_str(), "wb");
+    if (!o) return chosen;
+    const bool wrote = std::fwrite(bytes.data(), 1, bytes.size(), o) == bytes.size();
+    std::fclose(o);
+    return wrote ? tmp : chosen;
+}
+std::string overlay_candidate(const std::string& host) {
     const std::string& data = paths().data;
     if (data.empty() || host.size() <= data.size() + 1) return host;
     if (host.compare(0, data.size(), data) != 0 || host[data.size()] != '/') return host;
     const std::string rel = host.substr(data.size() + 1);
     struct stat st {};
+    std::string chosen = host;
     if (const char* ov = std::getenv("TH20_OVERLAY_DIR"); ov && *ov) {
         const std::string cand = std::string(ov) + "/" + rel;
-        if (::stat(cand.c_str(), &st) == 0 && S_ISREG(st.st_mode)) return cand;
+        if (::stat(cand.c_str(), &st) == 0 && S_ISREG(st.st_mode)) chosen = cand;
     }
-    const std::string cand = data + "/thpatch/" + rel;
-    if (::stat(cand.c_str(), &st) == 0 && S_ISREG(st.st_mode)) return cand;
-    return host;
+    if (chosen == host) {
+        const std::string cand = data + "/thpatch/" + rel;
+        if (::stat(cand.c_str(), &st) == 0 && S_ISREG(st.st_mode)) chosen = cand;
+    }
+    return jdiff_materialize(chosen, rel);
 }
 struct Entry { std::string name; std::uint8_t type; };]=]
     "Wasi.cpp thpatch overlay candidate"
@@ -305,6 +354,11 @@ th20_patch_replace(TH20_WASI_CPP
     [=[    struct stat st {};
     if (::stat(overlay_candidate(host_path(relative)).c_str(), &st) != 0) return errno_to_wasi(errno);]=]
     "Wasi.cpp path_filestat_get thpatch overlay"
+)
+th20_patch_replace(TH20_WASI_CPP
+    "#include \"Host.hpp\""
+    "#include \"Host.hpp\"\n#include \"msg_jdiff.hpp\""
+    "Wasi.cpp msg_jdiff include"
 )
 file(WRITE "${TH20_PATCHED_DIR}/native/Wasi.cpp" "${TH20_WASI_CPP}")
 
@@ -361,6 +415,7 @@ add_library(th20 SHARED
 target_compile_features(th20 PRIVATE cxx_std_17)
 
 target_include_directories(th20 PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}"
     "${TH20_PATCHED_DIR}/include"
     "${TH20_PATCHED_DIR}/native"
     "${TH20_PATCHED_DIR}/generated"

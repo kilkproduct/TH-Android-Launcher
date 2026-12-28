@@ -61,6 +61,7 @@ class TranslationInstallerTest {
         patches = patches,
         files = 0,
         verbatim = 0,
+        diff = 0,
         unsupported = 0,
         jdiffExcluded = 0,
     )
@@ -117,13 +118,14 @@ class TranslationInstallerTest {
             "https://raw.githubusercontent.com/kilkproduct/TH-Android-Launcher/language-data/languages/lang_en-package.zip",
             server.requested.single(),
         )
-        assertEquals(listOf("th07logo.jpg", "musiccmt.js"), outcome.installed)
-        assertEquals(3, outcome.skippedUnsupported)
+        assertEquals(listOf("th07logo.jpg", "musiccmt.js", "st01.msg.jdiff"), outcome.installed)
+        assertEquals(2, outcome.skippedUnsupported)
         assertEquals(listOf("nmlgc/base_tsa", "lang_en"), outcome.patchIds)
         val langRoot = languages(root)
         assertEquals("translated-logo", File(langRoot, "th07/th07logo.jpg").readText())
         assertFalse(File(langRoot, "th07/spells.js").exists())
-        assertFalse(File(langRoot, "th07/st01.msg.jdiff").exists())
+        // Dialogue diffs install into the overlay for the engine to apply.
+        assertTrue(File(langRoot, "th07/st01.msg.jdiff").isFile)
         // musiccmt.js converts to the musiccmt.txt TH07 reads.
         val txt = File(langRoot, "th07/musiccmt.txt")
         assertTrue(txt.isFile)
@@ -135,8 +137,8 @@ class TranslationInstallerTest {
         val marker = File(langRoot, "th07/.installed").readText()
         assertTrue("patch=lang_en" in marker)
         assertTrue("deps=nmlgc/base_tsa" in marker)
-        assertTrue("files=2" in marker)
-        assertTrue("skipped=3" in marker)
+        assertTrue("files=3" in marker)
+        assertTrue("skipped=2" in marker)
         assertTrue("source=language-repository" in marker)
         assertTrue("sha256=${LanguageRepository.sha256HexOfFile(zip)}" in marker)
     }
@@ -369,9 +371,9 @@ class TranslationInstallerTest {
 
     @Test
     fun `an empty package is reported, not installed`() {
-        // The jdiff-only upstream case: the manifest lists the package
-        // (so the UI can say scripts-only) but the zip carries no entries
-        // the launcher can load. Installing it must say so, not succeed.
+        // A package carrying no entries the launcher can load (e.g. the
+        // scripts-only upstream shape): installing it must say so, not
+        // succeed under an empty success marker.
         val root = gameWith("th15")
         val zip = zipFileOf()
         val installer = TranslationInstaller(root, languages(root))

@@ -12,6 +12,7 @@
 
 #include "ApplicationState.hpp"
 #include "game/GameInput.hpp"
+#include "msg_jdiff.hpp"
 #include "tha1_archive.hpp"
 
 #include <SDL3/SDL.h>
@@ -254,6 +255,28 @@ void apply_touch_steering(th13::sdl::ApplicationState& app, th13::u32 keys) {
 
 } // namespace
 
+// Applies a THPatch dialogue .jdiff from the overlay roots to [out] when
+// [key] is a message-family file (msg_jdiff.hpp). Any failure leaves [out]
+// untouched: the engine keeps the original bytes.
+static void th13_apply_jdiff(const std::string& overlay_dir, const std::string& data_dir,
+                             const std::string& key, std::vector<std::uint8_t>& out) {
+    auto read_overlay = [&](const std::string& rel) -> std::optional<std::vector<std::uint8_t>> {
+        std::vector<std::uint8_t> bytes;
+        const std::string lower = to_lower_copy(rel);
+        if (!overlay_dir.empty()) {
+            if (read_disk_file(overlay_dir + "/" + rel, bytes, 16u * 1024u * 1024u)) return bytes;
+            if (lower != rel && read_disk_file(overlay_dir + "/" + lower, bytes, 16u * 1024u * 1024u)) return bytes;
+        }
+        if (!data_dir.empty()) {
+            const std::string root = data_dir + "/thpatch";
+            if (read_disk_file(root + "/" + rel, bytes, 16u * 1024u * 1024u)) return bytes;
+            if (lower != rel && read_disk_file(root + "/" + lower, bytes, 16u * 1024u * 1024u)) return bytes;
+        }
+        return std::nullopt;
+    };
+    msg_jdiff::apply_jdiff_if_present("th13", key, out, read_overlay);
+}
+
 // Hooks invoked by staged upstream TH13 SDL files.
 extern "C" bool th13_android_read_asset(const char* base, std::vector<std::uint8_t>& out) {
     out.clear();
@@ -267,21 +290,28 @@ extern "C" bool th13_android_read_asset(const char* base, std::vector<std::uint8
     }
     // Check optional Touhou Patch Center loose overlay before th13.dat:
     // shared languages dir first, legacy <data>/thpatch/ second.
+    bool loaded = false;
     if (!overlay_dir.empty() || !data_dir.empty()) {
         const std::string key(base);
         const std::string lower_key = to_lower_copy(key);
         if (!overlay_dir.empty()) {
-            if (read_disk_file(overlay_dir + "/" + key, out, 64u * 1024u * 1024u)) return true;
-            if (lower_key != key && read_disk_file(overlay_dir + "/" + lower_key, out, 64u * 1024u * 1024u)) return true;
+            loaded = read_disk_file(overlay_dir + "/" + key, out, 64u * 1024u * 1024u) ||
+                     (lower_key != key &&
+                      read_disk_file(overlay_dir + "/" + lower_key, out, 64u * 1024u * 1024u));
         }
-        if (!data_dir.empty()) {
+        if (!loaded && !data_dir.empty()) {
             const std::string p1 = data_dir + "/thpatch/" + key;
-            if (read_disk_file(p1, out, 64u * 1024u * 1024u)) return true;
-            if (lower_key != key && read_disk_file(data_dir + "/thpatch/" + lower_key, out, 64u * 1024u * 1024u)) return true;
+            loaded = read_disk_file(p1, out, 64u * 1024u * 1024u) ||
+                     (lower_key != key &&
+                      read_disk_file(data_dir + "/thpatch/" + lower_key, out, 64u * 1024u * 1024u));
         }
     }
-    std::lock_guard<std::mutex> lock(g_archive_mutex);
-    return g_archive.read_entry(base, out);
+    if (!loaded) {
+        std::lock_guard<std::mutex> lock(g_archive_mutex);
+        loaded = g_archive.read_entry(base, out);
+    }
+    if (loaded) th13_apply_jdiff(overlay_dir, data_dir, base, out);
+    return loaded;
 }
 
 std::string th13_android_bgm_path() {

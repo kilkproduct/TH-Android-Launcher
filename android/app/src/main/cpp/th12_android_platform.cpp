@@ -2,6 +2,8 @@
 // Replaces `src/Platform.cpp` from saekaze/th12-switch with Android private
 // storage paths, logcat + file logging, atomic writes, and error handoff.
 #include "Platform.hpp"
+#include "msg_jdiff.hpp"
+#include <cstdlib>
 #include <SDL.h>
 #include <android/log.h>
 #include <cstdarg>
@@ -188,3 +190,56 @@ LocalTime local_time(i64 sec) {
 }
 
 } // namespace th12host::host
+
+namespace {
+
+// First existing overlay candidate for an engine-relative name: the shared
+// languages dir (TH12_OVERLAY_DIR, full path then basename then lowercase),
+// then the legacy <data>/thpatch/ install the same way. Empty when absent.
+std::string th12_find_overlay(const std::string& rel) {
+    std::string base = rel;
+    const std::size_t slash = rel.find_last_of("/\\");
+    if (slash != std::string::npos) base = rel.substr(slash + 1);
+    if (base.empty()) return {};
+    std::string lower_rel = rel;
+    std::string lower_base = base;
+    for (char& c : lower_rel) if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+    for (char& c : lower_base) if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+    const char* ov = std::getenv("TH12_OVERLAY_DIR");
+    const std::string overlay_dir = (ov && *ov) ? ov : "";
+    const std::string& data_dir = th12host::host::paths().data;
+    const std::string candidates[6] = {
+        overlay_dir.empty() ? std::string() : overlay_dir + "/" + rel,
+        overlay_dir.empty() ? std::string() : overlay_dir + "/" + base,
+        overlay_dir.empty() ? std::string() : overlay_dir + "/" + lower_base,
+        data_dir.empty() ? std::string() : data_dir + "/thpatch/" + rel,
+        data_dir.empty() ? std::string() : data_dir + "/thpatch/" + base,
+        data_dir.empty() ? std::string() : data_dir + "/thpatch/" + lower_base,
+    };
+    for (const std::string& candidate : candidates) {
+        if (!candidate.empty() && th12host::host::exists(candidate)) return candidate;
+    }
+    return {};
+}
+
+std::optional<std::vector<std::uint8_t>> th12_read_overlay_file(const std::string& rel) {
+    const std::string path = th12_find_overlay(rel);
+    if (path.empty()) return std::nullopt;
+    std::vector<std::uint8_t> bytes;
+    if (th12host::host::read_file(path, bytes, 16ULL * 1024ULL * 1024ULL)) return bytes;
+    return std::nullopt;
+}
+
+} // namespace
+
+extern "C" bool th12_android_jdiff_overlay(const char* name) {
+    if (name == nullptr || *name == '\0') return false;
+    return !th12_find_overlay(std::string(name) + ".jdiff").empty();
+}
+
+extern "C" void th12_android_apply_jdiff(const char* name, std::vector<std::uint8_t>& output) {
+    if (name == nullptr || *name == '\0' || output.empty()) return;
+    msg_jdiff::apply_jdiff_if_present(
+        "th12", name, output,
+        [](const std::string& rel) { return th12_read_overlay_file(rel); });
+}

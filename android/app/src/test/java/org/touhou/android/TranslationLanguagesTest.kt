@@ -94,21 +94,22 @@ class TranslationLanguagesTest {
         assertTrue(TranslationLanguages.installableGames(TitleCatalog.all, nothing).isEmpty())
     }
 
-    private fun pkgJson(verbatim: Int, unsupported: Int, jdiff: Int): String {
-        val files = verbatim + unsupported
+    private fun pkgJson(verbatim: Int, unsupported: Int, diff: Int = 0, jdiff: Int = 0): String {
+        val files = verbatim + unsupported + diff
         return "{\"file\":\"lang_pt-thX.zip\",\"sha256\":\"" + "a".repeat(64) +
             "\",\"sizeBytes\":100,\"patches\":[\"lang_pt\"]," +
-            "\"files\":$files,\"verbatim\":$verbatim,\"unsupported\":$unsupported," +
+            "\"files\":$files,\"verbatim\":$verbatim,\"diff\":$diff,\"unsupported\":$unsupported," +
             "\"jdiffExcluded\":$jdiff}"
     }
 
     private fun manifestWithPtPackages(): LanguageRepository.Manifest {
-        // Mirrors the verified upstream shape for lang_pt: TH06 partial
-        // (images + jdiff), TH14 partial, TH20 scripts only, TH19 nothing.
+        // Mirrors the verified upstream shape for lang_pt: TH06 partial (one
+        // script blocked), TH14 full (images + appliable dialogue diffs),
+        // TH20 scripts only, TH19 nothing.
         val games = listOf(
-            "\"th06\": ${pkgJson(verbatim = 20, unsupported = 1, jdiff = 6)}",
-            "\"th14\": ${pkgJson(verbatim = 30, unsupported = 0, jdiff = 28)}",
-            "\"th20\": ${pkgJson(verbatim = 0, unsupported = 3, jdiff = 0)}",
+            "\"th06\": ${pkgJson(verbatim = 20, unsupported = 1, diff = 6)}",
+            "\"th14\": ${pkgJson(verbatim = 30, unsupported = 0, diff = 28)}",
+            "\"th20\": ${pkgJson(verbatim = 0, unsupported = 3, diff = 0)}",
         ).joinToString(",")
         val text = "{\"schema\":1,\"languages\":[{\"code\":\"lang_pt\"," +
             "\"shortCode\":\"pt\",\"name\":\"Portuguese\",\"patch\":\"lang_pt\"," +
@@ -134,16 +135,16 @@ class TranslationLanguagesTest {
             PatchInstallPlan.Coverage.UNSUPPORTED_ONLY,
             TranslationLanguages.coverage("th20", "lang_pt", manifest)
         )
-        // lang_pt for TH14 is partial (images + excluded jdiff): installable, flagged partial.
+        // lang_pt for TH14 is full (images + appliable dialogue diffs).
         assertEquals(
             TranslationLanguages.Availability.AVAILABLE,
             TranslationLanguages.availability("th14", "lang_pt", manifest)
         )
         assertEquals(
-            PatchInstallPlan.Coverage.PARTIAL,
+            PatchInstallPlan.Coverage.FULL,
             TranslationLanguages.coverage("th14", "lang_pt", manifest)
         )
-        // A package with nothing blocked is FULL.
+        // TH06 still has one blocked script entry.
         assertEquals(
             PatchInstallPlan.Coverage.PARTIAL,
             TranslationLanguages.coverage("th06", "lang_pt", manifest)

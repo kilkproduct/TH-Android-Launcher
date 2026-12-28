@@ -178,6 +178,46 @@ th17_patch_replace(TH17_APP_CPP
     "(resource_cache.size()>256?resource_cache.clear():(void)0,resource_cache.emplace(name,bytes))"
     "Application.cpp bound resource cache"
 )
+th17_patch_replace(TH17_APP_CPP
+    "#include \"ApplicationState.hpp\""
+    "#include \"ApplicationState.hpp\"\n#include <cstdint>\nvoid th17_android_apply_jdiff(const std::string& name, std::vector<std::uint8_t>& bytes);"
+    "Application.cpp jdiff decl"
+)
+th17_patch_replace(TH17_APP_CPP
+    "const auto cached=resource_cache.find(name);if(cached!=resource_cache.end()){bytes=cached->second;return true;}"
+    "const auto cached=resource_cache.find(name);if(cached!=resource_cache.end()){bytes=cached->second;th17_android_apply_jdiff(name,bytes);return true;}"
+    "Application.cpp jdiff cache hit"
+)
+th17_patch_replace(TH17_APP_CPP
+    "if(host::read_file(od+requested,bytes,64*1024*1024)){(resource_cache.size()>256?resource_cache.clear():(void)0,resource_cache.emplace(name,bytes));return true;}"
+    "if(host::read_file(od+requested,bytes,64*1024*1024)){(resource_cache.size()>256?resource_cache.clear():(void)0,resource_cache.emplace(name,bytes));th17_android_apply_jdiff(name,bytes);return true;}"
+    "Application.cpp jdiff overlay env requested"
+)
+th17_patch_replace(TH17_APP_CPP
+    "if(name!=requested&&host::read_file(od+name,bytes,64*1024*1024)){(resource_cache.size()>256?resource_cache.clear():(void)0,resource_cache.emplace(name,bytes));return true;}"
+    "if(name!=requested&&host::read_file(od+name,bytes,64*1024*1024)){(resource_cache.size()>256?resource_cache.clear():(void)0,resource_cache.emplace(name,bytes));th17_android_apply_jdiff(name,bytes);return true;}"
+    "Application.cpp jdiff overlay env name"
+)
+th17_patch_replace(TH17_APP_CPP
+    "if(host::read_file(overlay_dir+requested,bytes,64*1024*1024)){(resource_cache.size()>256?resource_cache.clear():(void)0,resource_cache.emplace(name,bytes));return true;}"
+    "if(host::read_file(overlay_dir+requested,bytes,64*1024*1024)){(resource_cache.size()>256?resource_cache.clear():(void)0,resource_cache.emplace(name,bytes));th17_android_apply_jdiff(name,bytes);return true;}"
+    "Application.cpp jdiff overlay legacy requested"
+)
+th17_patch_replace(TH17_APP_CPP
+    "if(name!=requested&&host::read_file(overlay_dir+name,bytes,64*1024*1024)){(resource_cache.size()>256?resource_cache.clear():(void)0,resource_cache.emplace(name,bytes));return true;}"
+    "if(name!=requested&&host::read_file(overlay_dir+name,bytes,64*1024*1024)){(resource_cache.size()>256?resource_cache.clear():(void)0,resource_cache.emplace(name,bytes));th17_android_apply_jdiff(name,bytes);return true;}"
+    "Application.cpp jdiff overlay legacy name"
+)
+th17_patch_replace(TH17_APP_CPP
+    "(resource_cache.size()>256?resource_cache.clear():(void)0,resource_cache.emplace(name,bytes));\n   return true;"
+    "(resource_cache.size()>256?resource_cache.clear():(void)0,resource_cache.emplace(name,bytes));th17_android_apply_jdiff(name,bytes);\n   return true;"
+    "Application.cpp jdiff language pack read"
+)
+th17_patch_replace(TH17_APP_CPP
+    "(resource_cache.size()>256?resource_cache.clear():(void)0,resource_cache.emplace(name,bytes));return true;\n}"
+    "(resource_cache.size()>256?resource_cache.clear():(void)0,resource_cache.emplace(name,bytes));th17_android_apply_jdiff(name,bytes);return true;\n}"
+    "Application.cpp jdiff archive read"
+)
 file(WRITE "${TH17_PATCHED_DIR}/web/cpp/sdl/Application.cpp" "${TH17_APP_CPP}")
 
 # 2. Collect TH17 sources (matching th17-upstream/CMakeLists.txt, swapping main.cpp & Renderer.cpp).
