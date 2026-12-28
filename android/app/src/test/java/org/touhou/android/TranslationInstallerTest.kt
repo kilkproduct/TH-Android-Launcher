@@ -137,8 +137,8 @@ class TranslationInstallerTest {
         val marker = File(langRoot, "th07/.installed").readText()
         assertTrue("patch=lang_en" in marker)
         assertTrue("deps=nmlgc/base_tsa" in marker)
-        assertTrue("files=2" in marker)
-        assertTrue("skipped=3" in marker)
+        assertTrue("files=3" in marker)
+        assertTrue("skipped=2" in marker)
         assertTrue("source=language-repository" in marker)
         assertTrue("sha256=${LanguageRepository.sha256HexOfFile(zip)}" in marker)
     }
