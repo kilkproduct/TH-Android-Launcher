@@ -82,7 +82,9 @@ def deleted_patch(root: Path, patch_id: str, deletions: dict[str, str],
     (folder / "files.js").write_text(json.dumps(listing), encoding="utf-8")
 
 
-def fixture_upstream(root: Path, corrupt_title: bool = False) -> None:
+def fixture_upstream(root: Path, corrupt_title: bool = False,
+                     corrupt_jdiff: bool = False,
+                     corrupt_jdiff_garbage: bool = False) -> None:
     write_patch(root, "base_tsa", {"th06/base.png": b"BASE"})
     write_patch(root, "script_latin", {"th14/latin.png": b"LATIN"},
                 dependencies=["base_tsa", "base_tasofro"])
@@ -98,10 +100,19 @@ def fixture_upstream(root: Path, corrupt_title: bool = False) -> None:
             "th14/st01.msg": b"EN-ST01",
             "th14/st01.msg.jdiff": b"DIFF",
             "th20/spells.js": b"EN-T20",
-            "th06/msg1.dat.jdiff": b"DIFF06",
+            "th06/msg1.dat.jdiff": (
+                b'{"0":{"0_0":{"lines":["hi"]}}}'
+                if corrupt_jdiff
+                else b"NOTJSON"
+                if corrupt_jdiff_garbage
+                else b"DIFF06"
+            ),
         },
         dependencies=["nmlgc/base_tsa", "nmlgc/script_latin"],
-        corrupt={"th06/title02.png"} if corrupt_title else set(),
+        corrupt=(
+            ({"th06/title02.png"} if corrupt_title else set())
+            | ({"th06/msg1.dat.jdiff"} if corrupt_jdiff or corrupt_jdiff_garbage else set())
+        ),
     )
     deleted_patch(
         root, "lang_fr",
@@ -229,6 +240,34 @@ class PackagingBuildTest(unittest.TestCase):
 
 
 class CorruptionTest(unittest.TestCase):
+    def test_jdiff_crc_drift_is_accepted_with_warning(self) -> None:
+        # Upstream files.js CRCs for dialogue diffs can drift from the
+        # served bytes (observed on lang_en/th07/msg7.dat.jdiff); a
+        # well-formed JSON diff still ships, with a warning.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            upstream = root / "upstream"
+            fixture_upstream(upstream, corrupt_jdiff=True)
+            result = run_script(upstream, root / "out", "--languages", "en")
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn("warning", result.stdout)
+            self.assertIn("th06/msg1.dat.jdiff", result.stdout)
+            entries = zip_entries(root / "out" / "lang_en-th06.zip")
+            self.assertEqual(
+                entries["th06/msg1.dat.jdiff"],
+                b'{"0":{"0_0":{"lines":["hi"]}}}',
+            )
+
+    def test_malformed_jdiff_crc_drift_still_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            upstream = root / "upstream"
+            fixture_upstream(upstream, corrupt_jdiff_garbage=True)
+            result = run_script(upstream, root / "out", "--languages", "en")
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("Checksum mismatch", result.stderr)
+            self.assertIn("th06/msg1.dat.jdiff", result.stderr)
+
     def test_crc_mismatch_fails_the_build_loudly(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

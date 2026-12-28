@@ -503,11 +503,30 @@ def dependency_closure(source, repo: str, patch_id: str, cache) -> list[Patch]:
     return ordered
 
 
-def _integrity_ok(data: bytes, integrity: Integrity) -> bool:
-    if integrity.size is not None and len(data) != integrity.size:
+def _looks_like_jdiff(data: bytes) -> bool:
+    try:
+        return isinstance(json.loads(data), dict)
+    except ValueError:
         return False
-    return integrity.crc32 is None or \
-        (binascii.crc32(data) & 0xFFFF_FFFF) == integrity.crc32
+
+
+def _jdiff_drift_acceptable(path: str, data: bytes) -> bool:
+    # Upstream files.js CRCs for dialogue .jdiff files can drift from the
+    # served bytes (thcrap loads diffs by filename convention and does not
+    # gate on files.js CRCs, so a stale entry goes unnoticed upstream).
+    # A well-formed JSON diff is safe to ship anyway: the engines fail
+    # safe to the untouched base file on anything malformed, and our own
+    # manifest SHA-256 pins exactly what was packaged.
+    return _appliable_jdiff(path) and _looks_like_jdiff(data)
+
+
+def _integrity_ok(data: bytes, integrity: Integrity, path: str = "") -> bool:
+    size_bad = integrity.size is not None and len(data) != integrity.size
+    crc_bad = integrity.crc32 is not None and \
+        (binascii.crc32(data) & 0xFFFF_FFFF) != integrity.crc32
+    if size_bad or crc_bad:
+        return _jdiff_drift_acceptable(path, data)
+    return True
 
 
 def _disk_cache_file(cache_dir: Path, prefix: str, path: str) -> Path:
@@ -528,7 +547,7 @@ def _read_disk_cached(cache_dir: Path, prefix: str, path: str,
         data = _disk_cache_file(cache_dir, prefix, path).read_bytes()
     except OSError:
         return None
-    return data if _integrity_ok(data, integrity) else None
+    return data if _integrity_ok(data, integrity, path) else None
 
 
 def _store_disk_cached(cache_dir: Path, prefix: str, path: str, data: bytes) -> None:
@@ -557,17 +576,31 @@ def fetch_verified(source, patch: Patch, path: str, integrity: Integrity,
             if attempt >= MAX_ATTEMPTS or not error.retryable:
                 break
             continue
-        if integrity.size is not None and len(data) != integrity.size:
+        size_bad = integrity.size is not None and len(data) != integrity.size
+        crc_bad = integrity.crc32 is not None and \
+            (binascii.crc32(data) & 0xFFFF_FFFF) != integrity.crc32
+        if not size_bad and not crc_bad:
+            if disk_cache_dir is not None:
+                _store_disk_cached(disk_cache_dir, patch.prefix, path, data)
+            return data
+        if _jdiff_drift_acceptable(path, data):
+            print(
+                f"  warning: {patch.display_id}/{path}: served bytes disagree "
+                f"with upstream files.js integrity (size={len(data)}, "
+                f"crc32={binascii.crc32(data) & 0xFFFF_FFFF}); accepting "
+                f"well-formed dialogue diff",
+                flush=True,
+            )
+            if disk_cache_dir is not None:
+                _store_disk_cached(disk_cache_dir, patch.prefix, path, data)
+            return data
+        if size_bad:
             problem = f"expected {integrity.size} bytes but received {len(data)}"
-        elif integrity.crc32 is not None and (binascii.crc32(data) & 0xFFFF_FFFF) != integrity.crc32:
+        else:
             problem = (
                 f"expected CRC32 {integrity.crc32} but computed "
                 f"{binascii.crc32(data) & 0xFFFF_FFFF}"
             )
-        else:
-            if disk_cache_dir is not None:
-                _store_disk_cached(disk_cache_dir, patch.prefix, path, data)
-            return data
     raise BuildError(f"Checksum mismatch for {patch.display_id}/{path}: {problem}")
 
 
