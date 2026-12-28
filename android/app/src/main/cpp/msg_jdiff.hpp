@@ -30,6 +30,7 @@
 #pragma once
 
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <functional>
 #include <optional>
@@ -233,12 +234,16 @@ struct JsonParser {
                 any = true;
             }
             if (!any) { ok = false; depth--; return v; }
-            try {
-                v.number = std::stod(std::string(s.substr(start, pos - start)));
-            } catch (...) {
-                ok = false;
-                depth--;
-                return v;
+            {
+                const std::string tok(s.substr(start, pos - start));
+                char* end = nullptr;
+                const double d = std::strtod(tok.c_str(), &end);
+                if (end != tok.c_str() + tok.size()) {
+                    ok = false;
+                    depth--;
+                    return v;
+                }
+                v.number = d;
             }
             v.type = Json::Type::Number;
         } else {
