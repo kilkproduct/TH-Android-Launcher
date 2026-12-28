@@ -122,6 +122,6 @@
     <string name="settings_backups_rename_title">Rename backup</string>
     <string name="settings_backups_one_title">Export one title:</string>
     <string name="settings_translation_failed_to_fetch">%1$s failed to be fetched</string>
-    <string name="settings_translation_repo_error">The language repository could not be reached, and no cached language list is available yet. Check your connection, then refresh.</string>
+    <string name="settings_translation_repo_error">மொழிப் பட்டியலை ஏற்ற முடியவில்லை. உங்கள் இணைப்பைச் சரிபார்த்துப் புதுப்பிக்கவும் — சிக்கல் தொடர்ந்தால், மொழிக் களஞ்சியம் இன்னும் எதையும் வெளியிட்டிருக்காமல் இருக்கலாம்.</string>
     <string name="settings_translation_repo_stale">Showing the cached language list — the repository could not be reached just now. Refresh to try again.</string>
 </resources>

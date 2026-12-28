@@ -124,6 +124,6 @@
     <string name="settings_backups_rename_title">Rename backup</string>
     <string name="settings_backups_one_title">Export one title:</string>
     <string name="settings_translation_failed_to_fetch">%1$s failed to be fetched</string>
-    <string name="settings_translation_repo_error">The language repository could not be reached, and no cached language list is available yet. Check your connection, then refresh.</string>
+    <string name="settings_translation_repo_error">언어 목록을 불러오지 못했습니다. 연결을 확인하고 새로 고침하세요. 문제가 계속되면 언어 저장소가 아직 아무 것도 게시하지 않았을 수 있습니다.</string>
     <string name="settings_translation_repo_stale">Showing the cached language list — the repository could not be reached just now. Refresh to try again.</string>
 </resources>

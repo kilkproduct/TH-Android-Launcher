@@ -1827,7 +1827,7 @@ class MainActivity : ComponentActivity() {
 
     /**
      * Installs the [language] patch for [gameId] from this launcher's own
-     * language repository (GitHub Release assets; see [LanguageRepository]).
+     * language repository (the `language-data` branch; see [LanguageRepository]).
      *
      * - TH08 with English runs `libth08.so`'s built-in `th08-thcrap` compiler via
      *   [Th08PatchNative] and enables `game_text = en` in `saves/th08/port.cfg`.
@@ -1952,7 +1952,11 @@ class MainActivity : ComponentActivity() {
                 is LanguageManifestFetcher.Result.Failed -> publish {
                     isTranslationDiscoveryInProgress = false
                     languageRepoError = result.detail
-                    translationProgressMessage = "Language repository unreachable."
+                    translationProgressMessage = if (result.detail.startsWith("HTTP 404")) {
+                        "Language repository not published yet."
+                    } else {
+                        "Language repository unreachable."
+                    }
                 }
             }
         }
